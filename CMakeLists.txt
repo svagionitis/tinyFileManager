@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(tinyFileManager
+    VERSION 0.1.0
+    DESCRIPTION "Cross-platform C++17 file and media manager with scrapers and MQTT sync"
+    LANGUAGES CXX C
+)
+
+# ==============================================================================
+# Global C++17 & Build Defaults
+# ==============================================================================
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# ==============================================================================
+# Feature & Quality Options
+# ==============================================================================
+option(TFM_ENABLE_QT "Build Qt6 adapter (FileManagerQt) and Qt6 GUI (tfm-gui)" OFF)
+option(TFM_BUILD_CLI "Build headless CLI client (tfm-cli)" ON)
+option(TFM_BUILD_TUI "Build interactive terminal UI client (tfm-tui)" ON)
+option(TFM_BUILD_TESTS "Build automated unit and integration tests" ON)
+option(TFM_ENABLE_SYNC "Enable MQTT synchronization library (SyncCore)" ON)
+option(TFM_ENABLE_FUZZING "Enable libFuzzer targets (Clang only)" OFF)
+
+option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+option(ENABLE_HARDENING "Enable security hardening compiler/linker flags" ON)
+option(ENABLE_ASAN "Enable AddressSanitizer (+ LeakSanitizer on Linux)" OFF)
+option(ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
+option(ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+include(CompilerFlags)
+include(Dependencies)
+
+# ==============================================================================
+# Tier 1: Core Libraries (Strictly Zero Qt)
+# ==============================================================================
+add_subdirectory(libs/FileCore)
+
+# ==============================================================================
+# Testing
+# ==============================================================================
+if(TFM_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

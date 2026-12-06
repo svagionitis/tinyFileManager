@@ -1,0 +1,8 @@
+{
+    "name": "tiny-file-manager",
+    "version-string": "0.1.0",
+    "description": "Cross-platform C++17 file and media manager",
+    "dependencies": [
+        "gtest"
+    ]
+}

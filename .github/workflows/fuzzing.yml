@@ -1,0 +1,88 @@
+name: Continuous Fuzz Testing (libFuzzer)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'libs/MediaCore/**'
+      - 'libs/ScraperCore/**'
+      - 'libs/SyncCore/**'
+      - 'libs/FileCore/**'
+      - '.github/workflows/fuzzing.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'libs/MediaCore/**'
+      - 'libs/ScraperCore/**'
+      - 'libs/SyncCore/**'
+      - 'libs/FileCore/**'
+      - '.github/workflows/fuzzing.yml'
+  schedule:
+    # Run nightly at 02:00 UTC
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzzing:
+    name: libFuzzer ASan/UBSan (Ubuntu Clang)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Clang & Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-17 llvm-17 libssl-dev ninja-build
+
+      - name: Configure CMake with Fuzzing
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang-17 \
+            -DCMAKE_CXX_COMPILER=clang++-17 \
+            -DTFM_ENABLE_FUZZING=ON \
+            -DTFM_ENABLE_QT=OFF \
+            -DTFM_BUILD_APPS=OFF \
+            -DTFM_BUILD_TESTS=ON \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build Fuzz Targets
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run Deterministic Seed Regression
+        run: ctest --test-dir build -R TestFuzzRegression --output-on-failure
+
+      - name: Execute Continuous Fuzzing
+        run: |
+          DURATION=${{ github.event_name == 'schedule' && '1800' || '60' }}
+          echo "Running fuzzing for ${DURATION}s per harness..."
+
+          mkdir -p artifacts
+          for target in fuzz_nfo_parser fuzz_mqtt_codec fuzz_scraper_json fuzz_renamer_template; do
+            subname="${target#fuzz_}"
+            corpus="tests/fuzzing/corpus/${subname}"
+            dict="tests/fuzzing/dict/${subname}.dict"
+            dict_opt=""
+            if [ -f "$dict" ]; then dict_opt="-dict=$dict"; fi
+
+            echo "Starting $target..."
+            ./build/tests/fuzzing/$target \
+              $dict_opt \
+              -max_total_time=$DURATION \
+              -artifact_prefix="artifacts/" \
+              -print_final_stats=1 \
+              "$corpus" || exit 1
+          done
+
+      - name: Archive Crash Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-crash-artifacts
+          path: artifacts/
+          if-no-files-found: ignore

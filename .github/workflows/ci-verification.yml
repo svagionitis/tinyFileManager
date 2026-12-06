@@ -1,0 +1,182 @@
+name: tinyFileManager Multi-Platform Verification & Sanitizers
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'libs/**'
+      - 'apps/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ci-verification.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'libs/**'
+      - 'apps/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+      - '.github/workflows/ci-verification.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ============================================================================
+  # Tier 1: Static Quality Gates & Rule Enforcement
+  # ============================================================================
+  static-audit:
+    name: Static Quality Gates (IWYU, <30 Char, MISRA 7.0.6, Doc Paths)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Audit IWYU & Fixed-Width Integers (<cstdint>)
+        run: python3 .agents/skills/iwyu-cstdint/scripts/verify_iwyu_cstdint.py --strict libs
+
+      - name: Audit Documentation Relative Paths
+        run: python3 .agents/skills/relative-paths-docs/scripts/verify_relative_paths.py --strict
+
+  # ============================================================================
+  # Tier 2: Multi-Platform Strict Compilers (Core + CLI)
+  # ============================================================================
+  linux-gcc-strict:
+    name: Linux GCC 13 Strict (-Werror -Wconversion)
+    needs: static-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-13 g++-13 libssl-dev ninja-build
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=gcc-13 \
+            -DCMAKE_CXX_COMPILER=g++-13 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWARNINGS_AS_ERRORS=ON \
+            -DENABLE_HARDENING=ON \
+            -DTFM_ENABLE_QT=OFF \
+            -DTFM_BUILD_CLI=ON \
+            -DTFM_BUILD_TESTS=ON
+
+      - name: Build All Targets
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run CTest Suite
+        run: ctest --test-dir build --output-on-failure -j$(nproc)
+
+  linux-clang-strict:
+    name: Linux Clang 17 Strict (-Werror -Wpedantic)
+    needs: static-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-17 llvm-17 libssl-dev ninja-build
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang-17 \
+            -DCMAKE_CXX_COMPILER=clang++-17 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWARNINGS_AS_ERRORS=ON \
+            -DENABLE_HARDENING=ON \
+            -DTFM_ENABLE_QT=OFF \
+            -DTFM_BUILD_CLI=ON \
+            -DTFM_BUILD_TESTS=ON
+
+      - name: Build All Targets
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run CTest Suite
+        run: ctest --test-dir build --output-on-failure -j$(nproc)
+
+  # ============================================================================
+  # Tier 3: Runtime Sanitizers (ASan/LSan, UBSan, TSan)
+  # ============================================================================
+  sanitizers-asan-ubsan:
+    name: Clang ASan + LSan + UBSan
+    needs: static-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-17 llvm-17 libssl-dev ninja-build
+
+      - name: Configure CMake with ASan + UBSan
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang-17 \
+            -DCMAKE_CXX_COMPILER=clang++-17 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DENABLE_ASAN=ON \
+            -DENABLE_UBSAN=ON \
+            -DTFM_ENABLE_QT=OFF \
+            -DTFM_BUILD_TESTS=ON
+
+      - name: Build Targets
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run CTest under ASan & UBSan
+        env:
+          ASAN_OPTIONS: "detect_leaks=1:check_initialization_order=1:strict_init_order=1:detect_stack_use_after_return=1:halt_on_error=1"
+          UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+        run: ctest --test-dir build --output-on-failure -j4
+
+  sanitizers-tsan:
+    name: Clang TSan (Data Races & Concurrency)
+    needs: static-audit
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-17 llvm-17 libssl-dev ninja-build
+
+      - name: Configure CMake with TSan
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_C_COMPILER=clang-17 \
+            -DCMAKE_CXX_COMPILER=clang++-17 \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DENABLE_TSAN=ON \
+            -DTFM_ENABLE_QT=OFF \
+            -DTFM_BUILD_TESTS=ON
+
+      - name: Build Targets
+        run: cmake --build build --parallel $(nproc)
+
+      - name: Run CTest under TSan
+        env:
+          TSAN_OPTIONS: "halt_on_error=1:second_deadlock_stack=1"
+        run: ctest --test-dir build --output-on-failure -j4

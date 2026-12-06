@@ -1,0 +1,16 @@
+{
+  "block-no-verify": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 scripts/block_no_verify.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

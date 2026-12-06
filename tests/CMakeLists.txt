@@ -1,0 +1,2 @@
+add_subdirectory(TestSupport)
+add_subdirectory(SmokeTests)
