@@ -31,3 +31,21 @@ target_link_libraries(tfm-gui
 )
 
 apply_compiler_flags(tfm-gui)
+
+if(WIN32)
+    get_target_property(_qt_qmake_location Qt6::qmake IMPORTED_LOCATION)
+    if(_qt_qmake_location)
+        get_filename_component(_qt_bin_dir "${_qt_qmake_location}" DIRECTORY)
+        find_program(TFM_WINDEPLOYQT_EXECUTABLE NAMES windeployqt HINTS "${_qt_bin_dir}")
+        if(TFM_WINDEPLOYQT_EXECUTABLE)
+            add_custom_command(TARGET tfm-gui POST_BUILD
+                COMMAND "${TFM_WINDEPLOYQT_EXECUTABLE}"
+                    --no-translations
+                    --no-opengl-sw
+                    --no-system-d3d-compiler
+                    "$<TARGET_FILE:tfm-gui>"
+                COMMENT "Deploying matching Qt6 runtime DLLs for tfm-gui"
+            )
+        endif()
+    endif()
+endif()
