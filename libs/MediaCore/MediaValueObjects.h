@@ -1,0 +1,157 @@
+/// @file MediaValueObjects.h
+/// @brief Strongly-typed value objects and enums for MediaCore domain entities.
+#pragma once
+
+#include <cstdint>
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+namespace tfm::media {
+
+/// @enum ExternalProvider
+/// @brief Canonical metadata/artwork provider identifier for cross-linking.
+enum class ExternalProvider : std::uint8_t {
+    Tmdb = 0U,   ///< The Movie Database (TMDb).
+    Imdb,        ///< Internet Movie Database (IMDb).
+    Tvdb,        ///< TheTVDB.
+    Trakt,       ///< Trakt.tv.
+    Custom       ///< User or third-party scraper provider.
+};
+
+/// @enum ArtworkKind
+/// @brief Artwork asset categories matching Kodi/Jellyfin/tinyMediaManager conventions.
+enum class ArtworkKind : std::uint8_t {
+    Poster = 0U, ///< Vertical cover poster.
+    Fanart,      ///< Widescreen backdrop/fanart.
+    Banner,      ///< Wide banner strip.
+    ClearLogo,   ///< Transparent title logo.
+    Thumb,       ///< Landscape episode or scene thumbnail.
+    DiscArt      ///< Optical disc artwork.
+};
+
+/// @enum DataSourceKind
+/// @brief Media library type assigned to a configured root data source.
+enum class DataSourceKind : std::uint8_t {
+    GenericFiles = 0U, ///< General files (documents, archives, mixed).
+    Movies,            ///< Movie library root.
+    TvShows            ///< TV series library root.
+};
+
+/// @class MediaId
+/// @brief Strongly-typed non-zero local catalog identifier.
+class MediaId final {
+public:
+    /// @brief Construct a MediaId (0 represents an unassigned/invalid ID).
+    /// @param[in] raw Raw 64-bit identifier.
+    explicit constexpr MediaId(std::uint64_t raw = 0U) noexcept : id_{raw} {}
+
+    /// @brief Check whether this ID is assigned (non-zero).
+    /// @return True if id != 0.
+    [[nodiscard]] constexpr bool isValid() const noexcept { return id_ != 0U; }
+
+    /// @brief Return raw 64-bit integer value.
+    /// @return Identifier value.
+    [[nodiscard]] constexpr std::uint64_t value() const noexcept { return id_; }
+
+    /// @brief Equality comparison.
+    [[nodiscard]] constexpr bool operator==(MediaId other) const noexcept { return id_ == other.id_; }
+
+    /// @brief Inequality comparison.
+    [[nodiscard]] constexpr bool operator!=(MediaId other) const noexcept { return id_ != other.id_; }
+
+    /// @brief Ordering comparison.
+    [[nodiscard]] constexpr bool operator<(MediaId other) const noexcept { return id_ < other.id_; }
+
+private:
+    std::uint64_t id_{0U};
+};
+
+/// @class ReleaseYear
+/// @brief Strongly-typed, range-validated cinema/TV release year [1888, 2150].
+class ReleaseYear final {
+public:
+    static constexpr std::uint16_t kMinYear{1888U};
+    static constexpr std::uint16_t kMaxYear{2150U};
+
+    /// @brief Construct a ReleaseYear if within [1888, 2150].
+    /// @param[in] year Candidate release year.
+    /// @return Populated ReleaseYear on success; std::nullopt if out of range.
+    [[nodiscard]] static std::optional<ReleaseYear> create(std::uint16_t year) noexcept;
+
+    /// @brief Return validated year value.
+    /// @return Year integer in [1888, 2150].
+    [[nodiscard]] constexpr std::uint16_t value() const noexcept { return year_; }
+
+    /// @brief Equality comparison.
+    [[nodiscard]] constexpr bool operator==(ReleaseYear other) const noexcept { return year_ == other.year_; }
+
+private:
+    explicit constexpr ReleaseYear(std::uint16_t year) noexcept : year_{year} {}
+
+    std::uint16_t year_{0U};
+};
+
+/// @class RatingScore
+/// @brief Strongly-typed finite rating score bounded within [0.0f, 10.0f].
+class RatingScore final {
+public:
+    static constexpr float kMinScore{0.0F};
+    static constexpr float kMaxScore{10.0F};
+
+    /// @brief Construct a RatingScore if finite and within [0.0f, 10.0f].
+    /// @param[in] score Candidate rating value.
+    /// @return Populated RatingScore on success; std::nullopt if NaN, Inf, or out of range.
+    [[nodiscard]] static std::optional<RatingScore> create(float score) noexcept;
+
+    /// @brief Return validated rating value.
+    /// @return Score in [0.0f, 10.0f].
+    [[nodiscard]] constexpr float value() const noexcept { return score_; }
+
+private:
+    explicit constexpr RatingScore(float score) noexcept : score_{score} {}
+
+    float score_{0.0F};
+};
+
+/// @class RuntimeMinutes
+/// @brief Strongly-typed media runtime in minutes bounded within [0, 60000].
+class RuntimeMinutes final {
+public:
+    static constexpr std::uint16_t kMaxMinutes{60000U};
+
+    /// @brief Construct a RuntimeMinutes if within [0, 60000].
+    /// @param[in] minutes Candidate runtime in minutes.
+    /// @return Populated RuntimeMinutes on success; std::nullopt if out of range.
+    [[nodiscard]] static std::optional<RuntimeMinutes> create(std::uint16_t minutes) noexcept;
+
+    /// @brief Return validated runtime in minutes.
+    /// @return Minutes count.
+    [[nodiscard]] constexpr std::uint16_t value() const noexcept { return minutes_; }
+
+private:
+    explicit constexpr RuntimeMinutes(std::uint16_t minutes) noexcept : minutes_{minutes} {}
+
+    std::uint16_t minutes_{0U};
+};
+
+/// @struct ExternalId
+/// @brief External provider identifier pair (e.g. TMDb "603", IMDb "tt0133093").
+struct ExternalId final {
+    std::string id{};                                       ///< Provider-specific identifier string.
+    ExternalProvider provider{ExternalProvider::Custom};    ///< Provider kind.
+    bool isDefault{false};                                  ///< True if primary ID in NFO.
+};
+
+/// @brief Convert ExternalProvider enum to canonical lowercase ASCII slug.
+/// @param[in] provider Provider enumerator.
+/// @return Static ASCII view ("tmdb", "imdb", "tvdb", "trakt", "custom").
+[[nodiscard]] std::string_view providerSlug(ExternalProvider provider) noexcept;
+
+/// @brief Parse a provider slug (ASCII case-insensitive) into ExternalProvider.
+/// @param[in] slug Provider slug string.
+/// @return Matching ExternalProvider (falls back to ExternalProvider::Custom).
+[[nodiscard]] ExternalProvider parseProvider(std::string_view slug) noexcept;
+
+} // namespace tfm::media

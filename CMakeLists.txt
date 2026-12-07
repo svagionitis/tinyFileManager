@@ -38,6 +38,7 @@ include(Dependencies)
 # Tier 1: Core Libraries (Strictly Zero Qt)
 # ==============================================================================
 add_subdirectory(libs/FileCore)
+add_subdirectory(libs/MediaCore)
 
 # ==============================================================================
 # Testing

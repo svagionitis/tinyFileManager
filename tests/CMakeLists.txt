@@ -1,3 +1,4 @@
 add_subdirectory(TestSupport)
 add_subdirectory(SmokeTests)
 add_subdirectory(FileCoreTests)
+add_subdirectory(MediaCoreTests)

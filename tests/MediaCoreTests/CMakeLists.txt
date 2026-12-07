@@ -1,0 +1,18 @@
+add_executable(TestMediaCore
+    TestMediaValueObjects.cpp
+    TestNfoCodec.cpp
+    TestBuiltinMediaProbe.cpp
+    TestCatalogStore.cpp
+)
+
+target_link_libraries(TestMediaCore PRIVATE
+    MediaCore
+    FileCore
+    TestSupport
+    GTest::gtest_main
+)
+
+apply_compiler_flags(TestMediaCore)
+enforce_zero_qt(TestMediaCore)
+
+gtest_discover_tests(TestMediaCore)

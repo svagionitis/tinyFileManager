@@ -419,7 +419,7 @@ Inspired by tinyMediaManager's layout:
 
 ## 7. Phased Implementation Roadmap (Verifiable Goals)
 
-### Phase 0 — Build System, Hardening & Test Infrastructure
+### Phase 0 — Build System, Hardening & Test Infrastructure ([phase0_implementation_plan.md](phase0_implementation_plan.md)) — *Done*
 - **Deliverables:**
   - Root `CMakeLists.txt`, `cmake/CompilerFlags.cmake`, `cmake/Dependencies.cmake`.
   - Vendored `third_party/sqlite3/`.
@@ -429,7 +429,7 @@ Inspired by tinyMediaManager's layout:
   - `cmake -B build -DTFM_ENABLE_QT=OFF -DTFM_BUILD_TESTS=ON -DWARNINGS_AS_ERRORS=ON` configures cleanly on Linux and Windows.
   - `ctest --test-dir build --output-on-failure` passes with 0 warnings.
 
-### Phase 1 — `libs/FileCore` (Core File Engine & Renamer)
+### Phase 1 — `libs/FileCore` (Core File Engine & Renamer) ([phase1_implementation_plan.md](phase1_implementation_plan.md)) — *Done*
 - **Deliverables:**
   - Value objects (`RelativePath`, `ContentHash`, `FileSize`, `MediaFileKind`).
   - `IFileSystem` + `LocalFileSystem`, `FileClassifier`, `FileScanner`, `ContentHasher` (SHA-256).
@@ -441,7 +441,7 @@ Inspired by tinyMediaManager's layout:
   - `TestFileClassifierZeroHeap` confirms 0 heap allocations in `noexcept` classification path.
   - ASan, UBSan, TSan, and `verify_iwyu_cstdint.py --strict libs/FileCore` pass with 0 findings.
 
-### Phase 2 — `libs/MediaCore` (Entities, Kodi NFO, Probe & SQLite Catalog)
+### Phase 2 — `libs/MediaCore` (Entities, Kodi NFO, Probe & SQLite Catalog) ([phase2_implementation_plan.md](phase2_implementation_plan.md))
 - **Deliverables:**
   - Domain entities (`Movie`, `MovieSet`, `TvShow`, `Season`, `Episode`, `MediaFile`, `Person`).
   - `NfoCodec` (bounded-depth Kodi XML parser/writer) + `docs/protocols/nfo_schema.md`.

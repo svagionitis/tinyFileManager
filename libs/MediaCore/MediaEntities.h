@@ -1,0 +1,160 @@
+/// @file MediaEntities.h
+/// @brief Core media catalog entities (DataSource, Movie, MovieSet, TvShow, Episode, GenericFile).
+#pragma once
+
+#include <cstdint>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "FileValueObjects.h"
+#include "MediaValueObjects.h"
+
+namespace tfm::media {
+
+/// @struct TechInfo
+/// @brief Technical container and stream metadata extracted by IMediaProbe.
+struct TechInfo final {
+    std::uint64_t durationMs{0U};     ///< Total duration in milliseconds.
+    std::string container{};          ///< Container format (e.g. "mp4", "mkv").
+    std::string videoCodec{};         ///< Video codec identifier (e.g. "V_MPEG4/ISO/AVC", "avc1").
+    std::string audioCodec{};         ///< Primary audio codec identifier.
+    std::uint32_t width{0U};          ///< Video pixel width.
+    std::uint32_t height{0U};         ///< Video pixel height.
+    std::uint8_t audioChannels{0U};   ///< Primary audio channel count.
+};
+
+/// @struct MediaFile
+/// @brief Physical file record linked to a media or generic catalog entity.
+struct MediaFile final {
+    std::string relativePath{};                             ///< Root-relative normalized path.
+    tfm::file::ContentHash hash{};                          ///< SHA-256 content digest (optional).
+    tfm::file::FileSize size{};                             ///< File size in bytes.
+    tfm::file::FileTimestamp mtime{};                       ///< Last modification UTC epoch ms.
+    TechInfo tech{};                                        ///< Probed technical metadata.
+    tfm::file::MediaFileKind kind{tfm::file::MediaFileKind::Other}; ///< File classification.
+};
+
+/// @struct Person
+/// @brief Cast or crew credit entry.
+struct Person final {
+    std::string name{};     ///< Person display name.
+    std::string role{};     ///< Character name or crew role.
+    std::string thumbUrl{}; ///< Optional headshot URL or relative path.
+};
+
+/// @struct RatingEntry
+/// @brief Provider-attributed rating entry with optional vote count.
+struct RatingEntry final {
+    std::string source{};                         ///< Provider slug (e.g. "imdb", "tmdb").
+    std::uint32_t votes{0U};                      ///< Number of votes.
+    std::optional<RatingScore> score{};           ///< Validated rating in [0.0f, 10.0f].
+    bool isDefault{false};                        ///< True if primary display rating.
+};
+
+/// @struct ArtworkRef
+/// @brief Reference to a local or remote artwork asset.
+struct ArtworkRef final {
+    std::string urlOrPath{};                      ///< Remote URL or root-relative local path.
+    ArtworkKind kind{ArtworkKind::Poster};        ///< Artwork category.
+};
+
+/// @struct DataSource
+/// @brief Configured library root directory and scan/sync metadata.
+struct DataSource final {
+    MediaId id{};                                       ///< Local catalog identifier.
+    std::string name{};                                 ///< User-assigned source label.
+    std::string rootPath{};                             ///< OS-normalized root directory path.
+    DataSourceKind kind{DataSourceKind::GenericFiles};  ///< Library kind.
+};
+
+/// @struct MovieSet
+/// @brief Named collection grouping related movies (e.g. "The Matrix Collection").
+struct MovieSet final {
+    MediaId id{};                         ///< Local catalog identifier.
+    std::string name{};                   ///< Collection title.
+    std::string overview{};               ///< Collection synopsis.
+    std::vector<ExternalId> externalIds{}; ///< External provider identifiers.
+    std::vector<ArtworkRef> artwork{};    ///< Collection posters/fanart.
+};
+
+/// @struct Movie
+/// @brief Complete movie metadata and associated media files.
+struct Movie final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId sourceId{};                         ///< Owning DataSource ID.
+    MediaId setId{};                            ///< Optional MovieSet ID (invalid if none).
+    std::string title{};                        ///< Display title.
+    std::string originalTitle{};                ///< Original-language title.
+    std::string sortTitle{};                    ///< Sort key title.
+    std::string tagline{};                      ///< Short tagline.
+    std::string plot{};                         ///< Full plot synopsis.
+    std::string setName{};                      ///< Movie set name (from NFO <set><name>).
+    std::optional<ReleaseYear> year{};          ///< Validated release year.
+    std::optional<RuntimeMinutes> runtime{};    ///< Validated runtime in minutes.
+    std::vector<RatingEntry> ratings{};         ///< Multi-provider ratings.
+    std::vector<ExternalId> externalIds{};      ///< TMDb, IMDb, Trakt IDs.
+    std::vector<std::string> genres{};          ///< Genre labels.
+    std::vector<std::string> tags{};            ///< Custom user tags.
+    std::vector<std::string> directors{};       ///< Director names.
+    std::vector<Person> cast{};                 ///< Ordered cast credits.
+    std::vector<ArtworkRef> artwork{};          ///< Associated artwork references.
+    std::vector<MediaFile> files{};             ///< Primary video + sidecars.
+    std::uint32_t playCount{0U};                ///< Number of times watched.
+    bool watched{false};                        ///< Watched flag.
+};
+
+/// @struct Episode
+/// @brief Single TV series episode metadata record.
+struct Episode final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId showId{};                           ///< Owning TvShow ID.
+    std::string title{};                        ///< Episode title.
+    std::string aired{};                        ///< Air date (YYYY-MM-DD).
+    std::string plot{};                         ///< Episode synopsis.
+    std::optional<RatingScore> rating{};        ///< Episode rating.
+    std::vector<ExternalId> externalIds{};      ///< External IDs.
+    std::vector<MediaFile> files{};             ///< Primary video + sidecars.
+    std::uint16_t seasonNumber{0U};             ///< Season number (0 = Specials).
+    std::uint16_t episodeNumber{0U};            ///< Episode number.
+    bool watched{false};                        ///< Watched flag.
+};
+
+/// @struct Season
+/// @brief TV series season container grouping episodes and season artwork.
+struct Season final {
+    std::uint16_t seasonNumber{0U};             ///< Season number.
+    std::string name{};                         ///< Optional season title.
+    std::vector<ArtworkRef> artwork{};          ///< Season poster/banner.
+    std::vector<Episode> episodes{};            ///< Ordered episodes.
+};
+
+/// @struct TvShow
+/// @brief Complete TV series metadata and season hierarchy.
+struct TvShow final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId sourceId{};                         ///< Owning DataSource ID.
+    std::string title{};                        ///< Series title.
+    std::string originalTitle{};                ///< Original-language title.
+    std::string plot{};                         ///< Series overview.
+    std::string status{};                       ///< Series status (e.g. "Continuing", "Ended").
+    std::optional<ReleaseYear> year{};          ///< Premiere year.
+    std::vector<ExternalId> externalIds{};      ///< TVDb, TMDb, IMDb IDs.
+    std::vector<std::string> genres{};          ///< Genre labels.
+    std::vector<Person> cast{};                 ///< Series cast.
+    std::vector<ArtworkRef> artwork{};          ///< Series posters/fanart/banners.
+    std::vector<Season> seasons{};              ///< Season hierarchy.
+};
+
+/// @struct GenericFileEntry
+/// @brief Non-media file catalog entry supporting tags, notes, and sync state.
+struct GenericFileEntry final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId sourceId{};                         ///< Owning DataSource ID.
+    MediaFile file{};                           ///< Physical file path, hash, size, mtime.
+    std::string notes{};                        ///< User notes.
+    std::vector<std::string> tags{};            ///< Custom user tags.
+};
+
+} // namespace tfm::media
