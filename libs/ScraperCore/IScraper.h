@@ -63,6 +63,33 @@ public:
                                                    tfm::media::TvShow& outShow) = 0;
 };
 
+/// @class IMusicScraper
+/// @brief SPI interface for searching and fetching Artist, Album, and Song metadata.
+class IMusicScraper : public virtual IScraperProvider {
+public:
+    /// @brief Search for candidate artists, albums, or songs matching query.
+    /// @param[in] query Search parameters (mediaKind = Artist/Album/Song).
+    /// @param[out] outResults Ranked search results.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError searchMusic(const ScraperQuery& query,
+                                                   std::vector<SearchResult>& outResults) = 0;
+
+    /// @brief Fetch detailed Artist metadata by external ID.
+    [[nodiscard]] virtual ScraperError fetchArtist(const tfm::media::ExternalId& extId,
+                                                   LanguageCode lang,
+                                                   tfm::media::Artist& outArtist) = 0;
+
+    /// @brief Fetch detailed Album metadata (including tracklist) by external ID.
+    [[nodiscard]] virtual ScraperError fetchAlbum(const tfm::media::ExternalId& extId,
+                                                  LanguageCode lang,
+                                                  tfm::media::Album& outAlbum) = 0;
+
+    /// @brief Fetch detailed Song metadata by external ID.
+    [[nodiscard]] virtual ScraperError fetchSong(const tfm::media::ExternalId& extId,
+                                                 LanguageCode lang,
+                                                 tfm::media::Song& outSong) = 0;
+};
+
 /// @class IArtworkScraper
 /// @brief SPI interface for fetching posters, fanart, banners, clearlogos, and discart.
 class IArtworkScraper : public virtual IScraperProvider {

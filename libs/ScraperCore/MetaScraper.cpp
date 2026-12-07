@@ -171,4 +171,145 @@ ScraperError MetaScraper::fetchMovie(
     return anySuccess ? ScraperError::Ok : lastError;
 }
 
+ScraperError MetaScraper::fetchAlbum(
+    const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+    LanguageCode lang,
+    tfm::media::Album& outAlbum) const {
+    outAlbum = tfm::media::Album{};
+    bool anySuccess{false};
+    ScraperError lastError{ScraperError::NotFound};
+    std::set<std::string> seenUrls{};
+
+    for (const std::string& slug : policy_.coreOrder) {
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            continue;
+        }
+        const auto musicScraper{std::dynamic_pointer_cast<IMusicScraper>(registry_.findById(slug))};
+        if (!musicScraper) {
+            continue;
+        }
+        tfm::media::Album partial{};
+        const ScraperError err{musicScraper->fetchAlbum(idIt->second, lang, partial)};
+        if (err != ScraperError::Ok) {
+            lastError = err;
+            continue;
+        }
+        anySuccess = true;
+        if (outAlbum.title.empty()) {
+            outAlbum.title = partial.title;
+        }
+        if (outAlbum.artistName.empty()) {
+            outAlbum.artistName = partial.artistName;
+        }
+        if (outAlbum.review.empty()) {
+            outAlbum.review = partial.review;
+        }
+        if (!outAlbum.year.has_value()) {
+            outAlbum.year = partial.year;
+        }
+        if (outAlbum.genres.empty()) {
+            outAlbum.genres = partial.genres;
+        }
+        if (outAlbum.songs.empty()) {
+            outAlbum.songs = partial.songs;
+        }
+        for (const tfm::media::ArtworkRef& art : partial.artwork) {
+            if (!art.urlOrPath.empty() && seenUrls.insert(art.urlOrPath).second) {
+                outAlbum.artwork.push_back(art);
+            }
+        }
+    }
+    return anySuccess ? ScraperError::Ok : lastError;
+}
+
+ScraperError MetaScraper::fetchArtist(
+    const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+    LanguageCode lang,
+    tfm::media::Artist& outArtist) const {
+    outArtist = tfm::media::Artist{};
+    bool anySuccess{false};
+    ScraperError lastError{ScraperError::NotFound};
+    std::set<std::string> seenUrls{};
+
+    for (const std::string& slug : policy_.coreOrder) {
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            continue;
+        }
+        const auto musicScraper{std::dynamic_pointer_cast<IMusicScraper>(registry_.findById(slug))};
+        if (!musicScraper) {
+            continue;
+        }
+        tfm::media::Artist partial{};
+        const ScraperError err{musicScraper->fetchArtist(idIt->second, lang, partial)};
+        if (err != ScraperError::Ok) {
+            lastError = err;
+            continue;
+        }
+        anySuccess = true;
+        if (outArtist.name.empty()) {
+            outArtist.name = partial.name;
+        }
+        if (outArtist.sortName.empty()) {
+            outArtist.sortName = partial.sortName;
+        }
+        if (outArtist.biography.empty()) {
+            outArtist.biography = partial.biography;
+        }
+        if (outArtist.genres.empty()) {
+            outArtist.genres = partial.genres;
+        }
+        for (const tfm::media::ArtworkRef& art : partial.artwork) {
+            if (!art.urlOrPath.empty() && seenUrls.insert(art.urlOrPath).second) {
+                outArtist.artwork.push_back(art);
+            }
+        }
+    }
+    return anySuccess ? ScraperError::Ok : lastError;
+}
+
+ScraperError MetaScraper::fetchSong(
+    const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+    LanguageCode lang,
+    tfm::media::Song& outSong) const {
+    outSong = tfm::media::Song{};
+    bool anySuccess{false};
+    ScraperError lastError{ScraperError::NotFound};
+
+    for (const std::string& slug : policy_.coreOrder) {
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            continue;
+        }
+        const auto musicScraper{std::dynamic_pointer_cast<IMusicScraper>(registry_.findById(slug))};
+        if (!musicScraper) {
+            continue;
+        }
+        tfm::media::Song partial{};
+        const ScraperError err{musicScraper->fetchSong(idIt->second, lang, partial)};
+        if (err != ScraperError::Ok) {
+            lastError = err;
+            continue;
+        }
+        anySuccess = true;
+        if (outSong.title.empty()) {
+            outSong.title = partial.title;
+        }
+        if (outSong.artistName.empty()) {
+            outSong.artistName = partial.artistName;
+        }
+        if (outSong.albumTitle.empty()) {
+            outSong.albumTitle = partial.albumTitle;
+        }
+        if (!outSong.year.has_value()) {
+            outSong.year = partial.year;
+        }
+        if (outSong.durationSec == 0U) {
+            outSong.durationSec = partial.durationSec;
+        }
+    }
+    return anySuccess ? ScraperError::Ok : lastError;
+}
+
 } // namespace tfm::scraper

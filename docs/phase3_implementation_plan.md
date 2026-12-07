@@ -175,3 +175,34 @@ All headers (`.h`) and implementations (`.cpp`) are co-located directly inside `
 - **Untrusted API JSON & HTML Payloads:** All provider JSON responses pass through `JsonLite` with strict depth (`<= 32`) and size (`<= 16 MiB`) limits; HTML/JSON-LD extraction for IMDb, Rotten Tomatoes, and next-episode.net uses bounded `std::string_view` scans (zero `std::regex`) and returns `ScraperError::ParseError` cleanly if upstream markup changes.
 - **Credential Hygiene:** `ApiKey` values are passed in HTTP headers/query parameters only inside `IHttpClient` calls and must never be written to cache keys, error messages, or logs.
 - **Offline Determinism:** Zero tests in `tests/ScraperCoreTests/` make live network calls; all HTTP responses and rate-limiter timestamps are injected deterministically.
+
+---
+
+## 6. Additive Extension — Phase 3B (Music & Songs Scrapers)
+
+Extending `libs/ScraperCore` additively to scrape **Artists, Albums, and Songs** without modifying any existing video scraper contracts:
+
+### Step 3B.1 — `IMusicScraper` SPI & Media Kinds
+- Add `ScraperMediaKind::Artist`, `ScraperMediaKind::Album`, `ScraperMediaKind::Song` and `ScraperCaps::music{false}` in `ScraperTypes.h`.
+- Add `IMusicScraper` in `IScraper.h`:
+  - `searchMusic(const ScraperQuery&, std::vector<SearchResult>&)`
+  - `fetchArtist(const ExternalId&, LanguageCode, Artist&)`
+  - `fetchAlbum(const ExternalId&, LanguageCode, Album&)`
+  - `fetchSong(const ExternalId&, LanguageCode, Song&)`
+
+### Step 3B.2 — Music & Song Providers (5 Providers)
+- **`WikipediaScraper` (extended with `IMusicScraper`):**
+  - Uses Wikipedia's official multilingual JSON APIs (`<lang>.wikipedia.org/w/api.php?action=query&list=search` with `" musician"`, `" album"`, `" song"` query hints, and `/api/rest_v1/page/summary/<title>`) with **zero API key required** to populate artist biographies, album summaries, song descriptions, release years, and lead images.
+- **`MusicBrainzScraper.{h,cpp}`** (`IMusicScraper`):
+  - Uses MusicBrainz WS/2 JSON API (`musicbrainz.org/ws/2/artist`, `/release`, `/recording` with `fmt=json`, **zero API key required**, strict 1 req/sec `RateLimiter` + `User-Agent` header) for canonical MBIDs, album tracklists, durations, and Cover Art Archive URLs (`coverartarchive.org/release/<mbid>/front`).
+- **`DiscogsScraper.{h,cpp}`** (`IMusicScraper`):
+  - Uses Discogs REST JSON API (`/database/search`, `/artists/{id}`, `/releases/{id}`) for discographies, genres/styles, tracklists, and artwork.
+- **`LastFmScraper.{h,cpp}`** (`IMusicScraper`):
+  - Uses Last.fm 2.0 JSON API (`artist.getInfo`, `album.getInfo`, `track.getInfo`) for biographies, tags, duration, and album tracklists.
+- **`TheAudioDbScraper.{h,cpp}`** (`IMusicScraper` + `IArtworkScraper`):
+  - Uses TheAudioDB JSON API (`search.php`, `album.php`, `track.php`) for artist/album/song metadata and Kodi-compatible music artwork (artist fanart, clearlogo, album cover, CD discart).
+
+### Step 3B.3 — `MetaScraper` Music Merge & Tests
+- Add `MetaScraper::fetchArtist`, `MetaScraper::fetchAlbum`, and `MetaScraper::fetchSong` merging across `MusicBrainz` + `Wikipedia` + `Discogs` + `Last.fm` + `TheAudioDB` with graceful partial degradation.
+- Add `tests/ScraperCoreTests/TestMusicScrapers.cpp` covering offline fixtures for all 5 music/song providers, HTTP `429`/`500`/malformed JSON fault injection, and `MetaScraper` music merging.
+- **Verify:** All 50 existing CTest tests + new music scraper tests pass with 0 warnings and 100% IWYU compliance.

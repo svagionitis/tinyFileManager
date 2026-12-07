@@ -41,6 +41,24 @@ public:
         LanguageCode lang,
         tfm::media::Movie& outMovie) const;
 
+    /// @brief Fetch and merge Album metadata, tracklist, and artwork across music providers.
+    [[nodiscard]] ScraperError fetchAlbum(
+        const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+        LanguageCode lang,
+        tfm::media::Album& outAlbum) const;
+
+    /// @brief Fetch and merge Artist biography, genres, and artwork across music providers.
+    [[nodiscard]] ScraperError fetchArtist(
+        const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+        LanguageCode lang,
+        tfm::media::Artist& outArtist) const;
+
+    /// @brief Fetch and merge Song metadata across music providers.
+    [[nodiscard]] ScraperError fetchSong(
+        const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+        LanguageCode lang,
+        tfm::media::Song& outSong) const;
+
 private:
     const ScraperRegistry& registry_;
     MetaPolicy policy_{};

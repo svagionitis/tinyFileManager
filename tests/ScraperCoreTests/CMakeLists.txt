@@ -4,6 +4,7 @@ add_executable(TestScraperCore
     TestRateLimiterAndCache.cpp
     TestProviders.cpp
     TestMetaScraper.cpp
+    TestMusicScrapers.cpp
 )
 
 target_link_libraries(TestScraperCore PRIVATE

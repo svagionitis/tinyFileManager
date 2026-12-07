@@ -31,13 +31,17 @@ enum class ScraperError : std::uint8_t {
 enum class ScraperMediaKind : std::uint8_t {
     Movie = 0U,
     TvShow,
-    Episode
+    Episode,
+    Artist,
+    Album,
+    Song
 };
 
 /// @struct ScraperCaps
 /// @brief Capability flags advertised by an IScraperProvider.
 struct ScraperCaps final {
-    bool metadata{false};   ///< Supports IMetadataScraper.
+    bool metadata{false};   ///< Supports IMetadataScraper (movies/TV).
+    bool music{false};      ///< Supports IMusicScraper (artists/albums/songs).
     bool artwork{false};    ///< Supports IArtworkScraper.
     bool subtitles{false};  ///< Supports ISubtitleScraper.
     bool trailers{false};   ///< Supports ITrailerScraper.

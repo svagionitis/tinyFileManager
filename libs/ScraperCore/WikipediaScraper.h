@@ -21,7 +21,7 @@ class ResponseCache;
 /// @brief Built-in multilingual scraper using Wikipedia's official JSON APIs.
 /// @details Uses MediaWiki action=query search and REST v1 /page/summary/<title> endpoints
 ///          keyed by LanguageCode (e.g. en.wikipedia.org, el.wikipedia.org) with no API key.
-class WikipediaScraper final : public IMetadataScraper {
+class WikipediaScraper final : public IMetadataScraper, public IMusicScraper {
 public:
     /// @brief Construct a WikipediaScraper bound to an IHttpClient seam.
     explicit WikipediaScraper(IHttpClient& http,
@@ -53,6 +53,25 @@ public:
     [[nodiscard]] ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
                                            LanguageCode lang,
                                            tfm::media::TvShow& outShow) override;
+
+    /// @copydoc IMusicScraper::searchMusic
+    [[nodiscard]] ScraperError searchMusic(const ScraperQuery& query,
+                                           std::vector<SearchResult>& outResults) override;
+
+    /// @copydoc IMusicScraper::fetchArtist
+    [[nodiscard]] ScraperError fetchArtist(const tfm::media::ExternalId& extId,
+                                           LanguageCode lang,
+                                           tfm::media::Artist& outArtist) override;
+
+    /// @copydoc IMusicScraper::fetchAlbum
+    [[nodiscard]] ScraperError fetchAlbum(const tfm::media::ExternalId& extId,
+                                          LanguageCode lang,
+                                          tfm::media::Album& outAlbum) override;
+
+    /// @copydoc IMusicScraper::fetchSong
+    [[nodiscard]] ScraperError fetchSong(const tfm::media::ExternalId& extId,
+                                         LanguageCode lang,
+                                         tfm::media::Song& outSong) override;
 
 private:
     IHttpClient& http_;

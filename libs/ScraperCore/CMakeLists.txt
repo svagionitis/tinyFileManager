@@ -1,4 +1,6 @@
 add_library(ScraperCore STATIC
+    DiscogsScraper.h
+    DiscogsScraper.cpp
     FanartScraper.h
     FanartScraper.cpp
     IHttpClient.h
@@ -7,8 +9,12 @@ add_library(ScraperCore STATIC
     IScraper.h
     JsonLite.h
     JsonLite.cpp
+    LastFmScraper.h
+    LastFmScraper.cpp
     MetaScraper.h
     MetaScraper.cpp
+    MusicBrainzScraper.h
+    MusicBrainzScraper.cpp
     NextEpisodeScraper.h
     NextEpisodeScraper.cpp
     OmdbScraper.h
@@ -26,6 +32,8 @@ add_library(ScraperCore STATIC
     ScraperUtils.cpp
     ScraperValueObjects.h
     ScraperValueObjects.cpp
+    TheAudioDbScraper.h
+    TheAudioDbScraper.cpp
     TmdbScraper.h
     TmdbScraper.cpp
     TraktScraper.h

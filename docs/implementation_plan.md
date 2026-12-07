@@ -7,7 +7,7 @@
 Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager` provides:
 1. **Pure C++17 Core Libraries** (`libs/*`) with **zero Qt dependencies** and minimal external dependencies.
 2. **Unified File + Media Management**: manages general files alongside rich media libraries (Movies, Movie Sets, TV Shows, Seasons, Episodes, Music/Artists/Albums/Songs, sidecars, artwork, subtitles, and Kodi/Plex/Jellyfin/Emby-compatible `.nfo` XML files).
-3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in providers (**TMDb**, **TVDb**, **OMDb**, **IMDb**, **Rotten Tomatoes**, **Trakt.tv**, **next-episode.net**, **Wikipedia**, **Fanart.tv**) and a **Universal Meta-Scraper** that merges fields across providers.
+3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IMusicScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in video providers (**TMDb**, **TVDb**, **OMDb**, **IMDb**, **Rotten Tomatoes**, **Trakt.tv**, **next-episode.net**, **Wikipedia**, **Fanart.tv**), music/song providers (**MusicBrainz**, **Wikipedia**, **Discogs**, **Last.fm**, **TheAudioDB**), and a **Universal Meta-Scraper** that merges fields across providers.
 4. **MQTT-Based Synchronization**: multi-node catalog, metadata, sidecar, and file synchronization over MQTT v3.1.1 (with deterministic conflict detection and non-destructive conflict resolution).
 5. **Three Clients**:
    - **CLI (`tfm-cli`)**: headless automation, scripting, cron/daemon watch mode (zero Qt).
@@ -259,7 +259,11 @@ tinyFileManager/
 |         ├──► [RottenTomatoesScraper]  (IMetadataScraper: critic/audience)     |
 |         ├──► [TraktScraper]           (IMetadataScraper: Trakt v2 API)        |
 |         ├──► [NextEpisodeScraper]     (IMetadataScraper: TV air-date/status)  |
-|         ├──► [WikipediaScraper]       (IMetadataScraper: REST v1 + MediaWiki) |
+|         ├──► [WikipediaScraper]       (IMetadataScraper + IMusicScraper)      |
+|         ├──► [MusicBrainzScraper]     (IMusicScraper: WS/2 + CoverArtArchive) |
+|         ├──► [DiscogsScraper]         (IMusicScraper: releases & tracklists)  |
+|         ├──► [LastFmScraper]          (IMusicScraper: bios, tags, track info) |
+|         ├──► [TheAudioDbScraper]      (IMusicScraper + IArtworkScraper)       |
 |         └──► [FanartScraper]          (IArtworkScraper: clearlogo, banner)    |
 |                 │                                                             |
 |                 ▼                                                             |
@@ -460,11 +464,12 @@ Inspired by tinyMediaManager's layout:
 
 ### Phase 3 — `libs/ScraperCore` (Scraper SPI, Providers & Meta-Scraper) ([phase3_implementation_plan.md](phase3_implementation_plan.md))
 - **Deliverables:**
-  - SPI interfaces (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`).
+  - SPI interfaces (`IMetadataScraper`, `IMusicScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`).
   - `IHttpClient` + cross-platform HTTPS client (OpenSSL/Schannel) + `RateLimiter` + `ResponseCache`.
   - Bounded-depth JSON parser.
-  - Built-in providers: `TmdbScraper`, `TvdbScraper`, `OmdbScraper`, `ImdbScraper`, `RottenTomatoesScraper`, `TraktScraper`, `NextEpisodeScraper`, `WikipediaScraper`, `FanartScraper`.
-  - `MetaScraper` (configurable per-field provider priority).
+  - Built-in video providers: `TmdbScraper`, `TvdbScraper`, `OmdbScraper`, `ImdbScraper`, `RottenTomatoesScraper`, `TraktScraper`, `NextEpisodeScraper`, `WikipediaScraper`, `FanartScraper`.
+  - Built-in music/song providers (Phase 3B): `WikipediaScraper` (artist/album/song), `MusicBrainzScraper`, `DiscogsScraper`, `LastFmScraper`, `TheAudioDbScraper`.
+  - `MetaScraper` (configurable per-field provider priority for Movies, TV Shows, Artists, Albums, and Songs).
   - `tests/ScraperCoreTests/` using recorded JSON fixtures via `MockHttpClient`.
 - **Verify:**
   - `ctest --test-dir build -R ScraperCore --output-on-failure` passes 100% offline.

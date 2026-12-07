@@ -66,6 +66,7 @@ WikipediaScraper::WikipediaScraper(IHttpClient& http,
 ScraperCaps WikipediaScraper::capabilities() const noexcept {
     ScraperCaps caps{};
     caps.metadata = true;
+    caps.music = true;
     return caps;
 }
 
@@ -81,7 +82,16 @@ ScraperError WikipediaScraper::search(const ScraperQuery& query,
     }
 
     const std::string base{wikiBaseUrl(config_, query.language)};
-    const std::string suffix{(query.mediaKind == ScraperMediaKind::TvShow) ? " TV series" : " film"};
+    std::string suffix{" film"};
+    if (query.mediaKind == ScraperMediaKind::TvShow) {
+        suffix = " TV series";
+    } else if (query.mediaKind == ScraperMediaKind::Artist) {
+        suffix = " musician";
+    } else if (query.mediaKind == ScraperMediaKind::Album) {
+        suffix = " album";
+    } else if (query.mediaKind == ScraperMediaKind::Song) {
+        suffix = " song";
+    }
     const std::string enc{urlEncode(query.title + suffix)};
 
     HttpRequest req{};
@@ -183,6 +193,59 @@ ScraperError WikipediaScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     outShow.year = tmp.year;
     outShow.artwork = std::move(tmp.artwork);
     outShow.externalIds = std::move(tmp.externalIds);
+    return ScraperError::Ok;
+}
+
+ScraperError WikipediaScraper::searchMusic(const ScraperQuery& query,
+                                           std::vector<SearchResult>& outResults) {
+    return search(query, outResults);
+}
+
+ScraperError WikipediaScraper::fetchArtist(const tfm::media::ExternalId& extId,
+                                           LanguageCode lang,
+                                           tfm::media::Artist& outArtist) {
+    tfm::media::Movie tmp{};
+    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+    outArtist = tfm::media::Artist{};
+    outArtist.name = std::move(tmp.title);
+    outArtist.biography = std::move(tmp.plot);
+    outArtist.artwork = std::move(tmp.artwork);
+    outArtist.externalIds = std::move(tmp.externalIds);
+    return ScraperError::Ok;
+}
+
+ScraperError WikipediaScraper::fetchAlbum(const tfm::media::ExternalId& extId,
+                                          LanguageCode lang,
+                                          tfm::media::Album& outAlbum) {
+    tfm::media::Movie tmp{};
+    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+    outAlbum = tfm::media::Album{};
+    outAlbum.title = std::move(tmp.title);
+    outAlbum.review = std::move(tmp.plot);
+    outAlbum.year = tmp.year;
+    outAlbum.artwork = std::move(tmp.artwork);
+    outAlbum.externalIds = std::move(tmp.externalIds);
+    return ScraperError::Ok;
+}
+
+ScraperError WikipediaScraper::fetchSong(const tfm::media::ExternalId& extId,
+                                         LanguageCode lang,
+                                         tfm::media::Song& outSong) {
+    tfm::media::Movie tmp{};
+    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+    outSong = tfm::media::Song{};
+    outSong.title = std::move(tmp.title);
+    outSong.year = tmp.year;
+    outSong.externalIds = std::move(tmp.externalIds);
     return ScraperError::Ok;
 }
 
