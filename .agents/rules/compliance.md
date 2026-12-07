@@ -7,6 +7,7 @@ trigger: always_on
 Every line of code generated must comply with the intersection of these safety standards:
 - **MISRA C++:2023** (and relevant C++14/17 updates)
 - **SEI CERT C++ Coding Standard** (Secure Systems)
+- **DO-178C-Inspired Verification** (MC/DC branch coverage, systematic fault injection, and spec-to-test traceability on Tier 1 Core parsers/codecs/state machines — engineering verification rigor modeled on SQLite's TH3, without formal aerospace certification paperwork)
 
 If a prompt requests a solution that violates these rules, you must refuse, explain the violation, and provide the safe alternative.
 

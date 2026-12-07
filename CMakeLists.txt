@@ -29,6 +29,7 @@ option(ENABLE_HARDENING "Enable security hardening compiler/linker flags" ON)
 option(ENABLE_ASAN "Enable AddressSanitizer (+ LeakSanitizer on Linux)" OFF)
 option(ENABLE_UBSAN "Enable UndefinedBehaviorSanitizer" OFF)
 option(ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(ENABLE_COVERAGE "Enable branch/MC/DC coverage instrumentation (GCC/Clang)" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(CompilerFlags)

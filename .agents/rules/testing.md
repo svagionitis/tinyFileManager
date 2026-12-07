@@ -77,3 +77,14 @@ When fixing any defect or regression in any module:
    - Multi-threaded components (task scheduler, scraper rate limiter, MQTT sync worker) must include multi-threaded stress tests verifying zero data races under ThreadSanitizer (`-fsanitize=thread`).
 5. **Universal Seam Rule for Any Future Library:**
    - Any new library added under `libs/<NewModule>` must include a companion test directory under `tests/<NewModule>Tests/` with deterministic mock seams.
+
+---
+
+## 4. DO-178C-Inspired Verification (MC/DC, Fault Injection & Traceability)
+
+Inspired by SQLite's TH3 testing methodology, Tier 1 Core parsers, validators, codecs, and state machines (`RelativePath`, `FileClassifier`, `XmlLite`, `NfoCodec`, `BuiltinMediaProbe`, `RenamerEngine`, `MqttCodec`) apply three DO-178C-inspired verification practices (without formal aerospace certification paperwork):
+
+1. **MC/DC (Modified Condition/Decision Coverage):** Every atomic boolean sub-condition in compound guard decisions (`&&`, `||`) must be exercised by test vectors proving it independently flips the branch outcome (see [mcdc-verification](../skills/mcdc-verification/SKILL.md)).
+2. **Systematic Fault Injection:** Multi-step I/O and network operations must be tested under injected failures (`MockFileSystem::setNextError`, `MockTransport::setConnected(false)`, `MockHttpClient` 0/429/500 responses) to prove deterministic rollback and zero resource leaks.
+3. **Spec-to-Test Traceability & Zero Dead Branches:** Every wire/schema invariant documented under `docs/protocols/` must map to at least one deterministic test case; unreachable branches must be removed rather than left untested.
+4. **Coverage Tooling:** Enable `-DENABLE_COVERAGE=ON` on GCC/Clang to audit branch and MC/DC coverage (`llvm-cov` / `gcov`).

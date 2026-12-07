@@ -24,7 +24,7 @@ Universal entry point for AI coding agents working in this repository. Detailed 
 - **Think Before Coding:** State assumptions explicitly; ask before guessing on ambiguous requirements.
 - **Simplicity First & Surgical Changes:** Minimum code for the task; no speculative abstractions; never reformat or comment unchanged code; remove only orphans your changes created.
 - **Goal-Driven Execution:** Plan code changes as verifiable steps (`Step -> verify: [check]`). Write a failing test first for bug fixes.
-- **Regression Prevention:** Audit blast radius and confirm a green baseline before editing; lock bug fixes with RED-then-GREEN + boundary tests; keep new features additive with characterization and companion tests; never disable or weaken existing tests; run the full CTest suite and applicable sanitizers before sign-off.
+- **Regression & DO-178C-Inspired Verification:** Audit blast radius and confirm a green baseline before editing; lock bug fixes with RED-then-GREEN + boundary tests; apply MC/DC independence vectors and systematic I/O/network fault injection on Tier 1 Core parsers/codecs/state machines; never disable or weaken existing tests; run the full CTest suite and applicable sanitizers before sign-off.
 - **Read Hygiene:** Avoid reading `build/**` or `.git/**` unless debugging build output.
 - **Never Bypass Hooks:** Never pass `--no-verify` (`-n`) to `git commit` or `git push` (enforced by `.agents/hooks.json`).
 
@@ -51,5 +51,5 @@ python3 scripts/verify_type_conversions.py libs tests
 
 - **Always-On Rules:** [communication.md](.agents/rules/communication.md), [architecture.md](.agents/rules/architecture.md), [compliance.md](.agents/rules/compliance.md), [regression-prevention.md](.agents/rules/regression-prevention.md), [verification-checklist.md](.agents/rules/verification-checklist.md)
 - **Scoped Rules (`glob` / `model_decision`):** [cpp17-raii.md](.agents/rules/cpp17-raii.md), [iwyu-cstdint.md](.agents/rules/iwyu-cstdint.md), [zen-principles.md](.agents/rules/zen-principles.md), [domain-modeling.md](.agents/rules/domain-modeling.md), [relative-paths-docs.md](.agents/rules/relative-paths-docs.md), [testing.md](.agents/rules/testing.md), [doxygen.md](.agents/rules/doxygen.md), [git-commits.md](.agents/rules/git-commits.md)
-- **Skills (`.agents/skills/`):** `code-review`, `cpp-verification`, `diagnosing-bugs`, `domain-modeling`, `doxygen-docs`, `git-commit`, `iwyu-cstdint`, `new-protocol-lib`, `regression-prevention`, `relative-paths-docs`, `safe-feature-addition`, `sanitize-and-tidy`, `security-audit`, `tdd-bug-fixing`
+- **Skills (`.agents/skills/`):** `code-review`, `cpp-verification`, `diagnosing-bugs`, `domain-modeling`, `doxygen-docs`, `git-commit`, `iwyu-cstdint`, `mcdc-verification`, `new-protocol-lib`, `regression-prevention`, `relative-paths-docs`, `safe-feature-addition`, `sanitize-and-tidy`, `security-audit`, `tdd-bug-fixing`
 - **Lifecycle Hooks:** [hooks.json](.agents/hooks.json) -> [block_no_verify.py](.agents/scripts/block_no_verify.py)

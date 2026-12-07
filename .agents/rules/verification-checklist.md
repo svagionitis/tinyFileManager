@@ -28,4 +28,5 @@ Before presenting any C++17 code snippet or committing changes, internally verif
 21. If bytes on the wire changed (framing, opcodes, checksums, packet fields), is the matching specification under `docs/protocols/` updated in the same change?
 22. Are C++ inline comments concise, ASCII-only (`-`, `->`, `x`, `...`), focused on *why* (not *what*), and free of references to the current chat/task?
 23. Did I enforce **Regression Prevention** (see [`regression-prevention.md`](regression-prevention.md)): audited blast radius, added permanent regression or characterization tests without weakening/disabling existing tests, preserved backward-compatible defaults, and verified the **full** CTest suite and applicable sanitizers pass?
+24. For Tier 1 Core parsers, validators, codecs, and state machines, did I include **DO-178C-inspired MC/DC** independence test vectors for compound boolean guards and **fault-injection** tests for fallible I/O/network steps (see [`.agents/skills/mcdc-verification/SKILL.md`](../skills/mcdc-verification/SKILL.md))?
 
