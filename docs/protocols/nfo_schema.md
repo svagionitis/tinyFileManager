@@ -69,3 +69,29 @@ Root element: `<episodedetails>`
 | `<plot>` | String | No | Episode synopsis |
 | `<rating>` | Float `[0.0, 10.0]` | No | Episode rating |
 | `<uniqueid type="tvdb\|tmdb\|imdb">...</uniqueid>` | String + attrs | No | External provider IDs |
+
+---
+
+## 5. Music NFO (`artist.nfo` & `album.nfo`)
+
+### Artist NFO (`artist.nfo`, root `<artist>`)
+
+| Element | Type / Format | Required | Notes |
+| :--- | :--- | :--- | :--- |
+| `<name>` | String | Yes | Artist display name |
+| `<sortname>` | String | No | Lexicographical sort key |
+| `<musicBrainzArtistID>` / `<uniqueid type="musicbrainz">` | String | No | MusicBrainz artist UUID |
+| `<genre>` | Repeatable String | No | Musical genres |
+| `<biography>` | String | No | Artist biography |
+
+### Album NFO (`album.nfo`, root `<album>`)
+
+| Element | Type / Format | Required | Notes |
+| :--- | :--- | :--- | :--- |
+| `<title>` | String | Yes | Album title |
+| `<artist>` | String | No | Album artist name |
+| `<year>` | `uint16` `[1888, 2150]` | No | Release year |
+| `<review>` | String | No | Album review/overview |
+| `<genre>` | Repeatable String | No | Album genres |
+| `<musicBrainzAlbumID>` / `<uniqueid type="musicbrainz">` | String | No | MusicBrainz release ID |
+| `<track><position>...</position><title>...</title><duration>...</duration></track>` | Repeatable Nested | No | Ordered song tracklist |

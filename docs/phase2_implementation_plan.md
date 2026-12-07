@@ -30,7 +30,7 @@ Phase 2 delivers the zero-Qt, cross-platform (**Windows + Linux**) `libs/MediaCo
 |   [Domain Layer]                                                              |
 |     MediaValueObjects (MediaId, ReleaseYear, RatingScore, ExternalId)         |
 |     MediaEntities     (DataSource, Movie, MovieSet, TvShow, Season, Episode,  |
-|                        MediaFile, TechInfo, Person, ArtworkRef, GenericFile)  |
+|                        Artist, Album, Song, MediaFile, TechInfo, GenericFile) |
 |               │                                                               |
 |               ├──► XmlLite + NfoCodec  (bounded-depth XML, no XXE, Kodi NFO)  |
 |               ├──► IMediaProbe ◄── BuiltinMediaProbe (MP4/MKV header probe)   |
@@ -137,3 +137,33 @@ All headers (`.h`) and implementations (`.cpp`) are co-located directly inside `
 - **Untrusted NFO XML & Binary Media Headers:** Both `XmlLite` and `BuiltinMediaProbe` operate on untrusted disk/synced payloads; every offset addition must guard against `std::size_t` wraparound (`INT31-C`) and every nested container/element must enforce an internal depth counter.
 - **Zero-Size Box Infinite Loops (MP4):** ISO BMFF boxes with size `0` or `< 8` can trap naive parsers; `BuiltinMediaProbe` must break or fail immediately on invalid box sizes.
 - **SQLite Availability:** `SqliteCatalogStore` is conditionally compiled under `TFM_HAS_SQLITE3` so offline builds without `third_party/sqlite3/sqlite3.c` remain 100% green via `MemoryCatalogStore`.
+
+---
+
+## 6. Additive Extension — Phase 2B (Music & Songs Support)
+
+Extending `libs/MediaCore` to manage **Songs, Albums, and Artists** additively (preserving all existing Movie/TvShow/Episode APIs and tests):
+
+### Step 2B.1 — Music Value Objects & Entities
+- Add `DataSourceKind::Music` and `ExternalProvider::MusicBrainz` / `ExternalProvider::Discogs` in `MediaValueObjects.h`.
+- Add `TrackNumber` (`std::uint16_t`, bounded `[1, 9999]`) and `DiscNumber` (`std::uint16_t`, bounded `[1, 999]`).
+- Extend `TechInfo` additively with `std::uint32_t sampleRateHz{0U}` and `std::uint32_t bitrateKbps{0U}` (zero-initialized defaults preserve all existing callers).
+- Add `Artist`, `Album`, and `Song` entities in `MediaEntities.h`:
+  - `Song`: `MediaId id`, `MediaId albumId`, `MediaId artistId`, `MediaId sourceId`, `title`, `artistName`, `albumTitle`, `optional<TrackNumber>`, `optional<DiscNumber>`, `optional<ReleaseYear>`, `durationSec`, `genres`, `tags`, `lyrics`, `externalIds`, `MediaFile file`, `playCount`.
+  - `Album`: `MediaId id`, `MediaId artistId`, `title`, `optional<ReleaseYear>`, `genres`, `review`, `externalIds`, `artwork`, `songs`.
+  - `Artist`: `MediaId id`, `name`, `sortName`, `biography`, `genres`, `externalIds`, `artwork`.
+
+### Step 2B.2 — Kodi Music NFO (`artist.nfo` & `album.nfo`)
+- Add `NfoCodec::parseArtistNfo` / `writeArtistNfo` (`<artist>`) and `parseAlbumNfo` / `writeAlbumNfo` (`<album>` with `<track>` entries) per [nfo_schema.md](protocols/nfo_schema.md).
+
+### Step 2B.3 — Audio Header Probing (`BuiltinMediaProbe`)
+- Extend `BuiltinMediaProbe::probeBytes` with zero-dependency binary parsers:
+  - **FLAC (`fLaC` magic):** parses `STREAMINFO` metadata block (`sampleRateHz`, `audioChannels`, `totalSamples` -> `durationMs`, `audioCodec = "flac"`) and optional `VORBIS_COMMENT` tags (`TITLE`, `ARTIST`, `ALBUM`, `TRACKNUMBER`).
+  - **MP3 (`ID3` v2.3/v2.4 header + sync frame):** parses synchsafe ID3v2 header size safely (`INT31-C` overflow guards) and MPEG audio frame header (`sampleRateHz`, `bitrateKbps`, `audioCodec = "mp3"`).
+
+### Step 2B.4 — Catalog Store Song/Album/Artist Operations
+- Extend `ICatalogStore`, `MemoryCatalogStore`, and `SqliteCatalogStore` (schema migration v2: `artists`, `albums`, `songs`, `songs_fts`):
+  - `upsertArtist`, `findArtist`, `upsertAlbum`, `findAlbum`, `upsertSong`, `findSong`, `searchSongs`, `listAlbumSongs`, `removeSong`.
+- **Verify:**
+  - Existing 46 CTest tests remain 100% green (zero regressions).
+  - New `TestMusicEntitiesAndNfo`, `TestAudioProbe` (FLAC + MP3 valid & malformed/truncated MC/DC vectors), and `TestCatalogSongs` pass with 0 warnings and 100% IWYU compliance.

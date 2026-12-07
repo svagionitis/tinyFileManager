@@ -46,6 +46,28 @@ public:
     /// @param[in] ep Source episode entity.
     /// @return UTF-8 XML string.
     [[nodiscard]] static std::string writeEpisodeNfo(const Episode& ep);
+
+    /// @brief Parse a Kodi <artist> NFO XML document into an Artist entity.
+    /// @param[in] xml UTF-8 NFO XML payload.
+    /// @param[out] outArtist Populated on XmlError::Ok.
+    /// @return XmlError::Ok on success, or an error code on failure.
+    [[nodiscard]] static XmlError parseArtistNfo(std::string_view xml, Artist& outArtist);
+
+    /// @brief Serialize an Artist entity into a Kodi <artist> NFO XML document.
+    /// @param[in] artist Source artist entity.
+    /// @return UTF-8 XML string.
+    [[nodiscard]] static std::string writeArtistNfo(const Artist& artist);
+
+    /// @brief Parse a Kodi <album> NFO XML document (including <track> songs) into an Album entity.
+    /// @param[in] xml UTF-8 NFO XML payload.
+    /// @param[out] outAlbum Populated on XmlError::Ok.
+    /// @return XmlError::Ok on success, or an error code on failure.
+    [[nodiscard]] static XmlError parseAlbumNfo(std::string_view xml, Album& outAlbum);
+
+    /// @brief Serialize an Album entity (including <track> songs) into a Kodi <album> NFO XML document.
+    /// @param[in] album Source album entity.
+    /// @return UTF-8 XML string.
+    [[nodiscard]] static std::string writeAlbumNfo(const Album& album);
 };
 
 } // namespace tfm::media

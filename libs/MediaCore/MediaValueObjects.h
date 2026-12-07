@@ -17,6 +17,8 @@ enum class ExternalProvider : std::uint8_t {
     Imdb,        ///< Internet Movie Database (IMDb).
     Tvdb,        ///< TheTVDB.
     Trakt,       ///< Trakt.tv.
+    MusicBrainz, ///< MusicBrainz open music encyclopedia.
+    Discogs,     ///< Discogs music database.
     Custom       ///< User or third-party scraper provider.
 };
 
@@ -36,7 +38,8 @@ enum class ArtworkKind : std::uint8_t {
 enum class DataSourceKind : std::uint8_t {
     GenericFiles = 0U, ///< General files (documents, archives, mixed).
     Movies,            ///< Movie library root.
-    TvShows            ///< TV series library root.
+    TvShows,           ///< TV series library root.
+    Music              ///< Music library root (artists, albums, songs).
 };
 
 /// @class MediaId
@@ -134,6 +137,60 @@ private:
     explicit constexpr RuntimeMinutes(std::uint16_t minutes) noexcept : minutes_{minutes} {}
 
     std::uint16_t minutes_{0U};
+};
+
+/// @class TrackNumber
+/// @brief Strongly-typed positive song track number bounded within [1, 9999].
+class TrackNumber final {
+public:
+    static constexpr std::uint16_t kMinTrack{1U};
+    static constexpr std::uint16_t kMaxTrack{9999U};
+
+    /// @brief Construct a TrackNumber if within [1, 9999].
+    /// @param[in] track Candidate 1-based track number.
+    /// @return Populated TrackNumber on success; std::nullopt if out of range.
+    [[nodiscard]] static std::optional<TrackNumber> create(std::uint16_t track) noexcept;
+
+    /// @brief Return validated track number.
+    [[nodiscard]] constexpr std::uint16_t value() const noexcept { return track_; }
+
+    /// @brief Equality comparison.
+    [[nodiscard]] constexpr bool operator==(TrackNumber other) const noexcept { return track_ == other.track_; }
+
+    /// @brief Ordering comparison.
+    [[nodiscard]] constexpr bool operator<(TrackNumber other) const noexcept { return track_ < other.track_; }
+
+private:
+    explicit constexpr TrackNumber(std::uint16_t track) noexcept : track_{track} {}
+
+    std::uint16_t track_{0U};
+};
+
+/// @class DiscNumber
+/// @brief Strongly-typed positive album disc number bounded within [1, 999].
+class DiscNumber final {
+public:
+    static constexpr std::uint16_t kMinDisc{1U};
+    static constexpr std::uint16_t kMaxDisc{999U};
+
+    /// @brief Construct a DiscNumber if within [1, 999].
+    /// @param[in] disc Candidate 1-based disc number.
+    /// @return Populated DiscNumber on success; std::nullopt if out of range.
+    [[nodiscard]] static std::optional<DiscNumber> create(std::uint16_t disc) noexcept;
+
+    /// @brief Return validated disc number.
+    [[nodiscard]] constexpr std::uint16_t value() const noexcept { return disc_; }
+
+    /// @brief Equality comparison.
+    [[nodiscard]] constexpr bool operator==(DiscNumber other) const noexcept { return disc_ == other.disc_; }
+
+    /// @brief Ordering comparison.
+    [[nodiscard]] constexpr bool operator<(DiscNumber other) const noexcept { return disc_ < other.disc_; }
+
+private:
+    explicit constexpr DiscNumber(std::uint16_t disc) noexcept : disc_{disc} {}
+
+    std::uint16_t disc_{0U};
 };
 
 /// @struct ExternalId

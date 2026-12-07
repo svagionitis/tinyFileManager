@@ -22,6 +22,8 @@ struct TechInfo final {
     std::string audioCodec{};         ///< Primary audio codec identifier.
     std::uint32_t width{0U};          ///< Video pixel width.
     std::uint32_t height{0U};         ///< Video pixel height.
+    std::uint32_t sampleRateHz{0U};   ///< Audio sample rate in Hz (e.g. 44100, 48000).
+    std::uint32_t bitrateKbps{0U};    ///< Audio bitrate in kbps (e.g. 320).
     std::uint8_t audioChannels{0U};   ///< Primary audio channel count.
 };
 
@@ -145,6 +147,55 @@ struct TvShow final {
     std::vector<Person> cast{};                 ///< Series cast.
     std::vector<ArtworkRef> artwork{};          ///< Series posters/fanart/banners.
     std::vector<Season> seasons{};              ///< Season hierarchy.
+};
+
+/// @struct Song
+/// @brief Single music track/song metadata and physical audio file record.
+struct Song final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId sourceId{};                         ///< Owning DataSource ID.
+    MediaId artistId{};                         ///< Optional owning Artist ID.
+    MediaId albumId{};                          ///< Optional owning Album ID.
+    std::string title{};                        ///< Track display title.
+    std::string artistName{};                   ///< Performing artist name.
+    std::string albumTitle{};                   ///< Album title.
+    std::string lyrics{};                       ///< Optional song lyrics.
+    std::optional<TrackNumber> trackNumber{};   ///< Validated 1-based track number.
+    std::optional<DiscNumber> discNumber{};     ///< Validated 1-based disc number.
+    std::optional<ReleaseYear> year{};          ///< Release year.
+    std::vector<std::string> genres{};          ///< Musical genres.
+    std::vector<std::string> tags{};            ///< Custom user tags.
+    std::vector<ExternalId> externalIds{};      ///< MusicBrainz/Discogs IDs.
+    MediaFile file{};                           ///< Primary audio file metadata.
+    std::uint32_t durationSec{0U};              ///< Duration in seconds.
+    std::uint32_t playCount{0U};                ///< Number of times played.
+};
+
+/// @struct Album
+/// @brief Music album container grouping songs and album artwork.
+struct Album final {
+    MediaId id{};                               ///< Local catalog identifier.
+    MediaId artistId{};                         ///< Owning Artist ID.
+    std::string title{};                        ///< Album title.
+    std::string artistName{};                   ///< Album artist display name.
+    std::string review{};                       ///< Album review/overview.
+    std::optional<ReleaseYear> year{};          ///< Release year.
+    std::vector<std::string> genres{};          ///< Album genres.
+    std::vector<ExternalId> externalIds{};      ///< MusicBrainz/Discogs release IDs.
+    std::vector<ArtworkRef> artwork{};          ///< Album cover/disc artwork.
+    std::vector<Song> songs{};                  ///< Ordered tracklist.
+};
+
+/// @struct Artist
+/// @brief Music artist metadata entity.
+struct Artist final {
+    MediaId id{};                               ///< Local catalog identifier.
+    std::string name{};                         ///< Artist display name.
+    std::string sortName{};                     ///< Sort key name.
+    std::string biography{};                    ///< Artist biography.
+    std::vector<std::string> genres{};          ///< Associated musical genres.
+    std::vector<ExternalId> externalIds{};      ///< MusicBrainz/Discogs artist IDs.
+    std::vector<ArtworkRef> artwork{};          ///< Artist thumb/fanart/banner.
 };
 
 /// @struct GenericFileEntry

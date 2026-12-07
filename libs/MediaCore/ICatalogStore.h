@@ -99,6 +99,35 @@ public:
     /// @return CatalogError::Ok or CatalogError::NotFound.
     [[nodiscard]] virtual CatalogError findGeneric(MediaId id,
                                                    GenericFileEntry& outEntry) const = 0;
+
+    /// @brief Insert or update an Artist record (assigns an ID if artist.id is invalid).
+    [[nodiscard]] virtual CatalogError upsertArtist(Artist& artist) = 0;
+
+    /// @brief Look up an Artist by MediaId.
+    [[nodiscard]] virtual CatalogError findArtist(MediaId id, Artist& outArtist) const = 0;
+
+    /// @brief Insert or update an Album record (assigns an ID if album.id is invalid).
+    [[nodiscard]] virtual CatalogError upsertAlbum(Album& album) = 0;
+
+    /// @brief Look up an Album by MediaId.
+    [[nodiscard]] virtual CatalogError findAlbum(MediaId id, Album& outAlbum) const = 0;
+
+    /// @brief Insert or update a Song record (assigns an ID if song.id is invalid).
+    [[nodiscard]] virtual CatalogError upsertSong(Song& song) = 0;
+
+    /// @brief Look up a Song by MediaId.
+    [[nodiscard]] virtual CatalogError findSong(MediaId id, Song& outSong) const = 0;
+
+    /// @brief Search songs by title, artist, album, or tag query string.
+    [[nodiscard]] virtual CatalogError searchSongs(std::string_view query,
+                                                   std::vector<Song>& outSongs) const = 0;
+
+    /// @brief List all songs belonging to an Album ordered by disc and track number.
+    [[nodiscard]] virtual CatalogError listAlbumSongs(MediaId albumId,
+                                                      std::vector<Song>& outSongs) const = 0;
+
+    /// @brief Remove a Song by MediaId.
+    [[nodiscard]] virtual CatalogError removeSong(MediaId id) = 0;
 };
 
 } // namespace tfm::media

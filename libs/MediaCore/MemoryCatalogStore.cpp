@@ -173,4 +173,112 @@ CatalogError MemoryCatalogStore::findGeneric(MediaId id, GenericFileEntry& outEn
     return CatalogError::Ok;
 }
 
+CatalogError MemoryCatalogStore::upsertArtist(Artist& artist) {
+    if (!artist.id.isValid()) {
+        artist.id = allocateId();
+    }
+    artists_[artist.id.value()] = artist;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::findArtist(MediaId id, Artist& outArtist) const {
+    const auto it{artists_.find(id.value())};
+    if (it == artists_.end()) {
+        return CatalogError::NotFound;
+    }
+    outArtist = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::upsertAlbum(Album& album) {
+    if (album.artistId.isValid() && artists_.find(album.artistId.value()) == artists_.end()) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (!album.id.isValid()) {
+        album.id = allocateId();
+    }
+    albums_[album.id.value()] = album;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::findAlbum(MediaId id, Album& outAlbum) const {
+    const auto it{albums_.find(id.value())};
+    if (it == albums_.end()) {
+        return CatalogError::NotFound;
+    }
+    outAlbum = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::upsertSong(Song& song) {
+    if (song.albumId.isValid() && albums_.find(song.albumId.value()) == albums_.end()) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (!song.id.isValid()) {
+        song.id = allocateId();
+    }
+    songs_[song.id.value()] = song;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::findSong(MediaId id, Song& outSong) const {
+    const auto it{songs_.find(id.value())};
+    if (it == songs_.end()) {
+        return CatalogError::NotFound;
+    }
+    outSong = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::searchSongs(std::string_view query,
+                                             std::vector<Song>& outSongs) const {
+    outSongs.clear();
+    for (const auto& kv : songs_) {
+        const Song& s{kv.second};
+        bool matched{containsAsciiIgnoreCase(s.title, query) ||
+                     containsAsciiIgnoreCase(s.artistName, query) ||
+                     containsAsciiIgnoreCase(s.albumTitle, query)};
+        if (!matched) {
+            for (const std::string& tag : s.tags) {
+                if (containsAsciiIgnoreCase(tag, query)) {
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if (matched) {
+            outSongs.push_back(s);
+        }
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::listAlbumSongs(MediaId albumId,
+                                                std::vector<Song>& outSongs) const {
+    outSongs.clear();
+    for (const auto& kv : songs_) {
+        if (kv.second.albumId == albumId) {
+            outSongs.push_back(kv.second);
+        }
+    }
+    std::sort(outSongs.begin(), outSongs.end(), [](const Song& a, const Song& b) {
+        const std::uint16_t da{a.discNumber.has_value() ? a.discNumber->value() : 0U};
+        const std::uint16_t db{b.discNumber.has_value() ? b.discNumber->value() : 0U};
+        if (da != db) {
+            return da < db;
+        }
+        const std::uint16_t ta{a.trackNumber.has_value() ? a.trackNumber->value() : 0U};
+        const std::uint16_t tb{b.trackNumber.has_value() ? b.trackNumber->value() : 0U};
+        return ta < tb;
+    });
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::removeSong(MediaId id) {
+    if (songs_.erase(id.value()) == 0U) {
+        return CatalogError::NotFound;
+    }
+    return CatalogError::Ok;
+}
+
 } // namespace tfm::media

@@ -36,6 +36,20 @@ std::optional<RuntimeMinutes> RuntimeMinutes::create(std::uint16_t minutes) noex
     return RuntimeMinutes{minutes};
 }
 
+std::optional<TrackNumber> TrackNumber::create(std::uint16_t track) noexcept {
+    if (track < kMinTrack || track > kMaxTrack) {
+        return std::nullopt;
+    }
+    return TrackNumber{track};
+}
+
+std::optional<DiscNumber> DiscNumber::create(std::uint16_t disc) noexcept {
+    if (disc < kMinDisc || disc > kMaxDisc) {
+        return std::nullopt;
+    }
+    return DiscNumber{disc};
+}
+
 std::string_view providerSlug(ExternalProvider provider) noexcept {
     switch (provider) {
         case ExternalProvider::Tmdb:
@@ -46,6 +60,10 @@ std::string_view providerSlug(ExternalProvider provider) noexcept {
             return "tvdb";
         case ExternalProvider::Trakt:
             return "trakt";
+        case ExternalProvider::MusicBrainz:
+            return "musicbrainz";
+        case ExternalProvider::Discogs:
+            return "discogs";
         case ExternalProvider::Custom:
             return "custom";
     }
@@ -64,6 +82,12 @@ ExternalProvider parseProvider(std::string_view slug) noexcept {
     }
     if (tfm::file::equalsIgnoreCase(slug, "trakt")) {
         return ExternalProvider::Trakt;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "musicbrainz")) {
+        return ExternalProvider::MusicBrainz;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "discogs")) {
+        return ExternalProvider::Discogs;
     }
     return ExternalProvider::Custom;
 }

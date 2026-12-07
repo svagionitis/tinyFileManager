@@ -18,7 +18,7 @@ namespace tfm::media {
 /// @brief Deterministic in-memory implementation of ICatalogStore.
 class MemoryCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion{1U};
+    static constexpr std::uint32_t kCurrentSchemaVersion{2U};
 
     /// @copydoc ICatalogStore::schemaVersion
     [[nodiscard]] std::uint32_t schemaVersion() const noexcept override;
@@ -62,6 +62,35 @@ public:
     [[nodiscard]] CatalogError findGeneric(MediaId id,
                                            GenericFileEntry& outEntry) const override;
 
+    /// @copydoc ICatalogStore::upsertArtist
+    [[nodiscard]] CatalogError upsertArtist(Artist& artist) override;
+
+    /// @copydoc ICatalogStore::findArtist
+    [[nodiscard]] CatalogError findArtist(MediaId id, Artist& outArtist) const override;
+
+    /// @copydoc ICatalogStore::upsertAlbum
+    [[nodiscard]] CatalogError upsertAlbum(Album& album) override;
+
+    /// @copydoc ICatalogStore::findAlbum
+    [[nodiscard]] CatalogError findAlbum(MediaId id, Album& outAlbum) const override;
+
+    /// @copydoc ICatalogStore::upsertSong
+    [[nodiscard]] CatalogError upsertSong(Song& song) override;
+
+    /// @copydoc ICatalogStore::findSong
+    [[nodiscard]] CatalogError findSong(MediaId id, Song& outSong) const override;
+
+    /// @copydoc ICatalogStore::searchSongs
+    [[nodiscard]] CatalogError searchSongs(std::string_view query,
+                                           std::vector<Song>& outSongs) const override;
+
+    /// @copydoc ICatalogStore::listAlbumSongs
+    [[nodiscard]] CatalogError listAlbumSongs(MediaId albumId,
+                                              std::vector<Song>& outSongs) const override;
+
+    /// @copydoc ICatalogStore::removeSong
+    [[nodiscard]] CatalogError removeSong(MediaId id) override;
+
 private:
     [[nodiscard]] MediaId allocateId() noexcept;
 
@@ -71,6 +100,9 @@ private:
     std::map<std::uint64_t, TvShow> shows_{};
     std::map<std::uint64_t, Episode> episodes_{};
     std::map<std::uint64_t, GenericFileEntry> generics_{};
+    std::map<std::uint64_t, Artist> artists_{};
+    std::map<std::uint64_t, Album> albums_{};
+    std::map<std::uint64_t, Song> songs_{};
 };
 
 } // namespace tfm::media

@@ -6,7 +6,7 @@
 
 Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager` provides:
 1. **Pure C++17 Core Libraries** (`libs/*`) with **zero Qt dependencies** and minimal external dependencies.
-2. **Unified File + Media Management**: manages general files alongside rich media libraries (Movies, Movie Sets, TV Shows, Seasons, Episodes, sidecars, artwork, subtitles, and Kodi/Plex/Jellyfin/Emby-compatible `.nfo` XML files).
+2. **Unified File + Media Management**: manages general files alongside rich media libraries (Movies, Movie Sets, TV Shows, Seasons, Episodes, Music/Artists/Albums/Songs, sidecars, artwork, subtitles, and Kodi/Plex/Jellyfin/Emby-compatible `.nfo` XML files).
 3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in providers (**TMDb**, **TVDb**, **OMDb**, **IMDb**, **Rotten Tomatoes**, **Trakt.tv**, **next-episode.net**, **Wikipedia**, **Fanart.tv**) and a **Universal Meta-Scraper** that merges fields across providers.
 4. **MQTT-Based Synchronization**: multi-node catalog, metadata, sidecar, and file synchronization over MQTT v3.1.1 (with deterministic conflict detection and non-destructive conflict resolution).
 5. **Three Clients**:
@@ -218,17 +218,18 @@ tinyFileManager/
 **Responsibilities:** Rich media domain models, Kodi/Plex/Jellyfin/Emby `.nfo` XML serialization, technical media info probing, and SQLite3 catalog persistence.
 
 **Domain Entities (`MediaEntities.h`):**
-- `DataSource`: root directory, `DataSourceKind` (`GenericFiles`, `Movies`, `TvShows`), scan/sync policy.
-- `MediaFile`: `RelativePath`, `MediaFileKind`, `FileSize`, `FileTimestamp`, `ContentHash`, `TechInfo` (container, video codec, width, height, fps, audio tracks, subtitle tracks, duration ms).
+- `DataSource`: root directory, `DataSourceKind` (`GenericFiles`, `Movies`, `TvShows`, `Music`), scan/sync policy.
+- `MediaFile`: `RelativePath`, `MediaFileKind`, `FileSize`, `FileTimestamp`, `ContentHash`, `TechInfo` (container, video codec, width, height, fps, audio codec, audio channels, sample rate Hz, bitrate kbps, duration ms).
 - `Movie`: `MediaId`, `title`, `originalTitle`, `sortTitle`, `ReleaseYear`, `tagline`, `plot`, `runtimeMin`, `RatingScore` map (IMDb, TMDb, user), `genres`, `tags`, `ExternalId` map, `cast` (`Person`), `directors`, `movieSetId`, primary + sidecar `MediaFile` list, `artwork` map, `watched` flag.
 - `MovieSet`: `MediaId`, `name`, `overview`, `ExternalId`, `artwork` map, ordered `Movie` IDs.
 - `TvShow` -> `Season` -> `Episode`: hierarchical TV library with `seasonNumber`, `episodeNumber`, `airedDate`, multi-episode file support, per-show/season/episode `.nfo` and artwork.
+- `Artist` -> `Album` -> `Song`: hierarchical music library with `trackNumber`, `discNumber`, `durationSec`, `albumArtist`, `genres`, `ReleaseYear`, `ExternalId` (MusicBrainz/Discogs), embedded tag/probe metadata (FLAC/MP3/ID3v2/Ogg), cover art, and Kodi `artist.nfo` / `album.nfo` support.
 - `GenericFileEntry`: non-media file record with custom tags, notes, `ContentHash`, and sync metadata.
 
 **Key Components:**
-- `NfoCodec`: reads/writes Kodi-compatible `movie.nfo`, `tvshow.nfo`, `season.nfo`, and `<episode>.nfo` XML files. Enforces explicit recursion depth bound (max depth 32) and payload size cap (max 4 MiB). Preserves unknown XML tags on round-trip where practical.
+- `NfoCodec`: reads/writes Kodi-compatible `movie.nfo`, `tvshow.nfo`, `season.nfo`, `<episode>.nfo`, `artist.nfo`, and `album.nfo` XML files. Enforces explicit recursion depth bound (max depth 32) and payload size cap (max 4 MiB). Preserves unknown XML tags on round-trip where practical.
 - `IMediaProbe`: extracts `TechInfo` from binary media files.
-  - `BuiltinMediaProbe`: zero-dependency container header reader for Matroska/EBML (`.mkv`) and ISO BMFF (`.mp4`/`.m4v`) basic resolution/duration/codec.
+  - `BuiltinMediaProbe`: zero-dependency container header reader for Matroska/EBML (`.mkv`), ISO BMFF (`.mp4`/`.m4v`), and audio headers (FLAC `STREAMINFO`/Vorbis comments, MP3 ID3v2/frame header) for resolution/duration/sample rate/codec.
   - `ExternalProbeAdapter` (optional): invokes `ffprobe` or `libmediainfo` if enabled.
 - `ICatalogStore` & `SqliteCatalogStore`:
   - Uses vendored SQLite3 in WAL mode with foreign keys enabled and parameterized prepared statements only.
@@ -448,10 +449,10 @@ Inspired by tinyMediaManager's layout:
 
 ### Phase 2 — `libs/MediaCore` (Entities, Kodi NFO, Probe & SQLite Catalog) ([phase2_implementation_plan.md](phase2_implementation_plan.md)) — *Done*
 - **Deliverables:**
-  - Domain entities (`Movie`, `MovieSet`, `TvShow`, `Season`, `Episode`, `MediaFile`, `Person`).
-  - `NfoCodec` (bounded-depth Kodi XML parser/writer) + `docs/protocols/nfo_schema.md`.
-  - `IMediaProbe` + `BuiltinMediaProbe` (MKV/MP4 header parser).
-  - `SqliteCatalogStore` (WAL mode, migrations, FTS5 search).
+  - Domain entities (`Movie`, `MovieSet`, `TvShow`, `Season`, `Episode`, `Artist`, `Album`, `Song`, `MediaFile`, `Person`).
+  - `NfoCodec` (bounded-depth Kodi XML parser/writer for Movie, TvShow, Episode, Artist, Album) + `docs/protocols/nfo_schema.md`.
+  - `IMediaProbe` + `BuiltinMediaProbe` (MKV/MP4 video + FLAC/MP3 audio header parser).
+  - `SqliteCatalogStore` (WAL mode, migrations, FTS5 search across movies and songs).
   - `tests/MediaCoreTests/` (NFO round-trip, malformed XML depth/size limits, in-memory SQLite CRUD/FTS tests).
 - **Verify:**
   - `ctest --test-dir build -R MediaCore --output-on-failure` passes 100%.

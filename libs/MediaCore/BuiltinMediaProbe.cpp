@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -248,6 +249,97 @@ ProbeError parseEbmlRange(const std::uint8_t* data,
     return ProbeError::Ok;
 }
 
+ProbeError parseFlacHeader(const std::uint8_t* data, std::size_t len, TechInfo& outInfo) noexcept {
+    // 4-byte "fLaC" + 4-byte block header + 34-byte STREAMINFO minimum.
+    if (len < 42U) {
+        return ProbeError::MalformedContainer;
+    }
+
+    const std::uint8_t blockType{static_cast<std::uint8_t>(data[4] & 0x7FU)};
+    const std::uint32_t blockLen{
+        (static_cast<std::uint32_t>(data[5]) << 16U) |
+        (static_cast<std::uint32_t>(data[6]) << 8U) |
+        static_cast<std::uint32_t>(data[7])};
+    if (blockType != 0U || blockLen < 34U || (len - 8U) < blockLen) {
+        return ProbeError::MalformedContainer;
+    }
+
+    const std::uint8_t* const si{data + 8U};
+    const std::uint32_t sampleRate{
+        (static_cast<std::uint32_t>(si[10]) << 12U) |
+        (static_cast<std::uint32_t>(si[11]) << 4U) |
+        (static_cast<std::uint32_t>(si[12]) >> 4U)};
+    const std::uint8_t channels{static_cast<std::uint8_t>(((si[12] >> 1U) & 0x07U) + 1U)};
+    const std::uint64_t totalSamples{
+        (static_cast<std::uint64_t>(si[13] & 0x0FU) << 32U) |
+        static_cast<std::uint64_t>(readBe32(si + 14U))};
+
+    if (sampleRate == 0U) {
+        return ProbeError::MalformedContainer;
+    }
+
+    outInfo.container = "flac";
+    outInfo.audioCodec = "flac";
+    outInfo.sampleRateHz = sampleRate;
+    outInfo.audioChannels = channels;
+    outInfo.durationMs = (totalSamples * 1000ULL) / static_cast<std::uint64_t>(sampleRate);
+    return ProbeError::Ok;
+}
+
+ProbeError parseMp3Header(const std::uint8_t* data, std::size_t len, TechInfo& outInfo) noexcept {
+    std::size_t frameOff{0U};
+    if (len >= 3U && data[0] == 'I' && data[1] == 'D' && data[2] == '3') {
+        if (len < 10U) {
+            return ProbeError::MalformedContainer;
+        }
+        // Validate synchsafe 7-bit size bytes (MSB must be 0).
+        if ((data[6] & 0x80U) != 0U || (data[7] & 0x80U) != 0U ||
+            (data[8] & 0x80U) != 0U || (data[9] & 0x80U) != 0U) {
+            return ProbeError::MalformedContainer;
+        }
+        const std::uint32_t tagSize{
+            (static_cast<std::uint32_t>(data[6]) << 21U) |
+            (static_cast<std::uint32_t>(data[7]) << 14U) |
+            (static_cast<std::uint32_t>(data[8]) << 7U) |
+            static_cast<std::uint32_t>(data[9])};
+        if (tagSize > (len - 10U)) {
+            return ProbeError::MalformedContainer;
+        }
+        frameOff = 10U + static_cast<std::size_t>(tagSize);
+    }
+
+    outInfo.container = "mp3";
+    outInfo.audioCodec = "mp3";
+
+    if ((len - frameOff) < 4U) {
+        return ProbeError::Ok;
+    }
+
+    const std::uint8_t* const hdr{data + frameOff};
+    if (hdr[0] != 0xFFU || (hdr[1] & 0xE0U) != 0xE0U) {
+        return ProbeError::Ok;
+    }
+
+    const std::uint8_t versionBits{static_cast<std::uint8_t>((hdr[1] >> 3U) & 0x03U)};
+    const std::uint8_t layerBits{static_cast<std::uint8_t>((hdr[1] >> 1U) & 0x03U)};
+    if (versionBits == 3U && layerBits == 1U) {
+        static constexpr std::array<std::uint32_t, 16U> kBitrates{
+            0U, 32U, 40U, 48U, 56U, 64U, 80U, 96U,
+            112U, 128U, 160U, 192U, 224U, 256U, 320U, 0U
+        };
+        static constexpr std::array<std::uint32_t, 4U> kSampleRates{
+            44100U, 48000U, 32000U, 0U
+        };
+        const std::size_t brIdx{static_cast<std::size_t>((hdr[2] >> 4U) & 0x0FU)};
+        const std::size_t srIdx{static_cast<std::size_t>((hdr[2] >> 2U) & 0x03U)};
+        const std::uint8_t chanMode{static_cast<std::uint8_t>((hdr[3] >> 6U) & 0x03U)};
+        outInfo.bitrateKbps = kBitrates[brIdx];
+        outInfo.sampleRateHz = kSampleRates[srIdx];
+        outInfo.audioChannels = (chanMode == 3U) ? 1U : 2U;
+    }
+    return ProbeError::Ok;
+}
+
 } // namespace
 
 ProbeError BuiltinMediaProbe::probe(const tfm::file::IFileSystem& fs,
@@ -290,6 +382,17 @@ ProbeError BuiltinMediaProbe::probeBytes(const std::uint8_t* data,
             }
         }
         return ProbeError::Ok;
+    }
+
+    // Check FLAC signature: "fLaC".
+    if (fourCcEq(data, "fLaC")) {
+        return parseFlacHeader(data, len, outInfo);
+    }
+
+    // Check MP3 ID3v2 header ("ID3") or raw MPEG sync frame (0xFF 0xE0).
+    if ((data[0] == 'I' && data[1] == 'D' && data[2] == '3') ||
+        (data[0] == 0xFFU && (data[1] & 0xE0U) == 0xE0U)) {
+        return parseMp3Header(data, len, outInfo);
     }
 
     return ProbeError::UnsupportedFormat;

@@ -3,6 +3,7 @@ add_executable(TestMediaCore
     TestNfoCodec.cpp
     TestBuiltinMediaProbe.cpp
     TestCatalogStore.cpp
+    TestMusicAndSongs.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE
