@@ -417,13 +417,13 @@ Keyboard-driven terminal workspace linking only Tier 1 Core libraries (ideal for
 ### 6.8 `apps/gui-qt` (`tfm-gui` — Tier 3, Qt6 Desktop GUI)
 
 Inspired by tinyMediaManager's layout:
-- **Left Navigation Rail**: Files, Movies, Movie Sets, TV Shows, Sync Status, Settings.
+- **Left Navigation Rail**: Files, Movies, Movie Sets, TV Shows, Music, Sync Status, Settings.
 - **Center Table / Tree View**: sortable, filterable list (search bar, missing metadata/artwork filter, watched/unwatched filter, genre/year facets).
 - **Right Inspector Panel**: tabs for Overview/Details, Cast & Crew, Media Files & Technical Info, Artwork Gallery (Poster/Fanart/Banner/Clearlogo), and Raw NFO Preview.
 - **Dialogs**:
   - *Scrape Search & Match Chooser* (shows candidates with `MatchScore`, year, poster thumbnail).
   - *Renamer Preview Dialog* (side-by-side old vs. new paths, collision warnings, dry-run diff).
-  - *MQTT Sync & Conflict Resolver* (connected peers, pending transfers, conflict diff actions).
+  - *Multi-Transport Sync & Conflict Resolver* (Local Folder / MQTT / Direct TCP / HTTP transports, pending transfers, conflict diff actions).
 - **Bottom Status Bar**: live background task progress, cancel button, MQTT connection indicator.
 
 ---
@@ -494,10 +494,10 @@ Inspired by tinyMediaManager's layout:
 - **Verify:**
   - Both `tfm-cli` and `tfm-tui` build with `-DTFM_ENABLE_QT=OFF` on Linux and Windows and pass all CLI/TUI tests.
 
-### Phase 6 — `libs/FileManagerQt` & `apps/gui-qt` (`tfm-gui`)
+### Phase 6 — `libs/FileManagerQt` & `apps/gui-qt` (`tfm-gui`) ([phase6_implementation_plan.md](phase6_implementation_plan.md)) — *Done*
 - **Deliverables:**
-  - `libs/FileManagerQt`: `FileManagerController`, table/tree models, async artwork cache.
-  - `apps/gui-qt`: Main window, Files/Movies/MovieSets/TVShows views, Metadata Editor, Artwork Gallery, Renamer Preview Dialog, Scraper Search Dialog, MQTT Sync & Conflict Panel.
+  - `libs/FileManagerQt`: `FileManagerController`, table/tree models (`Files`, `Movies`, `TV Shows`, `Music`, `Tasks`, `Sync Conflicts`), bounded LRU `ArtworkCache`.
+  - `apps/gui-qt`: Main window, Files/Movies/MovieSets/TVShows/Music views, Metadata Inspector, Artwork Gallery, Renamer Preview Dialog, Scraper Search Dialog, Multi-Transport Sync & Conflict Dialog.
   - `tests/FileManagerQtTests/` (headless Qt Test with `QT_QPA_PLATFORM=offscreen`).
 - **Verify:**
   - Builds cleanly on Linux and Windows MSVC with Qt6 (`-DTFM_ENABLE_QT=ON`).

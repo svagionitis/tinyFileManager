@@ -1,0 +1,66 @@
+/// @file MainWindow.h
+/// @brief Tier 3 Qt6 MainWindow communicating strictly through FileManagerController.
+#pragma once
+
+#include <memory>
+
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMainWindow>
+#include <QPlainTextEdit>
+#include <QSortFilterProxyModel>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QTableView>
+#include <QWidget>
+
+#include "FileManagerController.h"
+
+namespace tfm::gui {
+
+/// @class MainWindow
+/// @brief tinyMediaManager-inspired 3-pane desktop workspace (Rail, Table, Inspector).
+class MainWindow final : public QMainWindow {
+    Q_OBJECT
+
+public:
+    /// @brief Construct MainWindow bound to a Tier 2 FileManagerController.
+    /// @param[in] controller Non-owning reference to Tier 2 controller.
+    /// @param[in] parent Optional parent widget.
+    explicit MainWindow(tfm::qt::FileManagerController& controller, QWidget* parent = nullptr);
+
+    /// @brief Switch the active workspace page by index (0=Files, 1=Movies, 2=Music, 3=Sync).
+    /// @param[in] index Navigation rail row index.
+    void selectPage(int index);
+
+    /// @brief Return currently active workspace page index.
+    /// @return Active QStackedWidget index.
+    [[nodiscard]] int currentPage() const noexcept;
+
+    /// @brief Apply a live filter string to the center table proxy models.
+    /// @param[in] text Substring filter.
+    void setFilterText(const QString& text);
+
+private:
+    void setupUi();
+
+    tfm::qt::FileManagerController& controller_;
+    QSortFilterProxyModel fileProxy_{this};
+    QSortFilterProxyModel movieProxy_{this};
+    QSortFilterProxyModel musicProxy_{this};
+
+    QSplitter* mainSplitter_{nullptr};
+    QListWidget* navRail_{nullptr};
+    QLineEdit* filterEdit_{nullptr};
+    QStackedWidget* centerStack_{nullptr};
+    QTableView* fileView_{nullptr};
+    QTableView* movieView_{nullptr};
+    QTableView* musicView_{nullptr};
+    QTableView* conflictView_{nullptr};
+    QTabWidget* inspectorTabs_{nullptr};
+    QPlainTextEdit* detailsText_{nullptr};
+    QPlainTextEdit* nfoPreview_{nullptr};
+};
+
+} // namespace tfm::gui

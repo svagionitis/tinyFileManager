@@ -1,0 +1,34 @@
+set(CMAKE_AUTOMOC ON)
+
+add_library(FileManagerQt STATIC
+    FileTableModel.h
+    FileTableModel.cpp
+    MovieTableModel.h
+    MovieTableModel.cpp
+    MusicTableModel.h
+    MusicTableModel.cpp
+    SyncConflictModel.h
+    SyncConflictModel.cpp
+    ArtworkCache.h
+    ArtworkCache.cpp
+    FileManagerController.h
+    FileManagerController.cpp
+)
+
+target_include_directories(FileManagerQt
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+target_link_libraries(FileManagerQt
+    PUBLIC
+        FileCore
+        MediaCore
+        ScraperCore
+        SyncCore
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+)
+
+apply_compiler_flags(FileManagerQt)

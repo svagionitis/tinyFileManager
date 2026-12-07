@@ -1,0 +1,16 @@
+/// @file main.cpp
+/// @brief Entry point for tfm-gui (Qt6 Desktop Application).
+#include <QApplication>
+
+#include "FileManagerController.h"
+#include "LocalFileSystem.h"
+#include "MainWindow.h"
+
+int main(int argc, char* argv[]) {
+    QApplication app{argc, argv};
+    tfm::file::LocalFileSystem fs{};
+    tfm::qt::FileManagerController controller{fs};
+    tfm::gui::MainWindow window{controller};
+    window.show();
+    return app.exec();
+}

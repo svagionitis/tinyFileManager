@@ -56,6 +56,14 @@ if(TFM_BUILD_TUI AND TFM_ENABLE_SYNC)
 endif()
 
 # ==============================================================================
+# Tier 2 & Tier 3: Optional Qt6 Adapter & Desktop GUI
+# ==============================================================================
+if(TFM_ENABLE_QT AND TFM_ENABLE_SYNC)
+    add_subdirectory(libs/FileManagerQt)
+    add_subdirectory(apps/gui-qt)
+endif()
+
+# ==============================================================================
 # Testing
 # ==============================================================================
 if(TFM_BUILD_TESTS)

@@ -1,0 +1,135 @@
+/// @file TestFileManagerQt.cpp
+/// @brief Headless offscreen Qt6 tests for FileManagerQt models, controller, and MainWindow.
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include <QApplication>
+#include <QEventLoop>
+#include <QPixmap>
+#include <QSignalSpy>
+#include <QTimer>
+
+#include "ArtworkCache.h"
+#include "FileManagerController.h"
+#include "MainWindow.h"
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "MockFileSystem.h"
+#include "MusicTableModel.h"
+#include "SyncTypes.h"
+
+namespace {
+
+using tfm::gui::MainWindow;
+using tfm::qt::ArtworkCache;
+using tfm::qt::FileManagerController;
+using tfm::qt::MusicRow;
+using tfm::sync::ConflictPolicy;
+using tfm::sync::SyncVariant;
+using tfm::test::MockFileSystem;
+
+[[nodiscard]] std::vector<std::uint8_t> toBytes(std::string_view s) {
+    std::vector<std::uint8_t> out{};
+    out.reserve(s.size());
+    for (const char ch : s) {
+        out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+TEST(TestFileManagerQt, ModelsAndArtworkCacheEnforceContractsAndLruEviction) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    tfm::media::Movie m{};
+    m.title = "The Matrix";
+    m.year = tfm::media::ReleaseYear::create(1999U);
+    m.runtime = tfm::media::RuntimeMinutes::create(136U);
+    m.watched = true;
+    ctrl.movieModel()->setMovies({m});
+
+    ASSERT_EQ(ctrl.movieModel()->rowCount(), 1);
+    EXPECT_EQ(ctrl.movieModel()->data(ctrl.movieModel()->index(0, 0)).toString(),
+              QStringLiteral("The Matrix"));
+    EXPECT_EQ(ctrl.movieModel()->data(ctrl.movieModel()->index(0, 1)).toInt(), 1999);
+    EXPECT_FALSE(ctrl.movieModel()->data(ctrl.movieModel()->index(99, 0)).isValid());
+
+    ctrl.musicModel()->setRows({MusicRow{"Queen", "A Night at the Opera", "Bohemian Rhapsody", 11U, 354U}});
+    ASSERT_EQ(ctrl.musicModel()->rowCount(), 1);
+    EXPECT_EQ(ctrl.musicModel()->data(ctrl.musicModel()->index(0, 3)).toString(),
+              QStringLiteral("Bohemian Rhapsody"));
+
+    ArtworkCache cache{2U};
+    QPixmap p1{4, 4};
+    QPixmap p2{4, 4};
+    QPixmap p3{4, 4};
+    cache.put("a.jpg", p1);
+    cache.put("b.jpg", p2);
+    QPixmap hit{};
+    EXPECT_TRUE(cache.get("a.jpg", hit)); // promotes a.jpg; b.jpg is LRU
+    cache.put("c.jpg", p3);               // evicts b.jpg
+    EXPECT_EQ(cache.size(), 2U);
+    EXPECT_TRUE(cache.get("a.jpg", hit));
+    EXPECT_FALSE(cache.get("b.jpg", hit));
+    EXPECT_TRUE(cache.get("c.jpg", hit));
+}
+
+TEST(TestFileManagerQt, ControllerMarshalsAsyncScanRenamePreviewAndSyncSignals) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/loc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/rem"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/loc/matrix.mkv", toBytes("video-bytes")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/loc/matrix.nfo", toBytes("<movie/>")), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    QSignalSpy scanSpy{&ctrl, &FileManagerController::scanCompleted};
+
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &loop, &QEventLoop::quit);
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+
+    ctrl.scanDirectory(QStringLiteral("/loc"));
+    loop.exec();
+
+    ASSERT_EQ(scanSpy.count(), 1);
+    EXPECT_EQ(ctrl.fileModel()->rowCount(), 2);
+
+    const QStringList preview{ctrl.previewRename(
+        QStringLiteral("/loc"), QStringLiteral("${title} (${year})"), QStringLiteral("Matrix"), 1999)};
+    EXPECT_EQ(preview.size(), 2);
+
+    QSignalSpy syncSpy{&ctrl, &FileManagerController::syncCompleted};
+    ctrl.runFolderSync(QStringLiteral("/loc"),
+                       QStringLiteral("/rem"),
+                       SyncVariant::TwoWay,
+                       ConflictPolicy::ManualQueue);
+    ASSERT_EQ(syncSpy.count(), 1);
+    EXPECT_TRUE(fs.exists("/rem/matrix.mkv"));
+}
+
+TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    EXPECT_EQ(win.currentPage(), 0);
+    win.selectPage(1);
+    EXPECT_EQ(win.currentPage(), 1);
+    win.selectPage(2);
+    EXPECT_EQ(win.currentPage(), 2);
+    win.selectPage(3);
+    EXPECT_EQ(win.currentPage(), 3);
+    win.setFilterText(QStringLiteral("matrix"));
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app{argc, argv};
+    ::testing::InitGoogleTest(&argc, argv);
+    return RUN_ALL_TESTS();
+}
