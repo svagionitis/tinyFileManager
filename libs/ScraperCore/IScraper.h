@@ -1,0 +1,101 @@
+/// @file IScraper.h
+/// @brief Pluggable tinyMediaManager-style Scraper SPI interfaces.
+#pragma once
+
+#include <string_view>
+#include <vector>
+
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "ScraperTypes.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+/// @class IScraperProvider
+/// @brief Base SPI interface implemented by every scraper provider.
+class IScraperProvider {
+public:
+    /// @brief Virtual destructor for polymorphic ownership.
+    virtual ~IScraperProvider() = default;
+
+    /// @brief Return canonical scraper slug (e.g. "tmdb", "imdb", "trakt").
+    [[nodiscard]] virtual const ScraperId& id() const noexcept = 0;
+
+    /// @brief Return human-readable display name.
+    [[nodiscard]] virtual std::string_view displayName() const noexcept = 0;
+
+    /// @brief Return supported scraper capabilities.
+    [[nodiscard]] virtual ScraperCaps capabilities() const noexcept = 0;
+
+    /// @brief Apply runtime configuration (API key, base URL, language).
+    /// @param[in] config Provider configuration.
+    virtual void configure(const ScraperConfig& config) = 0;
+};
+
+/// @class IMetadataScraper
+/// @brief SPI interface for searching and fetching Movie/TvShow metadata.
+class IMetadataScraper : public virtual IScraperProvider {
+public:
+    /// @brief Search for candidate movies or TV shows matching query.
+    /// @param[in] query Search parameters.
+    /// @param[out] outResults Ranked search results.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError search(const ScraperQuery& query,
+                                              std::vector<SearchResult>& outResults) = 0;
+
+    /// @brief Fetch detailed movie metadata by external ID.
+    /// @param[in] extId External provider ID.
+    /// @param[in] lang Preferred language.
+    /// @param[out] outMovie Populated movie entity on ScraperError::Ok.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError fetchMovie(const tfm::media::ExternalId& extId,
+                                                  LanguageCode lang,
+                                                  tfm::media::Movie& outMovie) = 0;
+
+    /// @brief Fetch detailed TV show metadata by external ID.
+    /// @param[in] extId External provider ID.
+    /// @param[in] lang Preferred language.
+    /// @param[out] outShow Populated TV show entity on ScraperError::Ok.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
+                                                   LanguageCode lang,
+                                                   tfm::media::TvShow& outShow) = 0;
+};
+
+/// @class IArtworkScraper
+/// @brief SPI interface for fetching posters, fanart, banners, clearlogos, and discart.
+class IArtworkScraper : public virtual IScraperProvider {
+public:
+    /// @brief Fetch artwork references for a movie or TV show.
+    /// @param[in] extId External provider ID.
+    /// @param[in] kind Movie or TvShow.
+    /// @param[in] lang Preferred language.
+    /// @param[out] outArtwork Populated artwork list on ScraperError::Ok.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError fetchArtwork(const tfm::media::ExternalId& extId,
+                                                    ScraperMediaKind kind,
+                                                    LanguageCode lang,
+                                                    std::vector<tfm::media::ArtworkRef>& outArtwork) = 0;
+};
+
+/// @class ISubtitleScraper
+/// @brief SPI interface for searching external subtitle repositories.
+class ISubtitleScraper : public virtual IScraperProvider {
+public:
+    /// @brief Search subtitles for a given query.
+    [[nodiscard]] virtual ScraperError searchSubtitles(const ScraperQuery& query,
+                                                       std::vector<SubtitleResult>& outSubs) = 0;
+};
+
+/// @class ITrailerScraper
+/// @brief SPI interface for fetching trailer links.
+class ITrailerScraper : public virtual IScraperProvider {
+public:
+    /// @brief Fetch trailers for a movie or TV show.
+    [[nodiscard]] virtual ScraperError fetchTrailers(const tfm::media::ExternalId& extId,
+                                                     LanguageCode lang,
+                                                     std::vector<TrailerResult>& outTrailers) = 0;
+};
+
+} // namespace tfm::scraper

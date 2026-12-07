@@ -1,0 +1,174 @@
+/// @file MetaScraper.cpp
+/// @brief Implementation of Universal Meta-Scraper field merging and graceful degradation.
+#include "MetaScraper.h"
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "IScraper.h"
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "ScraperRegistry.h"
+#include "ScraperTypes.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+namespace {
+
+void mergeCoreFields(tfm::media::Movie& dst, const tfm::media::Movie& src) {
+    if (dst.title.empty()) {
+        dst.title = src.title;
+    }
+    if (dst.originalTitle.empty()) {
+        dst.originalTitle = src.originalTitle;
+    }
+    if (dst.tagline.empty()) {
+        dst.tagline = src.tagline;
+    }
+    if (dst.plot.empty()) {
+        dst.plot = src.plot;
+    }
+    if (!dst.year.has_value()) {
+        dst.year = src.year;
+    }
+    if (!dst.runtime.has_value()) {
+        dst.runtime = src.runtime;
+    }
+    if (dst.genres.empty()) {
+        dst.genres = src.genres;
+    }
+    if (dst.directors.empty()) {
+        dst.directors = src.directors;
+    }
+    if (dst.cast.empty()) {
+        dst.cast = src.cast;
+    }
+    for (const tfm::media::ExternalId& ext : src.externalIds) {
+        bool exists{false};
+        for (const tfm::media::ExternalId& cur : dst.externalIds) {
+            if (cur.provider == ext.provider && cur.id == ext.id) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            dst.externalIds.push_back(ext);
+        }
+    }
+}
+
+void mergeRatings(tfm::media::Movie& dst,
+                  const std::vector<tfm::media::RatingEntry>& incoming,
+                  std::set<std::string>& seenSources) {
+    for (const tfm::media::RatingEntry& r : incoming) {
+        if (r.score.has_value() && seenSources.insert(r.source).second) {
+            dst.ratings.push_back(r);
+        }
+    }
+}
+
+void mergeArtwork(tfm::media::Movie& dst,
+                  const std::vector<tfm::media::ArtworkRef>& incoming,
+                  std::set<std::string>& seenUrls) {
+    for (const tfm::media::ArtworkRef& art : incoming) {
+        if (!art.urlOrPath.empty() && seenUrls.insert(art.urlOrPath).second) {
+            dst.artwork.push_back(art);
+        }
+    }
+}
+
+} // namespace
+
+MetaScraper::MetaScraper(const ScraperRegistry& registry, MetaPolicy policy)
+    : registry_{registry}
+    , policy_{std::move(policy)} {}
+
+ScraperError MetaScraper::fetchMovie(
+    const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+    LanguageCode lang,
+    tfm::media::Movie& outMovie) const {
+    outMovie = tfm::media::Movie{};
+
+    bool anySuccess{false};
+    ScraperError lastError{ScraperError::NotFound};
+    std::map<std::string, tfm::media::Movie, std::less<>> fetchedCache{};
+
+    auto fetchFromProvider = [&](const std::string& slug, tfm::media::Movie& out) -> ScraperError {
+        const auto cached{fetchedCache.find(slug)};
+        if (cached != fetchedCache.end()) {
+            out = cached->second;
+            return ScraperError::Ok;
+        }
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            return ScraperError::NotFound;
+        }
+        const std::shared_ptr<IScraperProvider> base{registry_.findById(slug)};
+        const auto metaScraper{std::dynamic_pointer_cast<IMetadataScraper>(base)};
+        if (!metaScraper) {
+            return ScraperError::NotFound;
+        }
+        const ScraperError err{metaScraper->fetchMovie(idIt->second, lang, out)};
+        if (err == ScraperError::Ok) {
+            fetchedCache[slug] = out;
+        }
+        return err;
+    };
+
+    // 1. Core metadata in configured priority order.
+    for (const std::string& slug : policy_.coreOrder) {
+        tfm::media::Movie partial{};
+        const ScraperError err{fetchFromProvider(slug, partial)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            mergeCoreFields(outMovie, partial);
+        } else {
+            lastError = err;
+        }
+    }
+
+    // 2. Ratings merged across configured rating providers (deduplicated by source).
+    std::set<std::string> seenRatings{};
+    for (const std::string& slug : policy_.ratingOrder) {
+        tfm::media::Movie partial{};
+        const ScraperError err{fetchFromProvider(slug, partial)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            mergeRatings(outMovie, partial.ratings, seenRatings);
+        } else {
+            lastError = err;
+        }
+    }
+
+    // 3. Artwork merged across configured artwork providers (deduplicated by URL).
+    std::set<std::string> seenUrls{};
+    for (const std::string& slug : policy_.artworkOrder) {
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            continue;
+        }
+        const std::shared_ptr<IScraperProvider> base{registry_.findById(slug)};
+        const auto artScraper{std::dynamic_pointer_cast<IArtworkScraper>(base)};
+        if (!artScraper) {
+            continue;
+        }
+        std::vector<tfm::media::ArtworkRef> arts{};
+        const ScraperError err{
+            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::Movie, lang, arts)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            mergeArtwork(outMovie, arts, seenUrls);
+        } else {
+            lastError = err;
+        }
+    }
+
+    return anySuccess ? ScraperError::Ok : lastError;
+}
+
+} // namespace tfm::scraper

@@ -1,0 +1,20 @@
+add_executable(TestScraperCore
+    TestScraperValueObjects.cpp
+    TestJsonLite.cpp
+    TestRateLimiterAndCache.cpp
+    TestProviders.cpp
+    TestMetaScraper.cpp
+)
+
+target_link_libraries(TestScraperCore PRIVATE
+    ScraperCore
+    MediaCore
+    FileCore
+    TestSupport
+    GTest::gtest_main
+)
+
+apply_compiler_flags(TestScraperCore)
+enforce_zero_qt(TestScraperCore)
+
+gtest_discover_tests(TestScraperCore)

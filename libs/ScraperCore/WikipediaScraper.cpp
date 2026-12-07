@@ -1,0 +1,189 @@
+/// @file WikipediaScraper.cpp
+/// @brief Implementation of Wikipedia REST v1 and MediaWiki JSON scraper.
+#include "WikipediaScraper.h"
+
+#include <cstddef>
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "AsciiUtils.h"
+#include "IHttpClient.h"
+#include "JsonLite.h"
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "ScraperTypes.h"
+#include "ScraperUtils.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+namespace {
+
+std::string wikiBaseUrl(const ScraperConfig& cfg, LanguageCode lang) {
+    if (!cfg.baseUrl.empty()) {
+        return cfg.baseUrl;
+    }
+    return "https://" + std::string{lang.view()} + ".wikipedia.org";
+}
+
+std::optional<tfm::media::ReleaseYear> findYearInText(std::string_view text) noexcept {
+    if (text.size() < 4U) {
+        return std::nullopt;
+    }
+    const std::size_t limit{text.size() - 4U};
+    for (std::size_t idx{0U}; idx <= limit; ++idx) {
+        if (!tfm::file::isAsciiDigit(text[idx])) {
+            continue;
+        }
+        if (idx > 0U && tfm::file::isAsciiDigit(text[idx - 1U])) {
+            continue;
+        }
+        if ((idx + 4U) < text.size() && tfm::file::isAsciiDigit(text[idx + 4U])) {
+            continue;
+        }
+        const auto yr{parseYearPrefix(text.substr(idx, 4U))};
+        if (yr.has_value()) {
+            return yr;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+WikipediaScraper::WikipediaScraper(IHttpClient& http,
+                                   RateLimiter* limiter,
+                                   ResponseCache* cache)
+    : http_{http}
+    , limiter_{limiter}
+    , cache_{cache}
+    , id_{*ScraperId::create("wikipedia")} {}
+
+ScraperCaps WikipediaScraper::capabilities() const noexcept {
+    ScraperCaps caps{};
+    caps.metadata = true;
+    return caps;
+}
+
+void WikipediaScraper::configure(const ScraperConfig& config) {
+    config_ = config;
+}
+
+ScraperError WikipediaScraper::search(const ScraperQuery& query,
+                                      std::vector<SearchResult>& outResults) {
+    outResults.clear();
+    if (query.title.empty()) {
+        return ScraperError::NotFound;
+    }
+
+    const std::string base{wikiBaseUrl(config_, query.language)};
+    const std::string suffix{(query.mediaKind == ScraperMediaKind::TvShow) ? " TV series" : " film"};
+    const std::string enc{urlEncode(query.title + suffix)};
+
+    HttpRequest req{};
+    req.url = base + "/w/api.php?action=query&list=search&format=json&srsearch=" + enc;
+    req.timeoutMs = config_.timeoutMs;
+
+    const std::string cacheKey{"wiki:search:" + std::string{query.language.view()} + ":" + enc};
+    std::string body{};
+    const ScraperError err{fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+    const JsonValue* const qObj{root.find("query")};
+    if (qObj == nullptr || !qObj->isObject()) {
+        return ScraperError::ParseError;
+    }
+    const JsonValue* const arr{qObj->find("search")};
+    if (arr == nullptr || !arr->isArray()) {
+        return ScraperError::ParseError;
+    }
+
+    for (const JsonValue& item : arr->arrayVal) {
+        const std::string_view title{item.getString("title")};
+        if (title.empty()) {
+            continue;
+        }
+        SearchResult res{};
+        res.title = std::string{title};
+        res.overview = std::string{item.getString("snippet")};
+        res.year = findYearInText(res.overview);
+        res.externalId = {std::string{title}, tfm::media::ExternalProvider::Custom, false};
+        res.score = computeMatchScore(query.title, query.year, res.title, res.year);
+        res.providerId = id_;
+        outResults.push_back(std::move(res));
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError WikipediaScraper::fetchMovie(const tfm::media::ExternalId& extId,
+                                          LanguageCode lang,
+                                          tfm::media::Movie& outMovie) {
+    if (extId.id.empty()) {
+        return ScraperError::NotFound;
+    }
+
+    const std::string base{wikiBaseUrl(config_, lang)};
+    const std::string enc{urlEncode(extId.id)};
+    HttpRequest req{};
+    req.url = base + "/api/rest_v1/page/summary/" + enc;
+    req.timeoutMs = config_.timeoutMs;
+
+    const std::string cacheKey{"wiki:summary:" + std::string{lang.view()} + ":" + enc};
+    std::string body{};
+    const ScraperError err{fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+
+    outMovie = tfm::media::Movie{};
+    outMovie.title = std::string{root.getString("title")};
+    outMovie.tagline = std::string{root.getString("description")};
+    outMovie.plot = std::string{root.getString("extract")};
+    outMovie.year = findYearInText(outMovie.tagline);
+    if (!outMovie.year.has_value()) {
+        outMovie.year = findYearInText(outMovie.plot);
+    }
+    outMovie.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Custom, false});
+
+    if (const JsonValue* const thumb{root.find("originalimage")}; thumb != nullptr && thumb->isObject()) {
+        const std::string_view src{thumb->getString("source")};
+        if (!src.empty()) {
+            outMovie.artwork.push_back({std::string{src}, tfm::media::ArtworkKind::Poster});
+        }
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError WikipediaScraper::fetchTvShow(const tfm::media::ExternalId& extId,
+                                           LanguageCode lang,
+                                           tfm::media::TvShow& outShow) {
+    tfm::media::Movie tmp{};
+    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+    outShow = tfm::media::TvShow{};
+    outShow.title = std::move(tmp.title);
+    outShow.plot = std::move(tmp.plot);
+    outShow.year = tmp.year;
+    outShow.artwork = std::move(tmp.artwork);
+    outShow.externalIds = std::move(tmp.externalIds);
+    return ScraperError::Ok;
+}
+
+} // namespace tfm::scraper

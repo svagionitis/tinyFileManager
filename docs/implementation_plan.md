@@ -7,7 +7,7 @@
 Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager` provides:
 1. **Pure C++17 Core Libraries** (`libs/*`) with **zero Qt dependencies** and minimal external dependencies.
 2. **Unified File + Media Management**: manages general files alongside rich media libraries (Movies, Movie Sets, TV Shows, Seasons, Episodes, sidecars, artwork, subtitles, and Kodi/Plex/Jellyfin/Emby-compatible `.nfo` XML files).
-3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in providers (TMDb, TVDb, OMDb, Fanart.tv) and a **Universal Meta-Scraper** that merges fields across providers.
+3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in providers (**TMDb**, **TVDb**, **OMDb**, **IMDb**, **Rotten Tomatoes**, **Trakt.tv**, **next-episode.net**, **Wikipedia**, **Fanart.tv**) and a **Universal Meta-Scraper** that merges fields across providers.
 4. **MQTT-Based Synchronization**: multi-node catalog, metadata, sidecar, and file synchronization over MQTT v3.1.1 (with deterministic conflict detection and non-destructive conflict resolution).
 5. **Three Clients**:
    - **CLI (`tfm-cli`)**: headless automation, scripting, cron/daemon watch mode (zero Qt).
@@ -20,7 +20,7 @@ Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager`
 | :--- | :--- | :--- |
 | `org.tinymediamanager.core` (Data sources, Scanner, Renamer, Tasks) | `libs/FileCore` | Adds generic file management, SHA-256 hashing, `IFileSystem` mock seam |
 | `org.tinymediamanager.core.movie` / `tvshow` / NFO / H2 DB | `libs/MediaCore` | Kodi/Jellyfin/Plex NFO XML, lightweight container probe, SQLite3 catalog |
-| `org.tinymediamanager.scraper` + SPI Add-ons + Universal Scraper | `libs/ScraperCore` | C++17 SPI interfaces, TMDb/TVDb/OMDb/Fanart.tv, `MetaScraper`, rate limiter |
+| `org.tinymediamanager.scraper` + SPI Add-ons + Universal Scraper | `libs/ScraperCore` | C++17 SPI interfaces, TMDb/TVDb/OMDb/IMDb/RottenTomatoes/Trakt/next-episode.net/Fanart.tv, `MetaScraper`, rate limiter |
 | *(Not in tMM)* | `libs/SyncCore` | Zero-dep MQTT v3.1.1 codec over `ITransport`, manifest & file sync, conflicts |
 | `org.tinymediamanager.ui` (Java Swing) | `libs/FileManagerQt` + `apps/gui-qt` | Qt6 Widgets + Model/View adapters strictly isolated from Core |
 | *(Not in tMM)* | `apps/tui` (`tfm-tui`) | Interactive keyboard-driven Terminal UI (zero Qt, Linux + Windows) |
@@ -250,11 +250,16 @@ tinyFileManager/
 |   ScraperQuery (title, year, ExternalId, LanguageCode, MediaKind)             |
 |         │                                                                     |
 |         ▼                                                                     |
-|   [MetaScraper] (Field-level provider priority: e.g., TMDb -> OMDb -> Fanart) |
-|         ├──► [TmdbScraper]    (IMetadataScraper + IArtworkScraper)            |
-|         ├──► [TvdbScraper]    (IMetadataScraper + IArtworkScraper)            |
-|         ├──► [OmdbScraper]    (IMetadataScraper: IMDb/RT ratings)             |
-|         └──► [FanartScraper]  (IArtworkScraper: clearlogo, banner, discart)   |
+|   [MetaScraper] (Field-level provider priority: e.g., TMDb -> IMDb -> RT)     |
+|         ├──► [TmdbScraper]            (IMetadataScraper + IArtworkScraper)    |
+|         ├──► [TvdbScraper]            (IMetadataScraper + IArtworkScraper)    |
+|         ├──► [OmdbScraper]            (IMetadataScraper: IMDb/RT ratings)     |
+|         ├──► [ImdbScraper]            (IMetadataScraper: JSON-LD / ratings)   |
+|         ├──► [RottenTomatoesScraper]  (IMetadataScraper: critic/audience)     |
+|         ├──► [TraktScraper]           (IMetadataScraper: Trakt v2 API)        |
+|         ├──► [NextEpisodeScraper]     (IMetadataScraper: TV air-date/status)  |
+|         ├──► [WikipediaScraper]       (IMetadataScraper: REST v1 + MediaWiki) |
+|         └──► [FanartScraper]          (IArtworkScraper: clearlogo, banner)    |
 |                 │                                                             |
 |                 ▼                                                             |
 |   [RateLimiter] ──► [ResponseCache] ──► [IHttpClient] (TLS / MockHttpClient)  |
@@ -441,7 +446,7 @@ Inspired by tinyMediaManager's layout:
   - `TestFileClassifierZeroHeap` confirms 0 heap allocations in `noexcept` classification path.
   - ASan, UBSan, TSan, and `verify_iwyu_cstdint.py --strict libs/FileCore` pass with 0 findings.
 
-### Phase 2 — `libs/MediaCore` (Entities, Kodi NFO, Probe & SQLite Catalog) ([phase2_implementation_plan.md](phase2_implementation_plan.md))
+### Phase 2 — `libs/MediaCore` (Entities, Kodi NFO, Probe & SQLite Catalog) ([phase2_implementation_plan.md](phase2_implementation_plan.md)) — *Done*
 - **Deliverables:**
   - Domain entities (`Movie`, `MovieSet`, `TvShow`, `Season`, `Episode`, `MediaFile`, `Person`).
   - `NfoCodec` (bounded-depth Kodi XML parser/writer) + `docs/protocols/nfo_schema.md`.
@@ -452,12 +457,12 @@ Inspired by tinyMediaManager's layout:
   - `ctest --test-dir build -R MediaCore --output-on-failure` passes 100%.
   - ASan/UBSan and IWYU checks pass with 0 findings.
 
-### Phase 3 — `libs/ScraperCore` (Scraper SPI, Providers & Meta-Scraper)
+### Phase 3 — `libs/ScraperCore` (Scraper SPI, Providers & Meta-Scraper) ([phase3_implementation_plan.md](phase3_implementation_plan.md))
 - **Deliverables:**
   - SPI interfaces (`IMetadataScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`).
   - `IHttpClient` + cross-platform HTTPS client (OpenSSL/Schannel) + `RateLimiter` + `ResponseCache`.
   - Bounded-depth JSON parser.
-  - Built-in providers: `TmdbScraper`, `TvdbScraper`, `OmdbScraper`, `FanartScraper`.
+  - Built-in providers: `TmdbScraper`, `TvdbScraper`, `OmdbScraper`, `ImdbScraper`, `RottenTomatoesScraper`, `TraktScraper`, `NextEpisodeScraper`, `WikipediaScraper`, `FanartScraper`.
   - `MetaScraper` (configurable per-field provider priority).
   - `tests/ScraperCoreTests/` using recorded JSON fixtures via `MockHttpClient`.
 - **Verify:**

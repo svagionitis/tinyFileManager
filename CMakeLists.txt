@@ -40,6 +40,7 @@ include(Dependencies)
 # ==============================================================================
 add_subdirectory(libs/FileCore)
 add_subdirectory(libs/MediaCore)
+add_subdirectory(libs/ScraperCore)
 
 # ==============================================================================
 # Testing
