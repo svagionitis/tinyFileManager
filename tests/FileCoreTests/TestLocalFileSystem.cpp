@@ -81,4 +81,29 @@ TEST(LocalFileSystemTests, PlatformPathsReturnsPortableSeparators) {
     EXPECT_EQ(cache.find('\\'), std::string::npos);
 }
 
+TEST(LocalFileSystemTests, HandlesUtf8PathsMaxReadCapAndErrorEdges) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem smallCapFs{4U};
+
+    // Non-ASCII UTF-8 filename ("Amelie" with acute accent).
+    const std::string utf8File{tmp.utf8() + "/Am\xC3\xA9lie.nfo"};
+    const std::vector<std::uint8_t> sixBytes{1U, 2U, 3U, 4U, 5U, 6U};
+    ASSERT_EQ(smallCapFs.writeAtomic(utf8File, sixBytes), tfm::file::FileError::Ok);
+    EXPECT_TRUE(smallCapFs.exists(utf8File));
+
+    // Reading a 6-byte file with maxReadBytes=4 must fail safely with IoError.
+    std::vector<std::uint8_t> out{};
+    EXPECT_EQ(smallCapFs.readBytes(utf8File, out), tfm::file::FileError::IoError);
+
+    // Reading a directory must return InvalidPath; missing parent on writeAtomic -> NotFound.
+    EXPECT_EQ(smallCapFs.readBytes(tmp.utf8(), out), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(smallCapFs.writeAtomic(tmp.utf8() + "/no_such_dir/a.txt", {1U}),
+              tfm::file::FileError::NotFound);
+    EXPECT_EQ(smallCapFs.removeFile(tmp.utf8() + "/missing.txt"), tfm::file::FileError::NotFound);
+
+    tfm::file::FileStat st{};
+    EXPECT_EQ(smallCapFs.stat("", st), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(smallCapFs.stat(tmp.utf8() + "/missing.txt", st), tfm::file::FileError::NotFound);
+}
+
 } // namespace

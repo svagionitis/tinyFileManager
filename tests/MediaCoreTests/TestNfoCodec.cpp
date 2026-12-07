@@ -106,4 +106,30 @@ TEST(NfoCodecTests, RejectsXxeDtdAndExcessiveDepth) {
               tfm::media::XmlError::DepthLimitExceeded);
 }
 
+TEST(NfoCodecTests, HandlesBomCdataCommentsSelfClosingEntitiesAndErrors) {
+    // UTF-8 BOM + comment + CDATA + self-closing tag + hex numeric entity.
+    const std::string xml{
+        "\xEF\xBB\xBF<?xml version=\"1.0\"?><!-- lead -->"
+        "<movie><title><![CDATA[Matrix <1>]]></title>"
+        "<tagline>Caf&#xe9;</tagline><empty/></movie>"};
+    tfm::media::Movie m{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseMovieNfo(xml, m), tfm::media::XmlError::Ok);
+    EXPECT_EQ(m.title, "Matrix <1>");
+    EXPECT_EQ(m.tagline, "Caf\xC3\xA9");
+
+    // Wrong root element for parseMovieNfo -> MalformedSyntax.
+    EXPECT_EQ(tfm::media::NfoCodec::parseMovieNfo("<tvshow><title>X</title></tvshow>", m),
+              tfm::media::XmlError::MalformedSyntax);
+
+    // Mismatched closing tag -> MalformedSyntax.
+    tfm::media::XmlNode node{};
+    EXPECT_EQ(tfm::media::XmlLite::parse("<a><b></a>", node),
+              tfm::media::XmlError::MalformedSyntax);
+
+    // Payload > kMaxPayloadBytes (4 MiB) -> PayloadTooLarge.
+    const std::string huge(tfm::media::XmlLite::kMaxPayloadBytes + 1U, ' ');
+    EXPECT_EQ(tfm::media::XmlLite::parse(huge, node),
+              tfm::media::XmlError::PayloadTooLarge);
+}
+
 } // namespace

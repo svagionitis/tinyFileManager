@@ -78,4 +78,38 @@ TEST(FileScannerTests, DiffSnapshotsDetectsAddedModifiedAndRemoved) {
     EXPECT_EQ(deltas[2].kind, tfm::file::DeltaKind::Added);
 }
 
+TEST(FileScannerTests, HandlesCancellationInvalidRootAndMultiVideoSidecars) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/multi"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/multi/MovieA.mkv", {1U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/multi/MovieA.en.srt", {2U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/multi/MovieB.mkv", {3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/multi/MovieB.nfo", {4U}), tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::ScannedEntry> entries{};
+    // Missing root -> NotFound; file root -> InvalidPath.
+    EXPECT_EQ(tfm::file::FileScanner::scan(fs, "/missing", {}, {}, entries),
+              tfm::file::FileError::NotFound);
+    EXPECT_EQ(tfm::file::FileScanner::scan(fs, "/multi/MovieA.mkv", {}, {}, entries),
+              tfm::file::FileError::InvalidPath);
+
+    // Pre-canceled scan must abort with IoError.
+    tfm::file::CancelSource cancel{};
+    cancel.cancel();
+    EXPECT_EQ(tfm::file::FileScanner::scan(fs, "/multi", {}, cancel.token(), entries),
+              tfm::file::FileError::IoError);
+
+    // Multi-video folder must match prefixed sidecars only to their matching primary.
+    ASSERT_EQ(tfm::file::FileScanner::scan(fs, "/multi", {}, {}, entries),
+              tfm::file::FileError::Ok);
+    const std::vector<tfm::file::MediaGroup> groups{tfm::file::FileScanner::groupMedia(entries)};
+    ASSERT_EQ(groups.size(), 2U);
+    EXPECT_EQ(groups[0].primary.path.fileName(), "MovieA.mkv");
+    ASSERT_EQ(groups[0].sidecars.size(), 1U);
+    EXPECT_EQ(groups[0].sidecars[0].path.fileName(), "MovieA.en.srt");
+    EXPECT_EQ(groups[1].primary.path.fileName(), "MovieB.mkv");
+    ASSERT_EQ(groups[1].sidecars.size(), 1U);
+    EXPECT_EQ(groups[1].sidecars[0].path.fileName(), "MovieB.nfo");
+}
+
 } // namespace

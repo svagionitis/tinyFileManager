@@ -41,4 +41,23 @@ TEST(JsonLiteTests, RejectsExcessiveDepthAndMalformedSyntax) {
               tfm::scraper::JsonError::MalformedSyntax);
 }
 
+TEST(JsonLiteTests, HandlesSurrogatePairsScientificNotationAndControlChars) {
+    const std::string payload{
+        R"({"emoji":"\uD83D\uDE00","sci":1.5e-2,"neg":-2.5E+3})"};
+    tfm::scraper::JsonValue root{};
+    ASSERT_EQ(tfm::scraper::JsonLite::parse(payload, root), tfm::scraper::JsonError::Ok);
+    EXPECT_EQ(root.getString("emoji"), "\xF0\x9F\x98\x80");
+    EXPECT_NEAR(root.getNumber("sci"), 0.015, 0.0001);
+    EXPECT_NEAR(root.getNumber("neg"), -2500.0, 0.001);
+
+    // Unescaped control char (< 0x20) and bad \u hex must fail with MalformedSyntax.
+    tfm::scraper::JsonValue bad{};
+    EXPECT_EQ(tfm::scraper::JsonLite::parse("{\"k\":\"a\nb\"}", bad),
+              tfm::scraper::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::scraper::JsonLite::parse("{\"k\":\"\\u12ZZ\"}", bad),
+              tfm::scraper::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::scraper::JsonLite::parse("{\"k\":\"\\uD83D\"}", bad),
+              tfm::scraper::JsonError::Ok);
+}
+
 } // namespace

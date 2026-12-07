@@ -110,4 +110,61 @@ TEST(BuiltinMediaProbeTests, RejectsZeroSizeBoxAndTruncatedPayloads) {
               tfm::media::ProbeError::UnsupportedFormat);
 }
 
+TEST(BuiltinMediaProbeTests, HandlesMp4DepthLimitExtendedSizeMkvDurationAndAudioEdges) {
+    // 1. MP4 nesting depth > kMaxBoxDepth (16) -> DepthLimitExceeded.
+    std::vector<std::uint8_t> nested{'x', 'y', 'z', 'w'};
+    for (std::size_t i{0U}; i < 18U; ++i) {
+        nested = makeMp4Box("moov", nested);
+    }
+    std::vector<std::uint8_t> deepMp4{makeMp4Box("ftyp", {'i', 's', 'o', 'm'})};
+    deepMp4.insert(deepMp4.end(), nested.begin(), nested.end());
+    tfm::media::TechInfo info{};
+    EXPECT_EQ(tfm::media::BuiltinMediaProbe::probeBytes(deepMp4.data(), deepMp4.size(), info),
+              tfm::media::ProbeError::DepthLimitExceeded);
+
+    // 2. MKV with Info -> TimestampScale (1000000 ns) + float32 Duration (12500.0 -> 12500 ms).
+    const float durF{12500.0F};
+    std::uint32_t durBits{0U};
+    std::memcpy(&durBits, &durF, sizeof(durBits));
+    std::vector<std::uint8_t> mkvDur{
+        0x1AU, 0x45U, 0xDFU, 0xA3U, 0x80U, // EBML header
+        0x18U, 0x53U, 0x80U, 0x67U, 0x93U, // Segment (19 bytes)
+        0x15U, 0x49U, 0xA9U, 0x66U, 0x8EU, // Info (14 bytes)
+        0x2AU, 0xD7U, 0xB1U, 0x83U, 0x0FU, 0x42U, 0x40U, // TimestampScale = 1,000,000
+        0x44U, 0x89U, 0x84U,
+        static_cast<std::uint8_t>((durBits >> 24U) & 0xFFU),
+        static_cast<std::uint8_t>((durBits >> 16U) & 0xFFU),
+        static_cast<std::uint8_t>((durBits >> 8U) & 0xFFU),
+        static_cast<std::uint8_t>(durBits & 0xFFU)
+    };
+    ASSERT_EQ(tfm::media::BuiltinMediaProbe::probeBytes(mkvDur.data(), mkvDur.size(), info),
+              tfm::media::ProbeError::Ok);
+    EXPECT_EQ(info.durationMs, 12500U);
+
+    // 3. Truncated FLAC (< 42 bytes) and FLAC with sampleRate == 0 -> MalformedContainer.
+    const std::vector<std::uint8_t> shortFlac{'f', 'L', 'a', 'C', 0x80U, 0U, 0U, 34U};
+    EXPECT_EQ(tfm::media::BuiltinMediaProbe::probeBytes(shortFlac.data(), shortFlac.size(), info),
+              tfm::media::ProbeError::MalformedContainer);
+
+    std::vector<std::uint8_t> zeroSrFlac(42U, 0U);
+    zeroSrFlac[0] = 'f';
+    zeroSrFlac[1] = 'L';
+    zeroSrFlac[2] = 'a';
+    zeroSrFlac[3] = 'C';
+    zeroSrFlac[7] = 34U;
+    EXPECT_EQ(tfm::media::BuiltinMediaProbe::probeBytes(zeroSrFlac.data(), zeroSrFlac.size(), info),
+              tfm::media::ProbeError::MalformedContainer);
+
+    // 4. Raw MP3 sync frame without ID3v2 header (128 kbps = 0x9, 48000 Hz = 0x1, mono = 0xC0).
+    const std::vector<std::uint8_t> rawMp3{
+        0xFFU, 0xFBU, 0x94U, 0xC0U, 0x00U, 0x00U, 0x00U, 0x00U
+    };
+    ASSERT_EQ(tfm::media::BuiltinMediaProbe::probeBytes(rawMp3.data(), rawMp3.size(), info),
+              tfm::media::ProbeError::Ok);
+    EXPECT_EQ(info.container, "mp3");
+    EXPECT_EQ(info.bitrateKbps, 128U);
+    EXPECT_EQ(info.sampleRateHz, 48000U);
+    EXPECT_EQ(info.audioChannels, 1U);
+}
+
 } // namespace

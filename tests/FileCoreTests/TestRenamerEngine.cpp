@@ -102,4 +102,43 @@ TEST(RenamerEngineTests, DetectsCaseInsensitiveCollisionAndRollsBackMidBatch) {
     EXPECT_FALSE(fs.exists("/lib/src/b.mkv"));
 }
 
+TEST(RenamerEngineTests, HandlesCaseOnlyRenameTemplateLimitsAndCreateDirFault) {
+    tfm::file::RenameMetadata meta{};
+    meta.title = "Matrix";
+
+    // Exceed kMaxTemplateLen (512) and kMaxTokenCount (64).
+    std::string out{};
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(std::string(513U, 'a'), meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    std::string tooManyTokens{};
+    for (int i{0}; i < 65; ++i) {
+        tooManyTokens.append("${ext}");
+    }
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(tooManyTokens, meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+
+    // Case-only rename must succeed via intermediate temp path.
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/matrix.mkv", {1U, 2U}), tfm::file::FileError::Ok);
+    auto prim{tfm::file::RelativePath::create("matrix.mkv")};
+    ASSERT_TRUE(prim.has_value());
+
+    tfm::file::RenameRequest caseReq{"/lib", "", "${title}", *prim, {}, meta};
+    const tfm::file::RenamePlan casePlan{tfm::file::RenamerEngine::buildPlan(caseReq, fs)};
+    ASSERT_EQ(casePlan.error, tfm::file::RenameError::Ok);
+    const tfm::file::RenameResult caseRes{tfm::file::RenamerEngine::applyPlan(casePlan, fs)};
+    EXPECT_EQ(caseRes.error, tfm::file::RenameError::Ok);
+    EXPECT_TRUE(fs.exists("/lib/Matrix.mkv"));
+    EXPECT_FALSE(fs.exists("/lib/matrix.mkv"));
+
+    // Fault-injected createDirs failure must abort cleanly without partial moves.
+    fs.setNextError(tfm::file::FileError::PermissionDenied);
+    tfm::file::RenamePlan dirFailPlan{};
+    dirFailPlan.items.push_back({"/lib/Matrix.mkv", "/lib/newdir/Matrix.mkv"});
+    const tfm::file::RenameResult dirFailRes{tfm::file::RenamerEngine::applyPlan(dirFailPlan, fs)};
+    EXPECT_EQ(dirFailRes.error, tfm::file::RenameError::IoError);
+    EXPECT_TRUE(fs.exists("/lib/Matrix.mkv"));
+}
+
 } // namespace

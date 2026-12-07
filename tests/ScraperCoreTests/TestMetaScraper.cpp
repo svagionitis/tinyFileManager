@@ -110,4 +110,33 @@ TEST(MetaScraperTests, MergesFieldsRatingsAndArtworkWithGracefulDegradation) {
     EXPECT_EQ(merged.artwork[0].kind, tfm::media::ArtworkKind::ClearLogo);
 }
 
+TEST(MetaScraperTests, ReturnsErrorWhenAllConfiguredProvidersFail) {
+    MetaStubHttp http{};
+    http.add("/movie/603?", 429U, "");
+    http.add("/title/tt0133093/", 500U, "");
+
+    tfm::scraper::ScraperConfig cfg{};
+    cfg.apiKey = tfm::scraper::ApiKey{"key"};
+    auto tmdb{std::make_shared<tfm::scraper::TmdbScraper>(http)};
+    tmdb->configure(cfg);
+    auto imdb{std::make_shared<tfm::scraper::ImdbScraper>(http)};
+
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(tmdb));
+    ASSERT_TRUE(reg.registerProvider(imdb));
+
+    tfm::scraper::MetaPolicy policy{};
+    policy.coreOrder = {"tmdb", "imdb"};
+    const tfm::scraper::MetaScraper meta{reg, policy};
+
+    const std::map<std::string, tfm::media::ExternalId, std::less<>> ids{
+        {"tmdb", {"603", tfm::media::ExternalProvider::Tmdb, true}},
+        {"imdb", {"tt0133093", tfm::media::ExternalProvider::Imdb, false}}
+    };
+
+    tfm::media::Movie out{};
+    EXPECT_NE(meta.fetchMovie(ids, tfm::scraper::LanguageCode::english(), out),
+              tfm::scraper::ScraperError::Ok);
+}
+
 } // namespace

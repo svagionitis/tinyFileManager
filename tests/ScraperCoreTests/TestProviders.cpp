@@ -208,4 +208,58 @@ TEST(ScraperProvidersTests, FaultInjectionMapsHttpAndParseErrorsDeterministicall
               tfm::scraper::ScraperError::ParseError);
 }
 
+TEST(ScraperProvidersTests, EnforcesUnauthorizedWithoutApiKeyAndExercisesSearchPaths) {
+    StubHttpClient http{};
+    http.add("v3.sg.media-imdb.com/suggestion", 200U,
+             R"({"d":[{"id":"tt0133093","l":"The Matrix","y":1999}]})");
+    http.add("/napi/search/all", 200U,
+             R"({"movies":[{"name":"The Matrix","releaseYear":"1999","vanity":"the_matrix"}]})");
+    http.add("api.trakt.tv/search/movie", 200U,
+             R"([{"movie":{"title":"The Matrix","year":1999,"ids":{"slug":"the-matrix-1999"}}}])");
+    http.add("next-episode.net/search/", 200U,
+             R"({"shows":[{"name":"Severance","slug":"severance"}]})");
+    http.add("en.wikipedia.org/w/api.php", 200U,
+             R"({"query":{"search":[{"title":"The Matrix","snippet":"1999 film"}]}})");
+
+    // Unconfigured key-requiring providers must return Unauthorized.
+    std::vector<tfm::scraper::SearchResult> res{};
+    tfm::scraper::ScraperQuery q{};
+    q.title = "The Matrix";
+    q.year = tfm::media::ReleaseYear::create(1999U);
+
+    tfm::scraper::TmdbScraper tmdbNoKey{http};
+    EXPECT_EQ(tmdbNoKey.search(q, res), tfm::scraper::ScraperError::Unauthorized);
+    tfm::scraper::OmdbScraper omdbNoKey{http};
+    EXPECT_EQ(omdbNoKey.search(q, res), tfm::scraper::ScraperError::Unauthorized);
+    tfm::scraper::TvdbScraper tvdbNoKey{http};
+    EXPECT_EQ(tvdbNoKey.search(q, res), tfm::scraper::ScraperError::Unauthorized);
+    tfm::scraper::TraktScraper traktNoKey{http};
+    EXPECT_EQ(traktNoKey.search(q, res), tfm::scraper::ScraperError::Unauthorized);
+
+    // Search paths across key-free and configured providers.
+    tfm::scraper::ImdbScraper imdb{http};
+    ASSERT_EQ(imdb.search(q, res), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(res.size(), 1U);
+    EXPECT_EQ(res[0].externalId.id, "tt0133093");
+
+    tfm::scraper::RottenTomatoesScraper rt{http};
+    ASSERT_EQ(rt.search(q, res), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(res.size(), 1U);
+    EXPECT_EQ(res[0].externalId.id, "the_matrix");
+
+    tfm::scraper::ScraperConfig traktCfg{};
+    traktCfg.apiKey = tfm::scraper::ApiKey{"cid"};
+    traktNoKey.configure(traktCfg);
+    ASSERT_EQ(traktNoKey.search(q, res), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(res.size(), 1U);
+
+    tfm::scraper::NextEpisodeScraper nextEp{http};
+    ASSERT_EQ(nextEp.search(q, res), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(res.size(), 1U);
+
+    tfm::scraper::WikipediaScraper wiki{http};
+    ASSERT_EQ(wiki.search(q, res), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(res.size(), 1U);
+}
+
 } // namespace
