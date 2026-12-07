@@ -18,6 +18,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Feature & Quality Options
 # ==============================================================================
 option(TFM_ENABLE_QT "Build Qt6 adapter (FileManagerQt) and Qt6 GUI (tfm-gui)" OFF)
+option(TFM_BUILD_APPS "Build Tier 3 applications (CLI, TUI, optional GUI)" ON)
 option(TFM_BUILD_CLI "Build headless CLI client (tfm-cli)" ON)
 option(TFM_BUILD_TUI "Build interactive terminal UI client (tfm-tui)" ON)
 option(TFM_BUILD_TESTS "Build automated unit and integration tests" ON)
@@ -48,10 +49,10 @@ endif()
 # ==============================================================================
 # Tier 3: Zero-Qt Terminal Applications
 # ==============================================================================
-if(TFM_BUILD_CLI AND TFM_ENABLE_SYNC)
+if(TFM_BUILD_APPS AND TFM_BUILD_CLI AND TFM_ENABLE_SYNC)
     add_subdirectory(apps/cli)
 endif()
-if(TFM_BUILD_TUI AND TFM_ENABLE_SYNC)
+if(TFM_BUILD_APPS AND TFM_BUILD_TUI AND TFM_ENABLE_SYNC)
     add_subdirectory(apps/tui)
 endif()
 
@@ -60,8 +61,15 @@ endif()
 # ==============================================================================
 if(TFM_ENABLE_QT AND TFM_ENABLE_SYNC)
     add_subdirectory(libs/FileManagerQt)
-    add_subdirectory(apps/gui-qt)
+    if(TFM_BUILD_APPS)
+        add_subdirectory(apps/gui-qt)
+    endif()
 endif()
+
+# ==============================================================================
+# Packaging (Install & CPack)
+# ==============================================================================
+include(Packaging)
 
 # ==============================================================================
 # Testing

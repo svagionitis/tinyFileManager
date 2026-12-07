@@ -322,6 +322,16 @@ ProbeError parseMp3Header(const std::uint8_t* data, std::size_t len, TechInfo& o
 
     const std::uint8_t versionBits{static_cast<std::uint8_t>((hdr[1] >> 3U) & 0x03U)};
     const std::uint8_t layerBits{static_cast<std::uint8_t>((hdr[1] >> 1U) & 0x03U)};
+    const std::size_t brIdx{static_cast<std::size_t>((hdr[2] >> 4U) & 0x0FU)};
+    const std::size_t srIdx{static_cast<std::size_t>((hdr[2] >> 2U) & 0x03U)};
+
+    // Reject reserved/invalid MPEG frame header fields when no ID3 tag was present.
+    if ((frameOff == 0U) &&
+        ((versionBits == 1U) || (layerBits == 0U) || (brIdx == 15U) || (srIdx == 3U))) {
+        outInfo = TechInfo{};
+        return ProbeError::MalformedContainer;
+    }
+
     if (versionBits == 3U && layerBits == 1U) {
         static constexpr std::array<std::uint32_t, 16U> kBitrates{
             0U, 32U, 40U, 48U, 56U, 64U, 80U, 96U,
@@ -330,8 +340,6 @@ ProbeError parseMp3Header(const std::uint8_t* data, std::size_t len, TechInfo& o
         static constexpr std::array<std::uint32_t, 4U> kSampleRates{
             44100U, 48000U, 32000U, 0U
         };
-        const std::size_t brIdx{static_cast<std::size_t>((hdr[2] >> 4U) & 0x0FU)};
-        const std::size_t srIdx{static_cast<std::size_t>((hdr[2] >> 2U) & 0x03U)};
         const std::uint8_t chanMode{static_cast<std::uint8_t>((hdr[3] >> 6U) & 0x03U)};
         outInfo.bitrateKbps = kBitrates[brIdx];
         outInfo.sampleRateHz = kSampleRates[srIdx];

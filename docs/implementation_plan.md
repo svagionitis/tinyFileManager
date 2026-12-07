@@ -503,11 +503,11 @@ Inspired by tinyMediaManager's layout:
   - Builds cleanly on Linux and Windows MSVC with Qt6 (`-DTFM_ENABLE_QT=ON`).
   - Offscreen Qt model/controller tests pass under CTest.
 
-### Phase 7 — Fuzzing, Security Hardening & Packaging
+### Phase 7 — Fuzzing, Security Hardening & Packaging ([phase7_implementation_plan.md](phase7_implementation_plan.md)) — *Done*
 - **Deliverables:**
-  - libFuzzer harnesses in `tests/fuzzing/`: `fuzz_nfo_parser`, `fuzz_mqtt_codec`, `fuzz_scraper_json`, `fuzz_renamer_template`.
-  - Full security audit (`.agents/skills/security-audit/SKILL.md`).
-  - CPack packaging (Windows installer/ZIP, Linux `.deb`/AppImage/tarball).
+  - libFuzzer harnesses in `tests/fuzzing/`: `fuzz_nfo_parser`, `fuzz_mqtt_codec`, `fuzz_scraper_json`, `fuzz_renamer_template`, `fuzz_peer_frame`, seed corpora/dictionaries, and cross-platform `TestFuzzRegression`.
+  - Full security audit ([security_audit.md](security_audit.md)) per `.agents/skills/security-audit/SKILL.md`.
+  - CMake install rules & CPack packaging (`cmake/Packaging.cmake`: Windows ZIP/NSIS, Linux TGZ/DEB).
 - **Verify:**
   - All CI workflows (`.github/workflows/ci-verification.yml`, `.github/workflows/windows-msvc.yml`, `.github/workflows/fuzzing.yml`) are 100% green.
 

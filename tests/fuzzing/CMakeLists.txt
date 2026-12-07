@@ -1,0 +1,41 @@
+add_executable(TestFuzzRegression
+    TestFuzzRegression.cpp
+)
+
+target_link_libraries(TestFuzzRegression
+    PRIVATE
+        FileCore
+        MediaCore
+        ScraperCore
+        SyncCore
+        GTest::gtest_main
+)
+
+apply_compiler_flags(TestFuzzRegression)
+enforce_zero_qt(TestFuzzRegression)
+
+include(GoogleTest)
+gtest_discover_tests(TestFuzzRegression
+    PROPERTIES LABELS "FuzzRegression"
+)
+
+if(TFM_ENABLE_FUZZING)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "TFM_ENABLE_FUZZING=ON requires Clang (libFuzzer).")
+    endif()
+
+    function(tfm_add_fuzzer target_name src_file)
+        add_executable(${target_name} ${src_file})
+        target_link_libraries(${target_name} PRIVATE ${ARGN})
+        target_compile_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined)
+        apply_compiler_flags(${target_name})
+        enforce_zero_qt(${target_name})
+    endfunction()
+
+    tfm_add_fuzzer(fuzz_nfo_parser fuzz_nfo_parser.cpp MediaCore)
+    tfm_add_fuzzer(fuzz_mqtt_codec fuzz_mqtt_codec.cpp SyncCore)
+    tfm_add_fuzzer(fuzz_scraper_json fuzz_scraper_json.cpp ScraperCore)
+    tfm_add_fuzzer(fuzz_renamer_template fuzz_renamer_template.cpp FileCore)
+    tfm_add_fuzzer(fuzz_peer_frame fuzz_peer_frame.cpp SyncCore)
+endif()
