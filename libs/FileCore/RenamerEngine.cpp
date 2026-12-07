@@ -1,0 +1,388 @@
+/// @file RenamerEngine.cpp
+/// @brief Implementation of safe token-based RenamerEngine with dry-run preview and rollback.
+#include "RenamerEngine.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "AsciiUtils.h"
+#include "FileClassifier.h"
+#include "FileTypes.h"
+#include "FileValueObjects.h"
+#include "IFileSystem.h"
+
+namespace tfm::file {
+
+namespace {
+
+bool isWindowsReserved(std::string_view name) noexcept {
+    static constexpr std::array<std::string_view, 22U> kReserved{
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
+    // Windows treats reserved names with extensions (e.g. "CON.txt") as reserved too.
+    const std::size_t dot{name.find('.')};
+    const std::string_view base{(dot == std::string_view::npos) ? name : name.substr(0U, dot)};
+    for (std::string_view res : kReserved) {
+        if (equalsIgnoreCase(base, res)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string formatZeroPadded(std::uint16_t value, std::size_t width) {
+    std::string num{std::to_string(value)};
+    if (num.size() < width) {
+        num.insert(0U, width - num.size(), '0');
+    }
+    return num;
+}
+
+std::string toLowerKey(std::string_view path) {
+    std::string out{};
+    out.reserve(path.size());
+    for (char ch : path) {
+        out.push_back(toLowerAscii((ch == '\\') ? '/' : ch));
+    }
+    return out;
+}
+
+std::string joinPath(std::string_view root, std::string_view rel) {
+    if (rel.empty()) {
+        return std::string{root};
+    }
+    std::string out{root};
+    if (!out.empty() && out.back() != '/' && out.back() != '\\') {
+        out.push_back('/');
+    }
+    out.append(rel);
+    return out;
+}
+
+std::string parentOf(std::string_view path) {
+    const std::size_t slash{path.find_last_of("/\\")};
+    if (slash == std::string_view::npos) {
+        return std::string{};
+    }
+    return std::string{path.substr(0U, slash)};
+}
+
+std::string resolveSidecarName(std::string_view oldPrimaryStem,
+                               std::string_view newPrimaryStem,
+                               std::string_view sidecarFileName) {
+    const std::string_view sideStem{FileClassifier::stemOf(sidecarFileName)};
+    const std::string_view sideExt{FileClassifier::extensionOf(sidecarFileName)};
+
+    std::string outName{};
+    if (equalsIgnoreCase(sideStem, oldPrimaryStem)) {
+        outName = std::string{newPrimaryStem};
+    } else if (sideStem.size() > oldPrimaryStem.size() &&
+               equalsIgnoreCase(sideStem.substr(0U, oldPrimaryStem.size()), oldPrimaryStem)) {
+        const char sep{sideStem[oldPrimaryStem.size()]};
+        if (sep == '.' || sep == '-' || sep == '_') {
+            outName = std::string{newPrimaryStem};
+            outName.append(sideStem.substr(oldPrimaryStem.size()));
+        } else {
+            outName = std::string{sideStem};
+        }
+    } else {
+        // Folder-level sidecars such as movie.nfo or poster.jpg keep their standard name.
+        outName = std::string{sideStem};
+    }
+
+    if (!sideExt.empty()) {
+        outName.push_back('.');
+        outName.append(sideExt);
+    }
+    return outName;
+}
+
+} // namespace
+
+std::string RenamerEngine::sanitizeSegment(std::string_view raw) {
+    std::string out{};
+    out.reserve(raw.size());
+
+    for (char ch : raw) {
+        const std::uint8_t byte{static_cast<std::uint8_t>(ch)};
+        if (byte < 0x20U) {
+            continue;
+        }
+        if (ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+            ch == '/' || ch == '\\' || ch == '|' || ch == '?' || ch == '*') {
+            out.push_back('_');
+            continue;
+        }
+        out.push_back(ch);
+    }
+
+    // Trim trailing spaces and dots (disallowed on Windows filesystems).
+    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+        out.pop_back();
+    }
+    while (!out.empty() && out.front() == ' ') {
+        out.erase(out.begin());
+    }
+
+    if (!out.empty() && isWindowsReserved(out)) {
+        out.push_back('_');
+    }
+    return out;
+}
+
+RenameError RenamerEngine::renderTemplate(std::string_view tmpl,
+                                          const RenameMetadata& meta,
+                                          std::string_view ext,
+                                          std::string& outRendered) {
+    outRendered.clear();
+    if (tmpl.empty() || tmpl.size() > kMaxTemplateLen) {
+        return RenameError::InvalidTemplate;
+    }
+
+    std::size_t pos{0U};
+    std::size_t tokenCount{0U};
+
+    while (pos < tmpl.size()) {
+        if (tmpl[pos] == '$' && (pos + 1U) < tmpl.size() && tmpl[pos + 1U] == '{') {
+            if (tokenCount >= kMaxTokenCount) {
+                return RenameError::InvalidTemplate;
+            }
+            const std::size_t close{tmpl.find('}', pos + 2U)};
+            if (close == std::string_view::npos) {
+                return RenameError::InvalidTemplate;
+            }
+
+            const std::string_view token{tmpl.substr(pos + 2U, close - (pos + 2U))};
+            ++tokenCount;
+
+            if (token == "title") {
+                outRendered.append(meta.title);
+            } else if (token == "year") {
+                if (meta.year > 0U) {
+                    outRendered.append(std::to_string(meta.year));
+                }
+            } else if (token == "season") {
+                outRendered.append(std::to_string(meta.season));
+            } else if (token == "season:02") {
+                outRendered.append(formatZeroPadded(meta.season, 2U));
+            } else if (token == "episode") {
+                outRendered.append(std::to_string(meta.episode));
+            } else if (token == "episode:02") {
+                outRendered.append(formatZeroPadded(meta.episode, 2U));
+            } else if (token == "resolution") {
+                outRendered.append(meta.resolution);
+            } else if (token == "codec") {
+                outRendered.append(meta.codec);
+            } else if (token == "ext") {
+                outRendered.append(ext);
+            } else {
+                return RenameError::InvalidTemplate;
+            }
+
+            pos = close + 1U;
+            continue;
+        }
+
+        outRendered.push_back(tmpl[pos]);
+        ++pos;
+    }
+
+    return outRendered.empty() ? RenameError::InvalidTemplate : RenameError::Ok;
+}
+
+RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem& fs) {
+    RenamePlan plan{};
+    const std::string_view oldPrimaryName{req.primaryRel.fileName()};
+    const std::string_view oldPrimaryStem{FileClassifier::stemOf(oldPrimaryName)};
+    const std::string_view primaryExt{FileClassifier::extensionOf(oldPrimaryName)};
+
+    std::string renderedStem{};
+    const RenameError stemErr{renderTemplate(req.fileTemplate, req.meta, primaryExt, renderedStem)};
+    if (stemErr != RenameError::Ok) {
+        plan.error = stemErr;
+        plan.detail = "Invalid file template";
+        return plan;
+    }
+
+    const std::string safeStem{sanitizeSegment(renderedStem)};
+    if (safeStem.empty()) {
+        plan.error = RenameError::InvalidPath;
+        plan.detail = "Rendered filename is empty after sanitization";
+        return plan;
+    }
+
+    std::string targetRelDir{req.primaryRel.parentView()};
+    if (!req.dirTemplate.empty()) {
+        std::string renderedDir{};
+        const RenameError dirErr{renderTemplate(req.dirTemplate, req.meta, primaryExt, renderedDir)};
+        if (dirErr != RenameError::Ok) {
+            plan.error = dirErr;
+            plan.detail = "Invalid directory template";
+            return plan;
+        }
+
+        // Sanitize each path segment individually to preserve '/' hierarchy.
+        std::string builtDir{};
+        std::size_t segStart{0U};
+        while (segStart < renderedDir.size()) {
+            const std::size_t slash{renderedDir.find('/', segStart)};
+            const std::size_t segEnd{(slash == std::string::npos) ? renderedDir.size() : slash};
+            const std::string seg{sanitizeSegment(
+                std::string_view{renderedDir.data() + segStart, segEnd - segStart})};
+            if (!seg.empty()) {
+                if (!builtDir.empty()) {
+                    builtDir.push_back('/');
+                }
+                builtDir.append(seg);
+            }
+            if (slash == std::string::npos) {
+                break;
+            }
+            segStart = slash + 1U;
+        }
+
+        const std::optional<RelativePath> validDir{RelativePath::create(builtDir)};
+        if (!validDir.has_value()) {
+            plan.error = RenameError::InvalidPath;
+            plan.detail = "Rendered directory failed RelativePath validation";
+            return plan;
+        }
+        targetRelDir = validDir->str();
+    }
+
+    std::string newPrimaryFile{safeStem};
+    if (!primaryExt.empty()) {
+        newPrimaryFile.push_back('.');
+        newPrimaryFile.append(primaryExt);
+    }
+
+    const std::string newPrimaryRelStr{
+        targetRelDir.empty() ? newPrimaryFile : (targetRelDir + "/" + newPrimaryFile)};
+    const std::optional<RelativePath> validPrimary{RelativePath::create(newPrimaryRelStr)};
+    if (!validPrimary.has_value()) {
+        plan.error = RenameError::InvalidPath;
+        plan.detail = "Rendered primary path failed RelativePath validation";
+        return plan;
+    }
+
+    std::set<std::string> sourceLowerSet{};
+    sourceLowerSet.insert(toLowerKey(joinPath(req.rootDir, req.primaryRel.view())));
+    for (const RelativePath& sc : req.sidecarRels) {
+        sourceLowerSet.insert(toLowerKey(joinPath(req.rootDir, sc.view())));
+    }
+
+    std::set<std::string> targetLowerSet{};
+    auto addMove = [&](const std::string& fromFull, const std::string& toFull) -> bool {
+        const std::string toKey{toLowerKey(toFull)};
+        if (!targetLowerSet.insert(toKey).second) {
+            plan.error = RenameError::Collision;
+            plan.detail = "Case-insensitive collision between planned destinations";
+            return false;
+        }
+        if (sourceLowerSet.find(toKey) == sourceLowerSet.end() && fs.exists(toFull)) {
+            plan.error = RenameError::Collision;
+            plan.detail = "Destination already exists on filesystem";
+            return false;
+        }
+        if (fromFull != toFull) {
+            plan.items.push_back(RenameItem{fromFull, toFull});
+        }
+        return true;
+    };
+
+    if (!addMove(joinPath(req.rootDir, req.primaryRel.view()),
+                 joinPath(req.rootDir, validPrimary->view()))) {
+        plan.items.clear();
+        return plan;
+    }
+
+    for (const RelativePath& sc : req.sidecarRels) {
+        const std::string newScName{resolveSidecarName(oldPrimaryStem, safeStem, sc.fileName())};
+        const std::string safeScName{sanitizeSegment(newScName)};
+        const std::string newScRelStr{
+            targetRelDir.empty() ? safeScName : (targetRelDir + "/" + safeScName)};
+        const std::optional<RelativePath> validSc{RelativePath::create(newScRelStr)};
+        if (!validSc.has_value()) {
+            plan.error = RenameError::InvalidPath;
+            plan.detail = "Rendered sidecar path failed RelativePath validation";
+            plan.items.clear();
+            return plan;
+        }
+        if (!addMove(joinPath(req.rootDir, sc.view()), joinPath(req.rootDir, validSc->view()))) {
+            plan.items.clear();
+            return plan;
+        }
+    }
+
+    return plan;
+}
+
+RenameResult RenamerEngine::applyPlan(const RenamePlan& plan, IFileSystem& fs) {
+    RenameResult result{};
+    if (plan.error != RenameError::Ok) {
+        result.error = plan.error;
+        return result;
+    }
+
+    std::vector<RenameItem> completed{};
+    completed.reserve(plan.items.size());
+
+    for (const RenameItem& item : plan.items) {
+        const std::string dstDir{parentOf(item.toPath)};
+        if (!dstDir.empty() && !fs.exists(dstDir)) {
+            if (fs.createDirs(dstDir) != FileError::Ok) {
+                result.error = RenameError::IoError;
+                break;
+            }
+        }
+
+        // Case-only renames on Windows need an intermediate temporary name.
+        FileError moveErr{FileError::Ok};
+        if (equalsIgnoreCase(item.fromPath, item.toPath) && item.fromPath != item.toPath) {
+            const std::string tmpPath{item.fromPath + ".tfm-case-tmp"};
+            moveErr = fs.renameFile(item.fromPath, tmpPath);
+            if (moveErr == FileError::Ok) {
+                moveErr = fs.renameFile(tmpPath, item.toPath);
+                if (moveErr != FileError::Ok) {
+                    (void)fs.renameFile(tmpPath, item.fromPath);
+                }
+            }
+        } else {
+            moveErr = fs.renameFile(item.fromPath, item.toPath);
+        }
+
+        if (moveErr != FileError::Ok) {
+            result.error = RenameError::IoError;
+            break;
+        }
+
+        completed.push_back(item);
+    }
+
+    if (result.error != RenameError::Ok) {
+        // Roll back completed moves in reverse order.
+        for (std::size_t idx{completed.size()}; idx > 0U; --idx) {
+            const RenameItem& done{completed[idx - 1U]};
+            (void)fs.renameFile(done.toPath, done.fromPath);
+        }
+        result.appliedCount = 0U;
+        result.rolledBack = !completed.empty();
+        return result;
+    }
+
+    result.appliedCount = completed.size();
+    return result;
+}
+
+} // namespace tfm::file

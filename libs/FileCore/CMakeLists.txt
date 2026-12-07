@@ -1,11 +1,35 @@
 add_library(FileCore STATIC
+    AsciiUtils.h
+    AsciiUtils.cpp
+    CancelToken.h
+    CancelToken.cpp
+    ContentHasher.h
+    ContentHasher.cpp
+    FileClassifier.h
+    FileClassifier.cpp
+    FileScanner.h
+    FileScanner.cpp
     FileTypes.h
     FileTypes.cpp
+    FileValueObjects.h
+    FileValueObjects.cpp
     IFileSystem.h
+    LocalFileSystem.h
+    LocalFileSystem.cpp
+    PlatformPaths.h
+    PlatformPaths.cpp
+    RenamerEngine.h
+    RenamerEngine.cpp
+    TaskScheduler.h
+    TaskScheduler.cpp
 )
 
 target_include_directories(FileCore PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(FileCore PUBLIC
+    Threads::Threads
 )
 
 apply_compiler_flags(FileCore)

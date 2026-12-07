@@ -1,0 +1,20 @@
+add_executable(TestFileCore
+    TestFileValueObjects.cpp
+    TestLocalFileSystem.cpp
+    TestFileClassifierZeroHeap.cpp
+    TestContentHasher.cpp
+    TestTaskSchedulerConcurrency.cpp
+    TestFileScanner.cpp
+    TestRenamerEngine.cpp
+)
+
+target_link_libraries(TestFileCore PRIVATE
+    FileCore
+    TestSupport
+    GTest::gtest_main
+)
+
+apply_compiler_flags(TestFileCore)
+enforce_zero_qt(TestFileCore)
+
+gtest_discover_tests(TestFileCore)
