@@ -41,6 +41,9 @@ include(Dependencies)
 add_subdirectory(libs/FileCore)
 add_subdirectory(libs/MediaCore)
 add_subdirectory(libs/ScraperCore)
+if(TFM_ENABLE_SYNC)
+    add_subdirectory(libs/SyncCore)
+endif()
 
 # ==============================================================================
 # Testing

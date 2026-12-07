@@ -1,0 +1,247 @@
+/// @file TestSyncEngine.cpp
+/// @brief End-to-end multi-transport SyncEngine tests (LocalFolder & MQTT).
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "ContentHasher.h"
+#include "ITransport.h"
+#include "LocalFolderSyncChannel.h"
+#include "MockFileSystem.h"
+#include "MockTransport.h"
+#include "MqttClient.h"
+#include "MqttSyncChannel.h"
+#include "SyncEngine.h"
+#include "SyncStateDb.h"
+
+namespace {
+
+using tfm::file::ContentHash;
+using tfm::file::ContentHasher;
+using tfm::file::FileSize;
+using tfm::file::FileTimestamp;
+using tfm::file::RelativePath;
+using tfm::sync::ConflictPolicy;
+using tfm::sync::DeletionPolicy;
+using tfm::sync::ITransport;
+using tfm::sync::LibraryId;
+using tfm::sync::LocalFolderConfig;
+using tfm::sync::LocalFolderSyncChannel;
+using tfm::sync::MqttBrokerConfig;
+using tfm::sync::MqttChannelConfig;
+using tfm::sync::MqttClient;
+using tfm::sync::MqttCodec;
+using tfm::sync::MqttPublishPacket;
+using tfm::sync::MqttQos;
+using tfm::sync::MqttSyncChannel;
+using tfm::sync::NodeId;
+using tfm::sync::SyncConfig;
+using tfm::sync::SyncEngine;
+using tfm::sync::SyncEntry;
+using tfm::sync::SyncError;
+using tfm::sync::SyncRevision;
+using tfm::sync::SyncStateDb;
+using tfm::sync::SyncSummary;
+using tfm::sync::SyncVariant;
+using tfm::test::MockFileSystem;
+
+[[nodiscard]] std::vector<std::uint8_t> strBytes(std::string_view s) {
+    std::vector<std::uint8_t> out{};
+    out.reserve(s.size());
+    for (const char ch : s) {
+        out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+TEST(TestSyncEngine, LocalFolderTwoWaySyncMoveVersioningAndKeepBothConflict) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/local"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/remote"), tfm::file::FileError::Ok);
+
+    // Initial files: local has a.nfo, remote has b.nfo.
+    ASSERT_EQ(fs.writeAtomic("/local/a.nfo", strBytes("<movie>A</movie>")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/remote/b.nfo", strBytes("<movie>B</movie>")),
+              tfm::file::FileError::Ok);
+
+    LocalFolderConfig remCfg{};
+    remCfg.remoteRoot = "/remote";
+    remCfg.deletionPolicy = DeletionPolicy::Versioning;
+    remCfg.nowEpochMs = 1000;
+    LocalFolderSyncChannel channel{fs, remCfg};
+
+    SyncConfig cfg{};
+    cfg.variant = SyncVariant::TwoWay;
+    cfg.conflictPolicy = ConflictPolicy::KeepBoth;
+    cfg.deletionPolicy = DeletionPolicy::Versioning;
+    cfg.nowEpochMs = 1000;
+
+    SyncEngine engine{fs, "/local", channel, NodeId::create("nodeA").value(), cfg};
+
+    // Cycle 1: pushes a.nfo and pulls b.nfo.
+    SyncSummary s1{};
+    ASSERT_EQ(engine.syncOnce(s1), SyncError::Ok);
+    EXPECT_EQ(s1.pushedFiles, 1U);
+    EXPECT_EQ(s1.pulledFiles, 1U);
+    EXPECT_TRUE(fs.exists("/remote/a.nfo"));
+    EXPECT_TRUE(fs.exists("/local/b.nfo"));
+
+    // Cycle 2: rename a.nfo -> renamed.nfo locally -> MoveRemote (no push).
+    ASSERT_EQ(fs.renameFile("/local/a.nfo", "/local/renamed.nfo"), tfm::file::FileError::Ok);
+    SyncSummary s2{};
+    ASSERT_EQ(engine.syncOnce(s2), SyncError::Ok);
+    EXPECT_EQ(s2.movedRemote, 1U);
+    EXPECT_EQ(s2.pushedFiles, 0U);
+    EXPECT_TRUE(fs.exists("/remote/renamed.nfo"));
+    EXPECT_FALSE(fs.exists("/remote/a.nfo"));
+
+    // Cycle 3: modify b.nfo on both sides -> KeepBoth creates conflict copy.
+    ASSERT_EQ(fs.writeAtomic("/local/b.nfo", strBytes("<movie>B-local</movie>")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/remote/b.nfo", strBytes("<movie>B-remote</movie>")),
+              tfm::file::FileError::Ok);
+    SyncSummary s3{};
+    ASSERT_EQ(engine.syncOnce(s3), SyncError::Ok);
+    EXPECT_EQ(s3.pulledFiles, 1U);
+    EXPECT_TRUE(fs.exists("/local/b.conflict-nodeA-1000.nfo"));
+
+    // Cycle 4: remote deletes renamed.nfo -> local archives it into .tfm-versions/.
+    ASSERT_EQ(fs.removeFile("/remote/renamed.nfo"), tfm::file::FileError::Ok);
+    SyncSummary s4{};
+    ASSERT_EQ(engine.syncOnce(s4), SyncError::Ok);
+    EXPECT_EQ(s4.deletedLocal, 1U);
+    EXPECT_EQ(s4.archivedVersions, 1U);
+    EXPECT_FALSE(fs.exists("/local/renamed.nfo"));
+    EXPECT_TRUE(fs.exists("/local/.tfm-versions/1000/renamed.nfo"));
+}
+
+class MockMqttWire final : public ITransport {
+public:
+    tfm::test::MockTransport inner{};
+
+    bool connect(std::string_view /*host*/,
+                 std::uint16_t /*port*/,
+                 std::uint32_t /*timeoutMs*/) override {
+        inner.setConnected(true);
+        return true;
+    }
+
+    void disconnect() noexcept override { inner.setConnected(false); }
+    bool isConnected() const noexcept override { return inner.isConnected(); }
+
+    std::size_t read(std::uint8_t* dst,
+                     std::size_t maxLen,
+                     std::uint32_t /*timeoutMs*/) noexcept override {
+        return inner.read(dst, maxLen);
+    }
+
+    std::size_t write(const std::uint8_t* src, std::size_t len) noexcept override {
+        const std::size_t n{inner.write(src, len)};
+        // Simulate broker auto-PUBACK when a QoS 1 PUBLISH is transmitted.
+        if ((n > 0U) && (src != nullptr)) {
+            tfm::sync::MqttFixedHeader hdr{};
+            if (MqttCodec::decodeHeader(src, len, hdr) == tfm::sync::DecodeStatus::Complete) {
+                if ((hdr.type == tfm::sync::MqttPacketType::Publish) &&
+                    (((hdr.flags >> 1U) & 0x03U) == 1U) &&
+                    (hdr.headerBytes + hdr.remainingLen <= len)) {
+                    MqttPublishPacket pkt{};
+                    if (MqttCodec::decodePublish(
+                            hdr, src + hdr.headerBytes, hdr.remainingLen, pkt)) {
+                        std::vector<std::uint8_t> ack{};
+                        MqttCodec::encodePubAck(pkt.packetId, ack);
+                        inner.feedRx(ack);
+                    }
+                }
+            }
+        }
+        return n;
+    }
+};
+
+TEST(TestSyncEngine, MqttSyncChannelPullsVerifiedFileAndRejectsCorruptedHash) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/local"), tfm::file::FileError::Ok);
+
+    const std::vector<std::uint8_t> goodData{strBytes("verified-song-metadata")};
+    ContentHasher hasher{};
+    hasher.update(goodData.data(), goodData.size());
+    const ContentHash goodHash{hasher.finalize()};
+
+    SyncEntry remEntry{};
+    remEntry.path = RelativePath::create("Music/song.nfo").value();
+    remEntry.hash = goodHash;
+    remEntry.size = FileSize{goodData.size()};
+    remEntry.mtime = FileTimestamp{2000};
+    remEntry.revision = SyncRevision{1U};
+
+    MockMqttWire wire{};
+    // CONNACK + SUBACK(1) + inbound manifest + inbound blob + PUBACK(2) for publishManifest.
+    wire.inner.feedRx({0x20U, 0x02U, 0x00U, 0x00U});
+    wire.inner.feedRx({0x90U, 0x03U, 0x00U, 0x01U, 0x01U});
+
+    MqttPublishPacket manifestPkt{};
+    manifestPkt.topic = "tfm/v1/music/manifest/nodeB";
+    manifestPkt.payload = SyncStateDb::serialize({remEntry});
+    manifestPkt.qos = MqttQos::AtMostOnce;
+    std::vector<std::uint8_t> mWire{};
+    ASSERT_TRUE(MqttCodec::encodePublish(manifestPkt, mWire));
+    wire.inner.feedRx(mWire);
+
+    MqttPublishPacket blobPkt{};
+    blobPkt.topic = "tfm/v1/music/blob/nodeB/Music/song.nfo";
+    blobPkt.payload = goodData;
+    blobPkt.qos = MqttQos::AtMostOnce;
+    std::vector<std::uint8_t> bWire{};
+    ASSERT_TRUE(MqttCodec::encodePublish(blobPkt, bWire));
+    wire.inner.feedRx(bWire);
+
+    // PUBACK for local publishManifest is generated reactively by MockMqttWire::write().
+
+    MqttBrokerConfig brokerCfg{};
+    brokerCfg.connectOpts.clientId = "nodeA";
+    MqttClient client{wire, brokerCfg};
+
+    MqttChannelConfig chCfg{};
+    chCfg.libraryId = LibraryId::create("music").value();
+    chCfg.localNodeId = NodeId::create("nodeA").value();
+    chCfg.remoteNodeId = NodeId::create("nodeB").value();
+    MqttSyncChannel channel{client, chCfg};
+
+    SyncConfig cfg{};
+    cfg.variant = SyncVariant::TwoWay;
+    SyncEngine engine{fs, "/local", channel, NodeId::create("nodeA").value(), cfg};
+
+    SyncSummary summary{};
+    ASSERT_EQ(engine.syncOnce(summary), SyncError::Ok);
+    EXPECT_EQ(summary.pulledFiles, 1U);
+    EXPECT_TRUE(fs.exists("/local/Music/song.nfo"));
+
+    // Now test fail-safe SHA-256 rejection with corrupted remote blob.
+    MockFileSystem fsBad{};
+    ASSERT_EQ(fsBad.createDirs("/local"), tfm::file::FileError::Ok);
+    MockMqttWire badWire{};
+    badWire.inner.feedRx({0x20U, 0x02U, 0x00U, 0x00U});
+    badWire.inner.feedRx({0x90U, 0x03U, 0x00U, 0x01U, 0x01U});
+    badWire.inner.feedRx(mWire);
+
+    MqttPublishPacket corruptBlob{blobPkt};
+    corruptBlob.payload = strBytes("TAMPERED-PAYLOAD");
+    std::vector<std::uint8_t> corruptWire{};
+    ASSERT_TRUE(MqttCodec::encodePublish(corruptBlob, corruptWire));
+    badWire.inner.feedRx(corruptWire);
+
+    MqttClient badClient{badWire, brokerCfg};
+    MqttSyncChannel badChannel{badClient, chCfg};
+    SyncEngine badEngine{fsBad, "/local", badChannel, NodeId::create("nodeA").value(), cfg};
+
+    SyncSummary badSummary{};
+    EXPECT_EQ(badEngine.syncOnce(badSummary), SyncError::HashMismatch);
+    EXPECT_FALSE(fsBad.exists("/local/Music/song.nfo"));
+}
+
+} // namespace

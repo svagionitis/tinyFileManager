@@ -8,7 +8,7 @@ Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager`
 1. **Pure C++17 Core Libraries** (`libs/*`) with **zero Qt dependencies** and minimal external dependencies.
 2. **Unified File + Media Management**: manages general files alongside rich media libraries (Movies, Movie Sets, TV Shows, Seasons, Episodes, Music/Artists/Albums/Songs, sidecars, artwork, subtitles, and Kodi/Plex/Jellyfin/Emby-compatible `.nfo` XML files).
 3. **Pluggable Media Scrapers**: tinyMediaManager-style SPI (`IMetadataScraper`, `IMusicScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`) with built-in video providers (**TMDb**, **TVDb**, **OMDb**, **IMDb**, **Rotten Tomatoes**, **Trakt.tv**, **next-episode.net**, **Wikipedia**, **Fanart.tv**), music/song providers (**MusicBrainz**, **Wikipedia**, **Discogs**, **Last.fm**, **TheAudioDB**), and a **Universal Meta-Scraper** that merges fields across providers.
-4. **MQTT-Based Synchronization**: multi-node catalog, metadata, sidecar, and file synchronization over MQTT v3.1.1 (with deterministic conflict detection and non-destructive conflict resolution).
+4. **Multi-Transport Synchronization**: FreeFileSync-inspired 3-way catalog, metadata, sidecar, and file synchronization over pluggable `ISyncChannel` transports — **MQTT v3.1.1**, **Direct Local/USB/SMB/NFS Folder**, **Brokerless P2P TCP**, and **HTTP/WebDAV** — with deterministic conflict detection and non-destructive conflict resolution.
 5. **Three Clients**:
    - **CLI (`tfm-cli`)**: headless automation, scripting, cron/daemon watch mode (zero Qt).
    - **TUI (`tfm-tui`)**: interactive terminal UI for SSH/headless servers and keyboard-driven workflows (zero Qt, cross-platform Windows + Linux).
@@ -21,7 +21,7 @@ Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager`
 | `org.tinymediamanager.core` (Data sources, Scanner, Renamer, Tasks) | `libs/FileCore` | Adds generic file management, SHA-256 hashing, `IFileSystem` mock seam |
 | `org.tinymediamanager.core.movie` / `tvshow` / NFO / H2 DB | `libs/MediaCore` | Kodi/Jellyfin/Plex NFO XML, lightweight container probe, SQLite3 catalog |
 | `org.tinymediamanager.scraper` + SPI Add-ons + Universal Scraper | `libs/ScraperCore` | C++17 SPI interfaces, TMDb/TVDb/OMDb/IMDb/RottenTomatoes/Trakt/next-episode.net/Fanart.tv, `MetaScraper`, rate limiter |
-| *(Not in tMM)* | `libs/SyncCore` | Zero-dep MQTT v3.1.1 codec over `ITransport`, manifest & file sync, conflicts |
+| *(Not in tMM)* | `libs/SyncCore` | Pluggable `ISyncChannel` (MQTT v3.1.1, Local/SMB folder, Direct P2P TCP, HTTP/WebDAV), FreeFileSync-inspired 3-way engine, conflicts |
 | `org.tinymediamanager.ui` (Java Swing) | `libs/FileManagerQt` + `apps/gui-qt` | Qt6 Widgets + Model/View adapters strictly isolated from Core |
 | *(Not in tMM)* | `apps/tui` (`tfm-tui`) | Interactive keyboard-driven Terminal UI (zero Qt, Linux + Windows) |
 | `tinyMediaManagerCMD` / HTTP API | `apps/cli` (`tfm-cli`) | Headless CLI + watch/sync mode |
@@ -50,7 +50,7 @@ Unlike tinyMediaManager (Java/Swing, media-only, single-node), `tinyFileManager`
 |       ├── libs/FileCore               [Scanner, Classifier, Hash, Renamer]    |
 |       ├── libs/MediaCore              [Entities, NFO XML, Probe, SQLite3]     |
 |       ├── libs/ScraperCore            [SPI, TMDb/TVDb/OMDb/Fanart, Meta]      |
-|       └── libs/SyncCore               [MQTT v3.1.1 Codec, Sync Engine]        |
+|       └── libs/SyncCore               [ISyncChannel: MQTT/Folder/TCP/HTTP]    |
 |                 │                                                             |
 |                 ▼                                                             |
 |   [Platform & Seam Layer]                                                     |
@@ -159,7 +159,7 @@ tinyFileManager/
 │   ├── FileCore/                   # Tier 1: Scanner, Classifier, Hash, Renamer, TaskScheduler, IFileSystem
 │   ├── MediaCore/                  # Tier 1: Entities, NfoCodec, IMediaProbe, SqliteCatalogStore
 │   ├── ScraperCore/                # Tier 1: Scraper SPI, IHttpClient, TMDb, TVDb, OMDb, Fanart, MetaScraper
-│   ├── SyncCore/                   # Tier 1: ITransport, MqttCodec, MqttClient, SyncEngine, ConflictResolver
+│   ├── SyncCore/                   # Tier 1: ISyncChannel (MQTT/Folder/TCP/HTTP), SyncEngine, ConflictResolver
 │   └── FileManagerQt/              # Tier 2: Qt6 QObject facades & QAbstractTableModel adapters
 ├── apps/
 │   ├── cli/                        # Tier 3: tfm-cli (zero Qt)
@@ -178,6 +178,7 @@ tinyFileManager/
 │   ├── implementation_plan.md      # This document
 │   └── protocols/
 │       ├── mqtt_sync_v1.md         # MQTT topic & payload wire specification
+│       ├── sync_transports_v1.md   # LocalFolder, DirectTcp (PeerFrameCodec) & HTTP/WebDAV sync spec
 │       └── nfo_schema.md           # Supported Kodi/Jellyfin/Plex NFO XML subset
 └── .github/workflows/
     ├── ci-verification.yml         # Static audit, GCC, Clang, ASan/UBSan, TSan
@@ -312,13 +313,13 @@ sequenceDiagram
 
 ### 6.4 `libs/SyncCore` (Namespace: `tfm::sync`)
 
-**Responsibilities:** Cross-node file, catalog, and sidecar synchronization using MQTT v3.1.1 over `ITransport` (TCP + optional TLS `mqtts://`).
+**Responsibilities:** Cross-node and folder-to-folder file, catalog, and sidecar synchronization using a FreeFileSync-inspired 3-way engine (`SyncStateDb`, `SyncPlanner`, `ConflictResolver`, `SyncEngine`) decoupled from the wire via a pluggable `ISyncChannel` seam.
 
-> **Architectural Pushback on Large Files over MQTT:**
-> Standard MQTT brokers (Mosquitto, EMQX, HiveMQ) are designed for small control messages and typically cap or throttle payloads (often 1–256 MiB max, and multi-GB video transfers saturate broker RAM).
-> **Recommended hybrid design:**
-> - **Control plane + metadata + small files/sidecars** (catalog deltas, `.nfo`, subtitles, artwork, generic small files up to a configurable chunk threshold, e.g., 256 KiB chunks up to 64 MiB): synchronized directly over MQTT topics.
-> - **Large media binaries** (multi-GB movies/episodes): synchronized via **manifest announcement over MQTT** plus an optional pluggable `IBlobTransfer` seam (e.g., chunked MQTT stream when explicitly enabled for small/LAN brokers, OR direct peer HTTP/TCP range transfer announced via MQTT). This keeps MQTT brokers healthy while still supporting pure-MQTT sync for small files and metadata.
+**Supported Transports (`ISyncChannel`):**
+- **`MqttSyncChannel` (MQTT v3.1.1 Broker):** Event-driven multi-node pub/sub over `ITransport` (TCP / `mqtts://`). Best for real-time catalog deltas, `.nfo`, subtitles, artwork, and small files (`<= maxInlineFileBytes`, default `64 MiB`). See [mqtt_sync_v1.md](protocols/mqtt_sync_v1.md).
+- **`LocalFolderSyncChannel` (Direct Filesystem / USB / Mounted SMB & NFS):** Classic FreeFileSync folder-to-folder sync over `FileCore::IFileSystem` with zero broker/server and native multi-GB media support + zero-copy `renameFile` moves.
+- **`DirectTcpSyncChannel` (Brokerless LAN Peer-to-Peer TCP):** Direct peer-to-peer sync over `ITransport` using a zero-heap `noexcept` 16-byte framed binary protocol (`PeerFrameCodec` with CRC32) for arbitrary-size files without running a broker.
+- **`HttpSyncChannel` (HTTP/1.1 REST / WebDAV-lite):** Firewall-friendly `GET`/`PUT`/`MOVE`/`DELETE` sync over `ITransport` against a NAS WebDAV or HTTP sync endpoint. See [sync_transports_v1.md](protocols/sync_transports_v1.md).
 
 ### ASCII Diagram: MQTT Synchronization Protocol
 
@@ -393,7 +394,7 @@ Headless command-line client linking only Tier 1 Core libraries:
 - `tfm-cli scrape [--provider tmdb|tvdb|omdb|meta] [--lang en] [--interactive|--auto]`
 - `tfm-cli nfo <read|write|validate> [<path>]`
 - `tfm-cli rename [--template "..."] [--dry-run|--apply]`
-- `tfm-cli sync <once|watch|status|conflicts> [--broker mqtts://...]`
+- `tfm-cli sync <once|watch|status|conflicts> [--transport mqtt|folder|tcp|http] [--target <uri-or-path>]`
 - Supports `--json` output for scripting and deterministic exit codes (`0` OK, `1` error, `2` usage, `3` sync conflict).
 
 ---
@@ -462,7 +463,7 @@ Inspired by tinyMediaManager's layout:
   - `ctest --test-dir build -R MediaCore --output-on-failure` passes 100%.
   - ASan/UBSan and IWYU checks pass with 0 findings.
 
-### Phase 3 — `libs/ScraperCore` (Scraper SPI, Providers & Meta-Scraper) ([phase3_implementation_plan.md](phase3_implementation_plan.md))
+### Phase 3 — `libs/ScraperCore` (Scraper SPI, Providers & Meta-Scraper) ([phase3_implementation_plan.md](phase3_implementation_plan.md)) — *Done*
 - **Deliverables:**
   - SPI interfaces (`IMetadataScraper`, `IMusicScraper`, `IArtworkScraper`, `ISubtitleScraper`, `ITrailerScraper`).
   - `IHttpClient` + cross-platform HTTPS client (OpenSSL/Schannel) + `RateLimiter` + `ResponseCache`.
@@ -475,12 +476,13 @@ Inspired by tinyMediaManager's layout:
   - `ctest --test-dir build -R ScraperCore --output-on-failure` passes 100% offline.
   - Security audit confirms API keys never appear in logs and malformed JSON is rejected cleanly.
 
-### Phase 4 — `libs/SyncCore` (MQTT v3.1.1 Sync Engine)
+### Phase 4 — `libs/SyncCore` (Multi-Transport & FreeFileSync-Inspired Sync Engine) ([phase4_implementation_plan.md](phase4_implementation_plan.md)) — *Done*
 - **Deliverables:**
-  - `ITransport` (`PosixTcpTransport`, `Win32TcpTransport`, `TlsTransport`).
-  - `MqttCodec` (zero-heap `noexcept` header decode, QoS 0/1, LWT, PING).
-  - `MqttClient`, `SyncEngine`, `ConflictResolver`, `docs/protocols/mqtt_sync_v1.md`.
-  - `tests/SyncCoreTests/` (fragmented packet replay via `MockTransport`, zero-heap codec test, two-node simulated sync & conflict resolution, TSan stress test).
+  - Pluggable `ISyncChannel` seam + `ITransport` (`TcpTransport` POSIX/Winsock2 + `MockTransport`).
+  - Four built-in transports: `MqttSyncChannel` (`MqttCodec` zero-heap `noexcept` + `MqttClient`), `LocalFolderSyncChannel` (local/USB/SMB/NFS via `IFileSystem`), `DirectTcpSyncChannel` (`PeerFrameCodec` zero-heap `noexcept` + CRC32), and `HttpSyncChannel` (HTTP/1.1 REST / WebDAV-lite).
+  - Specs: [mqtt_sync_v1.md](protocols/mqtt_sync_v1.md) and [sync_transports_v1.md](protocols/sync_transports_v1.md).
+  - FreeFileSync-inspired `SyncStateDb` (3-way baseline), `SyncPlanner` (`TwoWay`/`Mirror`/`Update` + SHA-256 move detection), `ConflictResolver`, and transport-agnostic `SyncEngine` (fail-safe atomic copy, `.tfm-versions/` versioning).
+  - `tests/SyncCoreTests/` (fragmented packet replay via `MockTransport`, zero-heap codec tests for MQTT & `PeerFrameCodec`, HTTP/WebDAV fault tests, folder-to-folder & two-node simulated sync, move detection & conflict resolution).
 - **Verify:**
   - `ctest --test-dir build -R SyncCore --output-on-failure` passes 100%.
   - TSan, ASan, UBSan pass under concurrent publish/receive stress.
