@@ -11,6 +11,7 @@ int main(int argc, char* argv[]) {
     tfm::file::LocalFileSystem fs{};
     tfm::qt::FileManagerController controller{fs};
     tfm::gui::MainWindow window{controller};
+    static_cast<void>(window.applyDarkTheme());
     window.show();
     return app.exec();
 }

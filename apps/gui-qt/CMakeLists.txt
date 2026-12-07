@@ -1,8 +1,12 @@
 set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
 
 add_library(GuiQtCore STATIC
     MainWindow.h
     MainWindow.cpp
+    TrafficInspectorWidget.h
+    TrafficInspectorWidget.cpp
+    resources.qrc
 )
 
 target_include_directories(GuiQtCore

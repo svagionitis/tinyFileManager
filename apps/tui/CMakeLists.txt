@@ -1,4 +1,6 @@
 add_library(TuiCore STATIC
+    Color.h
+    UtfSymbols.h
     ITerminal.h
     NativeTerminal.h
     NativeTerminal.cpp

@@ -16,6 +16,7 @@
 #include <QWidget>
 
 #include "FileManagerController.h"
+#include "TrafficInspectorWidget.h"
 
 namespace tfm::gui {
 
@@ -42,6 +43,13 @@ public:
     /// @param[in] text Substring filter.
     void setFilterText(const QString& text);
 
+    /// @brief Load and apply the embedded ThemeDark.qss stylesheet.
+    /// @return True if resource loaded and applied.
+    [[nodiscard]] bool applyDarkTheme();
+
+    /// @brief Access the embedded TrafficInspectorWidget.
+    [[nodiscard]] TrafficInspectorWidget* trafficInspector() noexcept { return trafficInspector_; }
+
 private:
     void setupUi();
 
@@ -61,6 +69,7 @@ private:
     QTabWidget* inspectorTabs_{nullptr};
     QPlainTextEdit* detailsText_{nullptr};
     QPlainTextEdit* nfoPreview_{nullptr};
+    TrafficInspectorWidget* trafficInspector_{nullptr};
 };
 
 } // namespace tfm::gui

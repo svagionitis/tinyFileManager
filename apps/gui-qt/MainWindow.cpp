@@ -4,6 +4,7 @@
 
 #include <memory>
 
+#include <QFile>
 #include <QHeaderView>
 #include <QStatusBar>
 #include <QVBoxLayout>
@@ -102,6 +103,10 @@ void MainWindow::setupUi() {
     nfoPreview_->setReadOnly(true);
     inspectorTabs_->addTab(nfoPreview_, QStringLiteral("Raw NFO"));
 
+    auto trafficOwner{std::make_unique<TrafficInspectorWidget>(256U, inspectorTabs_)};
+    trafficInspector_ = trafficOwner.release();
+    inspectorTabs_->addTab(trafficInspector_, QStringLiteral("Traffic"));
+
     connect(navRail_, &QListWidget::currentRowChanged, this, &MainWindow::selectPage);
     connect(filterEdit_, &QLineEdit::textChanged, this, &MainWindow::setFilterText);
 
@@ -123,6 +128,16 @@ void MainWindow::setFilterText(const QString& text) {
     fileProxy_.setFilterFixedString(text);
     movieProxy_.setFilterFixedString(text);
     musicProxy_.setFilterFixedString(text);
+}
+
+bool MainWindow::applyDarkTheme() {
+    Q_INIT_RESOURCE(resources);
+    QFile qss{QStringLiteral(":/themes/ThemeDark.qss")};
+    if (!qss.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return false;
+    }
+    setStyleSheet(QString::fromUtf8(qss.readAll()));
+    return true;
 }
 
 } // namespace tfm::gui

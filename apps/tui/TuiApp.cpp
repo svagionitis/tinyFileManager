@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <string>
 #include <utility>
 
 #include "TuiRenderer.h"
@@ -26,7 +27,10 @@ int TuiApp::run(std::size_t maxIterations) {
     std::size_t iter{0U};
     while (!state_.quitRequested) {
         TuiRenderer::render(state_, screen_);
-        static_cast<void>(terminal_.writeAnsi(screen_.toAnsi()));
+        const std::string diff{screen_.toAnsiDiff()};
+        if (!diff.empty()) {
+            static_cast<void>(terminal_.writeAnsi(diff));
+        }
 
         if ((maxIterations > 0U) && (iter >= maxIterations)) {
             break;

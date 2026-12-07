@@ -108,6 +108,7 @@ tfm-cli sync once --local /libA --target /libB --transport folder --variant twow
 - Phase Plans: [Phase 0](docs/phase0_implementation_plan.md) | [Phase 1](docs/phase1_implementation_plan.md) | [Phase 2](docs/phase2_implementation_plan.md) | [Phase 3](docs/phase3_implementation_plan.md) | [Phase 4](docs/phase4_implementation_plan.md) | [Phase 5](docs/phase5_implementation_plan.md) | [Phase 6](docs/phase6_implementation_plan.md) | [Phase 7](docs/phase7_implementation_plan.md)
 - Wire & Schema Specs: [docs/protocols/nfo_schema.md](docs/protocols/nfo_schema.md) | [docs/protocols/mqtt_sync_v1.md](docs/protocols/mqtt_sync_v1.md) | [docs/protocols/sync_transports_v1.md](docs/protocols/sync_transports_v1.md)
 - Security Hardening Audit: [docs/security_audit.md](docs/security_audit.md)
+- Planned Enhancements: [docs/future_features.md](docs/future_features.md)
 
 ## License
 

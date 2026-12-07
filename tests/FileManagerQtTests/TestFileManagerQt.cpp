@@ -1,6 +1,7 @@
 /// @file TestFileManagerQt.cpp
 /// @brief Headless offscreen Qt6 tests for FileManagerQt models, controller, and MainWindow.
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "ArtworkCache.h"
 #include "FileManagerController.h"
 #include "MainWindow.h"
+#include "TrafficInspectorWidget.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
@@ -123,6 +125,20 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     win.selectPage(3);
     EXPECT_EQ(win.currentPage(), 3);
     win.setFilterText(QStringLiteral("matrix"));
+    EXPECT_TRUE(win.applyDarkTheme());
+    ASSERT_NE(win.trafficInspector(), nullptr);
+
+    // Verify secret redaction and bounded ring-buffer cap.
+    tfm::gui::TrafficInspectorWidget inspector{2U};
+    inspector.appendEvent("HTTP", "GET /search?api_key=SECRET123&q=matrix");
+    EXPECT_EQ(inspector.latestEntry().find("SECRET123"), std::string::npos);
+    EXPECT_NE(inspector.latestEntry().find("[REDACTED]"), std::string::npos);
+
+    inspector.appendEvent("HTTP", "Authorization: Bearer TOPSECRET");
+    EXPECT_EQ(inspector.latestEntry().find("TOPSECRET"), std::string::npos);
+
+    inspector.appendEvent("MQTT", "PUBLISH tfm/v1/lib/manifest/nodeA");
+    EXPECT_EQ(inspector.entryCount(), 2U);
 }
 
 } // namespace
