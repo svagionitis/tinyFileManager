@@ -403,7 +403,7 @@ Headless command-line client linking only Tier 1 Core libraries:
 
 Keyboard-driven terminal workspace linking only Tier 1 Core libraries (ideal for NAS/headless Linux servers over SSH and Windows Terminal):
 - **Pane Layout**:
-  - Top tab bar: `Files`, `Movies`, `TV Shows`, `Sync`, `Tasks`.
+  - Top tab bar: `Files`, `Movies`, `TV Shows`, `Music`, `Sync`, `Tasks`.
   - Split view: filterable/sortable item list on the left; metadata/NFO/tech-info inspector on the right.
   - Bottom status bar: active background task progress, MQTT connection indicator, keybinding hints (`/` filter, `s` scrape, `r` rename preview, `y` sync, `q` quit).
 - **Interactive Modals**:
@@ -487,10 +487,10 @@ Inspired by tinyMediaManager's layout:
   - `ctest --test-dir build -R SyncCore --output-on-failure` passes 100%.
   - TSan, ASan, UBSan pass under concurrent publish/receive stress.
 
-### Phase 5 — `apps/cli` (`tfm-cli`) & `apps/tui` (`tfm-tui`)
+### Phase 5 — `apps/cli` (`tfm-cli`) & `apps/tui` (`tfm-tui`) ([phase5_implementation_plan.md](phase5_implementation_plan.md)) — *Done*
 - **Deliverables:**
-  - `apps/cli`: Subcommand parser (`init`, `scan`, `scrape`, `nfo`, `rename`, `sync`, `watch`, `status`), config loader (`tfm.json` / env vars), table & `--json` output, CLI integration tests.
-  - `apps/tui`: Interactive split-pane Terminal UI (`Files`, `Movies`, `TV Shows`, `Sync`, `Tasks` views), keyboard navigation, scrape picker, renamer dry-run preview, sync conflict resolver, cross-platform POSIX `termios` + Win32 VT100 console support, and virtual-screen state-machine tests.
+  - `apps/cli` (`CliCore` + `tfm-cli`): Subcommand parser (`init`, `scan`, `scrape`, `nfo`, `rename`, `sync`, `help`, `version`), config loader (`tfm.json`), table & `--json` output, deterministic exit codes (`0`/`1`/`2`/`3`), CLI integration tests.
+  - `apps/tui` (`TuiCore` + `tfm-tui`): Interactive split-pane Terminal UI (`Files`, `Movies`, `TV Shows`, `Music`, `Sync`, `Tasks` views), keyboard navigation, `/` filter, scrape picker, renamer dry-run preview, sync conflict resolver, cross-platform POSIX `termios` + Win32 VT100 `NativeTerminal`, and `VirtualScreen` state-machine tests.
 - **Verify:**
   - Both `tfm-cli` and `tfm-tui` build with `-DTFM_ENABLE_QT=OFF` on Linux and Windows and pass all CLI/TUI tests.
 

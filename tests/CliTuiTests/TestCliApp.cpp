@@ -1,0 +1,99 @@
+/// @file TestCliApp.cpp
+/// @brief End-to-end offline tests for CliApp over MockFileSystem.
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "CliApp.h"
+#include "CliTypes.h"
+#include "MockFileSystem.h"
+
+namespace {
+
+using tfm::cli::CliApp;
+using tfm::cli::CliExitCode;
+using tfm::test::MockFileSystem;
+
+[[nodiscard]] std::vector<std::uint8_t> toBytes(std::string_view s) {
+    std::vector<std::uint8_t> out{};
+    out.reserve(s.size());
+    for (const char ch : s) {
+        out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+TEST(TestCliApp, InitScanNfoAndRenameWorkEndToEnd) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // init
+    EXPECT_EQ(app.run({"init", "/lib", "--type", "movies", "--json"}), CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/lib/.tfm/config.json"));
+    EXPECT_NE(out.str().find("\"ok\":true"), std::string::npos);
+
+    // Populate a movie + NFO
+    ASSERT_EQ(fs.writeAtomic("/lib/matrix.mkv", toBytes("video")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/matrix.nfo",
+                             toBytes("<movie><title>The Matrix</title><year>1999</year></movie>")),
+              tfm::file::FileError::Ok);
+
+    // scan --hash --json
+    out.str("");
+    EXPECT_EQ(app.run({"scan", "/lib", "--hash", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("matrix.mkv"), std::string::npos);
+    EXPECT_NE(out.str().find("\"sha256\":"), std::string::npos);
+
+    // nfo validate
+    out.str("");
+    EXPECT_EQ(app.run({"nfo", "validate", "/lib/matrix.nfo", "--kind", "movie", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("The Matrix"), std::string::npos);
+
+    // rename --dry-run then --apply
+    out.str("");
+    EXPECT_EQ(app.run({"rename", "/lib", "--template", "${title} (${year})",
+                       "--title", "The Matrix", "--year", "1999", "--dry-run", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/lib/matrix.mkv"));
+
+    out.str("");
+    EXPECT_EQ(app.run({"rename", "/lib", "--template", "${title} (${year})",
+                       "--title", "The Matrix", "--year", "1999", "--apply", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/lib/The Matrix (1999).mkv"));
+    EXPECT_TRUE(fs.exists("/lib/The Matrix (1999).nfo"));
+}
+
+TEST(TestCliApp, SyncOnceOverFolderTransportReturnsOkAndConflictExitCode) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/loc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/rem"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/loc/a.txt", toBytes("hello")), tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    EXPECT_EQ(app.run({"sync", "once", "--local", "/loc", "--target", "/rem",
+                       "--transport", "folder", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/rem/a.txt"));
+
+    // Create BothModified conflict under default ManualQueue -> exit code 3 (SyncConflict)
+    ASSERT_EQ(fs.writeAtomic("/loc/a.txt", toBytes("local-v2")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/rem/a.txt", toBytes("remote-v2")), tfm::file::FileError::Ok);
+    out.str("");
+    EXPECT_EQ(app.run({"sync", "once", "--local", "/loc", "--target", "/rem",
+                       "--transport", "folder", "--conflict", "manual", "--json"}),
+              CliExitCode::SyncConflict);
+    EXPECT_NE(out.str().find("\"conflicts\":1"), std::string::npos);
+}
+
+} // namespace

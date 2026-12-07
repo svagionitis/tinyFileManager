@@ -1,0 +1,97 @@
+/// @file CliTypes.h
+/// @brief Exit codes, command enums, and parsed request structs for tfm-cli.
+#pragma once
+
+#include <cstdint>
+
+#include <string>
+#include <vector>
+
+#include "SyncTypes.h"
+
+namespace tfm::cli {
+
+/// @enum CliExitCode
+/// @brief Deterministic process exit codes for tfm-cli automation.
+enum class CliExitCode : std::uint8_t {
+    Ok = 0U,           ///< Command succeeded.
+    RuntimeError = 1U, ///< Filesystem, parse, network, or sync I/O failure.
+    UsageError = 2U,   ///< Invalid arguments, unknown flags, or missing values.
+    SyncConflict = 3U  ///< Sync completed with unresolved manual conflicts.
+};
+
+/// @enum CliCommandKind
+/// @brief Top-level subcommand selected on the command line.
+enum class CliCommandKind : std::uint8_t {
+    Help = 0U,
+    Version,
+    Init,
+    Scan,
+    Nfo,
+    Rename,
+    Scrape,
+    Sync
+};
+
+/// @enum LibraryKind
+/// @brief Library type stored in .tfm/config.json.
+enum class LibraryKind : std::uint8_t {
+    Files = 0U,
+    Movies,
+    TvShows,
+    Music
+};
+
+/// @enum NfoAction
+/// @brief Sub-action for `tfm-cli nfo`.
+enum class NfoAction : std::uint8_t {
+    Validate = 0U,
+    Read
+};
+
+/// @enum NfoTargetKind
+/// @brief Media entity type for `tfm-cli nfo`.
+enum class NfoTargetKind : std::uint8_t {
+    Movie = 0U,
+    TvShow,
+    Episode,
+    Artist,
+    Album
+};
+
+/// @struct CliRequest
+/// @brief Validated command-line arguments produced by CliParser.
+struct CliRequest final {
+    CliCommandKind command{CliCommandKind::Help};
+    LibraryKind libraryKind{LibraryKind::Files};
+    NfoAction nfoAction{NfoAction::Validate};
+    NfoTargetKind nfoKind{NfoTargetKind::Movie};
+    tfm::sync::SyncChannelKind transport{tfm::sync::SyncChannelKind::LocalFolder};
+    tfm::sync::SyncVariant syncVariant{tfm::sync::SyncVariant::TwoWay};
+    tfm::sync::ConflictPolicy conflictPolicy{tfm::sync::ConflictPolicy::ManualQueue};
+    tfm::sync::DeletionPolicy deletionPolicy{tfm::sync::DeletionPolicy::Versioning};
+
+    std::string targetDir{};
+    std::string filePath{};
+    std::string remoteTarget{};
+    std::string templateStr{};
+    std::string title{};
+    std::string provider{"meta"};
+    std::string nodeId{"tfm-cli"};
+    std::string libraryId{"default"};
+    std::uint16_t year{0U};
+    bool jsonOutput{false};
+    bool computeHash{false};
+    bool probeMedia{false};
+    bool applyChanges{false};
+};
+
+/// @struct CliParseResult
+/// @brief Output of CliParser::parse().
+struct CliParseResult final {
+    CliExitCode code{CliExitCode::Ok};
+    CliRequest request{};
+    std::string errorMessage{};
+};
+
+} // namespace tfm::cli

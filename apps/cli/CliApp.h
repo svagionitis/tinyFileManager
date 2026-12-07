@@ -1,0 +1,41 @@
+/// @file CliApp.h
+/// @brief Testable headless CLI application driver over injectable Tier 1 Core seams.
+#pragma once
+
+#include <iosfwd>
+#include <string>
+#include <vector>
+
+#include "CliTypes.h"
+#include "IFileSystem.h"
+
+namespace tfm::cli {
+
+/// @class CliApp
+/// @brief Executes parsed tfm-cli subcommands against an injectable IFileSystem and streams.
+class CliApp final {
+public:
+    /// @brief Construct a CliApp bound to a filesystem seam and output streams.
+    /// @param[in] fs Non-owning reference to IFileSystem (LocalFileSystem or MockFileSystem).
+    /// @param[in] out Standard output stream.
+    /// @param[in] err Standard error stream.
+    CliApp(tfm::file::IFileSystem& fs, std::ostream& out, std::ostream& err);
+
+    /// @brief Parse and execute CLI arguments (excluding program name).
+    /// @param[in] args Command-line tokens.
+    /// @return Deterministic CliExitCode.
+    [[nodiscard]] CliExitCode run(const std::vector<std::string>& args);
+
+private:
+    [[nodiscard]] CliExitCode runInit(const CliRequest& req);
+    [[nodiscard]] CliExitCode runScan(const CliRequest& req);
+    [[nodiscard]] CliExitCode runNfo(const CliRequest& req);
+    [[nodiscard]] CliExitCode runRename(const CliRequest& req);
+    [[nodiscard]] CliExitCode runSync(const CliRequest& req);
+
+    tfm::file::IFileSystem& fs_;
+    std::ostream& out_;
+    std::ostream& err_;
+};
+
+} // namespace tfm::cli

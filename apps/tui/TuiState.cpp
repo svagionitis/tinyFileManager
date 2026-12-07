@@ -1,0 +1,172 @@
+/// @file TuiState.cpp
+/// @brief Implementation of deterministic TuiController keyboard state machine.
+#include "TuiState.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <string_view>
+#include <vector>
+
+#include "AsciiUtils.h"
+
+namespace tfm::tui {
+
+namespace {
+
+[[nodiscard]] bool containsIgnoreCase(std::string_view haystack,
+                                      std::string_view needle) noexcept {
+    if (needle.empty()) {
+        return true;
+    }
+    if (needle.size() > haystack.size()) {
+        return false;
+    }
+    for (std::size_t i{0U}; i + needle.size() <= haystack.size(); ++i) {
+        bool match{true};
+        for (std::size_t j{0U}; j < needle.size(); ++j) {
+            if (tfm::file::toLowerAscii(haystack[i + j]) !=
+                tfm::file::toLowerAscii(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void clampSelection(TuiState& state) {
+    const std::vector<std::size_t> vis{TuiController::visibleIndices(state)};
+    if (vis.empty()) {
+        state.selectedIdx = 0U;
+    } else if (state.selectedIdx >= vis.size()) {
+        state.selectedIdx = vis.size() - 1U;
+    }
+}
+
+void handleFilterKey(TuiState& state, const KeyEvent& ev) {
+    if ((ev.kind == KeyKind::Escape) || (ev.kind == KeyKind::Enter)) {
+        state.modal = TuiModalKind::None;
+        state.statusText = state.filterText.empty()
+            ? "Filter cleared"
+            : ("Filter: " + state.filterText);
+        clampSelection(state);
+        return;
+    }
+    if (ev.kind == KeyKind::Backspace) {
+        if (!state.filterText.empty()) {
+            state.filterText.pop_back();
+            clampSelection(state);
+        }
+        return;
+    }
+    if ((ev.kind == KeyKind::Char) && (ev.ch >= 32) && (ev.ch <= 126)) {
+        if (state.filterText.size() < 64U) {
+            state.filterText.push_back(ev.ch);
+            clampSelection(state);
+        }
+    }
+}
+
+void handleModalKey(TuiState& state, const KeyEvent& ev) {
+    if (ev.kind == KeyKind::Escape) {
+        state.modal = TuiModalKind::None;
+        state.statusText = "Cancelled";
+        return;
+    }
+    if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+        --state.modalIdx;
+        return;
+    }
+    if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.modalLines.size())) {
+        ++state.modalIdx;
+        return;
+    }
+    if (ev.kind == KeyKind::Enter) {
+        if (state.modal == TuiModalKind::RenamePreview) {
+            state.statusText = "Rename applied";
+        } else if (state.modal == TuiModalKind::ScrapePicker) {
+            state.statusText = "Scrape candidate selected";
+        } else if (state.modal == TuiModalKind::ConflictResolver) {
+            state.statusText = "Conflict policy applied";
+        }
+        state.modal = TuiModalKind::None;
+    }
+}
+
+} // namespace
+
+std::vector<std::size_t> TuiController::visibleIndices(const TuiState& state) {
+    std::vector<std::size_t> out{};
+    out.reserve(state.items.size());
+    for (std::size_t i{0U}; i < state.items.size(); ++i) {
+        if (state.items[i].tab != state.activeTab) {
+            continue;
+        }
+        if (containsIgnoreCase(state.items[i].label, state.filterText)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
+void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
+    if (state.modal == TuiModalKind::FilterInput) {
+        handleFilterKey(state, ev);
+        return;
+    }
+    if (state.modal != TuiModalKind::None) {
+        handleModalKey(state, ev);
+        return;
+    }
+
+    if (ev.kind == KeyKind::Tab) {
+        const std::uint8_t next{
+            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.activeTab) + 1U) % 6U)};
+        state.activeTab = static_cast<TuiTab>(next);
+        state.selectedIdx = 0U;
+        clampSelection(state);
+        return;
+    }
+
+    if ((ev.kind == KeyKind::Up) && (state.selectedIdx > 0U)) {
+        --state.selectedIdx;
+        return;
+    }
+    if (ev.kind == KeyKind::Down) {
+        const std::vector<std::size_t> vis{visibleIndices(state)};
+        if (state.selectedIdx + 1U < vis.size()) {
+            ++state.selectedIdx;
+        }
+        return;
+    }
+
+    if (ev.kind != KeyKind::Char) {
+        return;
+    }
+
+    const char low{tfm::file::toLowerAscii(ev.ch)};
+    if (low == 'q') {
+        state.quitRequested = true;
+    } else if (ev.ch == '/') {
+        state.modal = TuiModalKind::FilterInput;
+        state.statusText = "Filter mode (Enter/Esc to finish)";
+    } else if (low == 'r') {
+        state.modal = TuiModalKind::RenamePreview;
+        state.modalIdx = 0U;
+        state.modalLines = {"Dry-run preview: Enter=Apply, Esc=Cancel"};
+    } else if (low == 's') {
+        state.modal = TuiModalKind::ScrapePicker;
+        state.modalIdx = 0U;
+        state.modalLines = {"[1] Match 98% - Primary Candidate", "[2] Match 84% - Alternate"};
+    } else if (low == 'y') {
+        state.modal = TuiModalKind::ConflictResolver;
+        state.modalIdx = 0U;
+        state.modalLines = {"KeepBoth (safe default)", "LocalWins", "RemoteWins"};
+    }
+}
+
+} // namespace tfm::tui

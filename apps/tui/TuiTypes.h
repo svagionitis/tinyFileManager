@@ -1,0 +1,57 @@
+/// @file TuiTypes.h
+/// @brief View tabs, modal kinds, and display item models for tfm-tui.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <string>
+#include <vector>
+
+namespace tfm::tui {
+
+/// @enum TuiTab
+/// @brief Top-level navigation tabs in tfm-tui.
+enum class TuiTab : std::uint8_t {
+    Files = 0U,
+    Movies,
+    TvShows,
+    Music,
+    Sync,
+    Tasks
+};
+
+/// @enum TuiModalKind
+/// @brief Active interactive modal overlay in tfm-tui.
+enum class TuiModalKind : std::uint8_t {
+    None = 0U,
+    FilterInput,
+    RenamePreview,
+    ScrapePicker,
+    ConflictResolver
+};
+
+/// @struct TuiItem
+/// @brief Display row for the left list pane and right inspector pane.
+struct TuiItem final {
+    std::string label{};
+    std::string detail{};
+    TuiTab tab{TuiTab::Files};
+};
+
+/// @struct TuiState
+/// @brief Complete mutable UI state for the split-pane TUI state machine.
+struct TuiState final {
+    TuiTab activeTab{TuiTab::Files};
+    TuiModalKind modal{TuiModalKind::None};
+    std::vector<TuiItem> items{};
+    std::vector<std::string> modalLines{};
+    std::string filterText{};
+    std::string statusText{"Ready"};
+    std::string syncStatus{"Idle"};
+    std::size_t selectedIdx{0U};
+    std::size_t modalIdx{0U};
+    bool quitRequested{false};
+};
+
+} // namespace tfm::tui

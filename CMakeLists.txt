@@ -46,6 +46,16 @@ if(TFM_ENABLE_SYNC)
 endif()
 
 # ==============================================================================
+# Tier 3: Zero-Qt Terminal Applications
+# ==============================================================================
+if(TFM_BUILD_CLI AND TFM_ENABLE_SYNC)
+    add_subdirectory(apps/cli)
+endif()
+if(TFM_BUILD_TUI AND TFM_ENABLE_SYNC)
+    add_subdirectory(apps/tui)
+endif()
+
+# ==============================================================================
 # Testing
 # ==============================================================================
 if(TFM_BUILD_TESTS)

@@ -1,0 +1,102 @@
+/// @file TestTuiApp.cpp
+/// @brief Deterministic keyboard & VirtualScreen state-machine tests for tfm-tui.
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <string_view>
+
+#include <gtest/gtest.h>
+
+#include "ITerminal.h"
+#include "TuiApp.h"
+#include "TuiTypes.h"
+
+namespace {
+
+using tfm::tui::ITerminal;
+using tfm::tui::KeyEvent;
+using tfm::tui::KeyKind;
+using tfm::tui::TuiApp;
+using tfm::tui::TuiItem;
+using tfm::tui::TuiModalKind;
+using tfm::tui::TuiState;
+using tfm::tui::TuiTab;
+
+class MockTerminal final : public ITerminal {
+public:
+    std::deque<KeyEvent> keys{};
+    std::string lastAnsi{};
+    bool rawEntered{false};
+    bool rawLeft{false};
+
+    bool enterRawMode() noexcept override {
+        rawEntered = true;
+        return true;
+    }
+
+    void leaveRawMode() noexcept override {
+        rawLeft = true;
+    }
+
+    bool size(std::uint16_t& outCols, std::uint16_t& outRows) const noexcept override {
+        outCols = 80U;
+        outRows = 20U;
+        return true;
+    }
+
+    bool pollKey(std::uint32_t /*timeoutMs*/, KeyEvent& outEvent) noexcept override {
+        if (keys.empty()) {
+            return false;
+        }
+        outEvent = keys.front();
+        keys.pop_front();
+        return true;
+    }
+
+    bool writeAnsi(std::string_view ansi) override {
+        lastAnsi.assign(ansi);
+        return true;
+    }
+};
+
+TEST(TestTuiApp, NavigatesTabsFiltersOpensModalsAndExitsCleanly) {
+    TuiState initial{};
+    initial.items.push_back(TuiItem{"The Matrix (1999).mkv", "1080p HEVC", TuiTab::Movies});
+    initial.items.push_back(TuiItem{"Dune (2021).mkv", "2160p AV1", TuiTab::Movies});
+    initial.items.push_back(TuiItem{"Bohemian Rhapsody.flac", "FLAC 44.1kHz", TuiTab::Music});
+
+    MockTerminal term{};
+    // Tab -> Movies, Down -> select Dune, '/' -> type "mat" + Enter -> filters to Matrix,
+    // 'r' -> RenamePreview + Enter, 's' -> ScrapePicker + Esc, 'y' -> ConflictResolver + Enter,
+    // 'q' -> quit.
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Down, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, '/'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'm'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'a'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 't'});
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'r'});
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 's'});
+    term.keys.push_back(KeyEvent{KeyKind::Escape, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'y'});
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, initial};
+    EXPECT_EQ(app.run(64U), 0);
+    EXPECT_TRUE(term.rawEntered);
+    EXPECT_TRUE(term.rawLeft);
+    EXPECT_TRUE(app.state().quitRequested);
+    EXPECT_EQ(app.state().activeTab, TuiTab::Movies);
+    EXPECT_EQ(app.state().filterText, "mat");
+    EXPECT_EQ(app.state().modal, TuiModalKind::None);
+    EXPECT_EQ(app.state().statusText, "Conflict policy applied");
+
+    // Verify top tab bar rendered "[Movies]" and filtered Matrix item appeared.
+    EXPECT_NE(app.screen().rowText(0U).find("[Movies]"), std::string::npos);
+    EXPECT_NE(app.screen().rowText(2U).find("The Matrix"), std::string::npos);
+}
+
+} // namespace

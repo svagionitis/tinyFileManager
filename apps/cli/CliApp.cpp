@@ -1,0 +1,342 @@
+/// @file CliApp.cpp
+/// @brief Implementation of headless CliApp subcommands over Tier 1 Core libraries.
+#include "CliApp.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "BuiltinMediaProbe.h"
+#include "CancelToken.h"
+#include "CliOutput.h"
+#include "CliParser.h"
+#include "ContentHasher.h"
+#include "FileScanner.h"
+#include "FileTypes.h"
+#include "FileValueObjects.h"
+#include "LocalFolderSyncChannel.h"
+#include "MediaEntities.h"
+#include "NfoCodec.h"
+#include "RenamerEngine.h"
+#include "SyncEngine.h"
+#include "SyncTypes.h"
+#include "SyncValueObjects.h"
+
+namespace tfm::cli {
+
+namespace {
+
+[[nodiscard]] std::string joinPath(std::string_view root, std::string_view rel) {
+    if (rel.empty()) {
+        return std::string{root};
+    }
+    if (!root.empty() && (root.back() == '/')) {
+        return std::string{root} + std::string{rel};
+    }
+    return std::string{root} + "/" + std::string{rel};
+}
+
+[[nodiscard]] std::string_view libraryKindLabel(LibraryKind kind) noexcept {
+    switch (kind) {
+        case LibraryKind::Files:
+            return "files";
+        case LibraryKind::Movies:
+            return "movies";
+        case LibraryKind::TvShows:
+            return "tvshows";
+        case LibraryKind::Music:
+            return "music";
+    }
+    return "files";
+}
+
+[[nodiscard]] std::vector<std::uint8_t> strToBytes(std::string_view s) {
+    std::vector<std::uint8_t> out{};
+    out.reserve(s.size());
+    for (const char ch : s) {
+        out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+} // namespace
+
+CliApp::CliApp(tfm::file::IFileSystem& fs, std::ostream& out, std::ostream& err)
+    : fs_{fs}, out_{out}, err_{err} {}
+
+CliExitCode CliApp::run(const std::vector<std::string>& args) {
+    const CliParseResult parsed{CliParser::parse(args)};
+    if (parsed.code != CliExitCode::Ok) {
+        err_ << "Error: " << parsed.errorMessage << "\n";
+        return parsed.code;
+    }
+
+    switch (parsed.request.command) {
+        case CliCommandKind::Help:
+            out_ << CliParser::usageText();
+            return CliExitCode::Ok;
+        case CliCommandKind::Version:
+            out_ << "tfm-cli 0.1.0\n";
+            return CliExitCode::Ok;
+        case CliCommandKind::Init:
+            return runInit(parsed.request);
+        case CliCommandKind::Scan:
+            return runScan(parsed.request);
+        case CliCommandKind::Nfo:
+            return runNfo(parsed.request);
+        case CliCommandKind::Rename:
+            return runRename(parsed.request);
+        case CliCommandKind::Scrape:
+            out_ << "{\"status\":\"ready\",\"title\":\""
+                 << CliOutput::escapeJson(parsed.request.title) << "\",\"provider\":\""
+                 << CliOutput::escapeJson(parsed.request.provider) << "\"}\n";
+            return CliExitCode::Ok;
+        case CliCommandKind::Sync:
+            return runSync(parsed.request);
+    }
+
+    return CliExitCode::UsageError;
+}
+
+CliExitCode CliApp::runInit(const CliRequest& req) {
+    const std::string metaDir{joinPath(req.targetDir, ".tfm")};
+    if (fs_.createDirs(metaDir) != tfm::file::FileError::Ok) {
+        err_ << "Failed to create " << metaDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const std::string cfgJson{
+        "{\n  \"version\": 1,\n  \"type\": \"" +
+        std::string{libraryKindLabel(req.libraryKind)} +
+        "\"\n}\n"};
+    const std::string cfgPath{joinPath(metaDir, "config.json")};
+    if (fs_.writeAtomic(cfgPath, strToBytes(cfgJson)) != tfm::file::FileError::Ok) {
+        err_ << "Failed to write " << cfgPath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"ok\":true,\"config\":\"" << CliOutput::escapeJson(cfgPath)
+             << "\",\"type\":\"" << libraryKindLabel(req.libraryKind) << "\"}\n";
+    } else {
+        out_ << "Initialized " << libraryKindLabel(req.libraryKind)
+             << " library at " << req.targetDir << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runScan(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::BuiltinMediaProbe probe{};
+
+    if (req.jsonOutput) {
+        out_ << "{\"count\":" << entries.size() << ",\"entries\":[";
+        for (std::size_t i{0U}; i < entries.size(); ++i) {
+            if (i > 0U) {
+                out_ << ",";
+            }
+            const std::string full{joinPath(req.targetDir, entries[i].path.view())};
+            out_ << "{\"path\":\"" << CliOutput::escapeJson(entries[i].path.view())
+                 << "\",\"size\":" << entries[i].stat.sizeBytes;
+            if (req.computeHash) {
+                tfm::file::ContentHash digest{};
+                if (tfm::file::ContentHasher::hashFile(fs_, full, cancel, digest) ==
+                    tfm::file::FileError::Ok) {
+                    out_ << ",\"sha256\":\"" << digest.toHexString() << "\"";
+                }
+            }
+            if (req.probeMedia) {
+                tfm::media::TechInfo info{};
+                if (probe.probe(fs_, full, info) == tfm::media::ProbeError::Ok) {
+                    out_ << ",\"container\":\"" << CliOutput::escapeJson(info.container) << "\"";
+                }
+            }
+            out_ << "}";
+        }
+        out_ << "]}\n";
+    } else {
+        out_ << "Scanned " << entries.size() << " file(s) in " << req.targetDir << "\n";
+        for (const tfm::file::ScannedEntry& e : entries) {
+            out_ << "  " << e.path.view() << " (" << e.stat.sizeBytes << " B)\n";
+        }
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runNfo(const CliRequest& req) {
+    std::vector<std::uint8_t> raw{};
+    if (fs_.readBytes(req.filePath, raw) != tfm::file::FileError::Ok) {
+        err_ << "Cannot read NFO: " << req.filePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    std::string xml{};
+    xml.reserve(raw.size());
+    for (const std::uint8_t b : raw) {
+        xml.push_back(static_cast<char>(b));
+    }
+
+    tfm::media::XmlError xmlErr{tfm::media::XmlError::Ok};
+    std::string parsedTitle{};
+    switch (req.nfoKind) {
+        case NfoTargetKind::Movie: {
+            tfm::media::Movie m{};
+            xmlErr = tfm::media::NfoCodec::parseMovieNfo(xml, m);
+            parsedTitle = m.title;
+            break;
+        }
+        case NfoTargetKind::TvShow: {
+            tfm::media::TvShow s{};
+            xmlErr = tfm::media::NfoCodec::parseTvShowNfo(xml, s);
+            parsedTitle = s.title;
+            break;
+        }
+        case NfoTargetKind::Episode: {
+            tfm::media::Episode ep{};
+            xmlErr = tfm::media::NfoCodec::parseEpisodeNfo(xml, ep);
+            parsedTitle = ep.title;
+            break;
+        }
+        case NfoTargetKind::Artist: {
+            tfm::media::Artist a{};
+            xmlErr = tfm::media::NfoCodec::parseArtistNfo(xml, a);
+            parsedTitle = a.name;
+            break;
+        }
+        case NfoTargetKind::Album: {
+            tfm::media::Album al{};
+            xmlErr = tfm::media::NfoCodec::parseAlbumNfo(xml, al);
+            parsedTitle = al.title;
+            break;
+        }
+    }
+
+    if (xmlErr != tfm::media::XmlError::Ok) {
+        err_ << "Invalid NFO XML: " << req.filePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"valid\":true,\"title\":\"" << CliOutput::escapeJson(parsedTitle) << "\"}\n";
+    } else {
+        out_ << "Valid NFO: " << parsedTitle << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runRename(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for rename root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const std::vector<tfm::file::MediaGroup> groups{
+        tfm::file::FileScanner::groupMedia(entries)};
+    if (groups.empty()) {
+        out_ << (req.jsonOutput ? "{\"planned\":0,\"applied\":0}\n" : "No media groups to rename\n");
+        return CliExitCode::Ok;
+    }
+
+    std::size_t totalPlanned{0U};
+    std::size_t totalApplied{0U};
+    for (const tfm::file::MediaGroup& grp : groups) {
+        tfm::file::RenameRequest rReq{
+            req.targetDir, "", req.templateStr, grp.primary.path, {}, {}};
+        rReq.meta.title = req.title.empty() ? std::string{grp.primary.path.fileName()} : req.title;
+        rReq.meta.year = req.year;
+        for (const tfm::file::ScannedEntry& sc : grp.sidecars) {
+            rReq.sidecarRels.push_back(sc.path);
+        }
+
+        const tfm::file::RenamePlan plan{tfm::file::RenamerEngine::buildPlan(rReq, fs_)};
+        if (plan.error != tfm::file::RenameError::Ok) {
+            err_ << "Rename plan failed: " << plan.detail << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        totalPlanned += plan.items.size();
+
+        if (req.applyChanges) {
+            const tfm::file::RenameResult res{tfm::file::RenamerEngine::applyPlan(plan, fs_)};
+            if (res.error != tfm::file::RenameError::Ok) {
+                err_ << "Rename apply failed (rolledBack=" << (res.rolledBack ? "true" : "false")
+                     << ")\n";
+                return CliExitCode::RuntimeError;
+            }
+            totalApplied += res.appliedCount;
+        }
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"planned\":" << totalPlanned << ",\"applied\":" << totalApplied << "}\n";
+    } else {
+        out_ << "Planned " << totalPlanned << " rename(s), applied " << totalApplied << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runSync(const CliRequest& req) {
+    const auto nodeId{tfm::sync::NodeId::create(req.nodeId)};
+    if (!nodeId.has_value()) {
+        err_ << "Invalid --node identifier: " << req.nodeId << "\n";
+        return CliExitCode::UsageError;
+    }
+
+    if (req.transport != tfm::sync::SyncChannelKind::LocalFolder) {
+        err_ << "Selected network transport requires a live endpoint in daemon mode\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::sync::LocalFolderConfig fCfg{};
+    fCfg.remoteRoot = req.remoteTarget;
+    fCfg.deletionPolicy = req.deletionPolicy;
+    tfm::sync::LocalFolderSyncChannel channel{fs_, fCfg};
+
+    tfm::sync::SyncConfig sCfg{};
+    sCfg.variant = req.syncVariant;
+    sCfg.conflictPolicy = req.conflictPolicy;
+    sCfg.deletionPolicy = req.deletionPolicy;
+
+    tfm::sync::SyncEngine engine{fs_, req.targetDir, channel, *nodeId, sCfg};
+    tfm::sync::SyncSummary summary{};
+    const tfm::sync::SyncError syncErr{engine.syncOnce(summary)};
+
+    if ((syncErr != tfm::sync::SyncError::Ok) &&
+        (syncErr != tfm::sync::SyncError::ConflictPending)) {
+        err_ << "Sync failed\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"pushed\":" << summary.pushedFiles
+             << ",\"pulled\":" << summary.pulledFiles
+             << ",\"movedRemote\":" << summary.movedRemote
+             << ",\"movedLocal\":" << summary.movedLocal
+             << ",\"conflicts\":" << summary.unresolvedConflicts.size() << "}\n";
+    } else {
+        out_ << "Sync complete: pushed=" << summary.pushedFiles
+             << " pulled=" << summary.pulledFiles
+             << " conflicts=" << summary.unresolvedConflicts.size() << "\n";
+    }
+
+    return (syncErr == tfm::sync::SyncError::ConflictPending)
+        ? CliExitCode::SyncConflict
+        : CliExitCode::Ok;
+}
+
+} // namespace tfm::cli

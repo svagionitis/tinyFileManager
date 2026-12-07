@@ -1,0 +1,234 @@
+/// @file NativeTerminal.cpp
+/// @brief Cross-platform Win32 Console and POSIX termios terminal driver.
+#include "NativeTerminal.h"
+
+#include <cstdint>
+
+#include <iostream>
+#include <string_view>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+#endif
+
+namespace tfm::tui {
+
+#if !defined(_WIN32)
+namespace {
+termios gSavedTermios{};
+} // namespace
+#endif
+
+NativeTerminal::NativeTerminal() noexcept = default;
+
+NativeTerminal::~NativeTerminal() noexcept {
+    leaveRawMode();
+}
+
+bool NativeTerminal::enterRawMode() noexcept {
+    if (rawActive_) {
+        return true;
+    }
+
+#if defined(_WIN32)
+    const HANDLE hIn{GetStdHandle(STD_INPUT_HANDLE)};
+    const HANDLE hOut{GetStdHandle(STD_OUTPUT_HANDLE)};
+    if ((hIn == INVALID_HANDLE_VALUE) || (hOut == INVALID_HANDLE_VALUE)) {
+        return false;
+    }
+
+    DWORD inMode{0U};
+    DWORD outMode{0U};
+    if ((GetConsoleMode(hIn, &inMode) == 0) || (GetConsoleMode(hOut, &outMode) == 0)) {
+        return false;
+    }
+    savedInMode_ = static_cast<std::uint32_t>(inMode);
+    savedOutMode_ = static_cast<std::uint32_t>(outMode);
+
+    const DWORD newIn{static_cast<DWORD>(inMode & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT))};
+    const DWORD newOut{static_cast<DWORD>(outMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)};
+    static_cast<void>(SetConsoleMode(hIn, newIn));
+    static_cast<void>(SetConsoleMode(hOut, newOut));
+    rawActive_ = true;
+    return true;
+#else
+    if (tcgetattr(STDIN_FILENO, &gSavedTermios) != 0) {
+        return false;
+    }
+    termios raw{gSavedTermios};
+    raw.c_lflag &= static_cast<tcflag_t>(~(ECHO | ICANON));
+    raw.c_cc[VMIN] = 0;
+    raw.c_cc[VTIME] = 0;
+    if (tcsetattr(STDIN_FILENO, TCSANOW, &raw) != 0) {
+        return false;
+    }
+    rawActive_ = true;
+    return true;
+#endif
+}
+
+void NativeTerminal::leaveRawMode() noexcept {
+    if (!rawActive_) {
+        return;
+    }
+
+#if defined(_WIN32)
+    const HANDLE hIn{GetStdHandle(STD_INPUT_HANDLE)};
+    const HANDLE hOut{GetStdHandle(STD_OUTPUT_HANDLE)};
+    if (hIn != INVALID_HANDLE_VALUE) {
+        static_cast<void>(SetConsoleMode(hIn, static_cast<DWORD>(savedInMode_)));
+    }
+    if (hOut != INVALID_HANDLE_VALUE) {
+        static_cast<void>(SetConsoleMode(hOut, static_cast<DWORD>(savedOutMode_)));
+    }
+#else
+    static_cast<void>(tcsetattr(STDIN_FILENO, TCSANOW, &gSavedTermios));
+#endif
+    rawActive_ = false;
+}
+
+bool NativeTerminal::size(std::uint16_t& outCols, std::uint16_t& outRows) const noexcept {
+    outCols = 80U;
+    outRows = 24U;
+
+#if defined(_WIN32)
+    const HANDLE hOut{GetStdHandle(STD_OUTPUT_HANDLE)};
+    CONSOLE_SCREEN_BUFFER_INFO csbi{};
+    if ((hOut == INVALID_HANDLE_VALUE) || (GetConsoleScreenBufferInfo(hOut, &csbi) == 0)) {
+        return false;
+    }
+    const int cols{static_cast<int>(csbi.srWindow.Right) - static_cast<int>(csbi.srWindow.Left) + 1};
+    const int rows{static_cast<int>(csbi.srWindow.Bottom) - static_cast<int>(csbi.srWindow.Top) + 1};
+    if ((cols > 0) && (rows > 0)) {
+        outCols = static_cast<std::uint16_t>(cols);
+        outRows = static_cast<std::uint16_t>(rows);
+        return true;
+    }
+    return false;
+#else
+    winsize ws{};
+    if ((ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0) && (ws.ws_col > 0U) && (ws.ws_row > 0U)) {
+        outCols = static_cast<std::uint16_t>(ws.ws_col);
+        outRows = static_cast<std::uint16_t>(ws.ws_row);
+        return true;
+    }
+    return false;
+#endif
+}
+
+bool NativeTerminal::pollKey(std::uint32_t timeoutMs, KeyEvent& outEvent) noexcept {
+    outEvent = KeyEvent{};
+
+#if defined(_WIN32)
+    const HANDLE hIn{GetStdHandle(STD_INPUT_HANDLE)};
+    if (hIn == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    if (WaitForSingleObject(hIn, static_cast<DWORD>(timeoutMs)) != WAIT_OBJECT_0) {
+        return true;
+    }
+    INPUT_RECORD rec{};
+    DWORD readCount{0U};
+    if ((ReadConsoleInputA(hIn, &rec, 1U, &readCount) == 0) || (readCount == 0U)) {
+        return false;
+    }
+    if (rec.EventType == WINDOW_BUFFER_SIZE_EVENT) {
+        outEvent.kind = KeyKind::Resize;
+        return true;
+    }
+    if ((rec.EventType != KEY_EVENT) || (rec.Event.KeyEvent.bKeyDown == 0)) {
+        return true;
+    }
+    switch (rec.Event.KeyEvent.wVirtualKeyCode) {
+        case VK_UP:
+            outEvent.kind = KeyKind::Up;
+            return true;
+        case VK_DOWN:
+            outEvent.kind = KeyKind::Down;
+            return true;
+        case VK_LEFT:
+            outEvent.kind = KeyKind::Left;
+            return true;
+        case VK_RIGHT:
+            outEvent.kind = KeyKind::Right;
+            return true;
+        case VK_TAB:
+            outEvent.kind = KeyKind::Tab;
+            return true;
+        case VK_RETURN:
+            outEvent.kind = KeyKind::Enter;
+            return true;
+        case VK_ESCAPE:
+            outEvent.kind = KeyKind::Escape;
+            return true;
+        case VK_BACK:
+            outEvent.kind = KeyKind::Backspace;
+            return true;
+        default: {
+            const char ch{rec.Event.KeyEvent.uChar.AsciiChar};
+            if (ch != '\0') {
+                outEvent.kind = KeyKind::Char;
+                outEvent.ch = ch;
+            }
+            return true;
+        }
+    }
+#else
+    pollfd pfd{};
+    pfd.fd = STDIN_FILENO;
+    pfd.events = POLLIN;
+    const int ready{::poll(&pfd, 1U, static_cast<int>(timeoutMs))};
+    if (ready <= 0) {
+        return true;
+    }
+    char buf[3U]{};
+    const ssize_t n{::read(STDIN_FILENO, buf, sizeof(buf))};
+    if (n <= 0) {
+        return false;
+    }
+    if ((n == 3) && (buf[0U] == '\x1B') && (buf[1U] == '[')) {
+        if (buf[2U] == 'A') {
+            outEvent.kind = KeyKind::Up;
+        } else if (buf[2U] == 'B') {
+            outEvent.kind = KeyKind::Down;
+        } else if (buf[2U] == 'C') {
+            outEvent.kind = KeyKind::Right;
+        } else if (buf[2U] == 'D') {
+            outEvent.kind = KeyKind::Left;
+        }
+        return true;
+    }
+    if (buf[0U] == '\t') {
+        outEvent.kind = KeyKind::Tab;
+    } else if ((buf[0U] == '\r') || (buf[0U] == '\n')) {
+        outEvent.kind = KeyKind::Enter;
+    } else if (buf[0U] == '\x1B') {
+        outEvent.kind = KeyKind::Escape;
+    } else if ((buf[0U] == 127) || (buf[0U] == '\b')) {
+        outEvent.kind = KeyKind::Backspace;
+    } else {
+        outEvent.kind = KeyKind::Char;
+        outEvent.ch = buf[0U];
+    }
+    return true;
+#endif
+}
+
+bool NativeTerminal::writeAnsi(std::string_view ansi) {
+    std::cout.write(ansi.data(), static_cast<std::streamsize>(ansi.size()));
+    std::cout.flush();
+    return std::cout.good();
+}
+
+} // namespace tfm::tui
