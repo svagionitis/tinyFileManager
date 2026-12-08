@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <QString>
 
+#include "DisplayFormat.h"
 #include "FileValueObjects.h"
 
 namespace tfm::qt {
@@ -81,7 +83,44 @@ QVariant FileTableModel::data(const QModelIndex& index, int role) const {
     if (entry == nullptr) {
         return {};
     }
-    if ((role != Qt::DisplayRole) && (role != Qt::UserRole)) {
+
+    if (role == Qt::TextAlignmentRole) {
+        if (index.column() == kColSize) {
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        }
+        return {};
+    }
+
+    if (role == Qt::ToolTipRole) {
+        if (index.column() == kColSize) {
+            return QStringLiteral("%1 bytes").arg(static_cast<qulonglong>(entry->stat.sizeBytes));
+        }
+        if (index.column() == kColModified) {
+            const std::string utc{
+                tfm::file::formatEpochMs(entry->stat.mtimeMs, tfm::file::TimeZoneMode::Utc)};
+            return QStringLiteral("%1 UTC").arg(
+                QString::fromUtf8(utc.c_str(), static_cast<qsizetype>(utc.size())));
+        }
+        return {};
+    }
+
+    if (role == Qt::UserRole) {
+        switch (index.column()) {
+            case kColPath:
+                return QString::fromUtf8(entry->path.str().c_str(),
+                                         static_cast<qsizetype>(entry->path.str().size()));
+            case kColKind:
+                return kindToLabel(entry->kind);
+            case kColSize:
+                return static_cast<qulonglong>(entry->stat.sizeBytes);
+            case kColModified:
+                return static_cast<qlonglong>(entry->stat.mtimeMs);
+            default:
+                return {};
+        }
+    }
+
+    if (role != Qt::DisplayRole) {
         return {};
     }
 
@@ -91,10 +130,15 @@ QVariant FileTableModel::data(const QModelIndex& index, int role) const {
                                      static_cast<qsizetype>(entry->path.str().size()));
         case kColKind:
             return kindToLabel(entry->kind);
-        case kColSize:
-            return static_cast<qulonglong>(entry->stat.sizeBytes);
-        case kColModified:
-            return static_cast<qlonglong>(entry->stat.mtimeMs);
+        case kColSize: {
+            const std::string formatted{tfm::file::formatFileSize(entry->stat.sizeBytes)};
+            return QString::fromUtf8(formatted.c_str(), static_cast<qsizetype>(formatted.size()));
+        }
+        case kColModified: {
+            const std::string formatted{
+                tfm::file::formatEpochMs(entry->stat.mtimeMs, tfm::file::TimeZoneMode::Local)};
+            return QString::fromUtf8(formatted.c_str(), static_cast<qsizetype>(formatted.size()));
+        }
         default:
             return {};
     }
@@ -110,9 +154,9 @@ QVariant FileTableModel::headerData(int section, Qt::Orientation orientation, in
         case kColKind:
             return QStringLiteral("Kind");
         case kColSize:
-            return QStringLiteral("Size (B)");
+            return QStringLiteral("Size");
         case kColModified:
-            return QStringLiteral("Modified (ms)");
+            return QStringLiteral("Modified");
         default:
             return {};
     }

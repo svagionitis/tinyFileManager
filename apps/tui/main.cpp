@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "CancelToken.h"
+#include "DisplayFormat.h"
 #include "FileScanner.h"
 #include "LocalFileSystem.h"
 #include "NativeTerminal.h"
@@ -23,7 +24,8 @@ int main(int argc, char* argv[]) {
         for (const tfm::file::ScannedEntry& e : scanned) {
             tfm::tui::TuiItem item{};
             item.label = e.path.str();
-            item.detail = "Size: " + std::to_string(e.stat.sizeBytes) + " bytes";
+            item.detail = "Size: " + tfm::file::formatFileSize(e.stat.sizeBytes) +
+                          " | Modified: " + tfm::file::formatEpochMs(e.stat.mtimeMs);
             item.tab = tfm::tui::TuiTab::Files;
             initial.items.push_back(item);
         }

@@ -123,6 +123,13 @@ TEST(TestCliApp, ScanFlagsConfigureParallelSettingsAndRejectInvalidRanges) {
     EXPECT_EQ(app.run({"scan", "/p", "--threads", "999"}), CliExitCode::UsageError);
     EXPECT_EQ(app.run({"scan", "/p", "--compare", "bogus"}), CliExitCode::UsageError);
     EXPECT_EQ(app.run({"scan", "/p", "--device-threads", "badformat"}), CliExitCode::UsageError);
+
+    // Human-readable text scan output shows KB/MB and formatted date-time.
+    ASSERT_EQ(fs.writeAtomic("/p/big.mkv", std::vector<std::uint8_t>(2048U, 1U)),
+              tfm::file::FileError::Ok);
+    out.str("");
+    EXPECT_EQ(app.run({"scan", "/p", "--max-depth", "0", "--ignore", "*.tmp"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("2.00 KB"), std::string::npos);
 }
 
 } // namespace

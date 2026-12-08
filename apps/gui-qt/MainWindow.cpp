@@ -67,6 +67,7 @@ void MainWindow::setupUi() {
     fileProxy_.setSourceModel(controller_.fileModel());
     fileProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);
     fileProxy_.setFilterKeyColumn(-1);
+    fileProxy_.setSortRole(Qt::UserRole);
 
     movieProxy_.setSourceModel(controller_.movieModel());
     movieProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);

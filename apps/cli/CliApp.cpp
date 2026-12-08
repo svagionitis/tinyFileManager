@@ -16,6 +16,7 @@
 #include "CliOutput.h"
 #include "CliParser.h"
 #include "ContentHasher.h"
+#include "DisplayFormat.h"
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
@@ -190,7 +191,8 @@ CliExitCode CliApp::runScan(const CliRequest& req) {
         out_ << "Scanned " << allEntries.size() << " file(s) across " << dirs.size() << " source(s)\n";
         for (const SourcedEntry& se : allEntries) {
             out_ << "  [" << se.root << "] " << se.entry.path.view()
-                 << " (" << se.entry.stat.sizeBytes << " B)\n";
+                 << " (" << tfm::file::formatFileSize(se.entry.stat.sizeBytes)
+                 << ", " << tfm::file::formatEpochMs(se.entry.stat.mtimeMs) << ")\n";
         }
     }
     return CliExitCode::Ok;

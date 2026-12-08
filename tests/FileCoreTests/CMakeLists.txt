@@ -3,6 +3,7 @@ add_executable(TestFileCore
     TestLocalFileSystem.cpp
     TestFileClassifierZeroHeap.cpp
     TestContentHasher.cpp
+    TestDisplayFormat.cpp
     TestTaskSchedulerConcurrency.cpp
     TestFileScanner.cpp
     TestParallelScannerConcurrency.cpp

@@ -39,3 +39,10 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 - Detailed plan: [parallel_scanner_plan.md](parallel_scanner_plan.md)
 - Physical device-root grouping with per-device concurrency limits (SSD/HDD/Network), intra-tree parallel traversal, native OS enumeration (`FindFirstFileExW` / `readdir` + `fstatat`), comparison variants (`FileTimeAndSize`, `FileSize`, `FileContent`), and client-configurable `ScanSettings` across `tfm-gui`, `tfm-cli`, and `tfm-tui`.
+
+---
+
+## 6. Human-Readable File Sizes & Date-Time Formatting — *Done*
+
+- Detailed plan: [human_readable_format_plan.md](human_readable_format_plan.md)
+- Pure C++17 `FileCore::DisplayFormat` (`B`/`KB`/`MB`/`GB`/`TB`/`PB` + `YYYY-MM-DD HH:MM:SS`) shared across `tfm-gui` (preserving numeric `Qt::UserRole` proxy sorting), `tfm-cli` text output, and `tfm-tui`.

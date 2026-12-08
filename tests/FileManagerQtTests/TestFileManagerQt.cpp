@@ -204,6 +204,41 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     EXPECT_TRUE(fs.exists("/cfg/scan_settings.cfg"));
 }
 
+TEST(TestFileManagerQt, FileTableModelFormatsSizeAndModifiedWithNumericSort) {
+    tfm::qt::FileTableModel fmtModel{};
+    EXPECT_EQ(fmtModel.headerData(tfm::qt::FileTableModel::kColSize, Qt::Horizontal).toString(),
+              QStringLiteral("Size"));
+    EXPECT_EQ(fmtModel.headerData(tfm::qt::FileTableModel::kColModified, Qt::Horizontal).toString(),
+              QStringLiteral("Modified"));
+
+    tfm::file::ScannedEntry smallEntry{*tfm::file::RelativePath::create("small.mkv"),
+                                       tfm::file::FileStat{2048U, 1700000000000, false},
+                                       tfm::file::MediaFileKind::Video};
+    tfm::file::ScannedEntry bigEntry{*tfm::file::RelativePath::create("big.mkv"),
+                                     tfm::file::FileStat{10240U, 1700005000000, false},
+                                     tfm::file::MediaFileKind::Video};
+    fmtModel.setEntries({bigEntry, smallEntry});
+
+    EXPECT_EQ(fmtModel.data(fmtModel.index(0, tfm::qt::FileTableModel::kColSize)).toString(),
+              QStringLiteral("10.00 KB"));
+    EXPECT_EQ(fmtModel.data(fmtModel.index(0, tfm::qt::FileTableModel::kColSize), Qt::UserRole)
+                  .toULongLong(),
+              10240ULL);
+    EXPECT_EQ(fmtModel.data(fmtModel.index(0, tfm::qt::FileTableModel::kColModified))
+                  .toString()
+                  .size(),
+              19);
+
+    QSortFilterProxyModel sortProxy{};
+    sortProxy.setSourceModel(&fmtModel);
+    sortProxy.setSortRole(Qt::UserRole);
+    sortProxy.sort(tfm::qt::FileTableModel::kColSize, Qt::AscendingOrder);
+    EXPECT_EQ(sortProxy.data(sortProxy.index(0, tfm::qt::FileTableModel::kColSize)).toString(),
+              QStringLiteral("2.00 KB"));
+    EXPECT_EQ(sortProxy.data(sortProxy.index(1, tfm::qt::FileTableModel::kColSize)).toString(),
+              QStringLiteral("10.00 KB"));
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

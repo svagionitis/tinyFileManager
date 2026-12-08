@@ -5,6 +5,8 @@ add_library(FileCore STATIC
     CancelToken.cpp
     ContentHasher.h
     ContentHasher.cpp
+    DisplayFormat.h
+    DisplayFormat.cpp
     FileClassifier.h
     FileClassifier.cpp
     FileScanner.h
