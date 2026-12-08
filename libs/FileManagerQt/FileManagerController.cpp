@@ -137,12 +137,14 @@ void FileManagerController::scanAllSources()
     for (const tfm::media::ManagedDataSource& src : enabled) {
         const std::uint64_t srcId { src.source.id.value() };
         const std::string rootStd { src.source.rootPath };
-        const tfm::file::TrackedHandle job { taskTracker_.createTask("Scan " + rootStd, 1U) };
+        const std::uint64_t estFiles { static_cast<std::uint64_t>(src.lastItemCount) };
+        const tfm::file::TrackedHandle job {
+            taskTracker_.createTask("Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U) };
 
         const auto status { scheduler_.submit(
-            [this, srcId, rootStd, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
+            [this, srcId, rootStd, estFiles, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
                 taskTracker_.markRunning(jobId);
-                taskTracker_.updateProgress(jobId, 0U, 1U, rootStd);
+                taskTracker_.updateProgress(jobId, 0U, (estFiles > 0U) ? estFiles : 1U, rootStd);
 
                 std::vector<tfm::file::ScannedEntry> entries { };
                 const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(
@@ -151,8 +153,22 @@ void FileManagerController::scanAllSources()
                     settingsCopy,
                     cancel,
                     entries,
-                    [this, jobId](const tfm::file::ScanProgress& prog) {
-                        taskTracker_.updateProgress(jobId, prog.filesFound, 0U, prog.currentDir);
+                    [this, jobId, estFiles](const tfm::file::ScanProgress& prog) {
+                        const std::string& activePath {
+                            prog.currentFile.empty() ? prog.currentDir : prog.currentFile };
+                        std::uint64_t done { prog.dirsVisited };
+                        std::uint64_t total { (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
+                        if (estFiles > 0U) {
+                            total = estFiles;
+                            const bool finishedDirs {
+                                (prog.dirsDiscovered > 0U) && (prog.dirsVisited >= prog.dirsDiscovered) };
+                            if (prog.filesFound >= estFiles) {
+                                done = finishedDirs ? estFiles : (estFiles - 1U);
+                            } else {
+                                done = prog.filesFound;
+                            }
+                        }
+                        taskTracker_.updateProgress(jobId, done, total, activePath);
                     }) };
 
                 if (cancel.isCanceled()) {
@@ -164,7 +180,9 @@ void FileManagerController::scanAllSources()
                     return;
                 }
 
-                taskTracker_.updateProgress(jobId, 1U, 1U, "Done");
+                const std::uint64_t finalCount {
+                    entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
+                taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
                 taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
 
                 QMetaObject::invokeMethod(
@@ -206,25 +224,57 @@ void FileManagerController::scanDirectory(const QString& rootDir)
 {
     const std::string rootStd { rootDir.toUtf8().constData() };
     const tfm::file::ScanSettings settingsCopy { scanSettings_ };
+    const tfm::file::TrackedHandle job { taskTracker_.createTask("Scan " + rootStd, 1U) };
     emit statusChanged(QStringLiteral("Scanning..."));
 
-    const auto enqueueErr { scheduler_.submit([this, rootStd, settingsCopy](const tfm::file::CancelToken& cancel) {
-        std::vector<tfm::file::ScannedEntry> entries { };
-        const tfm::file::FileError err {
-            tfm::file::FileScanner::scanWithSettings(fs_, rootStd, settingsCopy, cancel, entries) };
-        const int count { (err == tfm::file::FileError::Ok) ? static_cast<int>(entries.size()) : 0 };
+    const auto enqueueErr { scheduler_.submit(
+        [this, rootStd, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            taskTracker_.updateProgress(jobId, 0U, 1U, rootStd);
 
-        QMetaObject::invokeMethod(
-            this,
-            [this, entries = std::move(entries), count]() mutable {
-                fileModel_.setEntries(std::move(entries));
-                emit scanCompleted(count);
-                emit statusChanged(QStringLiteral("Scan complete (%1 items)").arg(count));
-            },
-            Qt::QueuedConnection);
-    }) };
+            std::vector<tfm::file::ScannedEntry> entries { };
+            const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(
+                fs_,
+                rootStd,
+                settingsCopy,
+                cancel,
+                entries,
+                [this, jobId](const tfm::file::ScanProgress& prog) {
+                    const std::string& activePath {
+                        prog.currentFile.empty() ? prog.currentDir : prog.currentFile };
+                    const std::uint64_t total {
+                        (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
+                    taskTracker_.updateProgress(jobId, prog.dirsVisited, total, activePath);
+                }) };
+
+            if (cancel.isCanceled()) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                return;
+            }
+            if (err != tfm::file::FileError::Ok) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+            } else {
+                const std::uint64_t finalCount {
+                    entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
+                taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            }
+
+            const int count { (err == tfm::file::FileError::Ok) ? static_cast<int>(entries.size()) : 0 };
+
+            QMetaObject::invokeMethod(
+                this,
+                [this, entries = std::move(entries), count]() mutable {
+                    fileModel_.setEntries(std::move(entries));
+                    emit scanCompleted(count);
+                    emit statusChanged(QStringLiteral("Scan complete (%1 items)").arg(count));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
 
     if (enqueueErr != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
         emit statusChanged(QStringLiteral("Scan queue full"));
     }
 }

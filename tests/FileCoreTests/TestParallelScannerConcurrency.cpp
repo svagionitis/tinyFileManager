@@ -42,14 +42,23 @@ TEST(ParallelScannerTests, RespectsPerDeviceConcurrencyCapsAndProducesDeterminis
 
     std::vector<tfm::file::ScanRootResult> results{};
     std::atomic<std::uint64_t> progressCalls{0U};
+    std::atomic<bool> sawCurrentFile{false};
+    std::atomic<int> maxPercent{0};
     const tfm::file::FileError err{tfm::file::FileScanner::scanMulti(
         fs,
         {"/hdd", "/nas"},
         settings,
         tfm::file::CancelToken{},
         results,
-        [&progressCalls](const tfm::file::ScanProgress&) {
+        [&progressCalls, &sawCurrentFile, &maxPercent](const tfm::file::ScanProgress& prog) {
             progressCalls.fetch_add(1U, std::memory_order_relaxed);
+            if (!prog.currentFile.empty()) {
+                sawCurrentFile.store(true, std::memory_order_relaxed);
+            }
+            const int pct{prog.percentComplete()};
+            if (pct > maxPercent.load(std::memory_order_relaxed)) {
+                maxPercent.store(pct, std::memory_order_relaxed);
+            }
         })};
 
     ASSERT_EQ(err, tfm::file::FileError::Ok);
@@ -59,6 +68,13 @@ TEST(ParallelScannerTests, RespectsPerDeviceConcurrencyCapsAndProducesDeterminis
     EXPECT_EQ(results[0U].entries.size(), 6U);
     EXPECT_EQ(results[1U].entries.size(), 6U);
     EXPECT_GT(progressCalls.load(), 0U);
+    EXPECT_TRUE(sawCurrentFile.load());
+    EXPECT_EQ(maxPercent.load(), 100);
+
+    // Verify percentComplete() with estimatedTotalFiles.
+    tfm::file::ScanProgress mid{2U, 4U, 50U, "/nas/dir_1", "/nas/dir_1/f.mkv"};
+    EXPECT_EQ(mid.percentComplete(100U), 50);
+    EXPECT_EQ(mid.percentComplete(0U), 50);
 
     // HDD cap=1 must never exceed 1 concurrent listDir; Network cap=4 must run concurrently.
     EXPECT_EQ(fs.peakListOps("vol:hdd"), 1U);

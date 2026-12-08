@@ -33,7 +33,8 @@ namespace tfm::file {
 namespace {
 
 constexpr std::size_t kMaxQueuedDirs{65536U};
-constexpr std::uint64_t kProgressStride{32U};
+constexpr std::uint64_t kProgressDirStride{4U};
+constexpr std::uint64_t kProgressFileBatch{16U};
 
 bool isIgnored(std::string_view name,
                bool includeHidden,
@@ -114,20 +115,38 @@ struct DirWorkItem final {
 
 struct ProgressState final {
     std::atomic<std::uint64_t> dirsVisited{0U};
+    std::atomic<std::uint64_t> dirsDiscovered{0U};
     std::atomic<std::uint64_t> filesFound{0U};
     std::mutex cbMutex{};
     const ScanProgressFn* callback{nullptr};
 
-    void reportDir(std::uint64_t addedFiles, std::string_view dirPath) {
+    void addDiscoveredDirs(std::uint64_t count) noexcept {
+        if (count > 0U) {
+            dirsDiscovered.fetch_add(count, std::memory_order_relaxed);
+        }
+    }
+
+    void reportDir(std::uint64_t addedFiles,
+                   std::string_view dirPath,
+                   std::string_view lastFile,
+                   bool force = false) {
         const std::uint64_t dirs{dirsVisited.fetch_add(1U, std::memory_order_relaxed) + 1U};
         const std::uint64_t files{
             filesFound.fetch_add(addedFiles, std::memory_order_relaxed) + addedFiles};
         if (callback == nullptr || !(*callback)) {
             return;
         }
-        if (dirs == 1U || (dirs % kProgressStride) == 0U) {
+        const std::uint64_t discovered{dirsDiscovered.load(std::memory_order_relaxed)};
+        const bool isComplete{(discovered > 0U) && (dirs >= discovered)};
+        if (force || dirs == 1U || isComplete || (dirs % kProgressDirStride) == 0U ||
+            addedFiles >= kProgressFileBatch) {
             const std::lock_guard<std::mutex> lock{cbMutex};
-            (*callback)(ScanProgress{dirs, files, std::string{dirPath}});
+            (*callback)(ScanProgress{
+                dirs,
+                (discovered >= dirs) ? discovered : dirs,
+                files,
+                std::string{dirPath},
+                std::string{lastFile}});
         }
     }
 };
@@ -146,11 +165,12 @@ void processOneDir(const IFileSystem& fs,
     const FileError listErr{
         fs.listDirFast(fullDir, ListOrder::Unsorted, settings.symlinkPolicy, children)};
     if (listErr != FileError::Ok) {
-        progress.reportDir(0U, fullDir);
+        progress.reportDir(0U, fullDir, std::string_view{});
         return;
     }
 
     std::uint64_t acceptedFiles{0U};
+    std::string lastFile{};
     for (const DirEntry& child : children) {
         if (isIgnored(child.name, settings.includeHidden, settings.ignoreGlobs)) {
             continue;
@@ -171,13 +191,16 @@ void processOneDir(const IFileSystem& fs,
             continue;
         }
 
+        lastFile = joinFsPath(rootDir, relStr);
         outShard.push_back(ScannedEntry{
             std::move(*relPath),
             child.stat,
             FileClassifier::classify(child.name)});
         ++acceptedFiles;
     }
-    progress.reportDir(acceptedFiles, fullDir);
+
+    progress.addDiscoveredDirs(static_cast<std::uint64_t>(outSubdirs.size()));
+    progress.reportDir(acceptedFiles, fullDir, lastFile);
 }
 
 void scanDeviceGroup(const IFileSystem& fs,
@@ -214,6 +237,7 @@ void scanDeviceGroup(const IFileSystem& fs,
     if (initialQueue.empty()) {
         return;
     }
+    progress.addDiscoveredDirs(static_cast<std::uint64_t>(initialQueue.size()));
 
     const std::uint32_t workerCount{settings.resolveOpsForDevice(device)};
     if (workerCount <= 1U) {
@@ -386,6 +410,22 @@ bool isModifiedByMetadata(const ScannedEntry& oldEntry,
 }
 
 } // namespace
+
+int ScanProgress::percentComplete(std::uint64_t estimatedTotalFiles) const noexcept {
+    if (estimatedTotalFiles > 0U) {
+        if (filesFound >= estimatedTotalFiles) {
+            return (dirsDiscovered > 0U && dirsVisited >= dirsDiscovered) ? 100 : 99;
+        }
+        return static_cast<int>((filesFound * 100ULL) / estimatedTotalFiles);
+    }
+    if (dirsDiscovered == 0U) {
+        return -1;
+    }
+    if (dirsVisited >= dirsDiscovered) {
+        return 100;
+    }
+    return static_cast<int>((dirsVisited * 100ULL) / dirsDiscovered);
+}
 
 bool FileScanner::matchesGlob(std::string_view text, std::string_view pattern) noexcept {
     std::size_t ti{0U};

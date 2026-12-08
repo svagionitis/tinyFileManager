@@ -61,7 +61,13 @@ int TaskListModel::remainingCount() const noexcept {
 QString TaskListModel::headlineText() const {
     for (const tfm::file::TaskInfo& t : tasks_) {
         if (t.state == tfm::file::TaskState::Running) {
-            return QString::fromUtf8(t.name.c_str(), static_cast<qsizetype>(t.name.size()));
+            const QString name{QString::fromUtf8(t.name.c_str(), static_cast<qsizetype>(t.name.size()))};
+            if (!t.subtask.empty()) {
+                const QString sub{
+                    QString::fromUtf8(t.subtask.c_str(), static_cast<qsizetype>(t.subtask.size()))};
+                return QStringLiteral("%1: %2").arg(name, sub);
+            }
+            return name;
         }
     }
     for (const tfm::file::TaskInfo& t : tasks_) {
@@ -103,7 +109,7 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const {
         case kColProgress:
             if (t.total > 0U) {
                 const int pct{static_cast<int>((t.completed * 100ULL) / t.total)};
-                return QStringLiteral("%1%").arg(pct);
+                return QStringLiteral("%1% (%2/%3)").arg(pct).arg(t.completed).arg(t.total);
             }
             return (t.state == tfm::file::TaskState::Completed)
                 ? QStringLiteral("100%")

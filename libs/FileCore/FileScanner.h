@@ -61,8 +61,15 @@ struct ScanDelta final {
 /// @brief Throttled progress snapshot emitted during parallel scans.
 struct ScanProgress final {
     std::uint64_t dirsVisited{0U};          ///< Number of directories enumerated so far.
+    std::uint64_t dirsDiscovered{0U};       ///< Total directories queued/discovered so far.
     std::uint64_t filesFound{0U};           ///< Number of files accepted so far.
     std::string currentDir{};               ///< Most recently scanned directory path.
+    std::string currentFile{};              ///< Most recently scanned file path (if any).
+
+    /// @brief Compute determinate progress percentage in [0, 100].
+    /// @param[in] estimatedTotalFiles Optional known total files (e.g. from prior scan).
+    /// @return Percentage in [0, 100], or -1 if no work units are known yet.
+    [[nodiscard]] int percentComplete(std::uint64_t estimatedTotalFiles = 0U) const noexcept;
 };
 
 /// @brief Callback invoked outside internal scanner locks with progress updates.

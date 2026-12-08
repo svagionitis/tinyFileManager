@@ -165,10 +165,25 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
 
     EXPECT_EQ(ctrl.fileModel()->rowCount(), 2);
     ASSERT_NE(win.taskProgressBar(), nullptr);
-    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA"));
+    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA: /srcA/one.mkv"));
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("/srcA/one.mkv")), -1);
     EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 remaining")), -1);
     win.toggleTaskPopup();
     win.toggleTaskPopup();
+
+    // Verify TaskListModel headline includes active subtask and progress shows percentage + counts.
+    tfm::qt::TaskListModel taskModel{};
+    tfm::file::TaskInfo runningTask{};
+    runningTask.id = 1U;
+    runningTask.name = "Scan /movies";
+    runningTask.subtask = "/movies/Matrix/Matrix.mkv";
+    runningTask.completed = 50U;
+    runningTask.total = 100U;
+    runningTask.state = tfm::file::TaskState::Running;
+    taskModel.setTasks({runningTask});
+    EXPECT_NE(taskModel.headlineText().indexOf(QStringLiteral("/movies/Matrix/Matrix.mkv")), -1);
+    EXPECT_EQ(taskModel.data(taskModel.index(0, tfm::qt::TaskListModel::kColProgress)).toString(),
+              QStringLiteral("50% (50/100)"));
 
     // Verify client-side ScanSettingsDialog updates and persists ScanSettings.
     ASSERT_EQ(fs.createDirs("/cfg"), tfm::file::FileError::Ok);

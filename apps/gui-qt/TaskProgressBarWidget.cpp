@@ -36,18 +36,28 @@ void TaskProgressBarWidget::updateStatus(int remainingCount,
                                          const QString& headline) {
     if (remainingCount <= 0) {
         label_->setText(QStringLiteral("Jobs: Idle"));
+        setToolTip(QStringLiteral("Click to view active & remaining background jobs"));
         bar_->setRange(0, 100);
         bar_->setValue(0);
         return;
     }
 
+    QString displayHeadline{headline};
+    constexpr qsizetype kMaxHeadlineChars{64};
+    if (displayHeadline.size() > kMaxHeadlineChars) {
+        displayHeadline = displayHeadline.left(24) + QStringLiteral("...") +
+                          displayHeadline.right(37);
+    }
+
     label_->setText(
-        QStringLiteral("%1 (%2 remaining)").arg(headline).arg(remainingCount));
+        QStringLiteral("%1 (%2 remaining)").arg(displayHeadline).arg(remainingCount));
+    setToolTip(headline);
     if (aggregatePercent < 0) {
         bar_->setRange(0, 0); // Indeterminate busy animation.
     } else {
         bar_->setRange(0, 100);
         bar_->setValue(aggregatePercent);
+        bar_->setFormat(QStringLiteral("%p%"));
     }
 }
 
