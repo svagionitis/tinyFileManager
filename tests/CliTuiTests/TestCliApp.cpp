@@ -100,4 +100,29 @@ TEST(TestCliApp, SyncOnceOverFolderTransportReturnsOkAndConflictExitCode) {
     EXPECT_NE(out.str().find("\"conflicts\":1"), std::string::npos);
 }
 
+TEST(TestCliApp, ScanFlagsConfigureParallelSettingsAndRejectInvalidRanges) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/p/sub"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/p/a.mkv", toBytes("aa")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/p/skip.tmp", toBytes("tt")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/p/sub/deep.mkv", toBytes("dd")), tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    EXPECT_EQ(app.run({"scan", "/p", "--threads", "4", "--device-threads", "default=2",
+                       "--compare", "content", "--mtime-tolerance", "500",
+                       "--max-depth", "0", "--ignore", "*.tmp", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("a.mkv"), std::string::npos);
+    EXPECT_EQ(out.str().find("skip.tmp"), std::string::npos);
+    EXPECT_EQ(out.str().find("deep.mkv"), std::string::npos);
+
+    // Invalid ranges must return UsageError (exit code 2).
+    EXPECT_EQ(app.run({"scan", "/p", "--threads", "999"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scan", "/p", "--compare", "bogus"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scan", "/p", "--device-threads", "badformat"}), CliExitCode::UsageError);
+}
+
 } // namespace

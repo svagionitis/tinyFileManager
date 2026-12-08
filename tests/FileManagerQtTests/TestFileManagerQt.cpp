@@ -169,6 +169,24 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 remaining")), -1);
     win.toggleTaskPopup();
     win.toggleTaskPopup();
+
+    // Verify client-side ScanSettingsDialog updates and persists ScanSettings.
+    ASSERT_EQ(fs.createDirs("/cfg"), tfm::file::FileError::Ok);
+    ctrl.setSettingsPath(QStringLiteral("/cfg/scan_settings.cfg"));
+    tfm::gui::ScanSettingsDialog dlg{ctrl};
+    tfm::file::ScanSettings custom{};
+    custom.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
+    custom.fixedParallelOps = 6U;
+    custom.compareVariant = tfm::file::CompareVariant::FileContent;
+    custom.mtimeToleranceMs = 500;
+    dlg.loadFromSettings(custom);
+    dlg.applyAndAccept();
+
+    EXPECT_EQ(ctrl.scanSettings().concurrencyMode, tfm::file::ConcurrencyMode::Fixed);
+    EXPECT_EQ(ctrl.scanSettings().fixedParallelOps, 6U);
+    EXPECT_EQ(ctrl.scanSettings().compareVariant, tfm::file::CompareVariant::FileContent);
+    EXPECT_EQ(ctrl.scanSettings().mtimeToleranceMs, 500);
+    EXPECT_TRUE(fs.exists("/cfg/scan_settings.cfg"));
 }
 
 } // namespace

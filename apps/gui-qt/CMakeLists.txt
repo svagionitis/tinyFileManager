@@ -12,6 +12,8 @@ add_library(GuiQtCore STATIC
     TaskPopupDialog.cpp
     DataSourcesDialog.h
     DataSourcesDialog.cpp
+    ScanSettingsDialog.h
+    ScanSettingsDialog.cpp
     resources.qrc
 )
 

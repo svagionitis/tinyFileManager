@@ -70,6 +70,36 @@ public:
     /// @return FileError::Ok on success, or an error code on failure.
     [[nodiscard]] virtual FileError listDir(std::string_view dirPath,
                                             std::vector<DirEntry>& outEntries) const = 0;
+
+    /// @brief Fast directory enumeration with configurable sort order and symlink handling.
+    /// @details Defaults to delegating to listDir() so existing mock implementations remain valid.
+    /// @param[in] dirPath Directory path to enumerate.
+    /// @param[in] order Whether to sort entries or preserve OS order.
+    /// @param[in] symlinks Symlink and reparse-point handling policy.
+    /// @param[out] outEntries Cleared and populated with directory entries on success.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual FileError listDirFast(std::string_view dirPath,
+                                                ListOrder order,
+                                                SymlinkPolicy symlinks,
+                                                std::vector<DirEntry>& outEntries) const {
+        (void)order;
+        (void)symlinks;
+        return listDir(dirPath, outEntries);
+    }
+
+    /// @brief Resolve the physical device or network share root for a path.
+    /// @details Defaults to a single generic device so mock filesystems require no override.
+    /// @param[in] path Directory or file path to inspect.
+    /// @param[out] outInfo Populated with device root ID and detected storage kind.
+    /// @return FileError::Ok on success, or an error code on invalid path.
+    [[nodiscard]] virtual FileError resolveDeviceRoot(std::string_view path,
+                                                      DeviceRootInfo& outInfo) const {
+        if (path.empty()) {
+            return FileError::InvalidPath;
+        }
+        outInfo = DeviceRootInfo{"default", StorageKind::Unknown};
+        return FileError::Ok;
+    }
 };
 
 } // namespace tfm::file

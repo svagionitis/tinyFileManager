@@ -24,4 +24,18 @@ std::string_view fileErrorName(FileError err) noexcept {
     return "Unknown";
 }
 
+std::string_view storageKindName(StorageKind kind) noexcept {
+    switch (kind) {
+        case StorageKind::Unknown:
+            return "Unknown";
+        case StorageKind::LocalSsd:
+            return "LocalSsd";
+        case StorageKind::LocalHdd:
+            return "LocalHdd";
+        case StorageKind::NetworkShare:
+            return "NetworkShare";
+    }
+    return "Unknown";
+}
+
 } // namespace tfm::file

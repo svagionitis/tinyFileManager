@@ -126,9 +126,11 @@ void MainWindow::setupUi() {
     QToolBar* toolbar{addToolBar(QStringLiteral("Library"))};
     QAction* sourcesAct{toolbar->addAction(QStringLiteral("Data Sources..."))};
     QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
+    QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
+    connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -183,6 +185,11 @@ void MainWindow::toggleTaskPopup() {
 
 void MainWindow::openDataSourcesDialog() {
     DataSourcesDialog dlg{controller_, this};
+    dlg.exec();
+}
+
+void MainWindow::openScanSettingsDialog() {
+    ScanSettingsDialog dlg{controller_, this};
     dlg.exec();
 }
 

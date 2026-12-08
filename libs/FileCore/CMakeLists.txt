@@ -20,6 +20,8 @@ add_library(FileCore STATIC
     PlatformPaths.cpp
     RenamerEngine.h
     RenamerEngine.cpp
+    ScanSettings.h
+    ScanSettings.cpp
     TaskScheduler.h
     TaskScheduler.cpp
     TaskTracker.h

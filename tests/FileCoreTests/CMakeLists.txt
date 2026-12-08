@@ -5,7 +5,9 @@ add_executable(TestFileCore
     TestContentHasher.cpp
     TestTaskSchedulerConcurrency.cpp
     TestFileScanner.cpp
+    TestParallelScannerConcurrency.cpp
     TestRenamerEngine.cpp
+    TestScanSettings.cpp
     TestTaskTracker.cpp
 )
 

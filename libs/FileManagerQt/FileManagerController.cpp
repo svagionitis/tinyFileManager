@@ -14,15 +14,26 @@
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "LocalFolderSyncChannel.h"
+#include "PlatformPaths.h"
 #include "RenamerEngine.h"
+#include "ScanSettings.h"
 #include "SyncEngine.h"
 #include "SyncValueObjects.h"
 
 namespace tfm::qt {
 
 FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject* parent)
-                       fs_ { fs }
+    : QObject { parent }
+    , fs_ { fs }
 {
+    const std::string cfgDir { tfm::file::PlatformPaths::configDir() };
+    if (!cfgDir.empty()) {
+        settingsPath_ = cfgDir + "/scan_settings.cfg";
+        tfm::file::ScanSettings loaded { };
+        if (tfm::file::ScanSettings::load(fs_, settingsPath_, loaded) == tfm::file::FileError::Ok) {
+            scanSettings_ = std::move(loaded);
+        }
+    }
     taskTracker_.setObserver(
         [this]() { QMetaObject::invokeMethod(this, [this]() { refreshTaskModel(); }, Qt::QueuedConnection); });
 }
@@ -71,6 +82,48 @@ bool FileManagerController::removeDataSource(int row)
     return true;
 }
 
+void FileManagerController::updateScanSettings(const tfm::file::ScanSettings& settings)
+{
+    scanSettings_ = settings;
+    if (!settingsPath_.empty()) {
+        const std::size_t slash { settingsPath_.rfind('/') };
+        if (slash != std::string::npos && slash > 0U) {
+            (void)fs_.createDirs(settingsPath_.substr(0U, slash));
+        }
+        (void)tfm::file::ScanSettings::save(fs_, settingsPath_, scanSettings_);
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::setSettingsPath(const QString& path)
+{
+    settingsPath_ = path.toUtf8().constData();
+    if (!settingsPath_.empty()) {
+        tfm::file::ScanSettings loaded { };
+        if (tfm::file::ScanSettings::load(fs_, settingsPath_, loaded) == tfm::file::FileError::Ok) {
+            scanSettings_ = std::move(loaded);
+            emit scanSettingsChanged();
+        }
+    }
+}
+
+std::vector<tfm::file::DeviceRootInfo> FileManagerController::detectedDevices() const
+{
+    std::vector<tfm::file::DeviceRootInfo> devices { };
+    std::map<std::string, bool, std::less<>> seen { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        tfm::file::DeviceRootInfo info { };
+        if (fs_.resolveDeviceRoot(src.source.rootPath, info) != tfm::file::FileError::Ok) {
+            continue;
+        }
+        if (seen.find(info.deviceId) == seen.end()) {
+            seen[info.deviceId] = true;
+            devices.push_back(std::move(info));
+        }
+    }
+    return devices;
+}
+
 void FileManagerController::scanAllSources()
 {
     const std::vector<tfm::media::ManagedDataSource> enabled { sourceRegistry_.enabledSources() };
@@ -79,6 +132,7 @@ void FileManagerController::scanAllSources()
         return;
     }
 
+    const tfm::file::ScanSettings settingsCopy { scanSettings_ };
     emit statusChanged(QStringLiteral("Scanning %1 source(s)...").arg(enabled.size()));
     for (const tfm::media::ManagedDataSource& src : enabled) {
         const std::uint64_t srcId { src.source.id.value() };
@@ -86,13 +140,20 @@ void FileManagerController::scanAllSources()
         const tfm::file::TrackedHandle job { taskTracker_.createTask("Scan " + rootStd, 1U) };
 
         const auto status { scheduler_.submit(
-            [this, srcId, rootStd, jobId = job.id](const tfm::file::CancelToken& cancel) {
+            [this, srcId, rootStd, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
                 taskTracker_.markRunning(jobId);
                 taskTracker_.updateProgress(jobId, 0U, 1U, rootStd);
 
-                tfm::file::ScanOptions opts { };
                 std::vector<tfm::file::ScannedEntry> entries { };
-                const tfm::file::FileError err { tfm::file::FileScanner::scan(fs_, rootStd, opts, cancel, entries) };
+                const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(
+                    fs_,
+                    rootStd,
+                    settingsCopy,
+                    cancel,
+                    entries,
+                    [this, jobId](const tfm::file::ScanProgress& prog) {
+                        taskTracker_.updateProgress(jobId, prog.filesFound, 0U, prog.currentDir);
+                    }) };
 
                 if (cancel.isCanceled()) {
                     taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
@@ -144,12 +205,13 @@ void FileManagerController::pruneFinishedTasks()
 void FileManagerController::scanDirectory(const QString& rootDir)
 {
     const std::string rootStd { rootDir.toUtf8().constData() };
+    const tfm::file::ScanSettings settingsCopy { scanSettings_ };
     emit statusChanged(QStringLiteral("Scanning..."));
 
-    const auto enqueueErr { scheduler_.submit([this, rootStd](const tfm::file::CancelToken& cancel) {
-        tfm::file::ScanOptions opts { };
+    const auto enqueueErr { scheduler_.submit([this, rootStd, settingsCopy](const tfm::file::CancelToken& cancel) {
         std::vector<tfm::file::ScannedEntry> entries { };
-        const tfm::file::FileError err { tfm::file::FileScanner::scan(fs_, rootStd, opts, cancel, entries) };
+        const tfm::file::FileError err {
+            tfm::file::FileScanner::scanWithSettings(fs_, rootStd, settingsCopy, cancel, entries) };
         const int count { (err == tfm::file::FileError::Ok) ? static_cast<int>(entries.size()) : 0 };
 
         QMetaObject::invokeMethod(

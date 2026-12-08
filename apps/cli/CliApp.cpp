@@ -131,10 +131,16 @@ CliExitCode CliApp::runInit(const CliRequest& req) {
 }
 
 CliExitCode CliApp::runScan(const CliRequest& req) {
-    tfm::file::ScanOptions opts{};
     tfm::file::CancelToken cancel{};
     const std::vector<std::string> dirs{
         req.scanDirs.empty() ? std::vector<std::string>{req.targetDir} : req.scanDirs};
+
+    std::vector<tfm::file::ScanRootResult> rootResults{};
+    if (tfm::file::FileScanner::scanMulti(fs_, dirs, req.scanSettings, cancel, rootResults) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan cancelled or failed\n";
+        return CliExitCode::RuntimeError;
+    }
 
     struct SourcedEntry final {
         std::string root{};
@@ -142,15 +148,13 @@ CliExitCode CliApp::runScan(const CliRequest& req) {
     };
     std::vector<SourcedEntry> allEntries{};
 
-    for (const std::string& dir : dirs) {
-        std::vector<tfm::file::ScannedEntry> entries{};
-        if (tfm::file::FileScanner::scan(fs_, dir, opts, cancel, entries) !=
-            tfm::file::FileError::Ok) {
-            err_ << "Scan failed for " << dir << "\n";
+    for (tfm::file::ScanRootResult& res : rootResults) {
+        if (res.error != tfm::file::FileError::Ok) {
+            err_ << "Scan failed for " << res.rootDir << "\n";
             return CliExitCode::RuntimeError;
         }
-        for (tfm::file::ScannedEntry& e : entries) {
-            allEntries.push_back(SourcedEntry{dir, std::move(e)});
+        for (tfm::file::ScannedEntry& e : res.entries) {
+            allEntries.push_back(SourcedEntry{res.rootDir, std::move(e)});
         }
     }
 

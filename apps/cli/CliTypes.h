@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ScanSettings.h"
 #include "SyncTypes.h"
 
 namespace tfm::cli {
@@ -73,6 +74,7 @@ struct CliRequest final {
 
     std::string targetDir{};
     std::vector<std::string> scanDirs{};
+    tfm::file::ScanSettings scanSettings{};
     std::string filePath{};
     std::string remoteTarget{};
     std::string templateStr{};

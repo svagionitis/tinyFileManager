@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <map>
+#include <string>
 #include <vector>
 
 #include <QObject>
@@ -19,6 +20,7 @@
 #include "IFileSystem.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
+#include "ScanSettings.h"
 #include "SyncConflictModel.h"
 #include "SyncTypes.h"
 #include "TaskListModel.h"
@@ -61,6 +63,21 @@ public:
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
+
+    /// @brief Access current client-configurable ScanSettings.
+    [[nodiscard]] const tfm::file::ScanSettings& scanSettings() const noexcept { return scanSettings_; }
+
+    /// @brief Apply and persist updated ScanSettings.
+    /// @param[in] settings New scan concurrency and comparison settings.
+    void updateScanSettings(const tfm::file::ScanSettings& settings);
+
+    /// @brief Configure the persistence file path for ScanSettings and load if present.
+    /// @param[in] path Config file path.
+    void setSettingsPath(const QString& path);
+
+    /// @brief Resolve unique physical device roots across all configured data sources.
+    /// @return Deduplicated list of DeviceRootInfo records.
+    [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
 
     /// @brief Add a new scan root directory to the multi-source registry.
     /// @param[in] rootDir Directory path.
@@ -130,11 +147,16 @@ signals:
     /// @brief Emitted on the GUI thread whenever tracked background jobs change.
     void tasksChanged(int remainingCount, int aggregatePercent, const QString& headline);
 
+    /// @brief Emitted on the GUI thread whenever ScanSettings are updated.
+    void scanSettingsChanged();
+
 private:
     void refreshTaskModel();
     void rebuildMergedFiles();
 
     tfm::file::IFileSystem& fs_;
+    tfm::file::ScanSettings scanSettings_{};
+    std::string settingsPath_{};
     tfm::file::TaskScheduler scheduler_{2U, 32U};
     tfm::file::TaskTracker taskTracker_{};
     tfm::media::DataSourceRegistry sourceRegistry_{};

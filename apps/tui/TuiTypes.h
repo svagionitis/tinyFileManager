@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "ScanSettings.h"
+
 namespace tfm::tui {
 
 /// @enum TuiTab
@@ -28,7 +30,8 @@ enum class TuiModalKind : std::uint8_t {
     FilterInput,
     RenamePreview,
     ScrapePicker,
-    ConflictResolver
+    ConflictResolver,
+    ScanSettings
 };
 
 /// @struct TuiItem
@@ -51,6 +54,7 @@ struct TuiState final {
     std::string syncStatus{"Idle"};
     std::size_t selectedIdx{0U};
     std::size_t modalIdx{0U};
+    tfm::file::ScanSettings scanSettings{};
     bool quitRequested{false};
 };
 

@@ -147,6 +147,46 @@ namespace {
     return false;
 }
 
+[[nodiscard]] bool parseCompare(std::string_view v, tfm::file::CompareVariant& out) noexcept {
+    if (tfm::file::equalsIgnoreCase(v, "time-size")) {
+        out = tfm::file::CompareVariant::FileTimeAndSize;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(v, "size")) {
+        out = tfm::file::CompareVariant::FileSize;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(v, "content")) {
+        out = tfm::file::CompareVariant::FileContent;
+        return true;
+    }
+    return false;
+}
+
+[[nodiscard]] bool parseBoundedU32(std::string_view v,
+                                   std::uint32_t minVal,
+                                   std::uint32_t maxVal,
+                                   std::uint32_t& out) noexcept {
+    if (v.empty()) {
+        return false;
+    }
+    std::uint64_t acc{0U};
+    for (char ch : v) {
+        if (ch < '0' || ch > '9') {
+            return false;
+        }
+        acc = (acc * 10U) + static_cast<std::uint64_t>(ch - '0');
+        if (acc > static_cast<std::uint64_t>(maxVal)) {
+            return false;
+        }
+    }
+    if (acc < static_cast<std::uint64_t>(minVal)) {
+        return false;
+    }
+    out = static_cast<std::uint32_t>(acc);
+    return true;
+}
+
 } // namespace
 
 std::string CliParser::usageText() {
@@ -154,7 +194,9 @@ std::string CliParser::usageText() {
         "tinyFileManager CLI (tfm-cli)\n"
         "Usage:\n"
         "  tfm-cli init <dir> [--type files|movies|tvshows|music] [--json]\n"
-        "  tfm-cli scan <dir> [--hash] [--probe] [--json]\n"
+        "  tfm-cli scan <dir...> [--threads auto|1..64] [--device-threads id=N] "
+        "[--compare time-size|size|content] [--mtime-tolerance ms] [--max-depth N] "
+        "[--include-hidden] [--ignore glob] [--hash] [--probe] [--json]\n"
         "  tfm-cli nfo <validate|read> <file> [--kind movie|tvshow|episode|artist|album] [--json]\n"
         "  tfm-cli rename <dir> --template <tpl> [--title <t>] [--year <y>] [--dry-run|--apply] [--json]\n"
         "  tfm-cli scrape --title <t> [--year <y>] [--provider <id>] [--json]\n"
@@ -218,6 +260,78 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.applyChanges = false;
         } else if (tok == "--apply") {
             res.request.applyChanges = true;
+        } else if (tok == "--include-hidden") {
+            res.request.scanSettings.includeHidden = true;
+        } else if (tok == "--threads") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (tfm::file::equalsIgnoreCase(*v, "auto")) {
+                res.request.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::AutoByDevice;
+            } else {
+                std::uint32_t ops{0U};
+                if (!parseBoundedU32(*v, tfm::file::ScanSettings::kMinParallelOps,
+                                     tfm::file::ScanSettings::kMaxParallelOps, ops)) {
+                    return usageErr("Invalid --threads: " + *v);
+                }
+                res.request.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
+                res.request.scanSettings.fixedParallelOps = ops;
+            }
+        } else if (tok == "--device-threads") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            const std::size_t eq{v->find('=')};
+            std::uint32_t ops{0U};
+            if (eq == std::string::npos || eq == 0U ||
+                !parseBoundedU32(std::string_view{*v}.substr(eq + 1U),
+                                 tfm::file::ScanSettings::kMinParallelOps,
+                                 tfm::file::ScanSettings::kMaxParallelOps, ops) ||
+                !res.request.scanSettings.setDeviceOverride(
+                    std::string_view{*v}.substr(0U, eq), ops)) {
+                return usageErr("Invalid --device-threads (expected id=1..64): " + *v);
+            }
+        } else if (tok == "--compare") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseCompare(*v, res.request.scanSettings.compareVariant)) {
+                return usageErr("Invalid --compare: " + *v);
+            }
+        } else if (tok == "--mtime-tolerance") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t ms{0U};
+            if (!parseBoundedU32(*v, 0U,
+                                 static_cast<std::uint32_t>(
+                                     tfm::file::ScanSettings::kMaxMtimeToleranceMs),
+                                 ms)) {
+                return usageErr("Invalid --mtime-tolerance: " + *v);
+            }
+            res.request.scanSettings.mtimeToleranceMs = static_cast<std::int64_t>(ms);
+        } else if (tok == "--max-depth") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t depth{0U};
+            if (!parseBoundedU32(*v, 0U,
+                                 static_cast<std::uint32_t>(tfm::file::ScanSettings::kMaxDepthLimit),
+                                 depth)) {
+                return usageErr("Invalid --max-depth: " + *v);
+            }
+            res.request.scanSettings.maxDepth = static_cast<std::size_t>(depth);
+        } else if (tok == "--ignore") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.scanSettings.ignoreGlobs.push_back(*v);
         } else if (tok == "--type") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

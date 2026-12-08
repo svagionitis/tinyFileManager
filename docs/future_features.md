@@ -32,3 +32,10 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 - Detailed plan: [multi_source_and_task_bar_plan.md](multi_source_and_task_bar_plan.md)
 - Multi-folder `DataSourceRegistry`, thread-safe `FileCore::TaskTracker`, tinyMediaManager-style clickable bottom `TaskProgressBarWidget` with anchored `TaskPopupDialog` (remaining jobs + per-job cancel), and multi-directory `tfm-cli scan`.
+
+---
+
+## 5. FreeFileSync-Style Parallel Scanning & Client-Side Settings — *Done*
+
+- Detailed plan: [parallel_scanner_plan.md](parallel_scanner_plan.md)
+- Physical device-root grouping with per-device concurrency limits (SSD/HDD/Network), intra-tree parallel traversal, native OS enumeration (`FindFirstFileExW` / `readdir` + `fstatat`), comparison variants (`FileTimeAndSize`, `FileSize`, `FileContent`), and client-configurable `ScanSettings` across `tfm-gui`, `tfm-cli`, and `tfm-tui`.

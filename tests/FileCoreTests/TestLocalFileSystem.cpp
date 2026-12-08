@@ -106,4 +106,40 @@ TEST(LocalFileSystemTests, HandlesUtf8PathsMaxReadCapAndErrorEdges) {
     EXPECT_EQ(smallCapFs.stat(tmp.utf8() + "/missing.txt", st), tfm::file::FileError::NotFound);
 }
 
+TEST(LocalFileSystemTests, NativeListDirFastAndResolveDeviceRoot) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    const std::string subDir{tmp.utf8() + "/native"};
+    ASSERT_EQ(lfs.createDirs(subDir + "/z_dir"), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(subDir + "/b_file.txt", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(subDir + "/a_file.txt", {4U}), tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::DirEntry> sorted{};
+    ASSERT_EQ(lfs.listDirFast(subDir, tfm::file::ListOrder::Sorted,
+                              tfm::file::SymlinkPolicy::Skip, sorted),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(sorted.size(), 3U);
+    EXPECT_EQ(sorted[0].name, "a_file.txt");
+    EXPECT_EQ(sorted[0].stat.sizeBytes, 1U);
+    EXPECT_FALSE(sorted[0].stat.isDirectory);
+    EXPECT_EQ(sorted[1].name, "b_file.txt");
+    EXPECT_EQ(sorted[1].stat.sizeBytes, 3U);
+    EXPECT_EQ(sorted[2].name, "z_dir");
+    EXPECT_TRUE(sorted[2].stat.isDirectory);
+
+    std::vector<tfm::file::DirEntry> unsorted{};
+    ASSERT_EQ(lfs.listDirFast(subDir, tfm::file::ListOrder::Unsorted,
+                              tfm::file::SymlinkPolicy::Skip, unsorted),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(unsorted.size(), 3U);
+
+    tfm::file::DeviceRootInfo devInfo{};
+    ASSERT_EQ(lfs.resolveDeviceRoot(subDir, devInfo), tfm::file::FileError::Ok);
+    EXPECT_FALSE(devInfo.deviceId.empty());
+
+    tfm::file::DeviceRootInfo badDev{};
+    EXPECT_EQ(lfs.resolveDeviceRoot("", badDev), tfm::file::FileError::InvalidPath);
+}
+
 } // namespace

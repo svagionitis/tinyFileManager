@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -12,6 +13,7 @@
 #include "CancelToken.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
+#include "ScanSettings.h"
 
 namespace tfm::file {
 
@@ -55,8 +57,40 @@ struct ScanDelta final {
     DeltaKind kind{DeltaKind::Added};       ///< Type of change.
 };
 
+/// @struct ScanProgress
+/// @brief Throttled progress snapshot emitted during parallel scans.
+struct ScanProgress final {
+    std::uint64_t dirsVisited{0U};          ///< Number of directories enumerated so far.
+    std::uint64_t filesFound{0U};           ///< Number of files accepted so far.
+    std::string currentDir{};               ///< Most recently scanned directory path.
+};
+
+/// @brief Callback invoked outside internal scanner locks with progress updates.
+using ScanProgressFn = std::function<void(const ScanProgress&)>;
+
+/// @struct ScanRootResult
+/// @brief Per-root output produced by FileScanner::scanMulti().
+struct ScanRootResult final {
+    std::string rootDir{};                  ///< Original root directory path.
+    DeviceRootInfo device{};                ///< Resolved physical device or network root.
+    FileError error{FileError::Ok};         ///< Root-level scan status.
+    std::vector<ScannedEntry> entries{};    ///< Deterministic sorted entries for this root.
+};
+
+/// @struct CompareOptions
+/// @brief Options controlling FileScanner::diffSnapshots() comparison semantics.
+struct CompareOptions final {
+    CompareVariant variant{CompareVariant::FileTimeAndSize}; ///< Comparison strategy.
+    std::int64_t mtimeToleranceMs{0};       ///< Allowed mtime delta (ms) for FileTimeAndSize.
+    const IFileSystem* oldFs{nullptr};      ///< Filesystem for old snapshot (FileContent mode).
+    std::string oldRootDir{};               ///< Root dir for old snapshot (FileContent mode).
+    const IFileSystem* newFs{nullptr};      ///< Filesystem for new snapshot (FileContent mode).
+    std::string newRootDir{};               ///< Root dir for new snapshot (FileContent mode).
+    std::uint32_t parallelOps{1U};          ///< Parallel workers for FileContent hashing.
+};
+
 /// @class FileScanner
-/// @brief Iterative filesystem scanner with bounded depth, non-regex globs, and sidecar grouping.
+/// @brief Iterative and device-grouped parallel filesystem scanner with comparison variants.
 class FileScanner final {
 public:
     /// @brief Match a filename against a simple '*' / '?' wildcard pattern (zero std::regex).
@@ -80,6 +114,36 @@ public:
                                         const CancelToken& cancel,
                                         std::vector<ScannedEntry>& outEntries);
 
+    /// @brief Scan a single root using FreeFileSync-style per-device parallel traversal.
+    /// @param[in] fs Filesystem seam.
+    /// @param[in] rootDir Directory path to scan.
+    /// @param[in] settings Concurrency, symlink, depth, and filter settings.
+    /// @param[in] cancel Cooperative cancellation token.
+    /// @param[out] outEntries Cleared and populated with deterministic sorted entries.
+    /// @param[in] progressFn Optional throttled progress callback.
+    /// @return FileError::Ok on success, or an error code on root failure/cancellation.
+    [[nodiscard]] static FileError scanWithSettings(const IFileSystem& fs,
+                                                    std::string_view rootDir,
+                                                    const ScanSettings& settings,
+                                                    const CancelToken& cancel,
+                                                    std::vector<ScannedEntry>& outEntries,
+                                                    ScanProgressFn progressFn = {});
+
+    /// @brief Scan multiple roots grouped by physical device with per-device concurrency caps.
+    /// @param[in] fs Filesystem seam.
+    /// @param[in] rootDirs List of root directory paths to scan.
+    /// @param[in] settings Concurrency, symlink, depth, and filter settings.
+    /// @param[in] cancel Cooperative cancellation token.
+    /// @param[out] outResults Cleared and populated in rootDirs order with per-root results.
+    /// @param[in] progressFn Optional throttled progress callback.
+    /// @return FileError::Ok if completed (inspect per-root errors), or IoError if canceled.
+    [[nodiscard]] static FileError scanMulti(const IFileSystem& fs,
+                                             const std::vector<std::string>& rootDirs,
+                                             const ScanSettings& settings,
+                                             const CancelToken& cancel,
+                                             std::vector<ScanRootResult>& outResults,
+                                             ScanProgressFn progressFn = {});
+
     /// @brief Group primary Video entries with co-located sidecars (NFO, Subtitle, Artwork, Trailer).
     /// @param[in] entries Sorted or unsorted scanned entries.
     /// @return Vector of MediaGroup records.
@@ -93,6 +157,18 @@ public:
     [[nodiscard]] static std::vector<ScanDelta> diffSnapshots(
         const std::vector<ScannedEntry>& oldEntries,
         const std::vector<ScannedEntry>& newEntries);
+
+    /// @brief Compute snapshot deltas using a configurable FreeFileSync comparison variant.
+    /// @param[in] oldEntries Previous snapshot.
+    /// @param[in] newEntries Current snapshot.
+    /// @param[in] options Comparison variant, mtime tolerance, and optional content-hash context.
+    /// @param[in] cancel Cooperative cancellation token for FileContent hashing.
+    /// @return Sorted list of ScanDelta records.
+    [[nodiscard]] static std::vector<ScanDelta> diffSnapshots(
+        const std::vector<ScannedEntry>& oldEntries,
+        const std::vector<ScannedEntry>& newEntries,
+        const CompareOptions& options,
+        const CancelToken& cancel = CancelToken{});
 };
 
 } // namespace tfm::file

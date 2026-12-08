@@ -17,6 +17,7 @@
 
 #include "DataSourcesDialog.h"
 #include "FileManagerController.h"
+#include "ScanSettingsDialog.h"
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
@@ -61,6 +62,9 @@ public:
 
     /// @brief Open the multi-source DataSourcesDialog.
     void openDataSourcesDialog();
+
+    /// @brief Open the client-side ScanSettingsDialog.
+    void openScanSettingsDialog();
 
 private:
     void setupUi();

@@ -97,6 +97,17 @@ TEST(TestTuiApp, NavigatesTabsFiltersOpensModalsAndExitsCleanly) {
     // Verify top tab bar rendered "[Movies]" and filtered Matrix item appeared.
     EXPECT_NE(app.screen().rowText(0U).find("[Movies]"), std::string::npos);
     EXPECT_NE(app.screen().rowText(2U).find("The Matrix"), std::string::npos);
+
+    // Verify 'c' opens ScanSettings modal and updates compareVariant.
+    MockTerminal cfgTerm{};
+    cfgTerm.keys.push_back(KeyEvent{KeyKind::Char, 'c'});
+    cfgTerm.keys.push_back(KeyEvent{KeyKind::Down, '\0'});
+    cfgTerm.keys.push_back(KeyEvent{KeyKind::Down, '\0'});
+    cfgTerm.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    cfgTerm.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp cfgApp{cfgTerm, TuiState{}};
+    EXPECT_EQ(cfgApp.run(32U), 0);
+    EXPECT_EQ(cfgApp.state().scanSettings.compareVariant, tfm::file::CompareVariant::FileContent);
 }
 
 } // namespace

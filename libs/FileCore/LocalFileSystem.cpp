@@ -23,8 +23,16 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <winioctl.h>
 #else
+#include <cerrno>
 #include <cstdio>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/vfs.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -98,6 +106,172 @@ FileError atomicReplace(const fs::path& src, const fs::path& dst) noexcept {
     return FileError::Ok;
 #endif
 }
+
+#if defined(_WIN32)
+
+class FindHandleGuard final {
+public:
+    explicit FindHandleGuard(HANDLE h) noexcept : handle_{h} {}
+    ~FindHandleGuard() {
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            (void)::FindClose(handle_);
+        }
+    }
+    FindHandleGuard(const FindHandleGuard&) = delete;
+    FindHandleGuard& operator=(const FindHandleGuard&) = delete;
+
+    [[nodiscard]] HANDLE get() const noexcept { return handle_; }
+
+private:
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+};
+
+class WinHandleGuard final {
+public:
+    explicit WinHandleGuard(HANDLE h) noexcept : handle_{h} {}
+    ~WinHandleGuard() {
+        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
+            (void)::CloseHandle(handle_);
+        }
+    }
+    WinHandleGuard(const WinHandleGuard&) = delete;
+    WinHandleGuard& operator=(const WinHandleGuard&) = delete;
+
+    [[nodiscard]] HANDLE get() const noexcept { return handle_; }
+
+private:
+    HANDLE handle_{INVALID_HANDLE_VALUE};
+};
+
+std::string wideToUtf8(const wchar_t* wstr) {
+    if (wstr == nullptr || wstr[0] == L'\0') {
+        return std::string{};
+    }
+    const int needed{::WideCharToMultiByte(CP_UTF8, 0U, wstr, -1, nullptr, 0, nullptr, nullptr)};
+    if (needed <= 1) {
+        return std::string{};
+    }
+    std::string out(static_cast<std::size_t>(needed - 1), '\0');
+    (void)::WideCharToMultiByte(CP_UTF8, 0U, wstr, -1, out.data(), needed, nullptr, nullptr);
+    return out;
+}
+
+std::int64_t fileTimeToEpochMs(const FILETIME& ft) noexcept {
+    constexpr std::uint64_t kEpochDiff100Ns{116444736000000000ULL};
+    const std::uint64_t ticks{
+        (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32U) |
+        static_cast<std::uint64_t>(ft.dwLowDateTime)};
+    if (ticks < kEpochDiff100Ns) {
+        return 0;
+    }
+    return static_cast<std::int64_t>((ticks - kEpochDiff100Ns) / 10000ULL);
+}
+
+FileError mapWin32Error(DWORD err) noexcept {
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+        return FileError::NotFound;
+    }
+    if (err == ERROR_ACCESS_DENIED) {
+        return FileError::PermissionDenied;
+    }
+    return FileError::IoError;
+}
+
+StorageKind queryWinSeekPenalty(const std::wstring& volRoot) noexcept {
+    if (volRoot.size() < 2U || volRoot[1] != L':') {
+        return StorageKind::Unknown;
+    }
+    const std::wstring devPath{L"\\\\.\\" + volRoot.substr(0U, 2U)};
+    const WinHandleGuard hDev{::CreateFileW(
+        devPath.c_str(),
+        0U,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr,
+        OPEN_EXISTING,
+        0U,
+        nullptr)};
+    if (hDev.get() == INVALID_HANDLE_VALUE) {
+        return StorageKind::Unknown;
+    }
+
+    STORAGE_PROPERTY_QUERY query{};
+    query.PropertyId = StorageDeviceSeekPenaltyProperty;
+    query.QueryType = PropertyStandardQuery;
+    DEVICE_SEEK_PENALTY_DESCRIPTOR desc{};
+    DWORD bytesReturned{0U};
+    const BOOL ok{::DeviceIoControl(
+        hDev.get(),
+        IOCTL_STORAGE_QUERY_PROPERTY,
+        &query,
+        static_cast<DWORD>(sizeof(query)),
+        &desc,
+        static_cast<DWORD>(sizeof(desc)),
+        &bytesReturned,
+        nullptr)};
+    if (ok == 0 || bytesReturned < sizeof(desc)) {
+        return StorageKind::Unknown;
+    }
+    return (desc.IncursSeekPenalty == FALSE) ? StorageKind::LocalSsd : StorageKind::LocalHdd;
+}
+
+bool tryParseUncShare(std::string_view raw, DeviceRootInfo& outInfo) {
+    const bool backslashUnc{raw.size() > 2U && raw[0] == '\\' && raw[1] == '\\'};
+    const bool slashUnc{raw.size() > 2U && raw[0] == '/' && raw[1] == '/'};
+    if (!backslashUnc && !slashUnc) {
+        return false;
+    }
+    const char sep{backslashUnc ? '\\' : '/'};
+    const std::size_t hostEnd{raw.find(sep, 2U)};
+    if (hostEnd == std::string_view::npos || hostEnd == 2U) {
+        return false;
+    }
+    const std::size_t shareStart{hostEnd + 1U};
+    if (shareStart >= raw.size()) {
+        return false;
+    }
+    const std::size_t shareEnd{raw.find(sep, shareStart)};
+    const std::string_view host{raw.substr(2U, hostEnd - 2U)};
+    const std::string_view share{
+        (shareEnd == std::string_view::npos) ? raw.substr(shareStart)
+                                             : raw.substr(shareStart, shareEnd - shareStart)};
+    if (share.empty()) {
+        return false;
+    }
+    outInfo.deviceId = "smb:" + std::string{host} + "/" + std::string{share};
+    outInfo.storageKind = StorageKind::NetworkShare;
+    return true;
+}
+
+#else
+
+class PosixDirGuard final {
+public:
+    explicit PosixDirGuard(DIR* dir) noexcept : dir_{dir} {}
+    ~PosixDirGuard() {
+        if (dir_ != nullptr) {
+            (void)::closedir(dir_);
+        }
+    }
+    PosixDirGuard(const PosixDirGuard&) = delete;
+    PosixDirGuard& operator=(const PosixDirGuard&) = delete;
+
+    [[nodiscard]] DIR* get() const noexcept { return dir_; }
+
+private:
+    DIR* dir_{nullptr};
+};
+
+FileError mapErrno(int err) noexcept {
+    if (err == ENOENT || err == ENOTDIR) {
+        return FileError::NotFound;
+    }
+    if (err == EACCES || err == EPERM) {
+        return FileError::PermissionDenied;
+    }
+    return FileError::IoError;
+}
+
+#endif
 
 } // namespace
 
@@ -276,47 +450,189 @@ FileError LocalFileSystem::createDirs(std::string_view path) {
 
 FileError LocalFileSystem::listDir(std::string_view dirPath,
                                    std::vector<DirEntry>& outEntries) const {
+    return listDirFast(dirPath, ListOrder::Sorted, SymlinkPolicy::Skip, outEntries);
+}
+
+FileError LocalFileSystem::listDirFast(std::string_view dirPath,
+                                       ListOrder order,
+                                       SymlinkPolicy symlinks,
+                                       std::vector<DirEntry>& outEntries) const {
     outEntries.clear();
     if (!hasValidRawPath(dirPath)) {
         return FileError::InvalidPath;
     }
 
+#if defined(_WIN32)
     const fs::path root{toFsPath(dirPath)};
-    std::error_code ec{};
-    if (!fs::exists(root, ec) || ec) {
-        return FileError::NotFound;
+    const DWORD rootAttrs{::GetFileAttributesW(root.c_str())};
+    if (rootAttrs == INVALID_FILE_ATTRIBUTES) {
+        return mapWin32Error(::GetLastError());
     }
-    if (!fs::is_directory(root, ec) || ec) {
+    if ((rootAttrs & FILE_ATTRIBUTE_DIRECTORY) == 0U) {
         return FileError::InvalidPath;
     }
 
-    fs::directory_iterator it{root, ec};
-    if (ec) {
-        return mapErrorCode(ec);
+    std::wstring pattern{root.native()};
+    if (!pattern.empty() && pattern.back() != L'\\' && pattern.back() != L'/') {
+        pattern.push_back(L'\\');
+    }
+    pattern.push_back(L'*');
+
+    WIN32_FIND_DATAW ffd{};
+    const FindHandleGuard guard{::FindFirstFileExW(
+        pattern.c_str(),
+        FindExInfoBasic,
+        &ffd,
+        FindExSearchNameMatch,
+        nullptr,
+        FIND_FIRST_EX_LARGE_FETCH)};
+    if (guard.get() == INVALID_HANDLE_VALUE) {
+        const DWORD lastErr{::GetLastError()};
+        if (lastErr == ERROR_FILE_NOT_FOUND) {
+            return FileError::Ok;
+        }
+        return mapWin32Error(lastErr);
     }
 
-    for (const fs::directory_entry& de : it) {
-        DirEntry entry{};
-        entry.name = de.path().filename().u8string();
-
-        std::error_code itemEc{};
-        const bool isDir{de.is_directory(itemEc)};
-        entry.stat.isDirectory = (!itemEc) && isDir;
-        if (!entry.stat.isDirectory) {
-            const std::uintmax_t sz{de.file_size(itemEc)};
-            entry.stat.sizeBytes = itemEc ? 0U : static_cast<std::uint64_t>(sz);
+    do {
+        const wchar_t* nameW{ffd.cFileName};
+        if ((nameW[0] == L'.' && nameW[1] == L'\0') ||
+            (nameW[0] == L'.' && nameW[1] == L'.' && nameW[2] == L'\0')) {
+            continue;
         }
 
-        const fs::file_time_type ft{de.last_write_time(itemEc)};
-        entry.stat.mtimeMs = itemEc ? 0 : toEpochMs(ft);
-        outEntries.push_back(entry);
+        const bool isReparse{(ffd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0U};
+        if (isReparse && symlinks == SymlinkPolicy::Skip) {
+            continue;
+        }
+
+        DirEntry entry{};
+        entry.name = wideToUtf8(nameW);
+        if (entry.name.empty()) {
+            continue;
+        }
+
+        const bool isDir{(ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0U};
+        entry.stat.isDirectory = isDir;
+        if (!isDir) {
+            entry.stat.sizeBytes =
+                (static_cast<std::uint64_t>(ffd.nFileSizeHigh) << 32U) |
+                static_cast<std::uint64_t>(ffd.nFileSizeLow);
+        }
+        entry.stat.mtimeMs = fileTimeToEpochMs(ffd.ftLastWriteTime);
+        outEntries.push_back(std::move(entry));
+    } while (::FindNextFileW(guard.get(), &ffd) != 0);
+#else
+    const std::string dirStr{dirPath};
+    struct stat rootSt{};
+    if (::stat(dirStr.c_str(), &rootSt) != 0) {
+        return mapErrno(errno);
+    }
+    if (!S_ISDIR(rootSt.st_mode)) {
+        return FileError::InvalidPath;
     }
 
-    std::sort(outEntries.begin(), outEntries.end(),
-              [](const DirEntry& a, const DirEntry& b) {
-                  return a.name < b.name;
-              });
+    const PosixDirGuard guard{::opendir(dirStr.c_str())};
+    if (guard.get() == nullptr) {
+        return mapErrno(errno);
+    }
+
+    const int dfd{::dirfd(guard.get())};
+    while (struct dirent* ent{::readdir(guard.get())}) {
+        const std::string_view name{ent->d_name};
+        if (name == "." || name == "..") {
+            continue;
+        }
+
+        struct stat st{};
+        if (::fstatat(dfd, ent->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+            continue;
+        }
+        if (S_ISLNK(st.st_mode)) {
+            if (symlinks == SymlinkPolicy::Skip) {
+                continue;
+            }
+            if (::fstatat(dfd, ent->d_name, &st, 0) != 0) {
+                continue;
+            }
+        }
+
+        DirEntry entry{};
+        entry.name = std::string{name};
+        entry.stat.isDirectory = S_ISDIR(st.st_mode);
+        if (!entry.stat.isDirectory && st.st_size > 0) {
+            entry.stat.sizeBytes = static_cast<std::uint64_t>(st.st_size);
+        }
+        entry.stat.mtimeMs = static_cast<std::int64_t>(st.st_mtime) * 1000;
+        outEntries.push_back(std::move(entry));
+    }
+#endif
+
+    if (order == ListOrder::Sorted) {
+        std::sort(outEntries.begin(), outEntries.end(),
+                  [](const DirEntry& a, const DirEntry& b) {
+                      return a.name < b.name;
+                  });
+    }
     return FileError::Ok;
+}
+
+FileError LocalFileSystem::resolveDeviceRoot(std::string_view path,
+                                             DeviceRootInfo& outInfo) const {
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+
+#if defined(_WIN32)
+    if (tryParseUncShare(path, outInfo)) {
+        return FileError::Ok;
+    }
+
+    const fs::path fpath{toFsPath(path)};
+    wchar_t volBuf[MAX_PATH]{};
+    if (::GetVolumePathNameW(fpath.c_str(), volBuf, static_cast<DWORD>(MAX_PATH)) == 0) {
+        outInfo = DeviceRootInfo{"default", StorageKind::Unknown};
+        return FileError::Ok;
+    }
+
+    const std::wstring volW{volBuf};
+    std::string volUtf8{wideToUtf8(volBuf)};
+    for (char& ch : volUtf8) {
+        if (ch == '\\') {
+            ch = '/';
+        }
+    }
+    outInfo.deviceId = "vol:" + volUtf8;
+
+    const UINT driveType{::GetDriveTypeW(volBuf)};
+    if (driveType == DRIVE_REMOTE) {
+        outInfo.storageKind = StorageKind::NetworkShare;
+    } else if (driveType == DRIVE_FIXED) {
+        outInfo.storageKind = queryWinSeekPenalty(volW);
+    } else {
+        outInfo.storageKind = StorageKind::Unknown;
+    }
+    return FileError::Ok;
+#else
+    const std::string pathStr{path};
+    struct stat st{};
+    if (::stat(pathStr.c_str(), &st) != 0) {
+        return mapErrno(errno);
+    }
+    outInfo.deviceId = "dev:" + std::to_string(static_cast<std::uint64_t>(st.st_dev));
+    outInfo.storageKind = StorageKind::Unknown;
+#if defined(__linux__)
+    struct statfs sfs{};
+    if (::statfs(pathStr.c_str(), &sfs) == 0) {
+        const std::uint64_t magic{static_cast<std::uint64_t>(sfs.f_type)};
+        if (magic == 0x6969ULL || magic == 0x517BULL ||
+            magic == 0xFF534D42ULL || magic == 0x65735546ULL) {
+            outInfo.storageKind = StorageKind::NetworkShare;
+        }
+    }
+#endif
+    return FileError::Ok;
+#endif
 }
 
 } // namespace tfm::file

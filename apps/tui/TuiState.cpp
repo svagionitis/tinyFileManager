@@ -92,6 +92,23 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
             state.statusText = "Scrape candidate selected";
         } else if (state.modal == TuiModalKind::ConflictResolver) {
             state.statusText = "Conflict policy applied";
+        } else if (state.modal == TuiModalKind::ScanSettings) {
+            if (state.modalIdx == 0U) {
+                state.scanSettings.compareVariant = tfm::file::CompareVariant::FileTimeAndSize;
+                state.statusText = "Scan compare: Time+Size";
+            } else if (state.modalIdx == 1U) {
+                state.scanSettings.compareVariant = tfm::file::CompareVariant::FileSize;
+                state.statusText = "Scan compare: Size";
+            } else if (state.modalIdx == 2U) {
+                state.scanSettings.compareVariant = tfm::file::CompareVariant::FileContent;
+                state.statusText = "Scan compare: Content";
+            } else if (state.modalIdx == 3U) {
+                state.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::AutoByDevice;
+                state.statusText = "Scan threads: AutoByDevice";
+            } else {
+                state.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
+                state.statusText = "Scan threads: Fixed";
+            }
         }
         state.modal = TuiModalKind::None;
     }
@@ -166,6 +183,15 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.modal = TuiModalKind::ConflictResolver;
         state.modalIdx = 0U;
         state.modalLines = {"KeepBoth (safe default)", "LocalWins", "RemoteWins"};
+    } else if (low == 'c') {
+        state.modal = TuiModalKind::ScanSettings;
+        state.modalIdx = 0U;
+        state.modalLines = {
+            "Compare: File Time and Size",
+            "Compare: File Size Only",
+            "Compare: File Content (SHA-256)",
+            "Threads: Auto by Device",
+            "Threads: Fixed"};
     }
 }
 

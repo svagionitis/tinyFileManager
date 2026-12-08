@@ -36,10 +36,54 @@ struct DirEntry final {
     FileStat stat{};               ///< Cached metadata for this entry.
 };
 
+/// @enum StorageKind
+/// @brief Physical or network storage classification for concurrency budgeting.
+enum class StorageKind : std::uint8_t {
+    Unknown = 0U,   ///< Storage medium could not be determined.
+    LocalSsd,       ///< Local solid-state or non-rotational drive.
+    LocalHdd,       ///< Local rotational hard disk drive.
+    NetworkShare    ///< Remote network mount (SMB, NFS, CIFS, UNC, FUSE).
+};
+
+/// @struct DeviceRootInfo
+/// @brief Canonical physical device or network share identifier for a scan root.
+struct DeviceRootInfo final {
+    std::string deviceId{"default"};                ///< Stable volume or share identifier.
+    StorageKind storageKind{StorageKind::Unknown};  ///< Detected storage medium kind.
+};
+
+/// @enum ListOrder
+/// @brief Ordering policy for IFileSystem::listDirFast().
+enum class ListOrder : std::uint8_t {
+    Sorted = 0U,    ///< Sort entries lexicographically by filename.
+    Unsorted        ///< Preserve native OS enumeration order for speed.
+};
+
+/// @enum SymlinkPolicy
+/// @brief Handling policy for symbolic links and directory reparse points during scan.
+enum class SymlinkPolicy : std::uint8_t {
+    Skip = 0U,      ///< Ignore symbolic links and reparse points (prevents cycles).
+    FollowDirect    ///< Include direct symlink targets (still bounded by maxDepth).
+};
+
+/// @enum CompareVariant
+/// @brief File comparison strategy modeled after FreeFileSync comparison modes.
+enum class CompareVariant : std::uint8_t {
+    FileTimeAndSize = 0U, ///< Compare file size and modification time within tolerance.
+    FileSize,             ///< Compare file size only (ignore timestamps).
+    FileContent           ///< Compare byte content via SHA-256 (short-circuits on size).
+};
+
 /// @brief Convert a FileError enumerator to a static ASCII label.
 /// @param[in] err Error code to describe.
 /// @return Non-owning ASCII view describing the error code.
 /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
 [[nodiscard]] std::string_view fileErrorName(FileError err) noexcept;
+
+/// @brief Convert a StorageKind enumerator to a static ASCII label.
+/// @param[in] kind Storage kind to describe.
+/// @return Non-owning ASCII view describing the storage kind.
+/// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+[[nodiscard]] std::string_view storageKindName(StorageKind kind) noexcept;
 
 } // namespace tfm::file

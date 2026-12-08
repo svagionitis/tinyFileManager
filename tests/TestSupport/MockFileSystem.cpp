@@ -1,13 +1,17 @@
 /// @file MockFileSystem.cpp
-/// @brief Implementation of in-memory MockFileSystem for offline unit tests.
+/// @brief Implementation of thread-safe in-memory MockFileSystem for offline unit tests.
 #include "MockFileSystem.h"
 
 #include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
+#include <chrono>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include "FileTypes.h"
@@ -15,11 +19,64 @@
 namespace tfm::test {
 
 void MockFileSystem::setClockMs(std::int64_t epochMs) noexcept {
-    clockMs_ = epochMs;
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        clockMs_ = epochMs;
+    } catch (...) {
+    }
 }
 
 void MockFileSystem::setNextError(tfm::file::FileError err) noexcept {
-    injectedError_ = err;
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        injectedError_ = err;
+    } catch (...) {
+    }
+}
+
+void MockFileSystem::setDeviceRoot(std::string_view prefix, tfm::file::DeviceRootInfo info) {
+    std::string norm{};
+    if (!normalizePath(prefix, norm)) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    deviceRoots_[norm] = std::move(info);
+}
+
+void MockFileSystem::setDirError(std::string_view dirPath, tfm::file::FileError err) {
+    std::string norm{};
+    if (!normalizePath(dirPath, norm)) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (err == tfm::file::FileError::Ok) {
+        dirErrors_.erase(norm);
+    } else {
+        dirErrors_[norm] = err;
+    }
+}
+
+void MockFileSystem::setListDirDelayMs(std::uint32_t delayMs) noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        listDirDelayMs_ = delayMs;
+    } catch (...) {
+    }
+}
+
+std::uint32_t MockFileSystem::peakListOps(std::string_view deviceId) const {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const auto it{peakListOps_.find(deviceId)};
+    if (it == peakListOps_.end()) {
+        return 0U;
+    }
+    return it->second;
+}
+
+void MockFileSystem::resetPeakStats() {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    activeListOps_.clear();
+    peakListOps_.clear();
 }
 
 bool MockFileSystem::normalizePath(std::string_view raw, std::string& outNorm) {
@@ -85,6 +142,25 @@ tfm::file::FileError MockFileSystem::consumeInjectedError() noexcept {
     return err;
 }
 
+tfm::file::DeviceRootInfo MockFileSystem::lookupDeviceLocked(std::string_view normPath) const {
+    tfm::file::DeviceRootInfo best{"default", tfm::file::StorageKind::Unknown};
+    std::size_t bestLen{0U};
+
+    for (const auto& kv : deviceRoots_) {
+        const std::string& pfx{kv.first};
+        const bool exactMatch{normPath == pfx};
+        const bool childMatch{pfx == "/" ||
+                              (normPath.size() > pfx.size() &&
+                               normPath.substr(0U, pfx.size()) == pfx &&
+                               normPath[pfx.size()] == '/')};
+        if ((exactMatch || childMatch) && pfx.size() >= bestLen) {
+            best = kv.second;
+            bestLen = pfx.size();
+        }
+    }
+    return best;
+}
+
 bool MockFileSystem::exists(std::string_view path) const noexcept {
     tfm::file::FileStat st{};
     return stat(path, st) == tfm::file::FileError::Ok;
@@ -92,31 +168,31 @@ bool MockFileSystem::exists(std::string_view path) const noexcept {
 
 tfm::file::FileError MockFileSystem::stat(std::string_view path,
                                           tfm::file::FileStat& outStat) const noexcept {
-    std::string norm{};
     try {
+        std::string norm{};
         if (!normalizePath(path, norm)) {
             return tfm::file::FileError::InvalidPath;
         }
+
+        const std::lock_guard<std::mutex> lock{mutex_};
+        const auto fileIt{files_.find(norm)};
+        if (fileIt != files_.end()) {
+            outStat.sizeBytes = static_cast<std::uint64_t>(fileIt->second.data.size());
+            outStat.mtimeMs = fileIt->second.mtimeMs;
+            outStat.isDirectory = false;
+            return tfm::file::FileError::Ok;
+        }
+
+        if (dirs_.find(norm) != dirs_.end()) {
+            outStat.sizeBytes = 0U;
+            outStat.mtimeMs = clockMs_;
+            outStat.isDirectory = true;
+            return tfm::file::FileError::Ok;
+        }
+        return tfm::file::FileError::NotFound;
     } catch (...) {
         return tfm::file::FileError::IoError;
     }
-
-    const auto fileIt{files_.find(norm)};
-    if (fileIt != files_.end()) {
-        outStat.sizeBytes = static_cast<std::uint64_t>(fileIt->second.data.size());
-        outStat.mtimeMs = fileIt->second.mtimeMs;
-        outStat.isDirectory = false;
-        return tfm::file::FileError::Ok;
-    }
-
-    if (dirs_.find(norm) != dirs_.end()) {
-        outStat.sizeBytes = 0U;
-        outStat.mtimeMs = clockMs_;
-        outStat.isDirectory = true;
-        return tfm::file::FileError::Ok;
-    }
-
-    return tfm::file::FileError::NotFound;
 }
 
 tfm::file::FileError MockFileSystem::readBytes(std::string_view path,
@@ -127,6 +203,7 @@ tfm::file::FileError MockFileSystem::readBytes(std::string_view path,
         return tfm::file::FileError::InvalidPath;
     }
 
+    const std::lock_guard<std::mutex> lock{mutex_};
     const auto fileIt{files_.find(norm)};
     if (fileIt == files_.end()) {
         return tfm::file::FileError::NotFound;
@@ -138,6 +215,7 @@ tfm::file::FileError MockFileSystem::readBytes(std::string_view path,
 
 tfm::file::FileError MockFileSystem::writeAtomic(std::string_view path,
                                                  const std::vector<std::uint8_t>& data) {
+    const std::lock_guard<std::mutex> lock{mutex_};
     const tfm::file::FileError injected{consumeInjectedError()};
     if (injected != tfm::file::FileError::Ok) {
         return injected;
@@ -166,6 +244,7 @@ tfm::file::FileError MockFileSystem::writeAtomic(std::string_view path,
 
 tfm::file::FileError MockFileSystem::renameFile(std::string_view fromPath,
                                                 std::string_view toPath) {
+    const std::lock_guard<std::mutex> lock{mutex_};
     const tfm::file::FileError injected{consumeInjectedError()};
     if (injected != tfm::file::FileError::Ok) {
         return injected;
@@ -194,6 +273,7 @@ tfm::file::FileError MockFileSystem::renameFile(std::string_view fromPath,
 }
 
 tfm::file::FileError MockFileSystem::removeFile(std::string_view path) {
+    const std::lock_guard<std::mutex> lock{mutex_};
     const tfm::file::FileError injected{consumeInjectedError()};
     if (injected != tfm::file::FileError::Ok) {
         return injected;
@@ -211,6 +291,7 @@ tfm::file::FileError MockFileSystem::removeFile(std::string_view path) {
 }
 
 tfm::file::FileError MockFileSystem::createDirs(std::string_view path) {
+    const std::lock_guard<std::mutex> lock{mutex_};
     const tfm::file::FileError injected{consumeInjectedError()};
     if (injected != tfm::file::FileError::Ok) {
         return injected;
@@ -241,53 +322,105 @@ tfm::file::FileError MockFileSystem::createDirs(std::string_view path) {
 
 tfm::file::FileError MockFileSystem::listDir(std::string_view dirPath,
                                              std::vector<tfm::file::DirEntry>& outEntries) const {
+    return listDirFast(dirPath, tfm::file::ListOrder::Sorted, tfm::file::SymlinkPolicy::Skip, outEntries);
+}
+
+tfm::file::FileError MockFileSystem::listDirFast(std::string_view dirPath,
+                                                 tfm::file::ListOrder order,
+                                                 tfm::file::SymlinkPolicy /*symlinks*/,
+                                                 std::vector<tfm::file::DirEntry>& outEntries) const {
     outEntries.clear();
     std::string norm{};
     if (!normalizePath(dirPath, norm)) {
         return tfm::file::FileError::InvalidPath;
     }
 
-    if (dirs_.find(norm) == dirs_.end()) {
-        return tfm::file::FileError::NotFound;
+    std::string devId{};
+    std::uint32_t delayMs{0U};
+    {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        devId = lookupDeviceLocked(norm).deviceId;
+        delayMs = listDirDelayMs_;
+        const std::uint32_t active{++activeListOps_[devId]};
+        std::uint32_t& peak{peakListOps_[devId]};
+        if (active > peak) {
+            peak = active;
+        }
     }
 
-    const std::string prefix{(norm == "/") ? "/" : (norm + "/")};
-
-    for (const std::string& d : dirs_) {
-        if (d == norm || d.rfind(prefix, 0U) != 0U) {
-            continue;
-        }
-        const std::string_view rest{d.data() + prefix.size(), d.size() - prefix.size()};
-        if (rest.find('/') != std::string_view::npos) {
-            continue;
-        }
-        tfm::file::DirEntry entry{};
-        entry.name = std::string{rest};
-        entry.stat.isDirectory = true;
-        entry.stat.mtimeMs = clockMs_;
-        outEntries.push_back(entry);
+    // Simulate I/O latency outside the lock so concurrent workers overlap realistically.
+    if (delayMs > 0U) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
     }
 
-    for (const auto& kv : files_) {
-        if (kv.first.rfind(prefix, 0U) != 0U) {
-            continue;
+    tfm::file::FileError result{tfm::file::FileError::Ok};
+    {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        const auto activeIt{activeListOps_.find(devId)};
+        if (activeIt != activeListOps_.end() && activeIt->second > 0U) {
+            --activeIt->second;
         }
-        const std::string_view rest{kv.first.data() + prefix.size(), kv.first.size() - prefix.size()};
-        if (rest.find('/') != std::string_view::npos) {
-            continue;
+
+        const auto errIt{dirErrors_.find(norm)};
+        if (errIt != dirErrors_.end()) {
+            return errIt->second;
         }
-        tfm::file::DirEntry entry{};
-        entry.name = std::string{rest};
-        entry.stat.sizeBytes = static_cast<std::uint64_t>(kv.second.data.size());
-        entry.stat.mtimeMs = kv.second.mtimeMs;
-        entry.stat.isDirectory = false;
-        outEntries.push_back(entry);
+
+        if (dirs_.find(norm) == dirs_.end()) {
+            return tfm::file::FileError::NotFound;
+        }
+
+        const std::string prefix{(norm == "/") ? "/" : (norm + "/")};
+
+        for (const std::string& d : dirs_) {
+            if (d == norm || d.rfind(prefix, 0U) != 0U) {
+                continue;
+            }
+            const std::string_view rest{d.data() + prefix.size(), d.size() - prefix.size()};
+            if (rest.find('/') != std::string_view::npos) {
+                continue;
+            }
+            tfm::file::DirEntry entry{};
+            entry.name = std::string{rest};
+            entry.stat.isDirectory = true;
+            entry.stat.mtimeMs = clockMs_;
+            outEntries.push_back(entry);
+        }
+
+        for (const auto& kv : files_) {
+            if (kv.first.rfind(prefix, 0U) != 0U) {
+                continue;
+            }
+            const std::string_view rest{kv.first.data() + prefix.size(), kv.first.size() - prefix.size()};
+            if (rest.find('/') != std::string_view::npos) {
+                continue;
+            }
+            tfm::file::DirEntry entry{};
+            entry.name = std::string{rest};
+            entry.stat.sizeBytes = static_cast<std::uint64_t>(kv.second.data.size());
+            entry.stat.mtimeMs = kv.second.mtimeMs;
+            entry.stat.isDirectory = false;
+            outEntries.push_back(entry);
+        }
     }
 
-    std::sort(outEntries.begin(), outEntries.end(),
-              [](const tfm::file::DirEntry& a, const tfm::file::DirEntry& b) {
-                  return a.name < b.name;
-              });
+    if (order == tfm::file::ListOrder::Sorted) {
+        std::sort(outEntries.begin(), outEntries.end(),
+                  [](const tfm::file::DirEntry& a, const tfm::file::DirEntry& b) {
+                      return a.name < b.name;
+                  });
+    }
+    return result;
+}
+
+tfm::file::FileError MockFileSystem::resolveDeviceRoot(std::string_view path,
+                                                       tfm::file::DeviceRootInfo& outInfo) const {
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    outInfo = lookupDeviceLocked(norm);
     return tfm::file::FileError::Ok;
 }
 

@@ -54,6 +54,16 @@ public:
     [[nodiscard]] FileError listDir(std::string_view dirPath,
                                     std::vector<DirEntry>& outEntries) const override;
 
+    /// @copydoc IFileSystem::listDirFast
+    [[nodiscard]] FileError listDirFast(std::string_view dirPath,
+                                        ListOrder order,
+                                        SymlinkPolicy symlinks,
+                                        std::vector<DirEntry>& outEntries) const override;
+
+    /// @copydoc IFileSystem::resolveDeviceRoot
+    [[nodiscard]] FileError resolveDeviceRoot(std::string_view path,
+                                              DeviceRootInfo& outInfo) const override;
+
 private:
     std::size_t maxReadBytes_{kDefaultMaxReadBytes};
 };
