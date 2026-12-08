@@ -6,6 +6,7 @@ add_executable(TestFileCore
     TestTaskSchedulerConcurrency.cpp
     TestFileScanner.cpp
     TestRenamerEngine.cpp
+    TestTaskTracker.cpp
 )
 
 target_link_libraries(TestFileCore PRIVATE

@@ -8,6 +8,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "BuiltinMediaProbe.h"
@@ -132,24 +133,39 @@ CliExitCode CliApp::runInit(const CliRequest& req) {
 CliExitCode CliApp::runScan(const CliRequest& req) {
     tfm::file::ScanOptions opts{};
     tfm::file::CancelToken cancel{};
-    std::vector<tfm::file::ScannedEntry> entries{};
-    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
-        tfm::file::FileError::Ok) {
-        err_ << "Scan failed for " << req.targetDir << "\n";
-        return CliExitCode::RuntimeError;
+    const std::vector<std::string> dirs{
+        req.scanDirs.empty() ? std::vector<std::string>{req.targetDir} : req.scanDirs};
+
+    struct SourcedEntry final {
+        std::string root{};
+        tfm::file::ScannedEntry entry;
+    };
+    std::vector<SourcedEntry> allEntries{};
+
+    for (const std::string& dir : dirs) {
+        std::vector<tfm::file::ScannedEntry> entries{};
+        if (tfm::file::FileScanner::scan(fs_, dir, opts, cancel, entries) !=
+            tfm::file::FileError::Ok) {
+            err_ << "Scan failed for " << dir << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        for (tfm::file::ScannedEntry& e : entries) {
+            allEntries.push_back(SourcedEntry{dir, std::move(e)});
+        }
     }
 
     tfm::media::BuiltinMediaProbe probe{};
 
     if (req.jsonOutput) {
-        out_ << "{\"count\":" << entries.size() << ",\"entries\":[";
-        for (std::size_t i{0U}; i < entries.size(); ++i) {
+        out_ << "{\"sources\":" << dirs.size() << ",\"count\":" << allEntries.size() << ",\"entries\":[";
+        for (std::size_t i{0U}; i < allEntries.size(); ++i) {
             if (i > 0U) {
                 out_ << ",";
             }
-            const std::string full{joinPath(req.targetDir, entries[i].path.view())};
-            out_ << "{\"path\":\"" << CliOutput::escapeJson(entries[i].path.view())
-                 << "\",\"size\":" << entries[i].stat.sizeBytes;
+            const std::string full{joinPath(allEntries[i].root, allEntries[i].entry.path.view())};
+            out_ << "{\"source\":\"" << CliOutput::escapeJson(allEntries[i].root)
+                 << "\",\"path\":\"" << CliOutput::escapeJson(allEntries[i].entry.path.view())
+                 << "\",\"size\":" << allEntries[i].entry.stat.sizeBytes;
             if (req.computeHash) {
                 tfm::file::ContentHash digest{};
                 if (tfm::file::ContentHasher::hashFile(fs_, full, cancel, digest) ==
@@ -167,9 +183,10 @@ CliExitCode CliApp::runScan(const CliRequest& req) {
         }
         out_ << "]}\n";
     } else {
-        out_ << "Scanned " << entries.size() << " file(s) in " << req.targetDir << "\n";
-        for (const tfm::file::ScannedEntry& e : entries) {
-            out_ << "  " << e.path.view() << " (" << e.stat.sizeBytes << " B)\n";
+        out_ << "Scanned " << allEntries.size() << " file(s) across " << dirs.size() << " source(s)\n";
+        for (const SourcedEntry& se : allEntries) {
+            out_ << "  [" << se.root << "] " << se.entry.path.view()
+                 << " (" << se.entry.stat.sizeBytes << " B)\n";
         }
     }
     return CliExitCode::Ok;

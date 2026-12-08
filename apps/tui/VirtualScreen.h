@@ -65,6 +65,10 @@ public:
     /// @param[in] h Height in cells.
     /// @param[in] title Optional box title.
     /// @param[in] style Border and title style.
+    void drawBox(std::uint16_t x,
+                 std::uint16_t y,
+                 std::uint16_t w,
+                 std::uint16_t h,
                  std::string_view title,
                  const CellStyle& style = CellStyle{});
 

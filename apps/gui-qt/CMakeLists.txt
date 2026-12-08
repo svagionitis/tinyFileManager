@@ -6,6 +6,12 @@ add_library(GuiQtCore STATIC
     MainWindow.cpp
     TrafficInspectorWidget.h
     TrafficInspectorWidget.cpp
+    TaskProgressBarWidget.h
+    TaskProgressBarWidget.cpp
+    TaskPopupDialog.h
+    TaskPopupDialog.cpp
+    DataSourcesDialog.h
+    DataSourcesDialog.cpp
     resources.qrc
 )
 

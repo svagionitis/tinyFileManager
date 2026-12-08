@@ -139,6 +139,36 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
 
     inspector.appendEvent("MQTT", "PUBLISH tfm/v1/lib/manifest/nodeA");
     EXPECT_EQ(inspector.entryCount(), 2U);
+
+    // Verify multi-source scanning and clickable bottom progress bar + popup.
+    ASSERT_EQ(fs.createDirs("/srcA"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/srcB"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/srcA/one.mkv", toBytes("1")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/srcB/two.mkv", toBytes("2")), tfm::file::FileError::Ok);
+
+    EXPECT_TRUE(ctrl.addDataSource(QStringLiteral("/srcA"), tfm::media::DataSourceKind::Movies));
+    EXPECT_TRUE(ctrl.addDataSource(QStringLiteral("/srcB"), tfm::media::DataSourceKind::Movies));
+    EXPECT_EQ(ctrl.dataSourceModel()->rowCount(), 2);
+
+    QEventLoop scanLoop{};
+    int scansDone{0};
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &scanLoop,
+                     [&scansDone, &scanLoop](int) {
+                         ++scansDone;
+                         if (scansDone >= 2) {
+                             scanLoop.quit();
+                         }
+                     });
+    QTimer::singleShot(3000, &scanLoop, &QEventLoop::quit);
+    ctrl.scanAllSources();
+    scanLoop.exec();
+
+    EXPECT_EQ(ctrl.fileModel()->rowCount(), 2);
+    ASSERT_NE(win.taskProgressBar(), nullptr);
+    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA"));
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 remaining")), -1);
+    win.toggleTaskPopup();
+    win.toggleTaskPopup();
 }
 
 } // namespace

@@ -15,7 +15,10 @@
 #include <QTableView>
 #include <QWidget>
 
+#include "DataSourcesDialog.h"
 #include "FileManagerController.h"
+#include "TaskPopupDialog.h"
+#include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
 
 namespace tfm::gui {
@@ -50,6 +53,15 @@ public:
     /// @brief Access the embedded TrafficInspectorWidget.
     [[nodiscard]] TrafficInspectorWidget* trafficInspector() noexcept { return trafficInspector_; }
 
+    /// @brief Access the clickable bottom TaskProgressBarWidget.
+    [[nodiscard]] TaskProgressBarWidget* taskProgressBar() noexcept { return taskBar_; }
+
+    /// @brief Toggle the anchored TaskPopupDialog above the bottom progress bar.
+    void toggleTaskPopup();
+
+    /// @brief Open the multi-source DataSourcesDialog.
+    void openDataSourcesDialog();
+
 private:
     void setupUi();
 
@@ -70,6 +82,8 @@ private:
     QPlainTextEdit* detailsText_{nullptr};
     QPlainTextEdit* nfoPreview_{nullptr};
     TrafficInspectorWidget* trafficInspector_{nullptr};
+    TaskProgressBarWidget* taskBar_{nullptr};
+    TaskPopupDialog* taskPopup_{nullptr};
 };
 
 } // namespace tfm::gui

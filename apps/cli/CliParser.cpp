@@ -311,11 +311,17 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
 
     switch (res.request.command) {
         case CliCommandKind::Init:
-        case CliCommandKind::Scan:
             if (positionals.size() != 1U) {
                 return usageErr("Expected <dir> argument");
             }
             res.request.targetDir = positionals[0U];
+            break;
+        case CliCommandKind::Scan:
+            if (positionals.empty()) {
+                return usageErr("Expected at least one <dir> argument");
+            }
+            res.request.targetDir = positionals[0U];
+            res.request.scanDirs = positionals;
             break;
         case CliCommandKind::Nfo:
             if (positionals.size() != 2U) {

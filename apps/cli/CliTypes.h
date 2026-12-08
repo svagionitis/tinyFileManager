@@ -72,6 +72,7 @@ struct CliRequest final {
     tfm::sync::DeletionPolicy deletionPolicy{tfm::sync::DeletionPolicy::Versioning};
 
     std::string targetDir{};
+    std::vector<std::string> scanDirs{};
     std::string filePath{};
     std::string remoteTarget{};
     std::string templateStr{};

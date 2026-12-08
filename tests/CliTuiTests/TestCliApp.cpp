@@ -44,10 +44,14 @@ TEST(TestCliApp, InitScanNfoAndRenameWorkEndToEnd) {
                              toBytes("<movie><title>The Matrix</title><year>1999</year></movie>")),
               tfm::file::FileError::Ok);
 
-    // scan --hash --json
+    // scan --hash --json across multiple source directories
+    ASSERT_EQ(fs.createDirs("/lib2"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib2/dune.mkv", toBytes("video2")), tfm::file::FileError::Ok);
     out.str("");
-    EXPECT_EQ(app.run({"scan", "/lib", "--hash", "--json"}), CliExitCode::Ok);
+    EXPECT_EQ(app.run({"scan", "/lib", "/lib2", "--hash", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"sources\":2"), std::string::npos);
     EXPECT_NE(out.str().find("matrix.mkv"), std::string::npos);
+    EXPECT_NE(out.str().find("dune.mkv"), std::string::npos);
     EXPECT_NE(out.str().find("\"sha256\":"), std::string::npos);
 
     // nfo validate

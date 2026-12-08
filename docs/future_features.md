@@ -25,3 +25,10 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 ## 3. Repository Code Formatting (`.clang-format`) — *Done*
 
 - Add a root `.clang-format` (WebKit-derived, 4-space indent, 120-column limit, `AllowShortIfStatementsOnASingleLine: Never`, `SortIncludes: true`) matching `.agents/rules/communication.md` and `.agents/rules/iwyu-cstdint.md`, plus an optional CI formatting check.
+
+---
+
+## 4. Multi-Source Scanning & Clickable Task Progress Bar — *Done*
+
+- Detailed plan: [multi_source_and_task_bar_plan.md](multi_source_and_task_bar_plan.md)
+- Multi-folder `DataSourceRegistry`, thread-safe `FileCore::TaskTracker`, tinyMediaManager-style clickable bottom `TaskProgressBarWidget` with anchored `TaskPopupDialog` (remaining jobs + per-job cancel), and multi-directory `tfm-cli scan`.

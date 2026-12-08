@@ -4,6 +4,8 @@ add_library(MediaCore STATIC
     ICatalogStore.h
     IMediaProbe.h
     MediaEntities.h
+    DataSourceRegistry.h
+    DataSourceRegistry.cpp
     MediaValueObjects.h
     MediaValueObjects.cpp
     MemoryCatalogStore.h

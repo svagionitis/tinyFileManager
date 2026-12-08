@@ -22,6 +22,8 @@ add_library(FileCore STATIC
     RenamerEngine.cpp
     TaskScheduler.h
     TaskScheduler.cpp
+    TaskTracker.h
+    TaskTracker.cpp
 )
 
 target_include_directories(FileCore PUBLIC

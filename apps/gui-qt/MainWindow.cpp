@@ -4,9 +4,12 @@
 
 #include <memory>
 
+#include <QAction>
 #include <QFile>
 #include <QHeaderView>
+#include <QPoint>
 #include <QStatusBar>
+#include <QToolBar>
 #include <QVBoxLayout>
 
 namespace tfm::gui {
@@ -20,6 +23,12 @@ MainWindow::MainWindow(tfm::qt::FileManagerController& controller, QWidget* pare
     connect(&controller_, &tfm::qt::FileManagerController::statusChanged,
             this, [this](const QString& msg) {
                 statusBar()->showMessage(msg);
+            });
+    connect(&controller_, &tfm::qt::FileManagerController::tasksChanged,
+            this, [this](int remaining, int pct, const QString& headline) {
+                if (taskBar_ != nullptr) {
+                    taskBar_->updateStatus(remaining, pct, headline);
+                }
             });
 }
 
@@ -112,6 +121,23 @@ void MainWindow::setupUi() {
 
     navRail_->setCurrentRow(0);
     statusBar()->showMessage(QStringLiteral("Ready"));
+
+    // Top toolbar for multi-source management and scanning.
+    QToolBar* toolbar{addToolBar(QStringLiteral("Library"))};
+    QAction* sourcesAct{toolbar->addAction(QStringLiteral("Data Sources..."))};
+    QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
+    connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
+    connect(scanAllAct, &QAction::triggered, &controller_,
+            &tfm::qt::FileManagerController::scanAllSources);
+
+    // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
+    auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
+    taskBar_ = taskBarOwner.release();
+    statusBar()->addPermanentWidget(taskBar_);
+
+    auto popupOwner{std::make_unique<TaskPopupDialog>(controller_, this)};
+    taskPopup_ = popupOwner.release();
+    connect(taskBar_, &TaskProgressBarWidget::clicked, this, &MainWindow::toggleTaskPopup);
 }
 
 void MainWindow::selectPage(int index) {
@@ -138,6 +164,26 @@ bool MainWindow::applyDarkTheme() {
     }
     setStyleSheet(QString::fromUtf8(qss.readAll()));
     return true;
+}
+
+void MainWindow::toggleTaskPopup() {
+    if ((taskPopup_ == nullptr) || (taskBar_ == nullptr)) {
+        return;
+    }
+    if (taskPopup_->isVisible()) {
+        taskPopup_->hide();
+        return;
+    }
+    const QPoint topRight{taskBar_->mapToGlobal(QPoint{taskBar_->width(), 0})};
+    const int x{topRight.x() - taskPopup_->width()};
+    const int y{topRight.y() - taskPopup_->height() - 4};
+    taskPopup_->move((x > 0) ? x : 0, (y > 0) ? y : 0);
+    taskPopup_->show();
+}
+
+void MainWindow::openDataSourcesDialog() {
+    DataSourcesDialog dlg{controller_, this};
+    dlg.exec();
 }
 
 } // namespace tfm::gui

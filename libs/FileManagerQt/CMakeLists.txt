@@ -9,6 +9,10 @@ add_library(FileManagerQt STATIC
     MusicTableModel.cpp
     SyncConflictModel.h
     SyncConflictModel.cpp
+    DataSourceModel.h
+    DataSourceModel.cpp
+    TaskListModel.h
+    TaskListModel.cpp
     ArtworkCache.h
     ArtworkCache.cpp
     FileManagerController.h

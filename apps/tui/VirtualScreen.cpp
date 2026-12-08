@@ -48,7 +48,10 @@ void VirtualScreen::clear()
         }
     }
 
-    void VirtualScreen::drawBox(
+void VirtualScreen::drawBox(std::uint16_t x,
+                            std::uint16_t y,
+                            std::uint16_t w,
+                            std::uint16_t h,
                             std::string_view title,
                             const CellStyle& style)
                             {

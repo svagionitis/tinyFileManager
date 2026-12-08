@@ -3,19 +3,27 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+
+#include <map>
+#include <vector>
 
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
 #include "ArtworkCache.h"
+#include "DataSourceModel.h"
+#include "DataSourceRegistry.h"
 #include "FileTableModel.h"
 #include "IFileSystem.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
 #include "SyncConflictModel.h"
 #include "SyncTypes.h"
+#include "TaskListModel.h"
 #include "TaskScheduler.h"
+#include "TaskTracker.h"
 
 namespace tfm::qt {
 
@@ -45,8 +53,39 @@ public:
     /// @brief Access SyncConflictModel for Qt views.
     [[nodiscard]] SyncConflictModel* conflictModel() noexcept { return &conflictModel_; }
 
+    /// @brief Access DataSourceModel for multi-source configuration views.
+    [[nodiscard]] DataSourceModel* dataSourceModel() noexcept { return &dataSourceModel_; }
+
+    /// @brief Access TaskListModel for the clickable bottom progress bar and job popup.
+    [[nodiscard]] TaskListModel* taskListModel() noexcept { return &taskListModel_; }
+
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
+
+    /// @brief Add a new scan root directory to the multi-source registry.
+    /// @param[in] rootDir Directory path.
+    /// @param[in] kind Library type.
+    /// @return True if added (false if empty or duplicate).
+    [[nodiscard]] Q_INVOKABLE bool addDataSource(const QString& rootDir,
+                                                 tfm::media::DataSourceKind kind);
+
+    /// @brief Remove a configured scan root by table row.
+    /// @param[in] row Zero-based row in DataSourceModel.
+    /// @return True if removed.
+    [[nodiscard]] Q_INVOKABLE bool removeDataSource(int row);
+
+    /// @brief Scan all enabled multi-source directories concurrently with tracked jobs.
+    Q_INVOKABLE void scanAllSources();
+
+    /// @brief Cancel a single tracked background job by ID.
+    /// @param[in] taskId Monotonic TaskTracker ID.
+    [[nodiscard]] Q_INVOKABLE bool cancelTask(std::uint64_t taskId);
+
+    /// @brief Cancel all active and queued background jobs.
+    Q_INVOKABLE void cancelAllTasks();
+
+    /// @brief Clear finished jobs from the task popup list.
+    Q_INVOKABLE void pruneFinishedTasks();
 
     /// @brief Scan a directory synchronously or on the background TaskScheduler.
     /// @param[in] rootDir Directory path to scan.
@@ -88,13 +127,24 @@ signals:
     /// @brief Emitted on status updates for the status bar.
     void statusChanged(const QString& message);
 
+    /// @brief Emitted on the GUI thread whenever tracked background jobs change.
+    void tasksChanged(int remainingCount, int aggregatePercent, const QString& headline);
+
 private:
+    void refreshTaskModel();
+    void rebuildMergedFiles();
+
     tfm::file::IFileSystem& fs_;
-    tfm::file::TaskScheduler scheduler_{2U, 16U};
+    tfm::file::TaskScheduler scheduler_{2U, 32U};
+    tfm::file::TaskTracker taskTracker_{};
+    tfm::media::DataSourceRegistry sourceRegistry_{};
+    std::map<std::uint64_t, std::vector<tfm::file::ScannedEntry>> perSourceFiles_{};
     FileTableModel fileModel_{this};
     MovieTableModel movieModel_{this};
     MusicTableModel musicModel_{this};
     SyncConflictModel conflictModel_{this};
+    DataSourceModel dataSourceModel_{this};
+    TaskListModel taskListModel_{this};
     ArtworkCache artworkCache_{128U};
 };
 
