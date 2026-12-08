@@ -108,6 +108,12 @@ MediaFileKind FileClassifier::classify(std::string_view fileName) noexcept {
     static constexpr std::array<std::string_view, 5> kArchiveExts{
         "zip", "7z", "tar", "gz", "rar"
     };
+    static constexpr std::array<std::string_view, 2> kCueExts{
+        "cue", "log"
+    };
+    static constexpr std::array<std::string_view, 4> kDiscExts{
+        "ifo", "bup", "bdmv", "mpls"
+    };
 
     const std::string_view ext{extensionOf(fileName)};
     if (ext.empty()) {
@@ -116,6 +122,15 @@ MediaFileKind FileClassifier::classify(std::string_view fileName) noexcept {
 
     if (equalsIgnoreCase(ext, "nfo")) {
         return MediaFileKind::Nfo;
+    }
+    if (equalsIgnoreCase(ext, "lrc")) {
+        return MediaFileKind::Lyrics;
+    }
+    if (matchesAnyExt(ext, kCueExts)) {
+        return MediaFileKind::CueSheet;
+    }
+    if (matchesAnyExt(ext, kDiscExts)) {
+        return MediaFileKind::DiscStructure;
     }
     if (matchesAnyExt(ext, kVideoExts)) {
         const std::string_view stem{stemOf(fileName)};
@@ -233,6 +248,175 @@ bool FileClassifier::parseEpisodeTag(std::string_view fileName, EpisodeTag& outT
     }
 
     return false;
+}
+
+bool FileClassifier::parseStackMarker(std::string_view stem, StackMarker& outMarker) noexcept {
+    static constexpr std::array<std::string_view, 5> kTokens{"part", "disc", "disk", "dvd", "cd"};
+    if (stem.size() < 4U) {
+        return false;
+    }
+
+    // Parse trailing digits (1..99).
+    std::size_t digitEnd{stem.size()};
+    while (digitEnd > 0U && stem[digitEnd - 1U] == ' ') {
+        --digitEnd;
+    }
+    std::size_t digitStart{digitEnd};
+    while (digitStart > 0U && isAsciiDigit(stem[digitStart - 1U])) {
+        --digitStart;
+    }
+    if (digitStart == digitEnd || (digitEnd - digitStart) > 2U) {
+        return false;
+    }
+
+    std::size_t parsePos{digitStart};
+    std::uint16_t partNum{0U};
+    if (!parseDigits(stem, parsePos, 2U, partNum) || partNum == 0U) {
+        return false;
+    }
+
+    std::size_t tokEnd{digitStart};
+    while (tokEnd > 0U && (stem[tokEnd - 1U] == ' ' || stem[tokEnd - 1U] == '.' ||
+                           stem[tokEnd - 1U] == '-' || stem[tokEnd - 1U] == '_')) {
+        --tokEnd;
+    }
+
+    for (std::string_view tok : kTokens) {
+        if (tokEnd <= tok.size()) {
+            continue;
+        }
+        const std::size_t tokStart{tokEnd - tok.size()};
+        if (!equalsIgnoreCase(stem.substr(tokStart, tok.size()), tok)) {
+            continue;
+        }
+        if (tokStart == 0U || !isBoundaryChar(stem[tokStart - 1U])) {
+            continue;
+        }
+        std::size_t baseEnd{tokStart};
+        while (baseEnd > 0U && (stem[baseEnd - 1U] == ' ' || stem[baseEnd - 1U] == '.' ||
+                                stem[baseEnd - 1U] == '-' || stem[baseEnd - 1U] == '_')) {
+            --baseEnd;
+        }
+        if (baseEnd == 0U) {
+            return false;
+        }
+        outMarker.baseStem = stem.substr(0U, baseEnd);
+        outMarker.partNumber = partNum;
+        return true;
+    }
+    return false;
+}
+
+bool FileClassifier::parseYearSuffix(std::string_view name,
+                                     std::string_view& outTitle,
+                                     std::uint16_t& outYear) noexcept {
+    if (name.size() < 4U) {
+        return false;
+    }
+    // Scan from the right so a title containing a number (e.g. "2001 A Space Odyssey (1968)") picks 1968.
+    for (std::size_t idx{name.size() - 4U}; ; --idx) {
+        const bool allDigits{isAsciiDigit(name[idx]) && isAsciiDigit(name[idx + 1U]) &&
+                             isAsciiDigit(name[idx + 2U]) && isAsciiDigit(name[idx + 3U])};
+        const bool leftOk{(idx == 0U) || isBoundaryChar(name[idx - 1U])};
+        const bool rightOk{((idx + 4U) == name.size()) || isBoundaryChar(name[idx + 4U])};
+        if (allDigits && leftOk && rightOk) {
+            std::size_t pos{idx};
+            std::uint16_t yr{0U};
+            if (parseDigits(name, pos, 4U, yr) && yr >= 1900U && yr <= 2099U) {
+                std::size_t titleEnd{idx};
+                while (titleEnd > 0U &&
+                       (name[titleEnd - 1U] == '(' || name[titleEnd - 1U] == '[' ||
+                        name[titleEnd - 1U] == ' ' || name[titleEnd - 1U] == '.' ||
+                        name[titleEnd - 1U] == '-' || name[titleEnd - 1U] == '_')) {
+                    --titleEnd;
+                }
+                if (titleEnd > 0U) {
+                    outTitle = name.substr(0U, titleEnd);
+                    outYear = yr;
+                    return true;
+                }
+            }
+        }
+        if (idx == 0U) {
+            break;
+        }
+    }
+    return false;
+}
+
+bool FileClassifier::isSeasonFolder(std::string_view folderName,
+                                    std::uint16_t& outSeason) noexcept {
+    if (equalsIgnoreCase(folderName, "specials") || equalsIgnoreCase(folderName, "special")) {
+        outSeason = 0U;
+        return true;
+    }
+
+    std::size_t pos{0U};
+    if (folderName.size() >= 7U && equalsIgnoreCase(folderName.substr(0U, 6U), "season")) {
+        pos = 6U;
+    } else if (folderName.size() >= 2U && toUpperAscii(folderName[0U]) == 'S' &&
+               isAsciiDigit(folderName[1U])) {
+        pos = 1U;
+    } else {
+        return false;
+    }
+
+    while (pos < folderName.size() &&
+           (folderName[pos] == ' ' || folderName[pos] == '_' ||
+            folderName[pos] == '-' || folderName[pos] == '.')) {
+        ++pos;
+    }
+    std::uint16_t season{0U};
+    if (!parseDigits(folderName, pos, 3U, season)) {
+        return false;
+    }
+    if (pos < folderName.size() && !isBoundaryChar(folderName[pos])) {
+        return false;
+    }
+    outSeason = season;
+    return true;
+}
+
+bool FileClassifier::parseTrackPrefix(std::string_view stem,
+                                      std::uint16_t& outDisc,
+                                      std::uint16_t& outTrack,
+                                      std::string_view& outTitle) noexcept {
+    outDisc = 0U;
+    std::size_t pos{0U};
+    std::uint16_t first{0U};
+    if (!parseDigits(stem, pos, 3U, first) || first == 0U || pos >= stem.size()) {
+        return false;
+    }
+
+    // Check for "D-TT" disc-track prefix (e.g. "1-02 Song Title").
+    if ((stem[pos] == '-' || stem[pos] == '.') && (pos + 1U) < stem.size() &&
+        isAsciiDigit(stem[pos + 1U])) {
+        std::size_t nextPos{pos + 1U};
+        std::uint16_t second{0U};
+        if (parseDigits(stem, nextPos, 3U, second) && second > 0U &&
+            nextPos < stem.size() && isBoundaryChar(stem[nextPos])) {
+            outDisc = first;
+            outTrack = second;
+            pos = nextPos;
+        } else {
+            outTrack = first;
+        }
+    } else {
+        outTrack = first;
+    }
+
+    if (!isBoundaryChar(stem[pos])) {
+        return false;
+    }
+    while (pos < stem.size() &&
+           (stem[pos] == ' ' || stem[pos] == '-' || stem[pos] == '.' || stem[pos] == '_')) {
+        ++pos;
+    }
+    if (pos >= stem.size()) {
+        return false;
+    }
+    outTitle = stem.substr(pos);
+    return true;
 }
 
 } // namespace tfm::file

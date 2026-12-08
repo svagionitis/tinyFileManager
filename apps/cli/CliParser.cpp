@@ -256,6 +256,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.computeHash = true;
         } else if (tok == "--probe") {
             res.request.probeMedia = true;
+        } else if (tok == "--group-media") {
+            res.request.groupMedia = true;
         } else if (tok == "--dry-run") {
             res.request.applyChanges = false;
         } else if (tok == "--apply") {

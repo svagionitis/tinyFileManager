@@ -174,6 +174,14 @@ void applyKeyValue(std::string_view key, std::string_view val, ScanSettings& set
         settings.ignoreGlobs.emplace_back(val);
         return;
     }
+    if (key == "ignore_marker" && isSafeToken(val)) {
+        settings.ignoreMarkerFiles.emplace_back(val);
+        return;
+    }
+    if (key == "exclude_folder" && isSafeToken(val)) {
+        settings.excludeFolderNames.emplace_back(val);
+        return;
+    }
 
     constexpr std::string_view kDevPrefix{"device_override."};
     if (key.size() > kDevPrefix.size() && key.substr(0U, kDevPrefix.size()) == kDevPrefix) {
@@ -216,6 +224,16 @@ std::string serializeSettings(const ScanSettings& s) {
     for (const std::string& glob : s.ignoreGlobs) {
         if (isSafeToken(glob)) {
             out.append("ignore_glob=" + glob + "\n");
+        }
+    }
+    for (const std::string& marker : s.ignoreMarkerFiles) {
+        if (isSafeToken(marker)) {
+            out.append("ignore_marker=" + marker + "\n");
+        }
+    }
+    for (const std::string& folder : s.excludeFolderNames) {
+        if (isSafeToken(folder)) {
+            out.append("exclude_folder=" + folder + "\n");
         }
     }
     for (const auto& kv : s.deviceOverrides) {
@@ -311,6 +329,8 @@ FileError ScanSettings::load(const IFileSystem& fs,
         text.push_back(static_cast<char>(b));
     }
 
+    bool sawMarker{false};
+    bool sawExclude{false};
     std::size_t pos{0U};
     std::size_t lineCount{0U};
     while (pos < text.size() && lineCount < kMaxConfigLines) {
@@ -324,6 +344,14 @@ FileError ScanSettings::load(const IFileSystem& fs,
             if (eq != std::string_view::npos && eq > 0U) {
                 const std::string_view key{trimAscii(line.substr(0U, eq))};
                 const std::string_view val{trimAscii(line.substr(eq + 1U))};
+                if (key == "ignore_marker" && !sawMarker) {
+                    outSettings.ignoreMarkerFiles.clear();
+                    sawMarker = true;
+                }
+                if (key == "exclude_folder" && !sawExclude) {
+                    outSettings.excludeFolderNames.clear();
+                    sawExclude = true;
+                }
                 applyKeyValue(key, val, outSettings);
             }
         }

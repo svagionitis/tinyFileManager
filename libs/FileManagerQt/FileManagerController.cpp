@@ -14,6 +14,7 @@
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "LocalFolderSyncChannel.h"
+#include "MediaLibraryIndexer.h"
 #include "PlatformPaths.h"
 #include "RenamerEngine.h"
 #include "ScanSettings.h"
@@ -32,6 +33,11 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
         tfm::file::ScanSettings loaded { };
         if (tfm::file::ScanSettings::load(fs_, settingsPath_, loaded) == tfm::file::FileError::Ok) {
             scanSettings_ = std::move(loaded);
+        }
+        mediaSettingsPath_ = cfgDir + "/media_scan_settings.cfg";
+        tfm::media::MediaScanSettings loadedMedia { };
+        if (tfm::media::MediaScanSettings::load(fs_, mediaSettingsPath_, loadedMedia) == tfm::file::FileError::Ok) {
+            mediaScanSettings_ = std::move(loadedMedia);
         }
     }
     taskTracker_.setObserver(
@@ -58,6 +64,24 @@ void FileManagerController::rebuildMergedFiles()
         merged.insert(merged.end(), kv.second.begin(), kv.second.end());
     }
     fileModel_.setEntries(std::move(merged));
+
+    std::vector<tfm::media::Movie> movies { };
+    for (const auto& kv : perSourceMovies_) {
+        movies.insert(movies.end(), kv.second.begin(), kv.second.end());
+    }
+    movieModel_.setMovies(std::move(movies));
+
+    std::vector<tfm::media::TvShow> shows { };
+    for (const auto& kv : perSourceShows_) {
+        shows.insert(shows.end(), kv.second.begin(), kv.second.end());
+    }
+    tvShowModel_.setShows(std::move(shows));
+
+    std::vector<MusicRow> musicRows { };
+    for (const auto& kv : perSourceMusic_) {
+        musicRows.insert(musicRows.end(), kv.second.begin(), kv.second.end());
+    }
+    musicModel_.setRows(std::move(musicRows));
 }
 
 bool FileManagerController::addDataSource(const QString& rootDir, tfm::media::DataSourceKind kind)
@@ -77,6 +101,9 @@ bool FileManagerController::removeDataSource(int row)
         return false;
     }
     perSourceFiles_.erase(id.value());
+    perSourceMovies_.erase(id.value());
+    perSourceShows_.erase(id.value());
+    perSourceMusic_.erase(id.value());
     dataSourceModel_.setSources(sourceRegistry_.sources());
     rebuildMergedFiles();
     return true;
@@ -95,13 +122,64 @@ void FileManagerController::updateScanSettings(const tfm::file::ScanSettings& se
     emit scanSettingsChanged();
 }
 
+void FileManagerController::updateMediaScanSettings(const tfm::media::MediaScanSettings& settings)
+{
+    mediaScanSettings_ = settings;
+    if (!mediaSettingsPath_.empty()) {
+        const std::size_t slash { mediaSettingsPath_.rfind('/') };
+        if (slash != std::string::npos && slash > 0U) {
+            (void)fs_.createDirs(mediaSettingsPath_.substr(0U, slash));
+        }
+        (void)tfm::media::MediaScanSettings::save(fs_, mediaSettingsPath_, mediaScanSettings_);
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::selectMovie(int row)
+{
+    const tfm::media::Movie* movie { movieModel_.movieAt(row) };
+    if (movie == nullptr) {
+        mediaFilesModel_.setFiles({ });
+        return;
+    }
+    mediaFilesModel_.setFiles(movie->files);
+}
+
+void FileManagerController::selectTvShow(int row)
+{
+    const tfm::media::TvShow* show { tvShowModel_.showAt(row) };
+    if (show == nullptr) {
+        mediaFilesModel_.setFiles({ });
+        return;
+    }
+    std::vector<tfm::media::MediaFile> allFiles { };
+    for (const tfm::media::Season& s : show->seasons) {
+        for (const tfm::media::Episode& ep : s.episodes) {
+            for (const tfm::media::MediaFile& mf : ep.files) {
+                allFiles.push_back(mf);
+            }
+        }
+    }
+    mediaFilesModel_.setFiles(std::move(allFiles));
+}
+
 void FileManagerController::setSettingsPath(const QString& path)
 {
     settingsPath_ = path.toUtf8().constData();
     if (!settingsPath_.empty()) {
+        const std::size_t slash { settingsPath_.rfind('/') };
+        mediaSettingsPath_ = (slash != std::string::npos)
+            ? (settingsPath_.substr(0U, slash) + "/media_scan_settings.cfg")
+            : std::string { "media_scan_settings.cfg" };
+
         tfm::file::ScanSettings loaded { };
         if (tfm::file::ScanSettings::load(fs_, settingsPath_, loaded) == tfm::file::FileError::Ok) {
             scanSettings_ = std::move(loaded);
+            emit scanSettingsChanged();
+        }
+        tfm::media::MediaScanSettings loadedMedia { };
+        if (tfm::media::MediaScanSettings::load(fs_, mediaSettingsPath_, loadedMedia) == tfm::file::FileError::Ok) {
+            mediaScanSettings_ = std::move(loadedMedia);
             emit scanSettingsChanged();
         }
     }
@@ -133,217 +211,248 @@ void FileManagerController::scanAllSources()
     }
 
     const tfm::file::ScanSettings settingsCopy { scanSettings_ };
+    const tfm::media::MediaScanSettings mediaSettingsCopy { mediaScanSettings_ };
     emit statusChanged(QStringLiteral("Scanning %1 source(s)...").arg(enabled.size()));
     for (const tfm::media::ManagedDataSource& src : enabled) {
         const std::uint64_t srcId { src.source.id.value() };
+        const tfm::media::DataSourceKind srcKind { src.source.kind };
         const std::string rootStd { src.source.rootPath };
         const std::uint64_t estFiles { static_cast<std::uint64_t>(src.lastItemCount) };
-        const tfm::file::TrackedHandle job {
-            taskTracker_.createTask("Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U) };
+        const tfm::file::TrackedHandle job { taskTracker_.createTask(
+            "Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U) };
 
-        const auto status { scheduler_.submit(
-            [this, srcId, rootStd, estFiles, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
-                taskTracker_.markRunning(jobId);
-                taskTracker_.updateProgress(jobId, 0U, (estFiles > 0U) ? estFiles : 1U, rootStd);
+        const auto status
+        { scheduler_.submit(
+                [this, srcId, srcKind, rootStd, estFiles, settingsCopy, mediaSettingsCopy, jobId = job.id](
+                    const tfm::file::CancelToken& cancel) {
+                    taskTracker_.markRunning(jobId);
+                    taskTracker_.updateProgress(jobId, 0U, (estFiles > 0U) ? estFiles : 1U, rootStd);
 
-                std::vector<tfm::file::ScannedEntry> entries { };
-                const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(
-                    fs_,
-                    rootStd,
-                    settingsCopy,
-                    cancel,
-                    entries,
-                    [this, jobId, estFiles](const tfm::file::ScanProgress& prog) {
-                        const std::string& activePath {
-                            prog.currentFile.empty() ? prog.currentDir : prog.currentFile };
-                        std::uint64_t done { prog.dirsVisited };
-                        std::uint64_t total { (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
-                        if (estFiles > 0U) {
-                            total = estFiles;
-                            const bool finishedDirs {
-                                (prog.dirsDiscovered > 0U) && (prog.dirsVisited >= prog.dirsDiscovered) };
-                            if (prog.filesFound >= estFiles) {
-                                done = finishedDirs ? estFiles : (estFiles - 1U);
-                            } else {
-                                done = prog.filesFound;
+                    std::vector<tfm::file::ScannedEntry> entries { };
+                    const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(fs_, rootStd,
+                        settingsCopy, cancel, entries, [this, jobId, estFiles](const tfm::file::ScanProgress& prog) {
+                            const std::string& activePath { prog.currentFile.empty() ? prog.currentDir
+                                                                                     : prog.currentFile };
+                            std::uint64_t done { prog.dirsVisited };
+                            std::uint64_t total { (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
+                            if (estFiles > 0U) {
+                                total = estFiles;
+                                const bool finishedDirs { (prog.dirsDiscovered > 0U)
+                                    && (prog.dirsVisited >= prog.dirsDiscovered) };
+                                if (prog.filesFound >= estFiles) {
+                                    done = finishedDirs ? estFiles : (estFiles - 1U);
+                                } else {
+                                    done = prog.filesFound;
+                                }
                             }
+                            taskTracker_.updateProgress(jobId, done, total, activePath);
+                        }) };
+
+                    if (cancel.isCanceled()) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                        return;
+                    }
+                    if (err != tfm::file::FileError::Ok) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+                        return;
+                    }
+
+                    std::vector<tfm::media::Movie> indexedMovies { };
+                    std::vector<tfm::media::TvShow> indexedShows { };
+                    std::vector<MusicRow> indexedMusic { };
+                    if (srcKind == tfm::media::DataSourceKind::Movies) {
+                        indexedMovies = tfm::media::MediaLibraryIndexer::indexMovies(
+                            fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy);
+                    } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
+                        indexedShows = tfm::media::MediaLibraryIndexer::indexTvShows(
+                            fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy);
+                    } else if (srcKind == tfm::media::DataSourceKind::Music) {
+                        const tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
+                            fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy) };
+                        for (const tfm::media::Song& s : musicRes.songs) {
+                            MusicRow row { };
+                            row.artist = s.artistName;
+                            row.album = s.albumTitle;
+                            row.title = s.title;
+                            row.trackNumber = s.trackNumber.has_value() ? s.trackNumber->value() : 0U;
+                            row.durationSec = s.durationSec;
+                            indexedMusic.push_back(std::move(row));
                         }
-                        taskTracker_.updateProgress(jobId, done, total, activePath);
-                    }) };
+                    }
 
-                if (cancel.isCanceled()) {
-                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
-                    return;
-                }
-                if (err != tfm::file::FileError::Ok) {
-                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
-                    return;
-                }
+                    const std::uint64_t finalCount { entries.empty() ? 1U
+                                                                     : static_cast<std::uint64_t>(entries.size()) };
+                    taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
 
-                const std::uint64_t finalCount {
-                    entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
-                taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
-                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
-
-                QMetaObject::invokeMethod(
-                    this,
-                    [this, srcId, entries = std::move(entries)]() mutable {
-                        sourceRegistry_.setLastCount(tfm::media::MediaId { srcId }, entries.size());
-                        dataSourceModel_.setSources(sourceRegistry_.sources());
-                        perSourceFiles_[srcId] = std::move(entries);
-                        rebuildMergedFiles();
-                        emit scanCompleted(fileModel_.rowCount());
-                        emit statusChanged(QStringLiteral("Scan complete (%1 total items)").arg(fileModel_.rowCount()));
+                    QMetaObject::invokeMethod(
+                        this,
+                    [this, srcId, srcKind,
+                     entries = std::move(entries),
+                     indexedMovies = std::move(indexedMovies),
+                     indexedShows = std::move(indexedShows),
+                     indexedMusic = std::move(indexedMusic)]() mutable {
+                            sourceRegistry_.setLastCount(tfm::media::MediaId { srcId }, entries.size());
+                            dataSourceModel_.setSources(sourceRegistry_.sources());
+                            perSourceFiles_[srcId] = std::move(entries);
+                            if (srcKind == tfm::media::DataSourceKind::Movies) {
+                                perSourceMovies_[srcId] = std::move(indexedMovies);
+                            } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
+                                perSourceShows_[srcId] = std::move(indexedShows);
+                            } else if (srcKind == tfm::media::DataSourceKind::Music) {
+                                perSourceMusic_[srcId] = std::move(indexedMusic);
+                            }
+                            rebuildMergedFiles();
+                            emit scanCompleted(fileModel_.rowCount());
+                            emit statusChanged(
+                                QStringLiteral("Scan complete (%1 total items)").arg(fileModel_.rowCount()));
                     },
                     Qt::QueuedConnection);
-            },
-            job.cancel) };
+                        },
+                        job.cancel)
+                };
 
-        if (status != tfm::file::SubmitStatus::Accepted) {
-            taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
-        }
+                if (status != tfm::file::SubmitStatus::Accepted) {
+                    taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+                }
     }
-}
+        }
 
-bool FileManagerController::cancelTask(std::uint64_t taskId)
-{
-    return taskTracker_.cancelTask(taskId);
-}
+        bool FileManagerController::cancelTask(std::uint64_t taskId)
+        {
+            return taskTracker_.cancelTask(taskId);
+        }
 
-void FileManagerController::cancelAllTasks()
-{
-    taskTracker_.cancelAll();
-}
+        void FileManagerController::cancelAllTasks()
+        {
+            taskTracker_.cancelAll();
+        }
 
-void FileManagerController::pruneFinishedTasks()
-{
-    taskTracker_.pruneFinished();
-}
+        void FileManagerController::pruneFinishedTasks()
+        {
+            taskTracker_.pruneFinished();
+        }
 
-void FileManagerController::scanDirectory(const QString& rootDir)
-{
-    const std::string rootStd { rootDir.toUtf8().constData() };
-    const tfm::file::ScanSettings settingsCopy { scanSettings_ };
-    const tfm::file::TrackedHandle job { taskTracker_.createTask("Scan " + rootStd, 1U) };
-    emit statusChanged(QStringLiteral("Scanning..."));
+        void FileManagerController::scanDirectory(const QString& rootDir)
+        {
+            const std::string rootStd { rootDir.toUtf8().constData() };
+            const tfm::file::ScanSettings settingsCopy { scanSettings_ };
+            const tfm::file::TrackedHandle job { taskTracker_.createTask("Scan " + rootStd, 1U) };
+            emit statusChanged(QStringLiteral("Scanning..."));
 
-    const auto enqueueErr { scheduler_.submit(
-        [this, rootStd, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
-            taskTracker_.markRunning(jobId);
-            taskTracker_.updateProgress(jobId, 0U, 1U, rootStd);
+            const auto enqueueErr { scheduler_.submit(
+                [this, rootStd, settingsCopy, jobId = job.id](const tfm::file::CancelToken& cancel) {
+                    taskTracker_.markRunning(jobId);
+                    taskTracker_.updateProgress(jobId, 0U, 1U, rootStd);
 
+                    std::vector<tfm::file::ScannedEntry> entries { };
+                    const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(fs_, rootStd,
+                        settingsCopy, cancel, entries, [this, jobId](const tfm::file::ScanProgress& prog) {
+                            const std::string& activePath { prog.currentFile.empty() ? prog.currentDir
+                                                                                     : prog.currentFile };
+                            const std::uint64_t total { (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
+                            taskTracker_.updateProgress(jobId, prog.dirsVisited, total, activePath);
+                        }) };
+
+                    if (cancel.isCanceled()) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                        return;
+                    }
+                    if (err != tfm::file::FileError::Ok) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+                    } else {
+                        const std::uint64_t finalCount { entries.empty() ? 1U
+                                                                         : static_cast<std::uint64_t>(entries.size()) };
+                        taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+                    }
+
+                    const int count { (err == tfm::file::FileError::Ok) ? static_cast<int>(entries.size()) : 0 };
+
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, entries = std::move(entries), count]() mutable {
+                            fileModel_.setEntries(std::move(entries));
+                            emit scanCompleted(count);
+                            emit statusChanged(QStringLiteral("Scan complete (%1 items)").arg(count));
+                        },
+                        Qt::QueuedConnection);
+                },
+                job.cancel) };
+
+            if (enqueueErr != tfm::file::SubmitStatus::Accepted) {
+                taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+                emit statusChanged(QStringLiteral("Scan queue full"));
+            }
+        }
+
+        QStringList FileManagerController::previewRename(
+            const QString& rootDir, const QString& tmpl, const QString& title, int year) const
+        {
+            QStringList lines { };
+            const std::string rootStd { rootDir.toUtf8().constData() };
+            tfm::file::ScanOptions opts { };
+            tfm::file::CancelToken cancel { };
             std::vector<tfm::file::ScannedEntry> entries { };
-            const tfm::file::FileError err { tfm::file::FileScanner::scanWithSettings(
-                fs_,
-                rootStd,
-                settingsCopy,
-                cancel,
-                entries,
-                [this, jobId](const tfm::file::ScanProgress& prog) {
-                    const std::string& activePath {
-                        prog.currentFile.empty() ? prog.currentDir : prog.currentFile };
-                    const std::uint64_t total {
-                        (prog.dirsDiscovered > 0U) ? prog.dirsDiscovered : 1U };
-                    taskTracker_.updateProgress(jobId, prog.dirsVisited, total, activePath);
-                }) };
+            if (tfm::file::FileScanner::scan(fs_, rootStd, opts, cancel, entries) != tfm::file::FileError::Ok) {
+                return lines;
+            }
 
-            if (cancel.isCanceled()) {
-                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+            const std::vector<tfm::file::MediaGroup> groups { tfm::file::FileScanner::groupMedia(entries) };
+            for (const tfm::file::MediaGroup& grp : groups) {
+                tfm::file::RenameRequest req { rootStd, "", tmpl.toUtf8().constData(), grp.primary.path, { }, { } };
+                req.meta.title = title.toUtf8().constData();
+                req.meta.year = (year > 0) ? static_cast<std::uint16_t>(year) : std::uint16_t { 0U };
+                for (const tfm::file::ScannedEntry& sc : grp.sidecars) {
+                    req.sidecarRels.push_back(sc.path);
+                }
+
+                const tfm::file::RenamePlan plan { tfm::file::RenamerEngine::buildPlan(req, fs_) };
+                if (plan.error == tfm::file::RenameError::Ok) {
+                    for (const tfm::file::RenameItem& item : plan.items) {
+                        lines.append(QString::fromUtf8(item.fromPath.c_str()) + QStringLiteral(" -> ")
+                            + QString::fromUtf8(item.toPath.c_str()));
+                    }
+                }
+            }
+            return lines;
+        }
+
+        void FileManagerController::runFolderSync(const QString& localDir, const QString& remoteDir,
+            tfm::sync::SyncVariant variant, tfm::sync::ConflictPolicy conflictPolicy)
+        {
+            tfm::sync::LocalFolderConfig fCfg { };
+            fCfg.remoteRoot = remoteDir.toUtf8().constData();
+            tfm::sync::LocalFolderSyncChannel channel { fs_, fCfg };
+
+            tfm::sync::SyncConfig sCfg { };
+            sCfg.variant = variant;
+            sCfg.conflictPolicy = conflictPolicy;
+
+            const auto nodeId { tfm::sync::NodeId::create("tfm-gui") };
+            if (!nodeId.has_value()) {
                 return;
             }
-            if (err != tfm::file::FileError::Ok) {
-                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
-            } else {
-                const std::uint64_t finalCount {
-                    entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
-                taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
-                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
-            }
 
-            const int count { (err == tfm::file::FileError::Ok) ? static_cast<int>(entries.size()) : 0 };
+            tfm::sync::SyncEngine engine { fs_, localDir.toUtf8().constData(), channel, *nodeId, sCfg };
+            tfm::sync::SyncSummary summary { };
+            static_cast<void>(engine.syncOnce(summary));
 
-            QMetaObject::invokeMethod(
-                this,
-                [this, entries = std::move(entries), count]() mutable {
-                    fileModel_.setEntries(std::move(entries));
-                    emit scanCompleted(count);
-                    emit statusChanged(QStringLiteral("Scan complete (%1 items)").arg(count));
-                },
-                Qt::QueuedConnection);
-        },
-        job.cancel) };
+            const int pushed { static_cast<int>(summary.pushedFiles) };
+            const int pulled { static_cast<int>(summary.pulledFiles) };
+            const int conflicts { static_cast<int>(summary.unresolvedConflicts.size()) };
+            conflictModel_.setConflicts(std::move(summary.unresolvedConflicts));
 
-    if (enqueueErr != tfm::file::SubmitStatus::Accepted) {
-        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
-        emit statusChanged(QStringLiteral("Scan queue full"));
-    }
-}
-
-QStringList FileManagerController::previewRename(
-    const QString& rootDir, const QString& tmpl, const QString& title, int year) const
-{
-    QStringList lines { };
-    const std::string rootStd { rootDir.toUtf8().constData() };
-    tfm::file::ScanOptions opts { };
-    tfm::file::CancelToken cancel { };
-    std::vector<tfm::file::ScannedEntry> entries { };
-    if (tfm::file::FileScanner::scan(fs_, rootStd, opts, cancel, entries) != tfm::file::FileError::Ok) {
-        return lines;
-    }
-
-    const std::vector<tfm::file::MediaGroup> groups { tfm::file::FileScanner::groupMedia(entries) };
-    for (const tfm::file::MediaGroup& grp : groups) {
-        tfm::file::RenameRequest req { rootStd, "", tmpl.toUtf8().constData(), grp.primary.path, { }, { } };
-        req.meta.title = title.toUtf8().constData();
-        req.meta.year = (year > 0) ? static_cast<std::uint16_t>(year) : std::uint16_t { 0U };
-        for (const tfm::file::ScannedEntry& sc : grp.sidecars) {
-            req.sidecarRels.push_back(sc.path);
+            emit syncCompleted(pushed, pulled, conflicts);
+            emit statusChanged(QStringLiteral("Sync complete: pushed=%1 pulled=%2 conflicts=%3")
+                    .arg(pushed)
+                    .arg(pulled)
+                    .arg(conflicts));
         }
 
-        const tfm::file::RenamePlan plan { tfm::file::RenamerEngine::buildPlan(req, fs_) };
-        if (plan.error == tfm::file::RenameError::Ok) {
-            for (const tfm::file::RenameItem& item : plan.items) {
-                lines.append(QString::fromUtf8(item.fromPath.c_str()) + QStringLiteral(" -> ")
-                    + QString::fromUtf8(item.toPath.c_str()));
-            }
+        bool FileManagerController::resolveConflict(int row)
+        {
+            return conflictModel_.removeConflict(row);
         }
-    }
-    return lines;
-}
 
-void FileManagerController::runFolderSync(const QString& localDir, const QString& remoteDir,
-    tfm::sync::SyncVariant variant, tfm::sync::ConflictPolicy conflictPolicy)
-{
-    tfm::sync::LocalFolderConfig fCfg { };
-    fCfg.remoteRoot = remoteDir.toUtf8().constData();
-    tfm::sync::LocalFolderSyncChannel channel { fs_, fCfg };
-
-    tfm::sync::SyncConfig sCfg { };
-    sCfg.variant = variant;
-    sCfg.conflictPolicy = conflictPolicy;
-
-    const auto nodeId { tfm::sync::NodeId::create("tfm-gui") };
-    if (!nodeId.has_value()) {
-        return;
-    }
-
-    tfm::sync::SyncEngine engine { fs_, localDir.toUtf8().constData(), channel, *nodeId, sCfg };
-    tfm::sync::SyncSummary summary { };
-    static_cast<void>(engine.syncOnce(summary));
-
-    const int pushed { static_cast<int>(summary.pushedFiles) };
-    const int pulled { static_cast<int>(summary.pulledFiles) };
-    const int conflicts { static_cast<int>(summary.unresolvedConflicts.size()) };
-    conflictModel_.setConflicts(std::move(summary.unresolvedConflicts));
-
-    emit syncCompleted(pushed, pulled, conflicts);
-    emit statusChanged(
-        QStringLiteral("Sync complete: pushed=%1 pulled=%2 conflicts=%3").arg(pushed).arg(pulled).arg(conflicts));
-}
-
-bool FileManagerController::resolveConflict(int row)
-{
-    return conflictModel_.removeConflict(row);
-}
-
-} // namespace tfm::qt
+    } // namespace tfm::qt

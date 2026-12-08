@@ -130,6 +130,18 @@ TEST(TestCliApp, ScanFlagsConfigureParallelSettingsAndRejectInvalidRanges) {
     out.str("");
     EXPECT_EQ(app.run({"scan", "/p", "--max-depth", "0", "--ignore", "*.tmp"}), CliExitCode::Ok);
     EXPECT_NE(out.str().find("2.00 KB"), std::string::npos);
+
+    // Grouped movie scan collapses sidecars and returns logical movie entities.
+    ASSERT_EQ(fs.createDirs("/mv/Inception (2010)/subs"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mv/Inception (2010)/Inception.mkv", toBytes("vid")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mv/Inception (2010)/subs/en.srt", toBytes("srt")),
+              tfm::file::FileError::Ok);
+    out.str("");
+    EXPECT_EQ(app.run({"scan", "/mv", "--type", "movies", "--group-media", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"title\":\"Inception\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"files\":2"), std::string::npos);
 }
 
 } // namespace

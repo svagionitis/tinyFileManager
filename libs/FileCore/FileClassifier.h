@@ -17,6 +17,13 @@ struct EpisodeTag final {
     std::uint16_t episode{0U};  ///< Episode number (e.g. 2 for S01E02).
 };
 
+/// @struct StackMarker
+/// @brief Parsed multi-part stacking suffix (e.g. "Movie.CD1" -> base "Movie", part 1).
+struct StackMarker final {
+    std::string_view baseStem{}; ///< Stem preceding the stacking marker.
+    std::uint16_t partNumber{0U};///< 1-based part/disc/CD number.
+};
+
 /// @class FileClassifier
 /// @brief Deterministic, zero-heap classifier for primary media files, sidecars, and generic files.
 /// @details Uses hand-written ASCII scans (zero std::regex, zero heap allocation) so
@@ -62,6 +69,44 @@ public:
     /// @param[in] fileName Filename or path view.
     /// @return Stem view.
     [[nodiscard]] static std::string_view stemOf(std::string_view fileName) noexcept;
+
+    /// @brief Parse a trailing multi-part stacking marker (CD1, Part 2, Disc1, DVD1).
+    /// @param[in] stem Filename stem without extension.
+    /// @param[out] outMarker Populated on success.
+    /// @return True if a valid stacking marker was found.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static bool parseStackMarker(std::string_view stem,
+                                               StackMarker& outMarker) noexcept;
+
+    /// @brief Extract a 4-digit release year in [1900, 2099] and preceding title slice.
+    /// @param[in] name Folder or filename stem (e.g. "The Matrix (1999)").
+    /// @param[out] outTitle Trimmed title slice preceding the year.
+    /// @param[out] outYear Extracted 4-digit year.
+    /// @return True if a valid release year was found.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static bool parseYearSuffix(std::string_view name,
+                                              std::string_view& outTitle,
+                                              std::uint16_t& outYear) noexcept;
+
+    /// @brief Check whether a folder name represents a TV season (Season 01, S02, Specials).
+    /// @param[in] folderName Bare directory name.
+    /// @param[out] outSeason Parsed season number (0 for Specials).
+    /// @return True if folderName is a recognized season directory.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static bool isSeasonFolder(std::string_view folderName,
+                                             std::uint16_t& outSeason) noexcept;
+
+    /// @brief Parse leading track/disc numbering from a music filename stem.
+    /// @param[in] stem Audio filename stem (e.g. "01 - Track", "2-03 Song").
+    /// @param[out] outDisc Parsed disc number (0 if not present).
+    /// @param[out] outTrack Parsed track number.
+    /// @param[out] outTitle Remaining song title slice.
+    /// @return True if a valid leading track number was parsed.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static bool parseTrackPrefix(std::string_view stem,
+                                               std::uint16_t& outDisc,
+                                               std::uint16_t& outTrack,
+                                               std::string_view& outTitle) noexcept;
 };
 
 } // namespace tfm::file

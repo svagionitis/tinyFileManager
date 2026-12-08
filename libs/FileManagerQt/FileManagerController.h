@@ -18,6 +18,8 @@
 #include "DataSourceRegistry.h"
 #include "FileTableModel.h"
 #include "IFileSystem.h"
+#include "MediaFilesModel.h"
+#include "MediaScanSettings.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
@@ -26,6 +28,7 @@
 #include "TaskListModel.h"
 #include "TaskScheduler.h"
 #include "TaskTracker.h"
+#include "TvShowTableModel.h"
 
 namespace tfm::qt {
 
@@ -49,6 +52,12 @@ public:
     /// @brief Access MovieTableModel for Qt views.
     [[nodiscard]] MovieTableModel* movieModel() noexcept { return &movieModel_; }
 
+    /// @brief Access TvShowTableModel for Qt views.
+    [[nodiscard]] TvShowTableModel* tvShowModel() noexcept { return &tvShowModel_; }
+
+    /// @brief Access MediaFilesModel for the right-pane entity asset inspector.
+    [[nodiscard]] MediaFilesModel* mediaFilesModel() noexcept { return &mediaFilesModel_; }
+
     /// @brief Access MusicTableModel for Qt views.
     [[nodiscard]] MusicTableModel* musicModel() noexcept { return &musicModel_; }
 
@@ -70,6 +79,23 @@ public:
     /// @brief Apply and persist updated ScanSettings.
     /// @param[in] settings New scan concurrency and comparison settings.
     void updateScanSettings(const tfm::file::ScanSettings& settings);
+
+    /// @brief Access current client-configurable MediaScanSettings.
+    [[nodiscard]] const tfm::media::MediaScanSettings& mediaScanSettings() const noexcept {
+        return mediaScanSettings_;
+    }
+
+    /// @brief Apply and persist updated MediaScanSettings.
+    /// @param[in] settings New media grouping and sidecar settings.
+    void updateMediaScanSettings(const tfm::media::MediaScanSettings& settings);
+
+    /// @brief Populate MediaFilesModel with attached files for the selected Movie row.
+    /// @param[in] row Zero-based row in MovieTableModel.
+    Q_INVOKABLE void selectMovie(int row);
+
+    /// @brief Populate MediaFilesModel with attached episode files for the selected TvShow row.
+    /// @param[in] row Zero-based row in TvShowTableModel.
+    Q_INVOKABLE void selectTvShow(int row);
 
     /// @brief Configure the persistence file path for ScanSettings and load if present.
     /// @param[in] path Config file path.
@@ -156,13 +182,20 @@ private:
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
+    tfm::media::MediaScanSettings mediaScanSettings_{};
     std::string settingsPath_{};
+    std::string mediaSettingsPath_{};
     tfm::file::TaskScheduler scheduler_{2U, 32U};
     tfm::file::TaskTracker taskTracker_{};
     tfm::media::DataSourceRegistry sourceRegistry_{};
     std::map<std::uint64_t, std::vector<tfm::file::ScannedEntry>> perSourceFiles_{};
+    std::map<std::uint64_t, std::vector<tfm::media::Movie>> perSourceMovies_{};
+    std::map<std::uint64_t, std::vector<tfm::media::TvShow>> perSourceShows_{};
+    std::map<std::uint64_t, std::vector<MusicRow>> perSourceMusic_{};
     FileTableModel fileModel_{this};
     MovieTableModel movieModel_{this};
+    TvShowTableModel tvShowModel_{this};
+    MediaFilesModel mediaFilesModel_{this};
     MusicTableModel musicModel_{this};
     SyncConflictModel conflictModel_{this};
     DataSourceModel dataSourceModel_{this};

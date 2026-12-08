@@ -72,6 +72,7 @@ private:
     tfm::qt::FileManagerController& controller_;
     QSortFilterProxyModel fileProxy_{this};
     QSortFilterProxyModel movieProxy_{this};
+    QSortFilterProxyModel tvShowProxy_{this};
     QSortFilterProxyModel musicProxy_{this};
 
     QSplitter* mainSplitter_{nullptr};
@@ -80,9 +81,11 @@ private:
     QStackedWidget* centerStack_{nullptr};
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};
+    QTableView* tvShowView_{nullptr};
     QTableView* musicView_{nullptr};
     QTableView* conflictView_{nullptr};
     QTabWidget* inspectorTabs_{nullptr};
+    QTableView* mediaFilesView_{nullptr};
     QPlainTextEdit* detailsText_{nullptr};
     QPlainTextEdit* nfoPreview_{nullptr};
     TrafficInspectorWidget* trafficInspector_{nullptr};

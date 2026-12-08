@@ -54,6 +54,7 @@ void MainWindow::setupUi() {
     navRail_ = railOwner.release();
     navRail_->addItem(QStringLiteral("Files"));
     navRail_->addItem(QStringLiteral("Movies"));
+    navRail_->addItem(QStringLiteral("TV Shows"));
     navRail_->addItem(QStringLiteral("Music"));
     navRail_->addItem(QStringLiteral("Sync Conflicts"));
     navRail_->setMaximumWidth(180);
@@ -73,6 +74,10 @@ void MainWindow::setupUi() {
     movieProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);
     movieProxy_.setFilterKeyColumn(-1);
 
+    tvShowProxy_.setSourceModel(controller_.tvShowModel());
+    tvShowProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);
+    tvShowProxy_.setFilterKeyColumn(-1);
+
     musicProxy_.setSourceModel(controller_.musicModel());
     musicProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);
     musicProxy_.setFilterKeyColumn(-1);
@@ -89,11 +94,13 @@ void MainWindow::setupUi() {
 
     fileView_ = makeTable(&fileProxy_);
     movieView_ = makeTable(&movieProxy_);
+    tvShowView_ = makeTable(&tvShowProxy_);
     musicView_ = makeTable(&musicProxy_);
     conflictView_ = makeTable(controller_.conflictModel());
 
     centerStack_->addWidget(fileView_);
     centerStack_->addWidget(movieView_);
+    centerStack_->addWidget(tvShowView_);
     centerStack_->addWidget(musicView_);
     centerStack_->addWidget(conflictView_);
 
@@ -102,6 +109,26 @@ void MainWindow::setupUi() {
     inspectorTabs_ = tabsOwner.release();
     inspectorTabs_->setMinimumWidth(260);
     mainSplitter_->addWidget(inspectorTabs_);
+
+    auto mediaFilesOwner{std::make_unique<QTableView>(inspectorTabs_)};
+    mediaFilesView_ = mediaFilesOwner.release();
+    mediaFilesView_->setModel(controller_.mediaFilesModel());
+    mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
+    inspectorTabs_->addTab(mediaFilesView_, QStringLiteral("Media Files"));
+
+    connect(movieView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+            [this](const QModelIndex& curr, const QModelIndex&) {
+                if (curr.isValid()) {
+                    controller_.selectMovie(movieProxy_.mapToSource(curr).row());
+                }
+            });
+    connect(tvShowView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+            [this](const QModelIndex& curr, const QModelIndex&) {
+                if (curr.isValid()) {
+                    controller_.selectTvShow(tvShowProxy_.mapToSource(curr).row());
+                }
+            });
 
     auto detailsOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     detailsText_ = detailsOwner.release();
@@ -156,6 +183,7 @@ int MainWindow::currentPage() const noexcept {
 void MainWindow::setFilterText(const QString& text) {
     fileProxy_.setFilterFixedString(text);
     movieProxy_.setFilterFixedString(text);
+    tvShowProxy_.setFilterFixedString(text);
     musicProxy_.setFilterFixedString(text);
 }
 

@@ -1,5 +1,5 @@
 /// @file ScanSettingsDialog.cpp
-/// @brief Implementation of ScanSettingsDialog for client-side scan tuning.
+/// @brief Implementation of ScanSettingsDialog for client-side scan and media-grouping tuning.
 #include "ScanSettingsDialog.h"
 
 #include <cstddef>
@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QPushButton>
 #include <QStringList>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include "FileTypes.h"
@@ -32,22 +33,52 @@ QSpinBox* makeOpsSpin(QWidget* parent) {
     return spin;
 }
 
+QString joinCsv(const std::vector<std::string>& items) {
+    QStringList list{};
+    for (const std::string& s : items) {
+        list.append(QString::fromUtf8(s.c_str(), static_cast<qsizetype>(s.size())));
+    }
+    return list.join(QStringLiteral(", "));
+}
+
+std::vector<std::string> splitCsv(const QString& text) {
+    std::vector<std::string> out{};
+    const QStringList parts{text.split(',', Qt::SkipEmptyParts)};
+    for (const QString& p : parts) {
+        const QString trimmed{p.trimmed()};
+        if (!trimmed.isEmpty()) {
+            out.emplace_back(trimmed.toUtf8().constData());
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 ScanSettingsDialog::ScanSettingsDialog(tfm::qt::FileManagerController& controller, QWidget* parent)
     : QDialog{parent}, controller_{controller} {
-    setWindowTitle(QStringLiteral("Scan & Comparison Settings"));
-    resize(560, 540);
+    setWindowTitle(QStringLiteral("Scan & Media Grouping Settings"));
+    resize(620, 600);
     setupUi();
     loadFromSettings(controller_.scanSettings());
+    loadMediaSettings(controller_.mediaScanSettings());
 }
 
 void ScanSettingsDialog::setupUi() {
     auto rootOwner{std::make_unique<QVBoxLayout>(this)};
     QVBoxLayout* root{rootOwner.release()};
 
-    // Performance / Concurrency group.
-    auto perfGroupOwner{std::make_unique<QGroupBox>(QStringLiteral("Parallel Traversal"), this)};
+    auto tabsOwner{std::make_unique<QTabWidget>(this)};
+    QTabWidget* tabs{tabsOwner.release()};
+    root->addWidget(tabs, 1);
+
+    // Tab 1: Performance & Comparison.
+    auto tab1Owner{std::make_unique<QWidget>(tabs)};
+    QWidget* tab1{tab1Owner.release()};
+    auto tab1LayoutOwner{std::make_unique<QVBoxLayout>(tab1)};
+    QVBoxLayout* tab1Layout{tab1LayoutOwner.release()};
+
+    auto perfGroupOwner{std::make_unique<QGroupBox>(QStringLiteral("Parallel Traversal"), tab1)};
     QGroupBox* perfGroup{perfGroupOwner.release()};
     auto perfFormOwner{std::make_unique<QFormLayout>(perfGroup)};
     QFormLayout* perfForm{perfFormOwner.release()};
@@ -75,12 +106,11 @@ void ScanSettingsDialog::setupUi() {
     deviceTable_->setHorizontalHeaderLabels(
         {QStringLiteral("Device Root"), QStringLiteral("Detected Type"), QStringLiteral("Parallel Ops")});
     deviceTable_->horizontalHeader()->setStretchLastSection(true);
-    deviceTable_->setMaximumHeight(120);
+    deviceTable_->setMaximumHeight(110);
     perfForm->addRow(QStringLiteral("Per-Device Overrides:"), deviceTable_);
-    root->addWidget(perfGroup);
+    tab1Layout->addWidget(perfGroup);
 
-    // Comparison & Traversal group.
-    auto cmpGroupOwner{std::make_unique<QGroupBox>(QStringLiteral("Comparison & Filters"), this)};
+    auto cmpGroupOwner{std::make_unique<QGroupBox>(QStringLiteral("Comparison & Filters"), tab1)};
     QGroupBox* cmpGroup{cmpGroupOwner.release()};
     auto cmpFormOwner{std::make_unique<QFormLayout>(cmpGroup)};
     QFormLayout* cmpForm{cmpFormOwner.release()};
@@ -117,9 +147,73 @@ void ScanSettingsDialog::setupUi() {
     auto ignOwner{std::make_unique<QPlainTextEdit>(cmpGroup)};
     ignoreEdit_ = ignOwner.release();
     ignoreEdit_->setPlaceholderText(QStringLiteral("One glob per line (e.g. *.tmp)"));
-    ignoreEdit_->setMaximumHeight(64);
+    ignoreEdit_->setMaximumHeight(56);
     cmpForm->addRow(QStringLiteral("Ignore Globs:"), ignoreEdit_);
-    root->addWidget(cmpGroup);
+    tab1Layout->addWidget(cmpGroup);
+    tabs->addTab(tab1, QStringLiteral("Parallel & Comparison"));
+
+    // Tab 2: tinyMediaManager-style Media Grouping & Ignore Rules.
+    auto tab2Owner{std::make_unique<QWidget>(tabs)};
+    QWidget* tab2{tab2Owner.release()};
+    auto tab2FormOwner{std::make_unique<QFormLayout>(tab2)};
+    QFormLayout* tab2Form{tab2FormOwner.release()};
+
+    auto makeCheck = [&](const QString& label) -> QCheckBox* {
+        auto o{std::make_unique<QCheckBox>(label, tab2)};
+        return o.release();
+    };
+    stackingCheck_ = makeCheck(QStringLiteral("Stack multi-part files (CD1/CD2, Part1/Part2)"));
+    discFoldersCheck_ = makeCheck(QStringLiteral("Collapse BDMV / VIDEO_TS disc folders"));
+    ignoreSamplesCheck_ = makeCheck(QStringLiteral("Ignore sample clips and sample/ folders"));
+    parseNfoCheck_ = makeCheck(QStringLiteral("Auto-read NFO metadata during scan"));
+    musicSidecarsCheck_ = makeCheck(QStringLiteral("Attach album cover, .lrc lyrics, .cue/.log"));
+
+    tab2Form->addRow(QStringLiteral("Stacking:"), stackingCheck_);
+    tab2Form->addRow(QStringLiteral("Disc Folders:"), discFoldersCheck_);
+    tab2Form->addRow(QStringLiteral("Samples:"), ignoreSamplesCheck_);
+    tab2Form->addRow(QStringLiteral("NFO Hydration:"), parseNfoCheck_);
+    tab2Form->addRow(QStringLiteral("Music Sidecars:"), musicSidecarsCheck_);
+
+    auto layoutOwner{std::make_unique<QComboBox>(tab2)};
+    musicLayoutCombo_ = layoutOwner.release();
+    musicLayoutCombo_->addItem(QStringLiteral("Auto"));
+    musicLayoutCombo_->addItem(QStringLiteral("Artist / Album / Track"));
+    musicLayoutCombo_->addItem(QStringLiteral("Album / Track"));
+    musicLayoutCombo_->addItem(QStringLiteral("Flat Tracks"));
+    tab2Form->addRow(QStringLiteral("Music Layout:"), musicLayoutCombo_);
+
+    auto minVidOwner{std::make_unique<QSpinBox>(tab2)};
+    minVideoMbSpin_ = minVidOwner.release();
+    minVideoMbSpin_->setRange(0, 10240);
+    minVideoMbSpin_->setSuffix(QStringLiteral(" MB"));
+    tab2Form->addRow(QStringLiteral("Min Video Size:"), minVideoMbSpin_);
+
+    auto minAudOwner{std::make_unique<QSpinBox>(tab2)};
+    minAudioKbSpin_ = minAudOwner.release();
+    minAudioKbSpin_->setRange(0, 102400);
+    minAudioKbSpin_->setSuffix(QStringLiteral(" KB"));
+    tab2Form->addRow(QStringLiteral("Min Audio Size:"), minAudioKbSpin_);
+
+    auto makeLine = [&]() -> QLineEdit* {
+        auto o{std::make_unique<QLineEdit>(tab2)};
+        return o.release();
+    };
+    markerFilesEdit_ = makeLine();
+    excludeFoldersEdit_ = makeLine();
+    extrasFoldersEdit_ = makeLine();
+    subsFoldersEdit_ = makeLine();
+    trailersFoldersEdit_ = makeLine();
+    artworkFoldersEdit_ = makeLine();
+    cleanTokensEdit_ = makeLine();
+
+    tab2Form->addRow(QStringLiteral("Ignore Marker Files:"), markerFilesEdit_);
+    tab2Form->addRow(QStringLiteral("Exclude Folders:"), excludeFoldersEdit_);
+    tab2Form->addRow(QStringLiteral("Extras Subfolders:"), extrasFoldersEdit_);
+    tab2Form->addRow(QStringLiteral("Subtitle Subfolders:"), subsFoldersEdit_);
+    tab2Form->addRow(QStringLiteral("Trailer Subfolders:"), trailersFoldersEdit_);
+    tab2Form->addRow(QStringLiteral("Artwork Subfolders:"), artworkFoldersEdit_);
+    tab2Form->addRow(QStringLiteral("Clean Title Tokens:"), cleanTokensEdit_);
+    tabs->addTab(tab2, QStringLiteral("Media Grouping"));
 
     // Action buttons.
     auto btnRowOwner{std::make_unique<QHBoxLayout>()};
@@ -195,8 +289,36 @@ void ScanSettingsDialog::loadFromSettings(const tfm::file::ScanSettings& setting
         lines.append(QString::fromUtf8(g.c_str()));
     }
     ignoreEdit_->setPlainText(lines.join(QStringLiteral("\n")));
+    markerFilesEdit_->setText(joinCsv(settings.ignoreMarkerFiles));
+    excludeFoldersEdit_->setText(joinCsv(settings.excludeFolderNames));
 
     populateDeviceTable(settings);
+}
+
+void ScanSettingsDialog::loadMediaSettings(const tfm::media::MediaScanSettings& settings) {
+    stackingCheck_->setChecked(settings.enableStacking);
+    discFoldersCheck_->setChecked(settings.detectDiscFolders);
+    ignoreSamplesCheck_->setChecked(settings.ignoreSamples);
+    parseNfoCheck_->setChecked(settings.parseNfoOnScan);
+    musicSidecarsCheck_->setChecked(settings.attachMusicSidecars);
+
+    int layoutIdx{0};
+    if (settings.musicLayout == tfm::media::MusicLayoutMode::ArtistAlbumTrack) {
+        layoutIdx = 1;
+    } else if (settings.musicLayout == tfm::media::MusicLayoutMode::AlbumTrack) {
+        layoutIdx = 2;
+    } else if (settings.musicLayout == tfm::media::MusicLayoutMode::FlatTracks) {
+        layoutIdx = 3;
+    }
+    musicLayoutCombo_->setCurrentIndex(layoutIdx);
+    minVideoMbSpin_->setValue(static_cast<int>(settings.minVideoSizeBytes / (1024ULL * 1024ULL)));
+    minAudioKbSpin_->setValue(static_cast<int>(settings.minAudioSizeBytes / 1024ULL));
+
+    extrasFoldersEdit_->setText(joinCsv(settings.extrasFolderNames));
+    subsFoldersEdit_->setText(joinCsv(settings.subtitleFolderNames));
+    trailersFoldersEdit_->setText(joinCsv(settings.trailerFolderNames));
+    artworkFoldersEdit_->setText(joinCsv(settings.artworkFolderNames));
+    cleanTokensEdit_->setText(joinCsv(settings.cleanTitleTokens));
 }
 
 tfm::file::ScanSettings ScanSettingsDialog::currentSettings() const {
@@ -232,6 +354,8 @@ tfm::file::ScanSettings ScanSettingsDialog::currentSettings() const {
             out.ignoreGlobs.emplace_back(trimmed.toUtf8().constData());
         }
     }
+    out.ignoreMarkerFiles = splitCsv(markerFilesEdit_->text());
+    out.excludeFolderNames = splitCsv(excludeFoldersEdit_->text());
 
     for (int row{0}; row < deviceTable_->rowCount(); ++row) {
         const QTableWidgetItem* idItem{deviceTable_->item(row, 0)};
@@ -244,13 +368,43 @@ tfm::file::ScanSettings ScanSettingsDialog::currentSettings() const {
     return out;
 }
 
+tfm::media::MediaScanSettings ScanSettingsDialog::currentMediaSettings() const {
+    tfm::media::MediaScanSettings out{};
+    out.enableStacking = stackingCheck_->isChecked();
+    out.detectDiscFolders = discFoldersCheck_->isChecked();
+    out.ignoreSamples = ignoreSamplesCheck_->isChecked();
+    out.parseNfoOnScan = parseNfoCheck_->isChecked();
+    out.attachMusicSidecars = musicSidecarsCheck_->isChecked();
+
+    if (musicLayoutCombo_->currentIndex() == 1) {
+        out.musicLayout = tfm::media::MusicLayoutMode::ArtistAlbumTrack;
+    } else if (musicLayoutCombo_->currentIndex() == 2) {
+        out.musicLayout = tfm::media::MusicLayoutMode::AlbumTrack;
+    } else if (musicLayoutCombo_->currentIndex() == 3) {
+        out.musicLayout = tfm::media::MusicLayoutMode::FlatTracks;
+    } else {
+        out.musicLayout = tfm::media::MusicLayoutMode::Auto;
+    }
+
+    out.minVideoSizeBytes = static_cast<std::uint64_t>(minVideoMbSpin_->value()) * 1024ULL * 1024ULL;
+    out.minAudioSizeBytes = static_cast<std::uint64_t>(minAudioKbSpin_->value()) * 1024ULL;
+    out.extrasFolderNames = splitCsv(extrasFoldersEdit_->text());
+    out.subtitleFolderNames = splitCsv(subsFoldersEdit_->text());
+    out.trailerFolderNames = splitCsv(trailersFoldersEdit_->text());
+    out.artworkFolderNames = splitCsv(artworkFoldersEdit_->text());
+    out.cleanTitleTokens = splitCsv(cleanTokensEdit_->text());
+    return out;
+}
+
 void ScanSettingsDialog::applyAndAccept() {
     controller_.updateScanSettings(currentSettings());
+    controller_.updateMediaScanSettings(currentMediaSettings());
     accept();
 }
 
 void ScanSettingsDialog::resetDefaults() {
     loadFromSettings(tfm::file::ScanSettings{});
+    loadMediaSettings(tfm::media::MediaScanSettings{});
 }
 
 } // namespace tfm::gui

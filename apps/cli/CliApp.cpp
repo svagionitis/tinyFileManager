@@ -22,6 +22,9 @@
 #include "FileValueObjects.h"
 #include "LocalFolderSyncChannel.h"
 #include "MediaEntities.h"
+#include "MediaLibraryIndexer.h"
+#include "MediaScanSettings.h"
+#include "MediaValueObjects.h"
 #include "NfoCodec.h"
 #include "RenamerEngine.h"
 #include "SyncEngine.h"
@@ -157,6 +160,41 @@ CliExitCode CliApp::runScan(const CliRequest& req) {
         for (tfm::file::ScannedEntry& e : res.entries) {
             allEntries.push_back(SourcedEntry{res.rootDir, std::move(e)});
         }
+    }
+
+    if (req.groupMedia && req.libraryKind == LibraryKind::Movies) {
+        tfm::media::MediaScanSettings mediaSettings{};
+        std::vector<tfm::media::Movie> movies{};
+        for (const tfm::file::ScanRootResult& res : rootResults) {
+            std::vector<tfm::file::ScannedEntry> rootEntries{};
+            for (const SourcedEntry& se : allEntries) {
+                if (se.root == res.rootDir) {
+                    rootEntries.push_back(se.entry);
+                }
+            }
+            auto chunk{tfm::media::MediaLibraryIndexer::indexMovies(
+                fs_, tfm::media::MediaId{1U}, res.rootDir, rootEntries, mediaSettings)};
+            for (tfm::media::Movie& m : chunk) {
+                movies.push_back(std::move(m));
+            }
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"kind\":\"movies\",\"count\":" << movies.size() << ",\"movies\":[";
+            for (std::size_t i{0U}; i < movies.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"title\":\"" << CliOutput::escapeJson(movies[i].title)
+                     << "\",\"files\":" << movies[i].files.size() << "}";
+            }
+            out_ << "]}\n";
+        } else {
+            out_ << "Grouped " << movies.size() << " movie(s)\n";
+            for (const tfm::media::Movie& m : movies) {
+                out_ << "  " << m.title << " (" << m.files.size() << " files)\n";
+            }
+        }
+        return CliExitCode::Ok;
     }
 
     tfm::media::BuiltinMediaProbe probe{};

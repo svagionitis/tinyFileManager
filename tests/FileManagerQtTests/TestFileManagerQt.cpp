@@ -164,6 +164,9 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     scanLoop.exec();
 
     EXPECT_EQ(ctrl.fileModel()->rowCount(), 2);
+    EXPECT_EQ(ctrl.movieModel()->rowCount(), 2);
+    ctrl.selectMovie(0);
+    EXPECT_GE(ctrl.mediaFilesModel()->rowCount(), 1);
     ASSERT_NE(win.taskProgressBar(), nullptr);
     win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA: /srcA/one.mkv"));
     EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("/srcA/one.mkv")), -1);

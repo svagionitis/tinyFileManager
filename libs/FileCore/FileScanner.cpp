@@ -151,6 +151,34 @@ struct ProgressState final {
     }
 };
 
+bool hasIgnoreMarker(const std::vector<DirEntry>& children,
+                     const std::vector<std::string>& markers) noexcept {
+    if (markers.empty()) {
+        return false;
+    }
+    for (const DirEntry& child : children) {
+        if (child.stat.isDirectory) {
+            continue;
+        }
+        for (const std::string& marker : markers) {
+            if (equalsIgnoreCase(child.name, marker)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool isExcludedFolder(std::string_view name,
+                      const std::vector<std::string>& excluded) noexcept {
+    for (const std::string& folder : excluded) {
+        if (equalsIgnoreCase(name, folder)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void processOneDir(const IFileSystem& fs,
                    std::string_view rootDir,
                    const DirWorkItem& item,
@@ -169,9 +197,18 @@ void processOneDir(const IFileSystem& fs,
         return;
     }
 
+    // Skip entire subtree if a marker file (.tfmignore, .tmmignore, .nomedia) is present.
+    if (hasIgnoreMarker(children, settings.ignoreMarkerFiles)) {
+        progress.reportDir(0U, fullDir, std::string_view{});
+        return;
+    }
+
     std::uint64_t acceptedFiles{0U};
     std::string lastFile{};
     for (const DirEntry& child : children) {
+        if (child.stat.isDirectory && isExcludedFolder(child.name, settings.excludeFolderNames)) {
+            continue;
+        }
         if (isIgnored(child.name, settings.includeHidden, settings.ignoreGlobs)) {
             continue;
         }

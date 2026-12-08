@@ -86,6 +86,7 @@ struct CliRequest final {
     bool jsonOutput{false};
     bool computeHash{false};
     bool probeMedia{false};
+    bool groupMedia{false};
     bool applyChanges{false};
 };
 

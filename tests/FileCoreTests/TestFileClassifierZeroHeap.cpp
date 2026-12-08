@@ -60,6 +60,34 @@ TEST(FileClassifierTests, FastPathPerformsZeroHeapAllocations) {
     EXPECT_EQ(kind2, tfm::file::MediaFileKind::Subtitle);
     EXPECT_EQ(lang, "en");
     EXPECT_TRUE(hasEp);
+
+    tfm::file::StackMarker sm{};
+    EXPECT_TRUE(tfm::file::FileClassifier::parseStackMarker("The.Matrix.CD1", sm));
+    EXPECT_EQ(sm.baseStem, "The.Matrix");
+    EXPECT_EQ(sm.partNumber, 1U);
+
+    std::string_view title{};
+    std::uint16_t year{0U};
+    EXPECT_TRUE(tfm::file::FileClassifier::parseYearSuffix("2001 A Space Odyssey (1968)", title, year));
+    EXPECT_EQ(title, "2001 A Space Odyssey");
+    EXPECT_EQ(year, 1968U);
+
+    std::uint16_t season{99U};
+    EXPECT_TRUE(tfm::file::FileClassifier::isSeasonFolder("Season 02", season));
+    EXPECT_EQ(season, 2U);
+    EXPECT_TRUE(tfm::file::FileClassifier::isSeasonFolder("Specials", season));
+    EXPECT_EQ(season, 0U);
+
+    std::uint16_t disc{0U};
+    std::uint16_t track{0U};
+    std::string_view trackTitle{};
+    EXPECT_TRUE(tfm::file::FileClassifier::parseTrackPrefix("2-04 - Time", disc, track, trackTitle));
+    EXPECT_EQ(disc, 2U);
+    EXPECT_EQ(track, 4U);
+    EXPECT_EQ(trackTitle, "Time");
+
+    EXPECT_EQ(tfm::file::FileClassifier::classify("song.lrc"), tfm::file::MediaFileKind::Lyrics);
+    EXPECT_EQ(tfm::file::FileClassifier::classify("album.cue"), tfm::file::MediaFileKind::CueSheet);
     EXPECT_EQ(guard.allocCount(), 0U);
 }
 

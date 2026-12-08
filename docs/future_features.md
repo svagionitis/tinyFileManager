@@ -46,3 +46,10 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 - Detailed plan: [human_readable_format_plan.md](human_readable_format_plan.md)
 - Pure C++17 `FileCore::DisplayFormat` (`B`/`KB`/`MB`/`GB`/`TB`/`PB` + `YYYY-MM-DD HH:MM:SS`) shared across `tfm-gui` (preserving numeric `Qt::UserRole` proxy sorting), `tfm-cli` text output, and `tfm-tui`.
+
+---
+
+## 7. tinyMediaManager-Style Media Grouping & Library Settings — *Done*
+
+- Detailed plan: [media_grouping_plan.md](media_grouping_plan.md)
+- Structured Movies, TV Shows, and Music entity grouping with attached sidecars (subtitles, trailers, extras, artwork, NFOs, lyrics, cue sheets), stacking (`CD1`/`Part1`), disc folders (`BDMV`/`VIDEO_TS`), `.tmmignore`/`.tfmignore` markers, and client-side `MediaScanSettings`.

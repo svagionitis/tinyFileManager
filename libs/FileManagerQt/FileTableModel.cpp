@@ -38,6 +38,14 @@ namespace {
             return QStringLiteral("Document");
         case tfm::file::MediaFileKind::Archive:
             return QStringLiteral("Archive");
+        case tfm::file::MediaFileKind::Extra:
+            return QStringLiteral("Extra");
+        case tfm::file::MediaFileKind::Lyrics:
+            return QStringLiteral("Lyrics");
+        case tfm::file::MediaFileKind::CueSheet:
+            return QStringLiteral("Cue/Log");
+        case tfm::file::MediaFileKind::DiscStructure:
+            return QStringLiteral("Disc");
         case tfm::file::MediaFileKind::Other:
             return QStringLiteral("Other");
     }

@@ -4,6 +4,10 @@ add_library(MediaCore STATIC
     ICatalogStore.h
     IMediaProbe.h
     MediaEntities.h
+    MediaLibraryIndexer.h
+    MediaLibraryIndexer.cpp
+    MediaScanSettings.h
+    MediaScanSettings.cpp
     DataSourceRegistry.h
     DataSourceRegistry.cpp
     MediaValueObjects.h

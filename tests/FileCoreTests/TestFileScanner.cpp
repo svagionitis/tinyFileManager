@@ -112,4 +112,24 @@ TEST(FileScannerTests, HandlesCancellationInvalidRootAndMultiVideoSidecars) {
     EXPECT_EQ(groups[1].sidecars[0].path.fileName(), "MovieB.nfo");
 }
 
+TEST(FileScannerTests, SkipsFoldersWithIgnoreMarkerOrExcludedName) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/root/Keep"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/root/Marked/sub"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/root/@eaDir"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/Keep/ok.mkv", {1U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/Marked/.tmmignore", {}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/Marked/skip.mkv", {2U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/Marked/sub/deep.mkv", {3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/@eaDir/thumb.mkv", {4U}), tfm::file::FileError::Ok);
+
+    tfm::file::ScanSettings settings{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    ASSERT_EQ(tfm::file::FileScanner::scanWithSettings(
+                  fs, "/root", settings, tfm::file::CancelToken{}, entries),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(entries.size(), 1U);
+    EXPECT_EQ(entries[0U].path.view(), "Keep/ok.mkv");
+}
+
 } // namespace

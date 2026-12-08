@@ -24,6 +24,10 @@ enum class MediaFileKind : std::uint8_t {
     Sample,       ///< Video sample clip (e.g. *-sample.mkv).
     Document,     ///< Text or document file (e.g. .pdf, .txt, .md).
     Archive,      ///< Compressed archive (e.g. .zip, .7z, .tar).
+    Extra,        ///< Bonus/extra video asset (e.g. extras/featurette.mkv).
+    Lyrics,       ///< Synchronized or plain song lyrics (.lrc).
+    CueSheet,     ///< Audio cue sheet or rip log (.cue, .log).
+    DiscStructure,///< Optical disc metadata file (.ifo, .bup, .bdmv, .mpls).
     Other         ///< Unclassified generic file.
 };
 

@@ -46,6 +46,10 @@ struct ScanSettings final {
     std::size_t maxDepth{32U};
     bool includeHidden{false};
     std::vector<std::string> ignoreGlobs{};
+    std::vector<std::string> ignoreMarkerFiles{".tfmignore", ".tmmignore", ".nomedia"};
+    std::vector<std::string> excludeFolderNames{
+        "@eaDir", "#recycle", "$RECYCLE.BIN", "System Volume Information",
+        ".AppleDouble", ".Trashes"};
 
     /// @brief Clamp parallel operation count to [kMinParallelOps, kMaxParallelOps].
     /// @param[in] value Requested worker count.

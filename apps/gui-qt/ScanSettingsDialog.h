@@ -1,22 +1,24 @@
 /// @file ScanSettingsDialog.h
-/// @brief Client-side FreeFileSync-style scan concurrency and comparison settings dialog.
+/// @brief Client-side FreeFileSync-style scan concurrency and tinyMediaManager grouping settings dialog.
 #pragma once
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QWidget>
 
 #include "FileManagerController.h"
+#include "MediaScanSettings.h"
 #include "ScanSettings.h"
 
 namespace tfm::gui {
 
 /// @class ScanSettingsDialog
-/// @brief Dialog allowing users to configure per-device scan threads and comparison rules.
+/// @brief Dialog allowing users to configure per-device scan threads, comparison rules, and media grouping.
 class ScanSettingsDialog final : public QDialog {
     Q_OBJECT
 
@@ -31,14 +33,22 @@ public:
     /// @return Populated ScanSettings struct.
     [[nodiscard]] tfm::file::ScanSettings currentSettings() const;
 
+    /// @brief Build a MediaScanSettings value object from current UI widget values.
+    /// @return Populated MediaScanSettings struct.
+    [[nodiscard]] tfm::media::MediaScanSettings currentMediaSettings() const;
+
     /// @brief Load a ScanSettings value object into the dialog widgets.
     /// @param[in] settings Settings to display.
     void loadFromSettings(const tfm::file::ScanSettings& settings);
 
+    /// @brief Load a MediaScanSettings value object into the dialog widgets.
+    /// @param[in] settings Media grouping settings to display.
+    void loadMediaSettings(const tfm::media::MediaScanSettings& settings);
+
     /// @brief Apply current widget values to the controller and accept the dialog.
     void applyAndAccept();
 
-    /// @brief Restore default ScanSettings values into the dialog widgets.
+    /// @brief Restore default ScanSettings and MediaScanSettings values into the dialog widgets.
     void resetDefaults();
 
 private:
@@ -60,6 +70,22 @@ private:
     QSpinBox* maxDepthSpin_{nullptr};
     QCheckBox* hiddenCheck_{nullptr};
     QPlainTextEdit* ignoreEdit_{nullptr};
+
+    QCheckBox* stackingCheck_{nullptr};
+    QCheckBox* discFoldersCheck_{nullptr};
+    QCheckBox* ignoreSamplesCheck_{nullptr};
+    QCheckBox* parseNfoCheck_{nullptr};
+    QCheckBox* musicSidecarsCheck_{nullptr};
+    QComboBox* musicLayoutCombo_{nullptr};
+    QSpinBox* minVideoMbSpin_{nullptr};
+    QSpinBox* minAudioKbSpin_{nullptr};
+    QLineEdit* markerFilesEdit_{nullptr};
+    QLineEdit* excludeFoldersEdit_{nullptr};
+    QLineEdit* extrasFoldersEdit_{nullptr};
+    QLineEdit* subsFoldersEdit_{nullptr};
+    QLineEdit* trailersFoldersEdit_{nullptr};
+    QLineEdit* artworkFoldersEdit_{nullptr};
+    QLineEdit* cleanTokensEdit_{nullptr};
 };
 
 } // namespace tfm::gui

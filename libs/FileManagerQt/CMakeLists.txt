@@ -5,6 +5,10 @@ add_library(FileManagerQt STATIC
     FileTableModel.cpp
     MovieTableModel.h
     MovieTableModel.cpp
+    TvShowTableModel.h
+    TvShowTableModel.cpp
+    MediaFilesModel.h
+    MediaFilesModel.cpp
     MusicTableModel.h
     MusicTableModel.cpp
     SyncConflictModel.h
