@@ -72,4 +72,41 @@ TEST(TestCliParser, ParsesNfoAndRejectsInvalidFlagsOrMissingValues) {
               CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
+    const CliParseResult f{CliParser::parse(
+        {"dup", "files", "/a", "/b", "--verify", "hash", "--min-size", "1024",
+         "--include-hardlinks", "--json"})};
+    EXPECT_EQ(f.code, CliExitCode::Ok);
+    EXPECT_EQ(f.request.command, CliCommandKind::Dup);
+    EXPECT_EQ(f.request.dupMode, tfm::cli::DupMode::ExactFiles);
+    EXPECT_EQ(f.request.scanDirs.size(), 2U);
+    EXPECT_EQ(f.request.dupVerify, tfm::file::ExactCompareStrategy::HashOnly);
+    EXPECT_EQ(f.request.dupMinBytes, 1024U);
+    EXPECT_EQ(f.request.dupHardlinkPolicy, tfm::file::HardlinkPolicy::IncludeSameInode);
+    EXPECT_TRUE(f.request.jsonOutput);
+
+    const CliParseResult m{CliParser::parse(
+        {"dup", "media", "/movies", "--kind", "video", "--threshold", "0.85",
+         "--decoder", "gstreamer", "--ffmpeg", "/bin/ffmpeg", "--gst-launch", "/bin/gst"})};
+    EXPECT_EQ(m.code, CliExitCode::Ok);
+    EXPECT_EQ(m.request.dupMode, tfm::cli::DupMode::PerceptualMedia);
+    EXPECT_EQ(m.request.dupMediaFilter, tfm::media::MediaDupFilter::VideoOnly);
+    EXPECT_NEAR(m.request.dupThreshold, 0.85F, 0.001F);
+    EXPECT_EQ(m.request.dupDecoder, tfm::media::MediaDecoderBackend::GStreamer);
+    EXPECT_EQ(m.request.ffmpegPath, "/bin/ffmpeg");
+    EXPECT_EQ(m.request.gstLaunchPath, "/bin/gst");
+
+    EXPECT_EQ(CliParser::parse({"dup"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "files"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "bogus", "/a"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "files", "/a", "--verify", "nope"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "media", "/a", "--kind", "nope"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "media", "/a", "--threshold", "1.5"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "media", "/a", "--decoder", "nope"}).code,
+              CliExitCode::UsageError);
+}
+
 } // namespace

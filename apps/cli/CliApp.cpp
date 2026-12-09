@@ -17,11 +17,15 @@
 #include "CliParser.h"
 #include "ContentHasher.h"
 #include "DisplayFormat.h"
+#include "ExactDuplicateFinder.h"
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
+#include "IMediaDecoder.h"
 #include "LocalFolderSyncChannel.h"
+#include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
+#include "MediaFingerprinter.h"
 #include "MediaLibraryIndexer.h"
 #include "MediaScanSettings.h"
 #include "MediaValueObjects.h"
@@ -102,6 +106,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return CliExitCode::Ok;
         case CliCommandKind::Sync:
             return runSync(parsed.request);
+        case CliCommandKind::Dup:
+            return runDup(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -398,6 +404,213 @@ CliExitCode CliApp::runSync(const CliRequest& req) {
     return (syncErr == tfm::sync::SyncError::ConflictPending)
         ? CliExitCode::SyncConflict
         : CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runDup(const CliRequest& req) {
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScanRootResult> scanResults{};
+    const tfm::file::FileError scanErr{
+        tfm::file::FileScanner::scanMulti(fs_, req.scanDirs, req.scanSettings, cancel, scanResults)};
+    if (scanErr != tfm::file::FileError::Ok) {
+        err_ << "Duplicate scan failed to enumerate directories\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.dupMode == DupMode::ExactFiles) {
+        const std::vector<tfm::file::ExactDupInput> inputs{
+            tfm::file::ExactDuplicateFinder::fromScanResults(scanResults)};
+        tfm::file::ExactDupOptions opts{};
+        opts.strategy = req.dupVerify;
+        opts.emptyPolicy = req.dupEmptyPolicy;
+        opts.hardlinkPolicy = req.dupHardlinkPolicy;
+        opts.minFileBytes = req.dupMinBytes;
+
+        tfm::file::ExactDupReport report{};
+        if (tfm::file::ExactDuplicateFinder::find(fs_, inputs, opts, cancel, report) !=
+            tfm::file::FileError::Ok) {
+            err_ << "Exact duplicate scan failed\n";
+            return CliExitCode::RuntimeError;
+        }
+
+        if (req.jsonOutput) {
+            out_ << "{\"mode\":\"files\",\"groupCount\":" << report.groups.size()
+                 << ",\"reclaimableBytes\":" << report.totalWastedBytes << ",\"groups\":[";
+            for (std::size_t g{0U}; g < report.groups.size(); ++g) {
+                const tfm::file::ExactDupGroup& grp{report.groups[g]};
+                if (g > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"id\":" << (g + 1U)
+                     << ",\"fileSize\":" << grp.fileSize.value()
+                     << ",\"byteVerified\":" << (grp.byteVerified ? "true" : "false")
+                     << ",\"reclaimableBytes\":" << grp.wastedBytes() << ",\"items\":[";
+                for (std::size_t k{0U}; k < grp.items.size(); ++k) {
+                    if (k > 0U) {
+                        out_ << ",";
+                    }
+                    out_ << "{\"path\":\"" << CliOutput::escapeJson(grp.items[k].fullPath)
+                         << "\",\"sizeBytes\":" << grp.items[k].stat.sizeBytes
+                         << ",\"recommendedKeep\":" << ((k == 0U) ? "true" : "false") << "}";
+                }
+                out_ << "]}";
+            }
+            out_ << "]}\n";
+            return CliExitCode::Ok;
+        }
+
+        out_ << "Exact duplicates: " << report.groups.size() << " group(s), reclaimable "
+             << tfm::file::formatFileSize(report.totalWastedBytes) << "\n";
+        for (std::size_t g{0U}; g < report.groups.size(); ++g) {
+            const tfm::file::ExactDupGroup& grp{report.groups[g]};
+            out_ << "Group #" << (g + 1U) << " ("
+                 << tfm::file::formatFileSize(grp.fileSize.value())
+                 << " each, reclaimable "
+                 << tfm::file::formatFileSize(grp.wastedBytes()) << ")\n";
+            for (std::size_t k{0U}; k < grp.items.size(); ++k) {
+                out_ << "  " << ((k == 0U) ? "[KEEP] " : "[DUP ] ")
+                     << grp.items[k].fullPath << "\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    // Perceptual & metadata media deduplication mode.
+    tfm::media::BuiltinMediaProbe probe{};
+    tfm::media::MediaScanSettings mediaCfg{};
+    std::vector<tfm::media::MediaDupCandidate> candidates{};
+    for (std::size_t r{0U}; r < scanResults.size(); ++r) {
+        const tfm::file::ScanRootResult& rr{scanResults[r]};
+        for (const tfm::file::ScannedEntry& entry : rr.entries) {
+            if (entry.stat.isDirectory) {
+                continue;
+            }
+            const bool isVid{entry.kind == tfm::file::MediaFileKind::Video};
+            const bool isAud{entry.kind == tfm::file::MediaFileKind::Audio};
+            if (!isVid && !isAud) {
+                continue;
+            }
+            tfm::media::MediaDupCandidate cand{};
+            cand.kind = isVid ? tfm::media::MediaDupKind::Video : tfm::media::MediaDupKind::Audio;
+            cand.sourceId = tfm::media::MediaId{static_cast<std::uint64_t>(r + 1U)};
+            cand.relativePath = entry.path.str();
+            cand.fullPath = joinPath(rr.rootDir, cand.relativePath);
+            cand.fileSize = tfm::file::FileSize{entry.stat.sizeBytes};
+            cand.mtime = tfm::file::FileTimestamp{entry.stat.mtimeMs};
+            (void)probe.probe(fs_, cand.fullPath, cand.tech);
+
+            // Derive cleaned display title from filename stem for metadata fallback.
+            std::string_view stem{cand.relativePath};
+            const std::size_t slash{stem.find_last_of('/')};
+            if (slash != std::string_view::npos) {
+                stem = stem.substr(slash + 1U);
+            }
+            const std::size_t dot{stem.find_last_of('.')};
+            if (dot != std::string_view::npos && dot > 0U) {
+                stem = stem.substr(0U, dot);
+            }
+            cand.title = mediaCfg.cleanTitle(stem);
+            if (isAud && slash != std::string_view::npos) {
+                std::string_view parent{std::string_view{cand.relativePath}.substr(0U, slash)};
+                const std::size_t pSlash{parent.find_last_of('/')};
+                if (pSlash != std::string_view::npos) {
+                    parent = parent.substr(pSlash + 1U);
+                }
+                cand.secondaryTitle = std::string{parent};
+            }
+            candidates.push_back(std::move(cand));
+        }
+    }
+
+    auto decoder{tfm::media::MediaFingerprinter::createDecoder(
+        req.dupDecoder, req.ffmpegPath, req.gstLaunchPath)};
+    tfm::media::MediaDupOptions opts{};
+    opts.filter = req.dupMediaFilter;
+    opts.minConfidence = req.dupThreshold;
+    opts.perceptualMode = (req.dupDecoder == tfm::media::MediaDecoderBackend::BuiltinOnly)
+                              ? tfm::media::PerceptualMode::MetadataOnly
+                              : tfm::media::PerceptualMode::Enabled;
+
+    tfm::media::MediaDupReport report{};
+    if (tfm::media::MediaDuplicateFinder::find(
+            fs_, decoder.get(), nullptr, candidates, opts, cancel, report) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Media duplicate scan failed\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const auto formatReasons = [](std::uint8_t mask) -> std::string {
+        std::string out{};
+        const auto appendTag = [&out](std::string_view tag) {
+            if (!out.empty()) {
+                out.push_back(',');
+            }
+            out.append(tag);
+        };
+        if (tfm::media::hasReason(mask, tfm::media::MatchReason::VideoPerceptual)) {
+            appendTag("video-fp");
+        }
+        if (tfm::media::hasReason(mask, tfm::media::MatchReason::AudioPerceptual)) {
+            appendTag("audio-fp");
+        }
+        if (tfm::media::hasReason(mask, tfm::media::MatchReason::ExternalId)) {
+            appendTag("external-id");
+        }
+        if (tfm::media::hasReason(mask, tfm::media::MatchReason::EpisodeNumber)) {
+            appendTag("episode");
+        }
+        if (tfm::media::hasReason(mask, tfm::media::MatchReason::TitleAndDuration)) {
+            appendTag("title-duration");
+        }
+        return out;
+    };
+
+    if (req.jsonOutput) {
+        out_ << "{\"mode\":\"media\",\"groupCount\":" << report.groups.size()
+             << ",\"reclaimableBytes\":" << report.totalReclaimableBytes << ",\"groups\":[";
+        for (std::size_t g{0U}; g < report.groups.size(); ++g) {
+            const tfm::media::MediaDupGroup& grp{report.groups[g]};
+            if (g > 0U) {
+                out_ << ",";
+            }
+            const int pct{static_cast<int>(grp.confidence * 100.0F)};
+            out_ << "{\"id\":" << (g + 1U)
+                 << ",\"kind\":\""
+                 << ((grp.kind == tfm::media::MediaDupKind::Video) ? "video" : "audio")
+                 << "\",\"confidencePct\":" << pct
+                 << ",\"reasons\":\"" << CliOutput::escapeJson(formatReasons(grp.reasonMask))
+                 << "\",\"reclaimableBytes\":" << grp.reclaimableBytes() << ",\"items\":[";
+            for (std::size_t k{0U}; k < grp.items.size(); ++k) {
+                const tfm::media::MediaDupItem& it{grp.items[k]};
+                if (k > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"path\":\"" << CliOutput::escapeJson(it.candidate.fullPath)
+                     << "\",\"sizeBytes\":" << it.candidate.fileSize.value()
+                     << ",\"qualityScore\":" << it.qualityScore
+                     << ",\"recommendedKeep\":" << (it.recommendedKeep ? "true" : "false") << "}";
+            }
+            out_ << "]}";
+        }
+        out_ << "]}\n";
+        return CliExitCode::Ok;
+    }
+
+    out_ << "Media duplicates: " << report.groups.size() << " group(s), reclaimable "
+         << tfm::file::formatFileSize(report.totalReclaimableBytes) << "\n";
+    for (std::size_t g{0U}; g < report.groups.size(); ++g) {
+        const tfm::media::MediaDupGroup& grp{report.groups[g]};
+        const int pct{static_cast<int>(grp.confidence * 100.0F)};
+        out_ << "Group #" << (g + 1U) << " ["
+             << ((grp.kind == tfm::media::MediaDupKind::Video) ? "video" : "audio")
+             << "] " << pct << "% (" << formatReasons(grp.reasonMask) << ") reclaimable "
+             << tfm::file::formatFileSize(grp.reclaimableBytes()) << "\n";
+        for (const tfm::media::MediaDupItem& it : grp.items) {
+            out_ << "  " << (it.recommendedKeep ? "[KEEP] " : "[DUP ] ")
+                 << it.candidate.fullPath << " ("
+                 << tfm::file::formatFileSize(it.candidate.fileSize.value()) << ")\n";
+        }
+    }
+    return CliExitCode::Ok;
 }
 
 } // namespace tfm::cli

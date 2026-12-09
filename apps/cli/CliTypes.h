@@ -7,6 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "ExactDuplicateFinder.h"
+#include "IMediaDecoder.h"
+#include "MediaDuplicateFinder.h"
 #include "ScanSettings.h"
 #include "SyncTypes.h"
 
@@ -31,7 +34,15 @@ enum class CliCommandKind : std::uint8_t {
     Nfo,
     Rename,
     Scrape,
-    Sync
+    Sync,
+    Dup
+};
+
+/// @enum DupMode
+/// @brief Sub-mode for `tfm-cli dup`.
+enum class DupMode : std::uint8_t {
+    ExactFiles = 0U,
+    PerceptualMedia
 };
 
 /// @enum LibraryKind
@@ -88,6 +99,18 @@ struct CliRequest final {
     bool probeMedia{false};
     bool groupMedia{false};
     bool applyChanges{false};
+
+    // Deduplication options (`tfm-cli dup files|media`).
+    DupMode dupMode{DupMode::ExactFiles};
+    tfm::file::ExactCompareStrategy dupVerify{tfm::file::ExactCompareStrategy::DirectByteByByte};
+    tfm::file::EmptyFilePolicy dupEmptyPolicy{tfm::file::EmptyFilePolicy::SkipEmpty};
+    tfm::file::HardlinkPolicy dupHardlinkPolicy{tfm::file::HardlinkPolicy::SkipSameInode};
+    std::uint64_t dupMinBytes{1U};
+    tfm::media::MediaDupFilter dupMediaFilter{tfm::media::MediaDupFilter::All};
+    tfm::media::MediaDecoderBackend dupDecoder{tfm::media::MediaDecoderBackend::Auto};
+    float dupThreshold{0.75F};
+    std::string ffmpegPath{};
+    std::string gstLaunchPath{};
 };
 
 /// @struct CliParseResult

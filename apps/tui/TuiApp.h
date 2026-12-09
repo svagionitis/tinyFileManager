@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "ExactDuplicateFinder.h"
 #include "ITerminal.h"
+#include "MediaDuplicateFinder.h"
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
 
@@ -32,6 +34,14 @@ public:
     /// @brief Inspect current TuiState.
     /// @return Const reference to TuiState.
     [[nodiscard]] const TuiState& state() const noexcept { return state_; }
+
+    /// @brief Populate the Duplicates tab from an ExactDupReport.
+    /// @param[in] report Completed exact byte-by-byte duplicate report.
+    void loadExactDuplicates(const tfm::file::ExactDupReport& report);
+
+    /// @brief Populate the Duplicates tab from a MediaDupReport.
+    /// @param[in] report Completed perceptual/metadata media duplicate report.
+    void loadMediaDuplicates(const tfm::media::MediaDupReport& report);
 
 private:
     ITerminal& terminal_;

@@ -16,8 +16,12 @@
 #include "ArtworkCache.h"
 #include "DataSourceModel.h"
 #include "DataSourceRegistry.h"
+#include "DuplicateTreeModel.h"
+#include "ExactDuplicateFinder.h"
 #include "FileTableModel.h"
 #include "IFileSystem.h"
+#include "IMediaDecoder.h"
+#include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
 #include "MediaScanSettings.h"
 #include "MovieTableModel.h"
@@ -69,6 +73,9 @@ public:
 
     /// @brief Access TaskListModel for the clickable bottom progress bar and job popup.
     [[nodiscard]] TaskListModel* taskListModel() noexcept { return &taskListModel_; }
+
+    /// @brief Access DuplicateTreeModel for exact and perceptual duplicate views.
+    [[nodiscard]] DuplicateTreeModel* duplicateModel() noexcept { return &duplicateModel_; }
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -160,6 +167,24 @@ public:
     /// @return True if removed.
     [[nodiscard]] Q_INVOKABLE bool resolveConflict(int row);
 
+    /// @brief Run an exact byte-by-byte duplicate scan across all configured data sources.
+    /// @param[in] strategy Byte-by-byte or hash-accelerated comparison strategy.
+    Q_INVOKABLE void startExactDupScan(
+        tfm::file::ExactCompareStrategy strategy = tfm::file::ExactCompareStrategy::DirectByteByByte);
+
+    /// @brief Run a perceptual + metadata media duplicate scan across all configured data sources.
+    /// @param[in] filter Video/Audio kind filter.
+    /// @param[in] backend Preferred media decoder backend (Auto, FFmpeg, GStreamer, BuiltinOnly).
+    /// @param[in] minConfidence Minimum match confidence threshold in [0.10, 1.0].
+    Q_INVOKABLE void startMediaDupScan(
+        tfm::media::MediaDupFilter filter = tfm::media::MediaDupFilter::All,
+        tfm::media::MediaDecoderBackend backend = tfm::media::MediaDecoderBackend::Auto,
+        float minConfidence = 0.75F);
+
+    /// @brief Delete only the user-checked duplicate copies via IFileSystem::removeFile().
+    /// @return Number of files successfully deleted.
+    [[nodiscard]] Q_INVOKABLE int removeSelectedDuplicates();
+
 signals:
     /// @brief Emitted on the GUI thread when a directory scan finishes.
     void scanCompleted(int itemCount);
@@ -175,6 +200,9 @@ signals:
 
     /// @brief Emitted on the GUI thread whenever ScanSettings are updated.
     void scanSettingsChanged();
+
+    /// @brief Emitted on the GUI thread when duplicate results are refreshed or pruned.
+    void duplicatesUpdated(int groupCount, qint64 reclaimableBytes);
 
 private:
     void refreshTaskModel();
@@ -200,6 +228,7 @@ private:
     SyncConflictModel conflictModel_{this};
     DataSourceModel dataSourceModel_{this};
     TaskListModel taskListModel_{this};
+    DuplicateTreeModel duplicateModel_{this};
     ArtworkCache artworkCache_{128U};
 };
 

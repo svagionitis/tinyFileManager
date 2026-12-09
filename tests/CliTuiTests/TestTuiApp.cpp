@@ -7,7 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include "ExactDuplicateFinder.h"
+#include "FileValueObjects.h"
 #include "ITerminal.h"
+#include "MediaDuplicateFinder.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
 
@@ -108,6 +111,36 @@ TEST(TestTuiApp, NavigatesTabsFiltersOpensModalsAndExitsCleanly) {
     TuiApp cfgApp{cfgTerm, TuiState{}};
     EXPECT_EQ(cfgApp.run(32U), 0);
     EXPECT_EQ(cfgApp.state().scanSettings.compareVariant, tfm::file::CompareVariant::FileContent);
+}
+
+TEST(TestTuiApp, NavigatesToDuplicatesTabAndRendersReclaimableSummary) {
+    tfm::media::MediaDupReport rep{};
+    tfm::media::MediaDupGroup grp{};
+    grp.kind = tfm::media::MediaDupKind::Video;
+    grp.confidence = 0.95F;
+    tfm::media::MediaDupItem keep{};
+    keep.candidate.fullPath = "/movies/Dune.1080p.mkv";
+    keep.candidate.fileSize = tfm::file::FileSize{4096U};
+    keep.recommendedKeep = true;
+    tfm::media::MediaDupItem dup{};
+    dup.candidate.fullPath = "/movies/Dune.720p.mp4";
+    dup.candidate.fileSize = tfm::file::FileSize{2048U};
+    dup.recommendedKeep = false;
+    grp.items = {keep, dup};
+    rep.groups.push_back(grp);
+    rep.totalReclaimableBytes = 2048U;
+
+    MockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '7'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}};
+    app.loadMediaDuplicates(rep);
+    EXPECT_EQ(app.run(16U), 0);
+    EXPECT_EQ(app.state().activeTab, TuiTab::Duplicates);
+    EXPECT_NE(app.screen().rowText(0U).find("[Dups]"), std::string::npos);
+    EXPECT_NE(app.screen().rowText(2U).find("[KEEP]"), std::string::npos);
+    EXPECT_NE(app.state().dupSummary.find("2.00 KB"), std::string::npos);
 }
 
 } // namespace

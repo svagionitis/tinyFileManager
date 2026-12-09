@@ -2,14 +2,19 @@
 /// @brief Implementation of strict zero-regex CliParser.
 #include "CliParser.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "ExactDuplicateFinder.h"
+#include "IMediaDecoder.h"
+#include "MediaDuplicateFinder.h"
 #include "SyncTypes.h"
 
 namespace tfm::cli {
@@ -202,6 +207,9 @@ std::string CliParser::usageText() {
         "  tfm-cli scrape --title <t> [--year <y>] [--provider <id>] [--json]\n"
         "  tfm-cli sync once --local <dir> --transport <folder|mqtt|tcp|http> --target <dst>\n"
         "               [--variant twoway|mirror|update] [--conflict manual|keepboth|local|remote|newest] [--json]\n"
+        "  tfm-cli dup files <dir...> [--verify byte|hash] [--min-size N] [--include-empty] [--include-hardlinks] [--json]\n"
+        "  tfm-cli dup media <dir...> [--kind all|video|audio] [--threshold 0.1..1.0]\n"
+        "               [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -234,6 +242,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Scrape;
     } else if (cmd == "sync") {
         res.request.command = CliCommandKind::Sync;
+    } else if (cmd == "dup") {
+        res.request.command = CliCommandKind::Dup;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -264,6 +274,93 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.applyChanges = true;
         } else if (tok == "--include-hidden") {
             res.request.scanSettings.includeHidden = true;
+        } else if (tok == "--include-empty") {
+            res.request.dupEmptyPolicy = tfm::file::EmptyFilePolicy::GroupEmpty;
+            res.request.dupMinBytes = 0U;
+        } else if (tok == "--include-hardlinks") {
+            res.request.dupHardlinkPolicy = tfm::file::HardlinkPolicy::IncludeSameInode;
+        } else if (tok == "--verify") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::file::parseCompareStrategy(*v, res.request.dupVerify)) {
+                return usageErr("Invalid --verify (expected byte|hash-verify|hash): " + *v);
+            }
+        } else if (tok == "--min-size") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (v->empty()) {
+                return usageErr("Invalid --min-size: empty");
+            }
+            std::uint64_t acc{0U};
+            const std::uint64_t maxVal{std::numeric_limits<std::uint64_t>::max()};
+            for (const char ch : *v) {
+                if (!tfm::file::isAsciiDigit(ch)) {
+                    return usageErr("Invalid --min-size: " + *v);
+                }
+                const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+                if (acc > (maxVal - digit) / 10U) {
+                    return usageErr("Invalid --min-size (overflow): " + *v);
+                }
+                acc = (acc * 10U) + digit;
+            }
+            res.request.dupMinBytes = acc;
+        } else if (tok == "--kind") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (res.request.command == CliCommandKind::Dup) {
+                if (tfm::file::equalsIgnoreCase(*v, "all")) {
+                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::All;
+                } else if (tfm::file::equalsIgnoreCase(*v, "video")) {
+                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::VideoOnly;
+                } else if (tfm::file::equalsIgnoreCase(*v, "audio")) {
+                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::AudioOnly;
+                } else {
+                    return usageErr("Invalid --kind (expected all|video|audio): " + *v);
+                }
+            } else if (!parseNfoKind(*v, res.request.nfoKind)) {
+                return usageErr("Invalid --kind: " + *v);
+            }
+        } else if (tok == "--threshold") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            try {
+                std::size_t pos{0U};
+                const float val{std::stof(*v, &pos)};
+                if (pos != v->size() || !std::isfinite(val) || val < 0.10F || val > 1.0F) {
+                    return usageErr("Invalid --threshold (expected 0.10..1.0): " + *v);
+                }
+                res.request.dupThreshold = val;
+            } catch (...) {
+                return usageErr("Invalid --threshold (expected 0.10..1.0): " + *v);
+            }
+        } else if (tok == "--decoder") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::parseDecoderBackend(*v, res.request.dupDecoder)) {
+                return usageErr("Invalid --decoder: " + *v);
+            }
+        } else if (tok == "--ffmpeg") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.ffmpegPath = *v;
+        } else if (tok == "--gst-launch") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.gstLaunchPath = *v;
         } else if (tok == "--threads") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -341,14 +438,6 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             if (!parseLibraryKind(*v, res.request.libraryKind)) {
                 return usageErr("Invalid --type: " + *v);
-            }
-        } else if (tok == "--kind") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseNfoKind(*v, res.request.nfoKind)) {
-                return usageErr("Invalid --kind: " + *v);
             }
         } else if (tok == "--template") {
             const std::string* v{needVal(tok)};
@@ -473,6 +562,20 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (res.request.targetDir.empty() || res.request.remoteTarget.empty()) {
                 return usageErr("Missing required --local and --target flags");
             }
+            break;
+        case CliCommandKind::Dup:
+            if (positionals.size() < 2U) {
+                return usageErr("Expected `dup <files|media> <dir...>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "files")) {
+                res.request.dupMode = DupMode::ExactFiles;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "media")) {
+                res.request.dupMode = DupMode::PerceptualMedia;
+            } else {
+                return usageErr("Invalid dup mode (expected files|media): " + positionals[0U]);
+            }
+            res.request.scanDirs.assign(positionals.begin() + 1, positionals.end());
+            res.request.targetDir = res.request.scanDirs[0U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

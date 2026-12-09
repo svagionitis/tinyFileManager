@@ -144,4 +144,41 @@ TEST(TestCliApp, ScanFlagsConfigureParallelSettingsAndRejectInvalidRanges) {
     EXPECT_NE(out.str().find("\"files\":2"), std::string::npos);
 }
 
+TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/d"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/d/a.bin", toBytes("identical-payload")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/d/b.bin", toBytes("identical-payload")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/d/c.bin", toBytes("unique-content-xx")), tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    EXPECT_EQ(app.run({"dup", "files", "/d", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"mode\":\"files\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"groupCount\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"reclaimableBytes\":17"), std::string::npos);
+    // CLI dup must be strictly read-only.
+    EXPECT_TRUE(fs.exists("/d/a.bin"));
+    EXPECT_TRUE(fs.exists("/d/b.bin"));
+
+    out.str("");
+    EXPECT_EQ(app.run({"dup", "files", "/d"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("[KEEP]"), std::string::npos);
+
+    // Media deduplication in metadata-only mode (--decoder none).
+    ASSERT_EQ(fs.createDirs("/m"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/m/Dune.2021.720p.x264.mp4", std::vector<std::uint8_t>(100U, 1U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/m/Dune.2021.1080p.HEVC.mkv", std::vector<std::uint8_t>(400U, 2U)),
+              tfm::file::FileError::Ok);
+
+    out.str("");
+    EXPECT_EQ(app.run({"dup", "media", "/m", "--decoder", "none", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"mode\":\"media\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"groupCount\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"reclaimableBytes\":100"), std::string::npos);
+}
+
 } // namespace

@@ -1,7 +1,7 @@
 # Exact File & Perceptual Media Deduplication — Implementation Plan
 
 > Parent roadmap: [implementation_plan.md](implementation_plan.md) | Enhancements: [future_features.md](future_features.md)
-> Step Plans: [Step 0 Baseline](deduplication_step0_baseline.md) | [Step 1](deduplication_step1_plan.md) | [Step 2](deduplication_step2_plan.md) | [Step 3](deduplication_step3_plan.md) | [Step 4](deduplication_step4_plan.md) | [Step 5](deduplication_step5_plan.md)
+> Step Plans: [Step 0 Baseline](deduplication_step0_baseline.md) | [Step 1](deduplication_step1_plan.md) | [Step 2](deduplication_step2_plan.md) | [Step 3](deduplication_step3_plan.md) | [Step 4](deduplication_step4_plan.md) | [Step 5](deduplication_step5_plan.md) | [Step 6](deduplication_step6_plan.md)
 
 ## 1. Objective & Design Overview
 
@@ -288,15 +288,16 @@ Per repository wire/schema sync rules, add `docs/protocols/catalog_schema_v3.md`
 ### 3.4 Tier 2 & Tier 3 Integration (`FileManagerQt`, `tfm-cli`, `tfm-tui`, `tfm-gui`)
 
 1. **CLI (`apps/cli`):**
-   - `tfm-cli dup files <dirs...> [--verify byte|hash] [--min-size <bytes>] [--include-empty] [--json]`
-   - `tfm-cli dup media <dirs...> [--kind all|video|audio] [--threshold <0.0-1.0>] [--decoder auto|ffmpeg|gstreamer|none] [--ffmpeg <path>] [--gst-launch <path>] [--json]`
+   - `tfm-cli dup files <dirs...> [--verify byte|hash] [--min-size <bytes>] [--include-empty] [--include-hardlinks] [--json]`
+   - `tfm-cli dup media <dirs...> [--kind all|video|audio] [--threshold <0.0-1.0>] [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <path>] [--gst-launch <path>] [--json]`
    - Deterministic text table (using `DisplayFormat::formatSize()`) and `--json` output showing group ID, match reason, confidence %, recommended Keep copy, and reclaimable bytes.
 2. **Qt6 Tier 2 Adapter (`libs/FileManagerQt`):**
-   - `DuplicateTreeModel` exposing duplicate groups, confidence, match reason, resolution/bitrate/codec, file size, and recommended Keep badge.
+   - `DuplicateTreeModel` exposing duplicate groups, confidence, match reason, resolution/bitrate/codec, file size, check-state, and recommended Keep badge.
    - `FileManagerController` methods: `startExactDupScan()`, `startMediaDupScan()`, `removeSelectedDuplicates()` (always explicit user-triggered, never silent auto-delete; tracks progress in `TaskTracker` / `TaskProgressBarWidget`).
 3. **Qt6 GUI (`apps/gui-qt`) & TUI (`apps/tui`):**
-   - Add a **Duplicates** tab in `MainWindow` with mode selector (`Exact Byte-by-Byte Files` vs `Perceptual Media`), decoder selector (`Auto / FFmpeg / GStreamer / Metadata Only`), side-by-side comparison columns, and safe cleanup actions (keep highest quality / delete checked with confirmation).
-   - Add a `Duplicates` view in `tfm-tui` showing grouped results and reclaimable space.
+   - Add a **Duplicates** page in `MainWindow` with mode selector (`Exact Byte-by-Byte Files` vs `Perceptual Media`), decoder selector (`Auto / FFmpeg / GStreamer / Metadata Only`), side-by-side comparison columns, and safe cleanup actions (`Select Non-Keep` / `Delete Checked...` with `QMessageBox` confirmation).
+   - Add a `Duplicates` tab (`TuiTab::Duplicates`, key `'7'`) in `tfm-tui` showing grouped results and reclaimable space.
+   - Detailed design: [deduplication_step6_plan.md](deduplication_step6_plan.md).
 
 ---
 
@@ -323,5 +324,5 @@ All new code must comply with:
 | **3. Pure C++17 Perceptual Hashing (`MediaCore`)** | Implement `libs/MediaCore/PerceptualHash.{h,cpp}` (32x32 2D DCT 64-bit pHash, 9x8 dHash, 2048-pt Hann FFT + 33-band audio sub-fingerprint, temporal Hamming & sliding-window BER matchers). | `tests/MediaCoreTests/TestPerceptualHashZeroHeap.cpp` (`ZeroHeapGuard` 0-heap check; synthetic 720p vs 1080p resized/re-quantized frames; synthetic PCM with noise/gain/time-shift; MC/DC boundary vectors). |
 | **4. Media Decoder Seam & Decoders (`MediaCore`)** | Implement `IMediaDecoder.h`, `BuiltinWavDecoder.{h,cpp}`, `ExternalFfmpegDecoder.{h,cpp}`, `ExternalGStreamerDecoder.{h,cpp}`, and `MediaFingerprinter.{h,cpp}` (plus optional `-DTFM_ENABLE_FFMPEG` / `-DTFM_ENABLE_GSTREAMER` CMake hooks). | `tests/MediaCoreTests/TestMediaFingerprinter.cpp` (malformed/truncated WAV fuzzing, mock `IMediaDecoder` fault injection, real WAV end-to-end audio fingerprint match; optional live `ffmpeg` / `gst-launch-1.0` smoke tests skipped cleanly when binary absent). |
 | **5. Media Duplicate Finder, Ranker & Cache (`MediaCore`)** | Implement `libs/MediaCore/MediaDuplicateFinder.{h,cpp}` (video/audio perceptual + metadata hybrid matching, iterative Union-Find clustering, `QualityRanker`), `ICatalogStore` / `SqliteCatalogStore` / `MemoryCatalogStore` migration v2->v3 (`file_fingerprints` table), and `docs/protocols/catalog_schema_v3.md`. See [deduplication_step5_plan.md](deduplication_step5_plan.md). | `tests/MediaCoreTests/TestMediaDuplicateFinder.cpp` & `TestCatalogStore.cpp` (720p vs 1080p movie, MP3 vs FLAC song, different media negative tests, cache hit/invalidation on mtime/size change, `QualityRanker` zero-heap & order, schema v2->v3 upgrade). |
-| **6. CLI, TUI & Qt6 GUI Integration** | Add `tfm-cli dup files` & `tfm-cli dup media`; add `DuplicateTreeModel` + `FileManagerController` hooks (`libs/FileManagerQt`); add `Duplicates` tab in `apps/gui-qt/MainWindow` & view in `apps/tui`. | `tests/CliTuiTests/TestCliApp.cpp`, `TestTuiApp.cpp`, `tests/FileManagerQtTests/TestFileManagerQt.cpp` (CLI parsing/JSON output, decoder flag handling, Qt model population & safe deletion confirmation). |
+| **6. CLI, TUI & Qt6 GUI Integration** | Add `tfm-cli dup files` & `tfm-cli dup media`; add `DuplicateTreeModel` + `FileManagerController` hooks (`libs/FileManagerQt`); add `Duplicates` page in `apps/gui-qt/MainWindow` & `TuiTab::Duplicates` view in `apps/tui`. See [deduplication_step6_plan.md](deduplication_step6_plan.md). | `tests/CliTuiTests/TestCliParser.cpp`, `TestCliApp.cpp`, `TestTuiApp.cpp`, `tests/FileManagerQtTests/TestFileManagerQt.cpp` (CLI parsing/JSON output, decoder flag handling, TUI rendering, Qt model population & safe deletion confirmation). |
 | **7. Full Verification & Sanitizer Gate** | Run full CTest, ASan/UBSan/TSan (`scripts/ci_sanitize_runner.sh`), `verify_iwyu_cstdint.py --strict`, `verify_type_conversions.py`, `verify_function_lengths.py`, `verify_relative_paths.py --strict`, and update `docs/future_features.md`. | All gates 100% green, zero compiler warnings (`-Wall -Wextra -pedantic -Werror`), zero weakened/disabled tests. |

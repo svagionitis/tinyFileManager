@@ -142,7 +142,7 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
 
     if (ev.kind == KeyKind::Tab) {
         const std::uint8_t next{
-            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.activeTab) + 1U) % 6U)};
+            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.activeTab) + 1U) % 7U)};
         state.activeTab = static_cast<TuiTab>(next);
         state.selectedIdx = 0U;
         clampSelection(state);
@@ -168,6 +168,10 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
     const char low{tfm::file::toLowerAscii(ev.ch)};
     if (low == 'q') {
         state.quitRequested = true;
+    } else if (ev.ch == '7') {
+        state.activeTab = TuiTab::Duplicates;
+        state.selectedIdx = 0U;
+        clampSelection(state);
     } else if (ev.ch == '/') {
         state.modal = TuiModalKind::FilterInput;
         state.statusText = "Filter mode (Enter/Esc to finish)";

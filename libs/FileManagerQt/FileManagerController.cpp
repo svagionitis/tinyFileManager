@@ -5,13 +5,19 @@
 #include <cstdint>
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <QMetaObject>
 
 #include "CancelToken.h"
+#include "BuiltinMediaProbe.h"
+#include "DisplayFormat.h"
+#include "ExactDuplicateFinder.h"
 #include "FileScanner.h"
+#include "MediaDuplicateFinder.h"
+#include "MediaFingerprinter.h"
 #include "FileTypes.h"
 #include "LocalFolderSyncChannel.h"
 #include "MediaLibraryIndexer.h"
@@ -453,6 +459,223 @@ void FileManagerController::scanAllSources()
         bool FileManagerController::resolveConflict(int row)
         {
             return conflictModel_.removeConflict(row);
+        }
+
+        void FileManagerController::startExactDupScan(tfm::file::ExactCompareStrategy strategy)
+        {
+            std::vector<std::string> roots{};
+            for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+                if (src.enabled && !src.source.rootPath.empty()) {
+                    roots.push_back(src.source.rootPath);
+                }
+            }
+            if (roots.empty()) {
+                duplicateModel_.clear();
+                emit duplicatesUpdated(0, 0);
+                emit statusChanged(QStringLiteral("No enabled data sources to scan for duplicates"));
+                return;
+            }
+
+            const tfm::file::ScanSettings settingsCopy{scanSettings_};
+            const tfm::file::TrackedHandle job{taskTracker_.createTask("Exact Duplicate Scan", 1U)};
+            emit statusChanged(QStringLiteral("Scanning exact duplicates..."));
+
+            const auto status{scheduler_.submit(
+                [this, roots, settingsCopy, strategy, jobId = job.id](
+                    const tfm::file::CancelToken& cancel) {
+                    taskTracker_.markRunning(jobId);
+                    std::vector<tfm::file::ScanRootResult> scanResults{};
+                    const tfm::file::FileError scanErr{tfm::file::FileScanner::scanMulti(
+                        fs_, roots, settingsCopy, cancel, scanResults)};
+
+                    tfm::file::ExactDupReport report{};
+                    tfm::file::FileError dupErr{scanErr};
+                    if (scanErr == tfm::file::FileError::Ok) {
+                        const auto inputs{
+                            tfm::file::ExactDuplicateFinder::fromScanResults(scanResults)};
+                        tfm::file::ExactDupOptions opts{};
+                        opts.strategy = strategy;
+                        dupErr = tfm::file::ExactDuplicateFinder::find(
+                            fs_, inputs, opts, cancel, report,
+                            [this, jobId](const tfm::file::ExactDupProgress& p) {
+                                const std::uint64_t tot{(p.total > 0U) ? p.total : 1U};
+                                taskTracker_.updateProgress(jobId, p.completed, tot, "Comparing");
+                            });
+                    }
+
+                    if (cancel.isCanceled()) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                        return;
+                    }
+                    taskTracker_.markFinished(jobId,
+                                              (dupErr == tfm::file::FileError::Ok)
+                                                  ? tfm::file::TaskState::Completed
+                                                  : tfm::file::TaskState::Failed);
+
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, report = std::move(report)]() {
+                            duplicateModel_.setExactReport(report);
+                            const int groups{static_cast<int>(duplicateModel_.groupCount())};
+                            const qint64 reclaim{
+                                static_cast<qint64>(duplicateModel_.totalReclaimableBytes())};
+                            emit duplicatesUpdated(groups, reclaim);
+                            emit statusChanged(
+                                QStringLiteral("Exact duplicates: %1 group(s), reclaimable %2")
+                                    .arg(groups)
+                                    .arg(QString::fromStdString(
+                                        tfm::file::formatFileSize(report.totalWastedBytes))));
+                        },
+                        Qt::QueuedConnection);
+                },
+                job.cancel)};
+
+            if (status != tfm::file::SubmitStatus::Accepted) {
+                taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+            }
+        }
+
+        void FileManagerController::startMediaDupScan(tfm::media::MediaDupFilter filter,
+                                                      tfm::media::MediaDecoderBackend backend,
+                                                      float minConfidence)
+        {
+            std::vector<std::string> roots{};
+            for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+                if (src.enabled && !src.source.rootPath.empty()) {
+                    roots.push_back(src.source.rootPath);
+                }
+            }
+            if (roots.empty()) {
+                duplicateModel_.clear();
+                emit duplicatesUpdated(0, 0);
+                emit statusChanged(QStringLiteral("No enabled data sources to scan for media duplicates"));
+                return;
+            }
+
+            const tfm::file::ScanSettings settingsCopy{scanSettings_};
+            const tfm::media::MediaScanSettings mediaCfgCopy{mediaScanSettings_};
+            const tfm::file::TrackedHandle job{taskTracker_.createTask("Media Duplicate Scan", 1U)};
+            emit statusChanged(QStringLiteral("Scanning media duplicates..."));
+
+            const auto status{scheduler_.submit(
+                [this, roots, settingsCopy, mediaCfgCopy, filter, backend, minConfidence,
+                 jobId = job.id](const tfm::file::CancelToken& cancel) {
+                    taskTracker_.markRunning(jobId);
+                    std::vector<tfm::file::ScanRootResult> scanResults{};
+                    const tfm::file::FileError scanErr{tfm::file::FileScanner::scanMulti(
+                        fs_, roots, settingsCopy, cancel, scanResults)};
+
+                    tfm::media::MediaDupReport report{};
+                    tfm::file::FileError dupErr{scanErr};
+                    if (scanErr == tfm::file::FileError::Ok) {
+                        tfm::media::BuiltinMediaProbe probe{};
+                        std::vector<tfm::media::MediaDupCandidate> candidates{};
+                        for (std::size_t r{0U}; r < scanResults.size(); ++r) {
+                            const tfm::file::ScanRootResult& rr{scanResults[r]};
+                            for (const tfm::file::ScannedEntry& entry : rr.entries) {
+                                if (entry.stat.isDirectory) {
+                                    continue;
+                                }
+                                const bool isVid{entry.kind == tfm::file::MediaFileKind::Video};
+                                const bool isAud{entry.kind == tfm::file::MediaFileKind::Audio};
+                                if (!isVid && !isAud) {
+                                    continue;
+                                }
+                                tfm::media::MediaDupCandidate cand{};
+                                cand.kind = isVid ? tfm::media::MediaDupKind::Video
+                                                  : tfm::media::MediaDupKind::Audio;
+                                cand.sourceId =
+                                    tfm::media::MediaId{static_cast<std::uint64_t>(r + 1U)};
+                                cand.relativePath = entry.path.str();
+                                cand.fullPath = rr.rootDir + "/" + cand.relativePath;
+                                cand.fileSize = tfm::file::FileSize{entry.stat.sizeBytes};
+                                cand.mtime = tfm::file::FileTimestamp{entry.stat.mtimeMs};
+                                (void)probe.probe(fs_, cand.fullPath, cand.tech);
+
+                                std::string_view stem{cand.relativePath};
+                                const std::size_t slash{stem.find_last_of('/')};
+                                if (slash != std::string_view::npos) {
+                                    stem = stem.substr(slash + 1U);
+                                }
+                                const std::size_t dot{stem.find_last_of('.')};
+                                if (dot != std::string_view::npos && dot > 0U) {
+                                    stem = stem.substr(0U, dot);
+                                }
+                                cand.title = mediaCfgCopy.cleanTitle(stem);
+                                candidates.push_back(std::move(cand));
+                            }
+                        }
+
+                        auto decoder{tfm::media::MediaFingerprinter::createDecoder(backend)};
+                        tfm::media::MediaDupOptions opts{};
+                        opts.filter = filter;
+                        opts.minConfidence = minConfidence;
+                        opts.perceptualMode =
+                            (backend == tfm::media::MediaDecoderBackend::BuiltinOnly)
+                                ? tfm::media::PerceptualMode::MetadataOnly
+                                : tfm::media::PerceptualMode::Enabled;
+                        opts.scanSettings = mediaCfgCopy;
+
+                        dupErr = tfm::media::MediaDuplicateFinder::find(
+                            fs_, decoder.get(), nullptr, candidates, opts, cancel, report,
+                            [this, jobId](const tfm::media::MediaDupProgress& p) {
+                                const std::uint64_t tot{(p.total > 0U) ? p.total : 1U};
+                                taskTracker_.updateProgress(jobId, p.completed, tot, "Analyzing");
+                            });
+                    }
+
+                    if (cancel.isCanceled()) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                        return;
+                    }
+                    taskTracker_.markFinished(jobId,
+                                              (dupErr == tfm::file::FileError::Ok)
+                                                  ? tfm::file::TaskState::Completed
+                                                  : tfm::file::TaskState::Failed);
+
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, report = std::move(report)]() {
+                            duplicateModel_.setMediaReport(report);
+                            const int groups{static_cast<int>(duplicateModel_.groupCount())};
+                            const qint64 reclaim{
+                                static_cast<qint64>(duplicateModel_.totalReclaimableBytes())};
+                            emit duplicatesUpdated(groups, reclaim);
+                            emit statusChanged(
+                                QStringLiteral("Media duplicates: %1 group(s), reclaimable %2")
+                                    .arg(groups)
+                                    .arg(QString::fromStdString(tfm::file::formatFileSize(
+                                        report.totalReclaimableBytes))));
+                        },
+                        Qt::QueuedConnection);
+                },
+                job.cancel)};
+
+            if (status != tfm::file::SubmitStatus::Accepted) {
+                taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+            }
+        }
+
+        int FileManagerController::removeSelectedDuplicates()
+        {
+            const std::vector<std::string> targets{duplicateModel_.checkedPaths()};
+            std::vector<std::string> removed{};
+            removed.reserve(targets.size());
+            for (const std::string& path : targets) {
+                if (fs_.removeFile(path) == tfm::file::FileError::Ok) {
+                    removed.push_back(path);
+                }
+            }
+            if (!removed.empty()) {
+                duplicateModel_.removePaths(removed);
+                const int groups{static_cast<int>(duplicateModel_.groupCount())};
+                const qint64 reclaim{
+                    static_cast<qint64>(duplicateModel_.totalReclaimableBytes())};
+                emit duplicatesUpdated(groups, reclaim);
+                emit statusChanged(
+                    QStringLiteral("Deleted %1 duplicate file(s)").arg(static_cast<int>(removed.size())));
+            }
+            return static_cast<int>(removed.size());
         }
 
     } // namespace tfm::qt

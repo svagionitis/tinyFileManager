@@ -4,15 +4,18 @@
 
 #include <memory>
 
+#include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSortFilterProxyModel>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTableView>
+#include <QTreeView>
 #include <QWidget>
 
 #include "DataSourcesDialog.h"
@@ -84,6 +87,9 @@ private:
     QTableView* tvShowView_{nullptr};
     QTableView* musicView_{nullptr};
     QTableView* conflictView_{nullptr};
+    QComboBox* dupModeCombo_{nullptr};
+    QComboBox* dupDecoderCombo_{nullptr};
+    QTreeView* duplicateView_{nullptr};
     QTabWidget* inspectorTabs_{nullptr};
     QTableView* mediaFilesView_{nullptr};
     QPlainTextEdit* detailsText_{nullptr};

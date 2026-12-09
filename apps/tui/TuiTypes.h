@@ -20,7 +20,8 @@ enum class TuiTab : std::uint8_t {
     TvShows,
     Music,
     Sync,
-    Tasks
+    Tasks,
+    Duplicates
 };
 
 /// @enum TuiModalKind
@@ -52,6 +53,7 @@ struct TuiState final {
     std::string filterText{};
     std::string statusText{"Ready"};
     std::string syncStatus{"Idle"};
+    std::string dupSummary{};
     std::size_t selectedIdx{0U};
     std::size_t modalIdx{0U};
     tfm::file::ScanSettings scanSettings{};

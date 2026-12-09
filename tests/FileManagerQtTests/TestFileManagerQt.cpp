@@ -242,6 +242,44 @@ TEST(TestFileManagerQt, FileTableModelFormatsSizeAndModifiedWithNumericSort) {
               QStringLiteral("10.00 KB"));
 }
 
+TEST(TestFileManagerQt, DuplicateTreeModelAndControllerScanSelectAndSafeDelete) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/dup"), tfm::file::FileError::Ok);
+    const std::vector<std::uint8_t> sameData(2048U, 0x42U);
+    ASSERT_EQ(fs.writeAtomic("/dup/a_keep.bin", sameData), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/dup/b_copy.bin", sameData), tfm::file::FileError::Ok);
+
+    tfm::qt::FileManagerController ctrl{fs};
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/dup"), tfm::media::DataSourceKind::GenericFiles));
+
+    tfm::gui::MainWindow win{ctrl};
+    win.selectPage(5);
+    EXPECT_EQ(win.currentPage(), 5);
+
+    QSignalSpy dupSpy{&ctrl, &tfm::qt::FileManagerController::duplicatesUpdated};
+    ctrl.startExactDupScan();
+    ASSERT_TRUE(dupSpy.wait(3000));
+
+    tfm::qt::DuplicateTreeModel* model{ctrl.duplicateModel()};
+    ASSERT_EQ(model->groupCount(), 1U);
+    EXPECT_EQ(model->totalReclaimableBytes(), 2048U);
+    const QModelIndex grpIdx{model->index(0, 0)};
+    ASSERT_EQ(model->rowCount(grpIdx), 2);
+    EXPECT_EQ(model->data(model->index(0, tfm::qt::DuplicateTreeModel::kColKeep, grpIdx)).toString(),
+              QStringLiteral("KEEP"));
+
+    model->selectNonKeep();
+    const auto checked{model->checkedPaths()};
+    ASSERT_EQ(checked.size(), 1U);
+    EXPECT_EQ(checked[0U], "/dup/b_copy.bin");
+    EXPECT_EQ(model->checkedBytes(), 2048U);
+
+    EXPECT_EQ(ctrl.removeSelectedDuplicates(), 1);
+    EXPECT_TRUE(fs.exists("/dup/a_keep.bin"));
+    EXPECT_FALSE(fs.exists("/dup/b_copy.bin"));
+    EXPECT_EQ(model->groupCount(), 0U);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

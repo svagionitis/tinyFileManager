@@ -2,15 +2,24 @@
 /// @brief Implementation of Tier 3 Qt6 MainWindow.
 #include "MainWindow.h"
 
+#include <cstdint>
+
 #include <memory>
 
 #include <QAction>
+#include <QComboBox>
 #include <QFile>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMessageBox>
 #include <QPoint>
+#include <QPushButton>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QTreeView>
 #include <QVBoxLayout>
+
+#include "DisplayFormat.h"
 
 static void initGuiResources() {
     Q_INIT_RESOURCE(resources);
@@ -61,6 +70,7 @@ void MainWindow::setupUi() {
     navRail_->addItem(QStringLiteral("TV Shows"));
     navRail_->addItem(QStringLiteral("Music"));
     navRail_->addItem(QStringLiteral("Sync Conflicts"));
+    navRail_->addItem(QStringLiteral("Duplicates"));
     navRail_->setMaximumWidth(180);
     mainSplitter_->addWidget(navRail_);
 
@@ -107,6 +117,99 @@ void MainWindow::setupUi() {
     centerStack_->addWidget(tvShowView_);
     centerStack_->addWidget(musicView_);
     centerStack_->addWidget(conflictView_);
+
+    // Duplicates page (index 5): mode/decoder selectors, tree view, and confirmed deletion.
+    auto dupPageOwner{std::make_unique<QWidget>(centerStack_)};
+    QWidget* dupPage{dupPageOwner.release()};
+    auto dupLayoutOwner{std::make_unique<QVBoxLayout>(dupPage)};
+    QVBoxLayout* dupLayout{dupLayoutOwner.release()};
+
+    auto dupBarOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* dupBar{dupBarOwner.release()};
+    dupLayout->addLayout(dupBar);
+
+    auto modeComboOwner{std::make_unique<QComboBox>(dupPage)};
+    dupModeCombo_ = modeComboOwner.release();
+    dupModeCombo_->addItem(QStringLiteral("Exact Byte-by-Byte Files"));
+    dupModeCombo_->addItem(QStringLiteral("Perceptual Media"));
+    dupBar->addWidget(dupModeCombo_);
+
+    auto decComboOwner{std::make_unique<QComboBox>(dupPage)};
+    dupDecoderCombo_ = decComboOwner.release();
+    dupDecoderCombo_->addItem(QStringLiteral("Auto"),
+                              static_cast<int>(tfm::media::MediaDecoderBackend::Auto));
+    dupDecoderCombo_->addItem(QStringLiteral("FFmpeg"),
+                              static_cast<int>(tfm::media::MediaDecoderBackend::Ffmpeg));
+    dupDecoderCombo_->addItem(QStringLiteral("GStreamer"),
+                              static_cast<int>(tfm::media::MediaDecoderBackend::GStreamer));
+    dupDecoderCombo_->addItem(QStringLiteral("Metadata Only"),
+                              static_cast<int>(tfm::media::MediaDecoderBackend::BuiltinOnly));
+    dupDecoderCombo_->setEnabled(false);
+    dupBar->addWidget(dupDecoderCombo_);
+
+    connect(dupModeCombo_, &QComboBox::currentIndexChanged, this, [this](int idx) {
+        if (dupDecoderCombo_ != nullptr) {
+            dupDecoderCombo_->setEnabled(idx == 1);
+        }
+    });
+
+    auto scanDupBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Scan Duplicates"), dupPage)};
+    QPushButton* scanDupBtn{scanDupBtnOwner.release()};
+    dupBar->addWidget(scanDupBtn);
+    connect(scanDupBtn, &QPushButton::clicked, this, [this]() {
+        if (dupModeCombo_->currentIndex() == 0) {
+            controller_.startExactDupScan();
+        } else {
+            const auto backend{static_cast<tfm::media::MediaDecoderBackend>(
+                dupDecoderCombo_->currentData().toInt())};
+            controller_.startMediaDupScan(tfm::media::MediaDupFilter::All, backend);
+        }
+    });
+
+    auto selectNonKeepOwner{std::make_unique<QPushButton>(QStringLiteral("Select Non-Keep"), dupPage)};
+    QPushButton* selectNonKeepBtn{selectNonKeepOwner.release()};
+    dupBar->addWidget(selectNonKeepBtn);
+    connect(selectNonKeepBtn, &QPushButton::clicked, this, [this]() {
+        controller_.duplicateModel()->selectNonKeep();
+    });
+
+    auto deleteDupOwner{std::make_unique<QPushButton>(QStringLiteral("Delete Checked..."), dupPage)};
+    QPushButton* deleteDupBtn{deleteDupOwner.release()};
+    dupBar->addWidget(deleteDupBtn);
+    connect(deleteDupBtn, &QPushButton::clicked, this, [this]() {
+        const auto paths{controller_.duplicateModel()->checkedPaths()};
+        if (paths.empty()) {
+            statusBar()->showMessage(QStringLiteral("No duplicate copies checked for deletion"));
+            return;
+        }
+        const std::uint64_t bytes{controller_.duplicateModel()->checkedBytes()};
+        const QString msg{
+            QStringLiteral("Permanently delete %1 checked file(s) (%2)?")
+                .arg(static_cast<int>(paths.size()))
+                .arg(QString::fromStdString(tfm::file::formatFileSize(bytes)))};
+        const QMessageBox::StandardButton ans{
+            QMessageBox::warning(this, QStringLiteral("Confirm Duplicate Deletion"), msg,
+                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)};
+        if (ans == QMessageBox::Yes) {
+            (void)controller_.removeSelectedDuplicates();
+        }
+    });
+    dupBar->addStretch(1);
+
+    auto dupViewOwner{std::make_unique<QTreeView>(dupPage)};
+    duplicateView_ = dupViewOwner.release();
+    duplicateView_->setModel(controller_.duplicateModel());
+    duplicateView_->header()->setStretchLastSection(true);
+    dupLayout->addWidget(duplicateView_, 1);
+
+    connect(&controller_, &tfm::qt::FileManagerController::duplicatesUpdated, this,
+            [this](int, qint64) {
+                if (duplicateView_ != nullptr) {
+                    duplicateView_->expandAll();
+                }
+            });
+
+    centerStack_->addWidget(dupPage);
 
     // Right inspector panel.
     auto tabsOwner{std::make_unique<QTabWidget>(mainSplitter_)};

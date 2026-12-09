@@ -15,6 +15,8 @@ add_library(FileManagerQt STATIC
     SyncConflictModel.cpp
     DataSourceModel.h
     DataSourceModel.cpp
+    DuplicateTreeModel.h
+    DuplicateTreeModel.cpp
     TaskListModel.h
     TaskListModel.cpp
     ArtworkCache.h
