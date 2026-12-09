@@ -40,6 +40,8 @@ add_library(ScraperCore STATIC
     TraktScraper.cpp
     TvdbScraper.h
     TvdbScraper.cpp
+    WikidataScraper.h
+    WikidataScraper.cpp
     WikipediaScraper.h
     WikipediaScraper.cpp
 )

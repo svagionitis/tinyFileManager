@@ -53,3 +53,25 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 - Detailed plan: [media_grouping_plan.md](media_grouping_plan.md)
 - Structured Movies, TV Shows, and Music entity grouping with attached sidecars (subtitles, trailers, extras, artwork, NFOs, lyrics, cue sheets), stacking (`CD1`/`Part1`), disc folders (`BDMV`/`VIDEO_TS`), `.tmmignore`/`.tfmignore` markers, and client-side `MediaScanSettings`.
+
+---
+
+## 8. Wikidata Knowledge-Graph Scraper (`libs/ScraperCore`) — *Done*
+
+- Detailed plan: [wikidata_scraper_plan.md](wikidata_scraper_plan.md)
+- Zero-API-key multilingual `WikidataScraper` implementing `IMetadataScraper` and `IMusicScraper` via Wikidata `wbsearchentities`/`wbgetentities` JSON APIs, extracting structured release years, runtimes, Wikimedia Commons artwork, batched director/genre/performer labels, and cross-provider external IDs (`IMDb`, `TMDb`, `TVDb`, `MusicBrainz`, `Discogs`).
+
+---
+
+## 9. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+
+- **Duplicate Finder & Library Cleanup:** Detect exact SHA-256 file duplicates and logical movie/episode duplicates (by external ID or title+year) with side-by-side size/resolution comparison and safe deletion.
+- **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
+- **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
+- **Faceted & Missing-Metadata Filtering:** Filter tables by missing NFO, missing artwork/subtitles, watched/unwatched, year range, resolution (`4K`/`1080p`), codec, or duplicates.
+- **Subtitle Downloader (`ISubtitleScraper`):** OpenSubtitles provider matching by file hash or title/season/episode and saving `<stem>.<lang>.srt` alongside videos.
+- **Artwork & Trailer Chooser / Downloader:** Preview and select posters, fanart, clearlogos, and album covers from TMDb/Fanart.tv/TheAudioDB and save via configurable naming templates.
+- **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
+- **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
+- **Extended Stream Probing & Badges:** Expand `BuiltinMediaProbe` to extract embedded audio/subtitle language tracks, HDR/10-bit flags, and channel layouts (5.1/7.1) for UI badges and renamer tokens.
+- **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.
