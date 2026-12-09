@@ -2,7 +2,9 @@
 /// @brief Implementation of SQLite3-backed ICatalogStore with WAL mode and FTS5 search.
 #include "SqliteCatalogStore.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include <string>
 #include <string_view>
@@ -38,6 +40,8 @@ public:
 private:
     sqlite3_stmt* stmt_{nullptr};
 };
+
+constexpr std::size_t kMaxFingerprintBlobBytes{65536U};
 
 std::string colText(sqlite3_stmt* stmt, int col) {
     const unsigned char* const ptr{sqlite3_column_text(stmt, col)};
@@ -99,8 +103,15 @@ CatalogError SqliteCatalogStore::applyMigrations() {
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, artist_id INTEGER, album_id INTEGER,"
         "  title TEXT NOT NULL, artist_name TEXT, album_title TEXT, track_num INTEGER, disc_num INTEGER, year INTEGER, duration_sec INTEGER);"
         "CREATE VIRTUAL TABLE IF NOT EXISTS songs_fts USING fts5(title, artist_name, album_title, content='songs', content_rowid='id');"
+        "CREATE TABLE IF NOT EXISTS file_fingerprints ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, rel_path TEXT NOT NULL,"
+        "  file_size INTEGER NOT NULL, mtime_ms INTEGER NOT NULL, fp_kind INTEGER NOT NULL,"
+        "  algo_version INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, payload BLOB NOT NULL,"
+        "  UNIQUE(source_id, rel_path, fp_kind, algo_version));"
+        "CREATE INDEX IF NOT EXISTS idx_fp_source_path ON file_fingerprints(source_id, rel_path);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2);"
+        "INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);"
     };
 
     if (sqlite3_exec(db_, ddl, nullptr, nullptr, nullptr) != SQLITE_OK) {
@@ -708,6 +719,108 @@ CatalogError SqliteCatalogStore::removeSong(MediaId id) {
     return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
 }
 
+CatalogError SqliteCatalogStore::upsertFingerprint(const CachedFingerprint& record) {
+    if (db_ == nullptr || record.relativePath.empty() ||
+        record.payload.size() > kMaxFingerprintBlobBytes) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    const char* const sql{
+        "INSERT INTO file_fingerprints("
+        "  source_id, rel_path, file_size, mtime_ms, fp_kind, algo_version, duration_ms, payload) "
+        "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) "
+        "ON CONFLICT(source_id, rel_path, fp_kind, algo_version) DO UPDATE SET "
+        "  file_size = excluded.file_size, mtime_ms = excluded.mtime_ms, "
+        "  duration_ms = excluded.duration_ms, payload = excluded.payload;"};
+    if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(record.sourceId.value()));
+    sqlite3_bind_text(stmt.get(), 2, record.relativePath.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(stmt.get(), 3, static_cast<sqlite3_int64>(record.fileSize));
+    sqlite3_bind_int64(stmt.get(), 4, static_cast<sqlite3_int64>(record.mtimeMs));
+    sqlite3_bind_int(stmt.get(), 5, static_cast<int>(record.fpKind));
+    sqlite3_bind_int64(stmt.get(), 6, static_cast<sqlite3_int64>(record.algoVersion));
+    sqlite3_bind_int64(stmt.get(), 7, static_cast<sqlite3_int64>(record.durationMs));
+    const void* const blobPtr{record.payload.empty() ? static_cast<const void*>("") : record.payload.data()};
+    sqlite3_bind_blob(stmt.get(), 8, blobPtr, static_cast<int>(record.payload.size()), SQLITE_TRANSIENT);
+    if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::findFingerprint(MediaId sourceId,
+                                                 std::string_view relPath,
+                                                 std::uint8_t fpKind,
+                                                 std::uint32_t algoVersion,
+                                                 CachedFingerprint& outRecord) const {
+    outRecord = CachedFingerprint{};
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    const char* const sql{
+        "SELECT file_size, mtime_ms, duration_ms, payload FROM file_fingerprints "
+        "WHERE source_id = ?1 AND rel_path = ?2 AND fp_kind = ?3 AND algo_version = ?4;"};
+    if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    const std::string pathStr{relPath};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(sourceId.value()));
+    sqlite3_bind_text(stmt.get(), 2, pathStr.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt.get(), 3, static_cast<int>(fpKind));
+    sqlite3_bind_int64(stmt.get(), 4, static_cast<sqlite3_int64>(algoVersion));
+    const int rc{sqlite3_step(stmt.get())};
+    if (rc != SQLITE_ROW) {
+        return (rc == SQLITE_DONE) ? CatalogError::NotFound : CatalogError::IoError;
+    }
+
+    const int blobBytes{sqlite3_column_bytes(stmt.get(), 3)};
+    if (blobBytes < 0 || static_cast<std::size_t>(blobBytes) > kMaxFingerprintBlobBytes) {
+        return CatalogError::IoError;
+    }
+
+    outRecord.sourceId = sourceId;
+    outRecord.relativePath = pathStr;
+    outRecord.fileSize = static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 0));
+    outRecord.mtimeMs = static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 1));
+    outRecord.fpKind = fpKind;
+    outRecord.algoVersion = algoVersion;
+    outRecord.durationMs = static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 2));
+    if (blobBytes > 0) {
+        const void* const rawBlob{sqlite3_column_blob(stmt.get(), 3)};
+        if (rawBlob == nullptr) {
+            return CatalogError::IoError;
+        }
+        const std::size_t count{static_cast<std::size_t>(blobBytes)};
+        outRecord.payload.resize(count);
+        std::memcpy(outRecord.payload.data(), rawBlob, count);
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::removeFingerprint(MediaId sourceId, std::string_view relPath) {
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_, "DELETE FROM file_fingerprints WHERE source_id = ?1 AND rel_path = ?2;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    const std::string pathStr{relPath};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(sourceId.value()));
+    sqlite3_bind_text(stmt.get(), 2, pathStr.c_str(), -1, SQLITE_TRANSIENT);
+    if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
+}
+
 #else
 
 SqliteCatalogStore::~SqliteCatalogStore() = default;
@@ -736,6 +849,9 @@ CatalogError SqliteCatalogStore::findSong(MediaId, Song&) const { return Catalog
 CatalogError SqliteCatalogStore::searchSongs(std::string_view, std::vector<Song>&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::listAlbumSongs(MediaId, std::vector<Song>&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::removeSong(MediaId) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::upsertFingerprint(const CachedFingerprint&) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::findFingerprint(MediaId, std::string_view, std::uint8_t, std::uint32_t, CachedFingerprint&) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::removeFingerprint(MediaId, std::string_view) { return CatalogError::IoError; }
 
 #endif
 

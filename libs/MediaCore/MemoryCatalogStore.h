@@ -5,7 +5,9 @@
 #include <cstdint>
 
 #include <map>
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "ICatalogStore.h"
@@ -18,7 +20,7 @@ namespace tfm::media {
 /// @brief Deterministic in-memory implementation of ICatalogStore.
 class MemoryCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion{2U};
+    static constexpr std::uint32_t kCurrentSchemaVersion{3U};
 
     /// @copydoc ICatalogStore::schemaVersion
     [[nodiscard]] std::uint32_t schemaVersion() const noexcept override;
@@ -91,7 +93,23 @@ public:
     /// @copydoc ICatalogStore::removeSong
     [[nodiscard]] CatalogError removeSong(MediaId id) override;
 
+    /// @copydoc ICatalogStore::upsertFingerprint
+    [[nodiscard]] CatalogError upsertFingerprint(const CachedFingerprint& record) override;
+
+    /// @copydoc ICatalogStore::findFingerprint
+    [[nodiscard]] CatalogError findFingerprint(MediaId sourceId,
+                                               std::string_view relPath,
+                                               std::uint8_t fpKind,
+                                               std::uint32_t algoVersion,
+                                               CachedFingerprint& outRecord) const override;
+
+    /// @copydoc ICatalogStore::removeFingerprint
+    [[nodiscard]] CatalogError removeFingerprint(MediaId sourceId,
+                                                 std::string_view relPath) override;
+
 private:
+    using FingerprintKey = std::tuple<std::uint64_t, std::string, std::uint8_t, std::uint32_t>;
+
     [[nodiscard]] MediaId allocateId() noexcept;
 
     std::uint64_t nextId_{1U};
@@ -103,6 +121,7 @@ private:
     std::map<std::uint64_t, Artist> artists_{};
     std::map<std::uint64_t, Album> albums_{};
     std::map<std::uint64_t, Song> songs_{};
+    std::map<FingerprintKey, CachedFingerprint> fingerprints_{};
 };
 
 } // namespace tfm::media

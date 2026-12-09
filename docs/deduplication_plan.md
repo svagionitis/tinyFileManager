@@ -1,6 +1,7 @@
 # Exact File & Perceptual Media Deduplication — Implementation Plan
 
 > Parent roadmap: [implementation_plan.md](implementation_plan.md) | Enhancements: [future_features.md](future_features.md)
+> Step Plans: [Step 0 Baseline](deduplication_step0_baseline.md) | [Step 1](deduplication_step1_plan.md) | [Step 2](deduplication_step2_plan.md) | [Step 3](deduplication_step3_plan.md) | [Step 4](deduplication_step4_plan.md) | [Step 5](deduplication_step5_plan.md)
 
 ## 1. Objective & Design Overview
 
@@ -263,8 +264,8 @@ For each media duplicate cluster, `QualityRanker` scores every member determinis
 - **Audio score hierarchy:** Lossless (`FLAC/WAV/ALAC/APE > lossy`) -> bitrate (`320k > 256k > 192k > 128k`) -> sample rate (`96/48 kHz > 44.1 kHz`) -> file size tiebreaker.
 
 #### 3.3.6 SQLite Schema v3 Fingerprint Cache (`libs/MediaCore/SqliteCatalogStore`)
-Per repository wire/schema sync rules, update/add `docs/protocols/catalog_schema_v3.md` in the same change:
-- Bump `SqliteCatalogStore::kCurrentSchemaVersion` from `2U` to `3U`.
+Per repository wire/schema sync rules, add `docs/protocols/catalog_schema_v3.md` in the same change as the migration (detailed in [deduplication_step5_plan.md](deduplication_step5_plan.md)):
+- Bump `kCurrentSchemaVersion` from `2U` to `3U` in both `SqliteCatalogStore` and `MemoryCatalogStore`, and expose cache CRUD (`upsertFingerprint`, `findFingerprint`, `removeFingerprint`) on `ICatalogStore`.
 - Add `file_fingerprints` table:
   ```sql
   CREATE TABLE IF NOT EXISTS file_fingerprints (
@@ -273,7 +274,7 @@ Per repository wire/schema sync rules, update/add `docs/protocols/catalog_schema
       rel_path TEXT NOT NULL,
       file_size INTEGER NOT NULL,
       mtime_ms INTEGER NOT NULL,
-      fp_kind INTEGER NOT NULL,       -- 1=Sha256, 2=VideoPhash, 3=AudioSubband
+      fp_kind INTEGER NOT NULL,       -- 1=Sha256, 2=VideoPhash, 3=AudioSubband, 4=VideoDhash
       algo_version INTEGER NOT NULL,
       duration_ms INTEGER NOT NULL DEFAULT 0,
       payload BLOB NOT NULL,
@@ -321,6 +322,6 @@ All new code must comply with:
 | **2. Exact Byte-by-Byte Deduplicator (`FileCore`)** | Implement `libs/FileCore/ExactDuplicateFinder.{h,cpp}` (4-stage pipeline: size -> partial hash -> full streaming SHA-256 -> streaming `memcmp` byte verify, hardlink dedup, cancellation, progress). | `tests/FileCoreTests/TestExactDuplicateFinder.cpp` with MC/DC vectors (size/partial/hash/byte-mismatch collision simulation, empty files, hardlinks, I/O fault injection, cancellation, multi-root concurrency under TSan/ASan). |
 | **3. Pure C++17 Perceptual Hashing (`MediaCore`)** | Implement `libs/MediaCore/PerceptualHash.{h,cpp}` (32x32 2D DCT 64-bit pHash, 9x8 dHash, 2048-pt Hann FFT + 33-band audio sub-fingerprint, temporal Hamming & sliding-window BER matchers). | `tests/MediaCoreTests/TestPerceptualHashZeroHeap.cpp` (`ZeroHeapGuard` 0-heap check; synthetic 720p vs 1080p resized/re-quantized frames; synthetic PCM with noise/gain/time-shift; MC/DC boundary vectors). |
 | **4. Media Decoder Seam & Decoders (`MediaCore`)** | Implement `IMediaDecoder.h`, `BuiltinWavDecoder.{h,cpp}`, `ExternalFfmpegDecoder.{h,cpp}`, `ExternalGStreamerDecoder.{h,cpp}`, and `MediaFingerprinter.{h,cpp}` (plus optional `-DTFM_ENABLE_FFMPEG` / `-DTFM_ENABLE_GSTREAMER` CMake hooks). | `tests/MediaCoreTests/TestMediaFingerprinter.cpp` (malformed/truncated WAV fuzzing, mock `IMediaDecoder` fault injection, real WAV end-to-end audio fingerprint match; optional live `ffmpeg` / `gst-launch-1.0` smoke tests skipped cleanly when binary absent). |
-| **5. Media Duplicate Finder, Ranker & Cache (`MediaCore`)** | Implement `libs/MediaCore/MediaDuplicateFinder.{h,cpp}` (video/audio perceptual + metadata hybrid matching, Union-Find clustering, `QualityRanker`), `SqliteCatalogStore` migration v2->v3 (`file_fingerprints` table), and `docs/protocols/catalog_schema_v3.md`. | `tests/MediaCoreTests/TestMediaDuplicateFinder.cpp` & `TestCatalogStore.cpp` (720p vs 1080p movie, MP3 vs FLAC song, different media negative tests, cache hit/invalidation on mtime/size change, quality ranking order, schema v2->v3 upgrade). |
+| **5. Media Duplicate Finder, Ranker & Cache (`MediaCore`)** | Implement `libs/MediaCore/MediaDuplicateFinder.{h,cpp}` (video/audio perceptual + metadata hybrid matching, iterative Union-Find clustering, `QualityRanker`), `ICatalogStore` / `SqliteCatalogStore` / `MemoryCatalogStore` migration v2->v3 (`file_fingerprints` table), and `docs/protocols/catalog_schema_v3.md`. See [deduplication_step5_plan.md](deduplication_step5_plan.md). | `tests/MediaCoreTests/TestMediaDuplicateFinder.cpp` & `TestCatalogStore.cpp` (720p vs 1080p movie, MP3 vs FLAC song, different media negative tests, cache hit/invalidation on mtime/size change, `QualityRanker` zero-heap & order, schema v2->v3 upgrade). |
 | **6. CLI, TUI & Qt6 GUI Integration** | Add `tfm-cli dup files` & `tfm-cli dup media`; add `DuplicateTreeModel` + `FileManagerController` hooks (`libs/FileManagerQt`); add `Duplicates` tab in `apps/gui-qt/MainWindow` & view in `apps/tui`. | `tests/CliTuiTests/TestCliApp.cpp`, `TestTuiApp.cpp`, `tests/FileManagerQtTests/TestFileManagerQt.cpp` (CLI parsing/JSON output, decoder flag handling, Qt model population & safe deletion confirmation). |
 | **7. Full Verification & Sanitizer Gate** | Run full CTest, ASan/UBSan/TSan (`scripts/ci_sanitize_runner.sh`), `verify_iwyu_cstdint.py --strict`, `verify_type_conversions.py`, `verify_function_lengths.py`, `verify_relative_paths.py --strict`, and update `docs/future_features.md`. | All gates 100% green, zero compiler warnings (`-Wall -Wextra -pedantic -Werror`), zero weakened/disabled tests. |

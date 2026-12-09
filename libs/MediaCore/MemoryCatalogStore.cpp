@@ -281,4 +281,42 @@ CatalogError MemoryCatalogStore::removeSong(MediaId id) {
     return CatalogError::Ok;
 }
 
+CatalogError MemoryCatalogStore::upsertFingerprint(const CachedFingerprint& record) {
+    if (record.relativePath.empty()) {
+        return CatalogError::IoError;
+    }
+    const FingerprintKey key{
+        record.sourceId.value(), record.relativePath, record.fpKind, record.algoVersion};
+    fingerprints_[key] = record;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::findFingerprint(MediaId sourceId,
+                                                 std::string_view relPath,
+                                                 std::uint8_t fpKind,
+                                                 std::uint32_t algoVersion,
+                                                 CachedFingerprint& outRecord) const {
+    outRecord = CachedFingerprint{};
+    const FingerprintKey key{sourceId.value(), std::string{relPath}, fpKind, algoVersion};
+    const auto it{fingerprints_.find(key)};
+    if (it == fingerprints_.end()) {
+        return CatalogError::NotFound;
+    }
+    outRecord = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::removeFingerprint(MediaId sourceId, std::string_view relPath) {
+    bool removed{false};
+    for (auto it{fingerprints_.begin()}; it != fingerprints_.end();) {
+        if (std::get<0>(it->first) == sourceId.value() && std::get<1>(it->first) == relPath) {
+            it = fingerprints_.erase(it);
+            removed = true;
+        } else {
+            ++it;
+        }
+    }
+    return removed ? CatalogError::Ok : CatalogError::NotFound;
+}
+
 } // namespace tfm::media

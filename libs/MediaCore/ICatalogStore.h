@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -19,6 +20,19 @@ enum class CatalogError : std::uint8_t {
     NotFound,            ///< Requested record does not exist.
     ConstraintViolation, ///< Foreign key or uniqueness constraint violated.
     IoError              ///< Database I/O or SQL execution error.
+};
+
+/// @struct CachedFingerprint
+/// @brief Persisted file fingerprint cache record (SQLite schema v3 file_fingerprints).
+struct CachedFingerprint final {
+    MediaId sourceId{};                  ///< Owning DataSource identifier (0 allowed for ad-hoc paths).
+    std::string relativePath{};          ///< Root-relative normalized path.
+    std::uint64_t fileSize{0U};          ///< File size in bytes at computation time.
+    std::int64_t mtimeMs{0};             ///< File modification timestamp (UTC epoch ms).
+    std::uint8_t fpKind{0U};             ///< 1=Sha256, 2=VideoPhash, 3=AudioSubband, 4=VideoDhash.
+    std::uint32_t algoVersion{0U};       ///< Fingerprint algorithm version tag.
+    std::uint64_t durationMs{0U};        ///< Media duration in milliseconds (0 if N/A).
+    std::vector<std::uint8_t> payload{}; ///< Deterministic big-endian fingerprint payload BLOB.
 };
 
 /// @class ICatalogStore
@@ -128,6 +142,31 @@ public:
 
     /// @brief Remove a Song by MediaId.
     [[nodiscard]] virtual CatalogError removeSong(MediaId id) = 0;
+
+    /// @brief Insert or update a cached file fingerprint keyed by (sourceId, relPath, fpKind, algoVersion).
+    /// @param[in] record Fingerprint record to persist.
+    /// @return CatalogError::Ok on success, or an error status.
+    [[nodiscard]] virtual CatalogError upsertFingerprint(const CachedFingerprint& record) = 0;
+
+    /// @brief Look up a cached file fingerprint by its composite key.
+    /// @param[in] sourceId Owning DataSource identifier.
+    /// @param[in] relPath Root-relative normalized path.
+    /// @param[in] fpKind Fingerprint kind discriminator.
+    /// @param[in] algoVersion Algorithm version tag.
+    /// @param[out] outRecord Populated on CatalogError::Ok.
+    /// @return CatalogError::Ok if found, CatalogError::NotFound if absent, or CatalogError::IoError.
+    [[nodiscard]] virtual CatalogError findFingerprint(MediaId sourceId,
+                                                       std::string_view relPath,
+                                                       std::uint8_t fpKind,
+                                                       std::uint32_t algoVersion,
+                                                       CachedFingerprint& outRecord) const = 0;
+
+    /// @brief Remove all cached fingerprints associated with a (sourceId, relPath) pair.
+    /// @param[in] sourceId Owning DataSource identifier.
+    /// @param[in] relPath Root-relative normalized path.
+    /// @return CatalogError::Ok if at least one row was deleted, or CatalogError::NotFound.
+    [[nodiscard]] virtual CatalogError removeFingerprint(MediaId sourceId,
+                                                         std::string_view relPath) = 0;
 };
 
 } // namespace tfm::media

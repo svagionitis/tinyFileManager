@@ -43,8 +43,9 @@ enum class DecodeError : std::uint8_t {
 /// @enum MediaFpKind
 /// @brief Perceptual fingerprint kind identifier (aligned with SQLite schema v3 fp_kind).
 enum class MediaFpKind : std::uint8_t {
-    VideoPhash = 2U,     ///< Temporal 64-bit video DCT pHash / dHash sequence.
-    AudioSubband = 3U    ///< 32-bit Haitsma-Kalker audio sub-band sequence.
+    VideoPhash = 2U,     ///< Temporal 64-bit video DCT pHash sequence.
+    AudioSubband = 3U,   ///< 32-bit Haitsma-Kalker audio sub-band sequence.
+    VideoDhash = 4U      ///< Temporal 64-bit video gradient dHash sequence.
 };
 
 /// @struct VideoFrame32

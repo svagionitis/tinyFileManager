@@ -21,7 +21,7 @@ namespace tfm::media {
 ///          WAL journaling, foreign-key enforcement, and FTS5 movie search.
 class SqliteCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion{2U};
+    static constexpr std::uint32_t kCurrentSchemaVersion{3U};
 
     /// @brief Construct an unopened SqliteCatalogStore.
     SqliteCatalogStore() noexcept = default;
@@ -112,6 +112,20 @@ public:
 
     /// @copydoc ICatalogStore::removeSong
     [[nodiscard]] CatalogError removeSong(MediaId id) override;
+
+    /// @copydoc ICatalogStore::upsertFingerprint
+    [[nodiscard]] CatalogError upsertFingerprint(const CachedFingerprint& record) override;
+
+    /// @copydoc ICatalogStore::findFingerprint
+    [[nodiscard]] CatalogError findFingerprint(MediaId sourceId,
+                                               std::string_view relPath,
+                                               std::uint8_t fpKind,
+                                               std::uint32_t algoVersion,
+                                               CachedFingerprint& outRecord) const override;
+
+    /// @copydoc ICatalogStore::removeFingerprint
+    [[nodiscard]] CatalogError removeFingerprint(MediaId sourceId,
+                                                 std::string_view relPath) override;
 
 private:
     [[nodiscard]] CatalogError applyMigrations();

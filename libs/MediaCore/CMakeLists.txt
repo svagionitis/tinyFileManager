@@ -10,6 +10,8 @@ add_library(MediaCore STATIC
     ICatalogStore.h
     IMediaDecoder.h
     IMediaProbe.h
+    MediaDuplicateFinder.h
+    MediaDuplicateFinder.cpp
     MediaEntities.h
     MediaFingerprinter.h
     MediaFingerprinter.cpp
