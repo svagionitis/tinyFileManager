@@ -386,8 +386,9 @@ tfm::media::MediaScanSettings ScanSettingsDialog::currentMediaSettings() const {
         out.musicLayout = tfm::media::MusicLayoutMode::Auto;
     }
 
-    out.minVideoSizeBytes = static_cast<std::uint64_t>(minVideoMbSpin_->value()) * 1024ULL * 1024ULL;
-    out.minAudioSizeBytes = static_cast<std::uint64_t>(minAudioKbSpin_->value()) * 1024ULL;
+    constexpr std::uint64_t kBytesPerKib{1024U};
+    out.minVideoSizeBytes = static_cast<std::uint64_t>(minVideoMbSpin_->value()) * kBytesPerKib * kBytesPerKib;
+    out.minAudioSizeBytes = static_cast<std::uint64_t>(minAudioKbSpin_->value()) * kBytesPerKib;
     out.extrasFolderNames = splitCsv(extrasFoldersEdit_->text());
     out.subtitleFolderNames = splitCsv(subsFoldersEdit_->text());
     out.trailerFolderNames = splitCsv(trailersFoldersEdit_->text());

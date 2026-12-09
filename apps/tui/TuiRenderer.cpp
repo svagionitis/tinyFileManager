@@ -43,6 +43,8 @@ namespace {
             return "Scrape Candidate Picker";
         case TuiModalKind::ConflictResolver:
             return "Sync Conflict Resolver";
+        case TuiModalKind::ScanSettings:
+            return "Scan Settings";
         case TuiModalKind::None:
             return "";
     }

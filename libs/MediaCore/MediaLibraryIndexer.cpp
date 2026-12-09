@@ -451,8 +451,8 @@ std::vector<TvShow> MediaLibraryIndexer::indexTvShows(
 
             tfm::file::EpisodeTag tag{};
             const bool hasTag{tfm::file::FileClassifier::parseEpisodeTag(e->path.fileName(), tag)};
-            std::uint16_t seasonNum{hasTag ? tag.season : 1U};
-            std::uint16_t epNum{hasTag ? tag.episode : 0U};
+            std::uint16_t seasonNum{hasTag ? tag.season : static_cast<std::uint16_t>(1U)};
+            std::uint16_t epNum{hasTag ? tag.episode : static_cast<std::uint16_t>(0U)};
 
             if (!hasTag && segs.size() >= 3U) {
                 std::uint16_t folderSeason{0U};
@@ -718,9 +718,12 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
                 if (kv.second.songs.empty()) {
                     continue;
                 }
-                const std::string_view songDir{
-                    tfm::file::RelativePath::create(kv.second.songs[0U].file.relativePath)
-                        .value().parentView()};
+                const auto songRelPath{
+                    tfm::file::RelativePath::create(kv.second.songs[0U].file.relativePath)};
+                if (!songRelPath.has_value()) {
+                    continue;
+                }
+                const std::string_view songDir{songRelPath->parentView()};
                 if (songDir == parent ||
                     (parent.size() < songDir.size() && songDir.substr(0U, parent.size()) == parent)) {
                     kv.second.artwork.push_back(
@@ -737,13 +740,13 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
     for (auto& kv : albumMap) {
         auto& songs{kv.second.songs};
         std::sort(songs.begin(), songs.end(), [](const Song& a, const Song& b) {
-            const std::uint16_t da{a.discNumber.has_value() ? a.discNumber->value() : 0U};
-            const std::uint16_t db{b.discNumber.has_value() ? b.discNumber->value() : 0U};
+            const std::uint16_t da{a.discNumber.has_value() ? a.discNumber->value() : static_cast<std::uint16_t>(0U)};
+            const std::uint16_t db{b.discNumber.has_value() ? b.discNumber->value() : static_cast<std::uint16_t>(0U)};
             if (da != db) {
                 return da < db;
             }
-            const std::uint16_t ta{a.trackNumber.has_value() ? a.trackNumber->value() : 0U};
-            const std::uint16_t tb{b.trackNumber.has_value() ? b.trackNumber->value() : 0U};
+            const std::uint16_t ta{a.trackNumber.has_value() ? a.trackNumber->value() : static_cast<std::uint16_t>(0U)};
+            const std::uint16_t tb{b.trackNumber.has_value() ? b.trackNumber->value() : static_cast<std::uint16_t>(0U)};
             if (ta != tb) {
                 return ta < tb;
             }

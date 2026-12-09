@@ -12,6 +12,10 @@
 #include <QToolBar>
 #include <QVBoxLayout>
 
+static void initGuiResources() {
+    Q_INIT_RESOURCE(resources);
+}
+
 namespace tfm::gui {
 
 MainWindow::MainWindow(tfm::qt::FileManagerController& controller, QWidget* parent)
@@ -188,7 +192,7 @@ void MainWindow::setFilterText(const QString& text) {
 }
 
 bool MainWindow::applyDarkTheme() {
-    Q_INIT_RESOURCE(resources);
+    initGuiResources();
     QFile qss{QStringLiteral(":/themes/ThemeDark.qss")};
     if (!qss.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return false;

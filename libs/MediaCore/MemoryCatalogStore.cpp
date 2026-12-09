@@ -262,13 +262,13 @@ CatalogError MemoryCatalogStore::listAlbumSongs(MediaId albumId,
         }
     }
     std::sort(outSongs.begin(), outSongs.end(), [](const Song& a, const Song& b) {
-        const std::uint16_t da{a.discNumber.has_value() ? a.discNumber->value() : 0U};
-        const std::uint16_t db{b.discNumber.has_value() ? b.discNumber->value() : 0U};
+        const std::uint16_t da{a.discNumber.has_value() ? a.discNumber->value() : static_cast<std::uint16_t>(0U)};
+        const std::uint16_t db{b.discNumber.has_value() ? b.discNumber->value() : static_cast<std::uint16_t>(0U)};
         if (da != db) {
             return da < db;
         }
-        const std::uint16_t ta{a.trackNumber.has_value() ? a.trackNumber->value() : 0U};
-        const std::uint16_t tb{b.trackNumber.has_value() ? b.trackNumber->value() : 0U};
+        const std::uint16_t ta{a.trackNumber.has_value() ? a.trackNumber->value() : static_cast<std::uint16_t>(0U)};
+        const std::uint16_t tb{b.trackNumber.has_value() ? b.trackNumber->value() : static_cast<std::uint16_t>(0U)};
         return ta < tb;
     });
     return CatalogError::Ok;
