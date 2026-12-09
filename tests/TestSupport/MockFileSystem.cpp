@@ -56,6 +56,47 @@ void MockFileSystem::setDirError(std::string_view dirPath, tfm::file::FileError 
     }
 }
 
+void MockFileSystem::setReadRangeFault(std::string_view path,
+                                       std::uint64_t minOffset,
+                                       tfm::file::FileError err) {
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (err == tfm::file::FileError::Ok) {
+        readRangeFaults_.erase(norm);
+    } else {
+        readRangeFaults_[norm] = ReadRangeFault{minOffset, err};
+    }
+}
+
+tfm::file::FileError MockFileSystem::createHardlink(std::string_view existingPath,
+                                                    std::string_view linkPath) {
+    std::string normSrc{};
+    std::string normDst{};
+    if (!normalizePath(existingPath, normSrc) || !normalizePath(linkPath, normDst) ||
+        normDst == "/") {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const auto srcIt{files_.find(normSrc)};
+    if (srcIt == files_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+    if (dirs_.find(normDst) != dirs_.end() || files_.find(normDst) != files_.end()) {
+        return tfm::file::FileError::AlreadyExists;
+    }
+    const std::string parent{parentDir(normDst)};
+    if (dirs_.find(parent) == dirs_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+
+    files_[normDst] = srcIt->second;
+    return tfm::file::FileError::Ok;
+}
+
 void MockFileSystem::setListDirDelayMs(std::uint32_t delayMs) noexcept {
     try {
         const std::lock_guard<std::mutex> lock{mutex_};
@@ -180,6 +221,8 @@ tfm::file::FileError MockFileSystem::stat(std::string_view path,
             outStat.sizeBytes = static_cast<std::uint64_t>(fileIt->second.data.size());
             outStat.mtimeMs = fileIt->second.mtimeMs;
             outStat.isDirectory = false;
+            outStat.deviceId = fileIt->second.deviceId;
+            outStat.fileId = fileIt->second.fileId;
             return tfm::file::FileError::Ok;
         }
 
@@ -187,6 +230,8 @@ tfm::file::FileError MockFileSystem::stat(std::string_view path,
             outStat.sizeBytes = 0U;
             outStat.mtimeMs = clockMs_;
             outStat.isDirectory = true;
+            outStat.deviceId = 0U;
+            outStat.fileId = 0U;
             return tfm::file::FileError::Ok;
         }
         return tfm::file::FileError::NotFound;
@@ -210,6 +255,43 @@ tfm::file::FileError MockFileSystem::readBytes(std::string_view path,
     }
 
     outBytes = fileIt->second.data;
+    return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError MockFileSystem::readRange(std::string_view path,
+                                               std::uint64_t offset,
+                                               std::size_t maxBytes,
+                                               std::vector<std::uint8_t>& outBytes) const {
+    outBytes.clear();
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (dirs_.find(norm) != dirs_.end()) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    const auto fileIt{files_.find(norm)};
+    if (fileIt == files_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+
+    const auto faultIt{readRangeFaults_.find(norm)};
+    if ((faultIt != readRangeFaults_.end()) && (offset >= faultIt->second.minOffset)) {
+        return faultIt->second.err;
+    }
+
+    const std::vector<std::uint8_t>& data{fileIt->second.data};
+    if ((maxBytes == 0U) || (offset >= static_cast<std::uint64_t>(data.size()))) {
+        return tfm::file::FileError::Ok;
+    }
+
+    const std::size_t startIdx{static_cast<std::size_t>(offset)};
+    const std::size_t remain{data.size() - startIdx};
+    const std::size_t count{(remain < maxBytes) ? remain : maxBytes};
+    outBytes.assign(data.begin() + static_cast<std::ptrdiff_t>(startIdx),
+                    data.begin() + static_cast<std::ptrdiff_t>(startIdx + count));
     return tfm::file::FileError::Ok;
 }
 
@@ -238,6 +320,8 @@ tfm::file::FileError MockFileSystem::writeAtomic(std::string_view path,
     FileNode node{};
     node.data = data;
     node.mtimeMs = clockMs_;
+    node.deviceId = 1U;
+    node.fileId = nextFileId_++;
     files_[norm] = node;
     return tfm::file::FileError::Ok;
 }
@@ -400,6 +484,8 @@ tfm::file::FileError MockFileSystem::listDirFast(std::string_view dirPath,
             entry.stat.sizeBytes = static_cast<std::uint64_t>(kv.second.data.size());
             entry.stat.mtimeMs = kv.second.mtimeMs;
             entry.stat.isDirectory = false;
+            entry.stat.deviceId = kv.second.deviceId;
+            entry.stat.fileId = kv.second.fileId;
             outEntries.push_back(entry);
         }
     }

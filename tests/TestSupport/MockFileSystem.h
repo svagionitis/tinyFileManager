@@ -2,6 +2,7 @@
 /// @brief In-memory IFileSystem implementation for deterministic offline tests.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <map>
@@ -40,6 +41,21 @@ public:
     /// @param[in] err Error code to return (FileError::Ok clears the fault).
     void setDirError(std::string_view dirPath, tfm::file::FileError err);
 
+    /// @brief Inject a persistent readRange fault when reading a path at or past minOffset.
+    /// @param[in] path File path to fault on readRange.
+    /// @param[in] minOffset Minimum byte offset at which the fault triggers.
+    /// @param[in] err Error code to return (FileError::Ok clears the fault).
+    void setReadRangeFault(std::string_view path,
+                           std::uint64_t minOffset,
+                           tfm::file::FileError err);
+
+    /// @brief Create a simulated hardlink sharing the same (deviceId, fileId) and content.
+    /// @param[in] existingPath Existing file path.
+    /// @param[in] linkPath New link path whose parent directory must exist.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] tfm::file::FileError createHardlink(std::string_view existingPath,
+                                                      std::string_view linkPath);
+
     /// @brief Configure artificial sleep delay during listDirFast for concurrency tests.
     /// @param[in] delayMs Milliseconds to sleep outside the internal lock per listDir call.
     void setListDirDelayMs(std::uint32_t delayMs) noexcept;
@@ -61,6 +77,12 @@ public:
 
     /// @copydoc tfm::file::IFileSystem::readBytes
     [[nodiscard]] tfm::file::FileError readBytes(std::string_view path,
+                                                 std::vector<std::uint8_t>& outBytes) const override;
+
+    /// @copydoc tfm::file::IFileSystem::readRange
+    [[nodiscard]] tfm::file::FileError readRange(std::string_view path,
+                                                 std::uint64_t offset,
+                                                 std::size_t maxBytes,
                                                  std::vector<std::uint8_t>& outBytes) const override;
 
     /// @copydoc tfm::file::IFileSystem::writeAtomic
@@ -95,6 +117,13 @@ private:
     struct FileNode final {
         std::vector<std::uint8_t> data{};
         std::int64_t mtimeMs{0};
+        std::uint64_t deviceId{1U};
+        std::uint64_t fileId{0U};
+    };
+
+    struct ReadRangeFault final {
+        std::uint64_t minOffset{0U};
+        tfm::file::FileError err{tfm::file::FileError::Ok};
     };
 
     [[nodiscard]] static bool normalizePath(std::string_view raw, std::string& outNorm);
@@ -107,8 +136,10 @@ private:
     std::set<std::string, std::less<>> dirs_{"/"};
     std::map<std::string, tfm::file::DeviceRootInfo, std::less<>> deviceRoots_{};
     std::map<std::string, tfm::file::FileError, std::less<>> dirErrors_{};
+    std::map<std::string, ReadRangeFault, std::less<>> readRangeFaults_{};
     mutable std::map<std::string, std::uint32_t, std::less<>> activeListOps_{};
     mutable std::map<std::string, std::uint32_t, std::less<>> peakListOps_{};
+    std::uint64_t nextFileId_{1U};
     std::uint32_t listDirDelayMs_{0U};
     std::int64_t clockMs_{1700000000000};
     tfm::file::FileError injectedError_{tfm::file::FileError::Ok};

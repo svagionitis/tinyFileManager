@@ -261,6 +261,23 @@ private:
     DIR* dir_{nullptr};
 };
 
+class PosixFdGuard final {
+public:
+    explicit PosixFdGuard(int fd) noexcept : fd_{fd} {}
+    ~PosixFdGuard() {
+        if (fd_ >= 0) {
+            (void)::close(fd_);
+        }
+    }
+    PosixFdGuard(const PosixFdGuard&) = delete;
+    PosixFdGuard& operator=(const PosixFdGuard&) = delete;
+
+    [[nodiscard]] int get() const noexcept { return fd_; }
+
+private:
+    int fd_{-1};
+};
+
 FileError mapErrno(int err) noexcept {
     if (err == ENOENT || err == ENOTDIR) {
         return FileError::NotFound;
@@ -320,6 +337,32 @@ FileError LocalFileSystem::stat(std::string_view path, FileStat& outStat) const 
 
         const fs::file_time_type ftime{fs::last_write_time(fpath, ec)};
         outStat.mtimeMs = ec ? 0 : toEpochMs(ftime);
+        outStat.deviceId = 0U;
+        outStat.fileId = 0U;
+#if defined(_WIN32)
+        const WinHandleGuard hFile{::CreateFileW(
+            fpath.c_str(),
+            0U,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS,
+            nullptr)};
+        if (hFile.get() != INVALID_HANDLE_VALUE) {
+            BY_HANDLE_FILE_INFORMATION fileInfo{};
+            if (::GetFileInformationByHandle(hFile.get(), &fileInfo) != 0) {
+                outStat.deviceId = static_cast<std::uint64_t>(fileInfo.dwVolumeSerialNumber);
+                outStat.fileId = (static_cast<std::uint64_t>(fileInfo.nFileIndexHigh) << 32U) |
+                                 static_cast<std::uint64_t>(fileInfo.nFileIndexLow);
+            }
+        }
+#else
+        struct stat stBuf{};
+        if (::stat(fpath.c_str(), &stBuf) == 0) {
+            outStat.deviceId = static_cast<std::uint64_t>(stBuf.st_dev);
+            outStat.fileId = static_cast<std::uint64_t>(stBuf.st_ino);
+        }
+#endif
         return FileError::Ok;
     } catch (...) {
         return FileError::IoError;
@@ -360,6 +403,104 @@ FileError LocalFileSystem::readBytes(std::string_view path,
             return FileError::IoError;
         }
     }
+    return FileError::Ok;
+}
+
+FileError LocalFileSystem::readRange(std::string_view path,
+                                     std::uint64_t offset,
+                                     std::size_t maxBytes,
+                                     std::vector<std::uint8_t>& outBytes) const {
+    outBytes.clear();
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+    if (maxBytes > maxReadBytes_) {
+        return FileError::IoError;
+    }
+
+    FileStat st{};
+    const FileError stErr{stat(path, st)};
+    if (stErr != FileError::Ok) {
+        return stErr;
+    }
+    if (st.isDirectory) {
+        return FileError::InvalidPath;
+    }
+    if ((maxBytes == 0U) || (offset >= st.sizeBytes)) {
+        return FileError::Ok;
+    }
+
+    const std::uint64_t avail{st.sizeBytes - offset};
+    const std::size_t toRead{(avail < static_cast<std::uint64_t>(maxBytes))
+                                 ? static_cast<std::size_t>(avail)
+                                 : maxBytes};
+    outBytes.resize(toRead);
+
+#if defined(_WIN32)
+    const fs::path fpath{toFsPath(path)};
+    const WinHandleGuard hFile{::CreateFileW(
+        fpath.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr)};
+    if (hFile.get() == INVALID_HANDLE_VALUE) {
+        outBytes.clear();
+        return mapWin32Error(::GetLastError());
+    }
+
+    LARGE_INTEGER seekPos{};
+    seekPos.QuadPart = static_cast<LONGLONG>(offset);
+    if (::SetFilePointerEx(hFile.get(), seekPos, nullptr, FILE_BEGIN) == 0) {
+        outBytes.clear();
+        return FileError::IoError;
+    }
+
+    std::size_t totalRead{0U};
+    while (totalRead < toRead) {
+        const std::size_t remain{toRead - totalRead};
+        constexpr std::size_t kMaxWinChunk{16U * 1024U * 1024U};
+        const DWORD chunk{static_cast<DWORD>((remain < kMaxWinChunk) ? remain : kMaxWinChunk)};
+        DWORD got{0U};
+        if (::ReadFile(hFile.get(), outBytes.data() + totalRead, chunk, &got, nullptr) == 0) {
+            outBytes.clear();
+            return mapWin32Error(::GetLastError());
+        }
+        if (got == 0U) {
+            break;
+        }
+        totalRead += static_cast<std::size_t>(got);
+    }
+    outBytes.resize(totalRead);
+#else
+    const fs::path fpath{toFsPath(path)};
+    const PosixFdGuard fdGuard{::open(fpath.c_str(), O_RDONLY | O_CLOEXEC)};
+    if (fdGuard.get() < 0) {
+        outBytes.clear();
+        return mapErrno(errno);
+    }
+
+    std::size_t totalRead{0U};
+    while (totalRead < toRead) {
+        const std::size_t remain{toRead - totalRead};
+        const off_t curOff{static_cast<off_t>(offset + static_cast<std::uint64_t>(totalRead))};
+        const ssize_t got{::pread(fdGuard.get(), outBytes.data() + totalRead, remain, curOff)};
+        if (got < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            outBytes.clear();
+            return mapErrno(errno);
+        }
+        if (got == 0) {
+            break;
+        }
+        totalRead += static_cast<std::size_t>(got);
+    }
+    outBytes.resize(totalRead);
+#endif
     return FileError::Ok;
 }
 
@@ -564,6 +705,8 @@ FileError LocalFileSystem::listDirFast(std::string_view dirPath,
             entry.stat.sizeBytes = static_cast<std::uint64_t>(st.st_size);
         }
         entry.stat.mtimeMs = static_cast<std::int64_t>(st.st_mtime) * 1000;
+        entry.stat.deviceId = static_cast<std::uint64_t>(st.st_dev);
+        entry.stat.fileId = static_cast<std::uint64_t>(st.st_ino);
         outEntries.push_back(std::move(entry));
     }
 #endif

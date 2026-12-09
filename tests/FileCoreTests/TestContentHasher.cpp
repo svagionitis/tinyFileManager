@@ -1,6 +1,7 @@
 /// @file TestContentHasher.cpp
 /// @brief NIST FIPS 180-4 SHA-256 vector, zero-heap, and cancellation tests for ContentHasher.
 
+#include <cstddef>
 #include <cstdint>
 
 #include <array>
@@ -67,6 +68,68 @@ TEST(ContentHasherTests, HashFileRespectsCancellation) {
     source.cancel();
     EXPECT_EQ(tfm::file::ContentHasher::hashFile(fs, "/sample.bin", source.token(), hash),
               tfm::file::FileError::IoError);
+}
+
+TEST(ContentHasherTests, HashFileStreamsMultiChunkAndHandlesEmptyFile) {
+    tfm::test::MockFileSystem fs{};
+    const tfm::file::CancelSource cancel{};
+
+    // Empty file (0 bytes)
+    ASSERT_EQ(fs.writeAtomic("/empty.bin", {}), tfm::file::FileError::Ok);
+    tfm::file::ContentHash emptyHash{};
+    ASSERT_EQ(tfm::file::ContentHasher::hashFile(fs, "/empty.bin", cancel.token(), emptyHash),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(emptyHash.toHexString(),
+              "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+
+    // Exact 64 KiB boundary (65536 bytes)
+    std::vector<std::uint8_t> exactChunk(65536U, 0x5AU);
+    ASSERT_EQ(fs.writeAtomic("/exact64k.bin", exactChunk), tfm::file::FileError::Ok);
+    tfm::file::ContentHasher refExact{};
+    refExact.update(exactChunk.data(), exactChunk.size());
+    tfm::file::ContentHash exactHash{};
+    ASSERT_EQ(tfm::file::ContentHasher::hashFile(fs, "/exact64k.bin", cancel.token(), exactHash),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(exactHash, refExact.finalize());
+
+    // Multi-chunk (150000 bytes = 3 streaming readRange calls)
+    std::vector<std::uint8_t> multiChunk(150000U, 0U);
+    for (std::size_t i{0U}; i < multiChunk.size(); ++i) {
+        multiChunk[i] = static_cast<std::uint8_t>((i * 31U) & 0xFFU);
+    }
+    ASSERT_EQ(fs.writeAtomic("/multi.bin", multiChunk), tfm::file::FileError::Ok);
+    tfm::file::ContentHasher refMulti{};
+    refMulti.update(multiChunk.data(), multiChunk.size());
+    tfm::file::ContentHash multiHash{};
+    ASSERT_EQ(tfm::file::ContentHasher::hashFile(fs, "/multi.bin", cancel.token(), multiHash),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(multiHash, refMulti.finalize());
+}
+
+TEST(ContentHasherTests, HashFilePropagatesMidStreamIoFaultAndHardlinkStat) {
+    tfm::test::MockFileSystem fs{};
+    const tfm::file::CancelSource cancel{};
+
+    std::vector<std::uint8_t> large(140000U, 0xABU);
+    ASSERT_EQ(fs.writeAtomic("/large.bin", large), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createHardlink("/large.bin", "/large_link.bin"), tfm::file::FileError::Ok);
+
+    tfm::file::FileStat stA{};
+    tfm::file::FileStat stB{};
+    ASSERT_EQ(fs.stat("/large.bin", stA), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.stat("/large_link.bin", stB), tfm::file::FileError::Ok);
+    EXPECT_TRUE(stA.sameFileIdentity(stB));
+
+    // Inject mid-stream I/O fault on the second 64 KiB chunk (offset >= 65536)
+    fs.setReadRangeFault("/large.bin", 65536U, tfm::file::FileError::IoError);
+    tfm::file::ContentHash outHash{};
+    EXPECT_EQ(tfm::file::ContentHasher::hashFile(fs, "/large.bin", cancel.token(), outHash),
+              tfm::file::FileError::IoError);
+
+    // Clear fault and verify hashing recovers
+    fs.setReadRangeFault("/large.bin", 0U, tfm::file::FileError::Ok);
+    EXPECT_EQ(tfm::file::ContentHasher::hashFile(fs, "/large.bin", cancel.token(), outHash),
+              tfm::file::FileError::Ok);
 }
 
 } // namespace

@@ -1,6 +1,7 @@
 /// @file TestLocalFileSystem.cpp
 /// @brief Cross-platform integration tests for LocalFileSystem and PlatformPaths.
 
+#include <cstddef>
 #include <cstdint>
 
 #include <chrono>
@@ -140,6 +141,86 @@ TEST(LocalFileSystemTests, NativeListDirFastAndResolveDeviceRoot) {
 
     tfm::file::DeviceRootInfo badDev{};
     EXPECT_EQ(lfs.resolveDeviceRoot("", badDev), tfm::file::FileError::InvalidPath);
+}
+
+TEST(LocalFileSystemTests, ReadRangeSlicesOffsetsEofAndRejectsInvalidInputs) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem smallCapFs{16U};
+
+    const std::string filePath{tmp.utf8() + "/range.bin"};
+    const std::vector<std::uint8_t> payload{
+        0x10U, 0x11U, 0x12U, 0x13U, 0x14U, 0x15U, 0x16U, 0x17U, 0x18U, 0x19U};
+    ASSERT_EQ(smallCapFs.writeAtomic(filePath, payload), tfm::file::FileError::Ok);
+
+    std::vector<std::uint8_t> out{};
+    // Head slice
+    ASSERT_EQ(smallCapFs.readRange(filePath, 0U, 4U, out), tfm::file::FileError::Ok);
+    EXPECT_EQ(out, (std::vector<std::uint8_t>{0x10U, 0x11U, 0x12U, 0x13U}));
+
+    // Middle slice
+    ASSERT_EQ(smallCapFs.readRange(filePath, 3U, 3U, out), tfm::file::FileError::Ok);
+    EXPECT_EQ(out, (std::vector<std::uint8_t>{0x13U, 0x14U, 0x15U}));
+
+    // Tail short read past EOF
+    ASSERT_EQ(smallCapFs.readRange(filePath, 7U, 10U, out), tfm::file::FileError::Ok);
+    EXPECT_EQ(out, (std::vector<std::uint8_t>{0x17U, 0x18U, 0x19U}));
+
+    // Exact EOF and past EOF return Ok with empty buffer
+    ASSERT_EQ(smallCapFs.readRange(filePath, 10U, 4U, out), tfm::file::FileError::Ok);
+    EXPECT_TRUE(out.empty());
+    ASSERT_EQ(smallCapFs.readRange(filePath, 99U, 4U, out), tfm::file::FileError::Ok);
+    EXPECT_TRUE(out.empty());
+
+    // Zero-length read returns Ok with empty buffer
+    ASSERT_EQ(smallCapFs.readRange(filePath, 0U, 0U, out), tfm::file::FileError::Ok);
+    EXPECT_TRUE(out.empty());
+
+    // Exceeding maxReadBytes cap fails cleanly
+    EXPECT_EQ(smallCapFs.readRange(filePath, 0U, 17U, out), tfm::file::FileError::IoError);
+
+    // Invalid paths, directories, and missing files
+    EXPECT_EQ(smallCapFs.readRange("", 0U, 4U, out), tfm::file::FileError::InvalidPath);
+    const std::string nulPath{"a\0b", 3U};
+    EXPECT_EQ(smallCapFs.readRange(nulPath, 0U, 4U, out), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(smallCapFs.readRange(tmp.utf8(), 0U, 4U, out), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(smallCapFs.readRange(tmp.utf8() + "/missing.bin", 0U, 4U, out),
+              tfm::file::FileError::NotFound);
+}
+
+TEST(LocalFileSystemTests, StatPopulatesFileIdentityAndDetectsHardlinks) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    const std::string origPath{tmp.utf8() + "/orig.bin"};
+    const std::string linkPath{tmp.utf8() + "/link.bin"};
+    const std::string otherPath{tmp.utf8() + "/other.bin"};
+    ASSERT_EQ(lfs.writeAtomic(origPath, {1U, 2U, 3U, 4U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(otherPath, {1U, 2U, 3U, 4U}), tfm::file::FileError::Ok);
+
+    std::error_code ec{};
+    fs::create_hard_link(fs::u8path(origPath), fs::u8path(linkPath), ec);
+    if (ec) {
+        GTEST_SKIP() << "Filesystem does not support hardlinks: " << ec.message();
+    }
+
+    tfm::file::FileStat stOrig{};
+    tfm::file::FileStat stLink{};
+    tfm::file::FileStat stOther{};
+    ASSERT_EQ(lfs.stat(origPath, stOrig), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.stat(linkPath, stLink), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.stat(otherPath, stOther), tfm::file::FileError::Ok);
+
+    EXPECT_TRUE(stOrig.hasFileIdentity());
+    EXPECT_TRUE(stLink.hasFileIdentity());
+    EXPECT_TRUE(stOther.hasFileIdentity());
+    EXPECT_TRUE(stOrig.sameFileIdentity(stLink));
+    EXPECT_FALSE(stOrig.sameFileIdentity(stOther));
+
+    // Zero identity never matches (MC/DC guard on hasFileIdentity)
+    const tfm::file::FileStat emptyStat{};
+    EXPECT_FALSE(emptyStat.hasFileIdentity());
+    EXPECT_FALSE(emptyStat.sameFileIdentity(emptyStat));
+    EXPECT_FALSE(stOrig.sameFileIdentity(emptyStat));
 }
 
 } // namespace

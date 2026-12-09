@@ -36,6 +36,12 @@ public:
     [[nodiscard]] FileError readBytes(std::string_view path,
                                       std::vector<std::uint8_t>& outBytes) const override;
 
+    /// @copydoc IFileSystem::readRange
+    [[nodiscard]] FileError readRange(std::string_view path,
+                                      std::uint64_t offset,
+                                      std::size_t maxBytes,
+                                      std::vector<std::uint8_t>& outBytes) const override;
+
     /// @copydoc IFileSystem::writeAtomic
     [[nodiscard]] FileError writeAtomic(std::string_view path,
                                         const std::vector<std::uint8_t>& data) override;

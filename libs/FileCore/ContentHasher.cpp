@@ -189,23 +189,27 @@ FileError ContentHasher::hashFile(const IFileSystem& fs,
         return FileError::IoError;
     }
 
-    std::vector<std::uint8_t> bytes{};
-    const FileError err{fs.readBytes(path, bytes)};
-    if (err != FileError::Ok) {
-        return err;
-    }
-
     ContentHasher hasher{};
     constexpr std::size_t kChunkBytes{64U * 1024U};
-    std::size_t offset{0U};
-    while (offset < bytes.size()) {
+    std::vector<std::uint8_t> chunk{};
+    std::uint64_t offset{0U};
+
+    while (true) {
         if (cancel.isCanceled()) {
             return FileError::IoError;
         }
-        const std::size_t remain{bytes.size() - offset};
-        const std::size_t chunk{(remain < kChunkBytes) ? remain : kChunkBytes};
-        hasher.update(bytes.data() + offset, chunk);
-        offset += chunk;
+        const FileError err{fs.readRange(path, offset, kChunkBytes, chunk)};
+        if (err != FileError::Ok) {
+            return err;
+        }
+        if (chunk.empty()) {
+            break;
+        }
+        hasher.update(chunk.data(), chunk.size());
+        offset += static_cast<std::uint64_t>(chunk.size());
+        if (chunk.size() < kChunkBytes) {
+            break;
+        }
     }
 
     outHash = hasher.finalize();

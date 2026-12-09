@@ -2,6 +2,7 @@
 /// @brief Abstract filesystem seam enabling offline deterministic testing.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <string_view>
@@ -39,6 +40,46 @@ public:
     /// @return FileError::Ok on success, or an error code on failure.
     [[nodiscard]] virtual FileError readBytes(std::string_view path,
                                               std::vector<std::uint8_t>& outBytes) const = 0;
+
+    /// @brief Read up to maxBytes starting at byte offset into outBytes.
+    /// @details Defaults to slicing readBytes() so existing mock implementations stay valid.
+    ///          Returns FileError::Ok with empty outBytes when maxBytes == 0 or offset >= size.
+    /// @param[in] path Normalized path to read.
+    /// @param[in] offset Zero-based byte offset.
+    /// @param[in] maxBytes Maximum number of bytes to read.
+    /// @param[out] outBytes Cleared and populated with the requested slice on success.
+    /// @return FileError::Ok on success (including short read at EOF), or an error code.
+    [[nodiscard]] virtual FileError readRange(std::string_view path,
+                                              std::uint64_t offset,
+                                              std::size_t maxBytes,
+                                              std::vector<std::uint8_t>& outBytes) const {
+        outBytes.clear();
+        if (maxBytes == 0U) {
+            FileStat st{};
+            const FileError stErr{stat(path, st)};
+            if (stErr != FileError::Ok) {
+                return stErr;
+            }
+            return st.isDirectory ? FileError::InvalidPath : FileError::Ok;
+        }
+
+        std::vector<std::uint8_t> full{};
+        const FileError err{readBytes(path, full)};
+        if (err != FileError::Ok) {
+            return err;
+        }
+        const std::uint64_t totalSize{static_cast<std::uint64_t>(full.size())};
+        if (offset >= totalSize) {
+            return FileError::Ok;
+        }
+
+        const std::size_t startIdx{static_cast<std::size_t>(offset)};
+        const std::size_t remain{full.size() - startIdx};
+        const std::size_t count{(remain < maxBytes) ? remain : maxBytes};
+        outBytes.assign(full.begin() + static_cast<std::ptrdiff_t>(startIdx),
+                        full.begin() + static_cast<std::ptrdiff_t>(startIdx + count));
+        return FileError::Ok;
+    }
 
     /// @brief Atomically write bytes to a file (write temp + replace).
     /// @param[in] path Destination path.
