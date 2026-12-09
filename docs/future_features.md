@@ -63,9 +63,17 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 9. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 9. Exact File & Perceptual Media Deduplication (`libs/FileCore`, `libs/MediaCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
 
-- **Duplicate Finder & Library Cleanup:** Detect exact SHA-256 file duplicates and logical movie/episode duplicates (by external ID or title+year) with side-by-side size/resolution comparison and safe deletion.
+- Detailed plan: [deduplication_plan.md](deduplication_plan.md) | Schema spec: [catalog_schema_v3.md](protocols/catalog_schema_v3.md)
+- **Exact Byte-by-Byte File Deduplication (`libs/FileCore`):** Streaming `IFileSystem::readRange()` + hardlink-aware `FileStat` (`deviceId`/`fileId`), streaming 64 KiB `ContentHasher`, and 4-stage `ExactDuplicateFinder` (size -> partial hash -> full SHA-256 -> streaming `memcmp` byte verify).
+- **Perceptual Media Deduplication (`libs/MediaCore`):** Pure C++17 zero-heap `PerceptualHash` (32x32 2D DCT pHash, 9x8 dHash, 2048-pt Hann FFT Haitsma-Kalker audio sub-fingerprints), `IMediaDecoder` seam (`BuiltinWavDecoder`, `ExternalFfmpegDecoder`, `ExternalGStreamerDecoder`, optional native `libav*` / `GStreamer` C-API), hybrid `MediaDuplicateFinder`, zero-heap `QualityRanker`, and SQLite schema v3 `file_fingerprints` cache.
+- **Tier 2 & Tier 3 Integration:** `tfm-cli dup files|media`, `tfm-tui` `Duplicates` tab (`'7'`), `DuplicateTreeModel` + `FileManagerController` tracked scans and safe deletion, and `MainWindow` `Duplicates` page with `QMessageBox` confirmation.
+
+---
+
+## 10. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
 - **Faceted & Missing-Metadata Filtering:** Filter tables by missing NFO, missing artwork/subtitles, watched/unwatched, year range, resolution (`4K`/`1080p`), codec, or duplicates.
@@ -78,7 +86,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 10. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 11. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.
