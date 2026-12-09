@@ -8,6 +8,7 @@ add_executable(TestMediaCore
     TestMediaScanSettings.cpp
     TestMediaLibraryIndexer.cpp
     TestPerceptualHashZeroHeap.cpp
+    TestMediaFingerprinter.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE

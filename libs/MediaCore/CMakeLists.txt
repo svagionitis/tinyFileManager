@@ -1,9 +1,18 @@
 add_library(MediaCore STATIC
     BuiltinMediaProbe.h
     BuiltinMediaProbe.cpp
+    BuiltinWavDecoder.h
+    BuiltinWavDecoder.cpp
+    ExternalFfmpegDecoder.h
+    ExternalFfmpegDecoder.cpp
+    ExternalGStreamerDecoder.h
+    ExternalGStreamerDecoder.cpp
     ICatalogStore.h
+    IMediaDecoder.h
     IMediaProbe.h
     MediaEntities.h
+    MediaFingerprinter.h
+    MediaFingerprinter.cpp
     MediaLibraryIndexer.h
     MediaLibraryIndexer.cpp
     MediaScanSettings.h
@@ -14,10 +23,16 @@ add_library(MediaCore STATIC
     MediaValueObjects.cpp
     MemoryCatalogStore.h
     MemoryCatalogStore.cpp
+    NativeFfmpegDecoder.h
+    NativeFfmpegDecoder.cpp
+    NativeGStreamerDecoder.h
+    NativeGStreamerDecoder.cpp
     NfoCodec.h
     NfoCodec.cpp
     PerceptualHash.h
     PerceptualHash.cpp
+    ProcessPipe.h
+    ProcessPipe.cpp
     SqliteCatalogStore.h
     SqliteCatalogStore.cpp
     XmlLite.h
@@ -35,6 +50,16 @@ target_link_libraries(MediaCore PUBLIC
 if(TFM_HAS_SQLITE3)
     target_link_libraries(MediaCore PRIVATE tfm_sqlite3)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_SQLITE3=1)
+endif()
+
+if(TFM_ENABLE_FFMPEG)
+    target_link_libraries(MediaCore PRIVATE PkgConfig::TFM_FFMPEG)
+    target_compile_definitions(MediaCore PUBLIC TFM_HAS_FFMPEG=1)
+endif()
+
+if(TFM_ENABLE_GSTREAMER)
+    target_link_libraries(MediaCore PRIVATE PkgConfig::TFM_GSTREAMER)
+    target_compile_definitions(MediaCore PUBLIC TFM_HAS_GSTREAMER=1)
 endif()
 
 apply_compiler_flags(MediaCore)

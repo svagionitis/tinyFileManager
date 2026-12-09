@@ -29,3 +29,25 @@ endif()
 if(TFM_ENABLE_QT)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 endif()
+
+# 4. Optional Programmatic Media Decoders (Tier 1 MediaCore opt-in)
+if(TFM_ENABLE_FFMPEG OR TFM_ENABLE_GSTREAMER)
+    find_package(PkgConfig REQUIRED)
+endif()
+
+if(TFM_ENABLE_FFMPEG)
+    pkg_check_modules(TFM_FFMPEG REQUIRED IMPORTED_TARGET
+        libavformat
+        libavcodec
+        libavutil
+        libswscale
+        libswresample
+    )
+endif()
+
+if(TFM_ENABLE_GSTREAMER)
+    pkg_check_modules(TFM_GSTREAMER REQUIRED IMPORTED_TARGET
+        gstreamer-1.0
+        gstreamer-app-1.0
+    )
+endif()

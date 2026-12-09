@@ -23,6 +23,8 @@ option(TFM_BUILD_CLI "Build headless CLI client (tfm-cli)" ON)
 option(TFM_BUILD_TUI "Build interactive terminal UI client (tfm-tui)" ON)
 option(TFM_BUILD_TESTS "Build automated unit and integration tests" ON)
 option(TFM_ENABLE_SYNC "Enable MQTT synchronization library (SyncCore)" ON)
+option(TFM_ENABLE_FFMPEG "Enable programmatic in-process FFmpeg (libav*) decoder" OFF)
+option(TFM_ENABLE_GSTREAMER "Enable programmatic in-process GStreamer (appsink) decoder" OFF)
 option(TFM_ENABLE_FUZZING "Enable libFuzzer targets (Clang only)" OFF)
 
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
