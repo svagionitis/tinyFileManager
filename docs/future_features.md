@@ -75,3 +75,18 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 - **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
 - **Extended Stream Probing & Badges:** Expand `BuiltinMediaProbe` to extract embedded audio/subtitle language tracks, HDR/10-bit flags, and channel layouts (5.1/7.1) for UI badges and renamer tokens.
 - **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.
+
+---
+
+## 10. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+
+- **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
+- **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.
+- **Sync Include/Exclude, Size & Time-Span Filters:** Global and per-folder-pair include/exclude globs plus min/max file size and modification-age filters in `SyncPlanner`.
+- **Daylight Saving Time (DST) & Time-Shift Ignore:** Treat exact `+/-1 hour` (or custom integer-hour) timestamp offsets between NTFS/ext4 and FAT32/exFAT/SMB volumes as unchanged.
+- **Versioning Retention & Naming Policies:** Extend `DeletionPolicy::Versioning` with `Replace` vs `TimeStamp` modes plus retention caps (max `N` versions per file, prune older than `D` days).
+- **Pre-Sync Comparison Grid & Per-Row Overrides (`tfm-gui`):** Side-by-side `SyncPlan` preview allowing users to toggle individual files or override action directions (`Push` / `Pull` / `Skip`) before applying.
+- **Directory Lockfiles & Pre-Flight Free-Space Check:** Write a `.tfm.lock` lockfile during active syncs on shared SMB/USB storage and verify destination free space before copying.
+- **Streaming Large-File Copy, Resume & Bandwidth Throttling:** Stream files larger than `maxInlineFileBytes` in bounded chunks with optional MB/s throttling and resumable temp files.
+- **Path Macros & Volume-Label Resolution:** Support `%date%`, `%time%`, `%computer%`, `%user%`, and volume-label roots (e.g. `[MEDIA_USB]/Movies`) resilient to drive-letter changes.
+- **OS Recycle Bin / Trash Deletion Policy:** Add `DeletionPolicy::RecycleBin` (Win32 Shell recycle bin / Linux FreeDesktop Trash) alongside `Permanent` and `Versioning`.
