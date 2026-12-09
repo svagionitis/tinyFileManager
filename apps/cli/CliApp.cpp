@@ -17,7 +17,9 @@
 #include "CliParser.h"
 #include "ContentHasher.h"
 #include "DisplayFormat.h"
+#include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "TreemapLayout.h"
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
@@ -108,6 +110,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runSync(parsed.request);
         case CliCommandKind::Dup:
             return runDup(parsed.request);
+        case CliCommandKind::Usage:
+            return runUsage(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -609,6 +613,97 @@ CliExitCode CliApp::runDup(const CliRequest& req) {
                  << it.candidate.fullPath << " ("
                  << tfm::file::formatFileSize(it.candidate.fileSize.value()) << ")\n";
         }
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runUsage(const CliRequest& req) {
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScanRootResult> scanResults{};
+    if (tfm::file::FileScanner::scanMulti(
+            fs_, req.scanDirs, req.scanSettings, cancel, scanResults) != tfm::file::FileError::Ok) {
+        err_ << "Usage scan failed to enumerate directories\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::build(scanResults)};
+    const tfm::file::DiskNode* const root{tree.nodeAt(0U)};
+    const std::uint64_t totalBytes{(root != nullptr) ? root->totalBytes : 0U};
+    const std::uint32_t totalFiles{(root != nullptr) ? root->fileCount : 0U};
+
+    tfm::file::LayoutOptions opts{};
+    opts.algorithm = req.usageAlgo;
+    opts.maxVisibleDepth = req.usageDepth;
+    opts.paddingPx = 0.0;
+
+    if (req.jsonOutput) {
+        out_ << "{\"layout\":\"" << tfm::file::TreemapLayout::algoName(req.usageAlgo)
+             << "\",\"totalBytes\":" << totalBytes
+             << ",\"fileCount\":" << totalFiles;
+        if (req.usageAlgo == tfm::file::LayoutAlgorithm::Sunburst) {
+            std::vector<tfm::file::LayoutArc> arcs{};
+            tfm::file::TreemapLayout::computeSunburst(tree, 0U, opts, arcs);
+            out_ << ",\"arcs\":[";
+            for (std::size_t i{0U}; i < arcs.size(); ++i) {
+                const tfm::file::DiskNode* const nd{tree.nodeAt(arcs[i].nodeIdx)};
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"name\":\""
+                     << CliOutput::escapeJson(nd != nullptr ? nd->name : "")
+                     << "\",\"bytes\":" << (nd != nullptr ? nd->totalBytes : 0U)
+                     << ",\"depth\":" << arcs[i].depth
+                     << ",\"innerR\":" << arcs[i].innerRadius
+                     << ",\"outerR\":" << arcs[i].outerRadius
+                     << ",\"startDeg\":" << arcs[i].startAngleDeg
+                     << ",\"sweepDeg\":" << arcs[i].sweepAngleDeg << "}";
+            }
+            out_ << "]}\n";
+        } else {
+            std::vector<tfm::file::LayoutRect> rects{};
+            tfm::file::TreemapLayout::computeRects(
+                tree, 0U, tfm::file::RectF{0.0, 0.0, 1000.0, 600.0}, opts, rects);
+            out_ << ",\"rects\":[";
+            for (std::size_t i{0U}; i < rects.size(); ++i) {
+                const tfm::file::DiskNode* const nd{tree.nodeAt(rects[i].nodeIdx)};
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"name\":\""
+                     << CliOutput::escapeJson(nd != nullptr ? nd->name : "")
+                     << "\",\"bytes\":" << (nd != nullptr ? nd->totalBytes : 0U)
+                     << ",\"depth\":" << rects[i].depth
+                     << ",\"x\":" << rects[i].bounds.x
+                     << ",\"y\":" << rects[i].bounds.y
+                     << ",\"w\":" << rects[i].bounds.w
+                     << ",\"h\":" << rects[i].bounds.h << "}";
+            }
+            out_ << "]}\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    out_ << "Disk usage (" << tfm::file::TreemapLayout::algoName(req.usageAlgo)
+         << "): " << tfm::file::formatFileSize(totalBytes)
+         << " across " << totalFiles << " file(s)\n";
+    const auto children{tree.childrenOf(0U)};
+    const std::size_t limit{
+        std::min<std::size_t>(children.size(), static_cast<std::size_t>(req.usageTop))};
+    for (std::size_t i{0U}; i < limit; ++i) {
+        const tfm::file::DiskNode* const ch{tree.nodeAt(children[i])};
+        if (ch == nullptr) {
+            continue;
+        }
+        const std::size_t filled{
+            (totalBytes > 0U)
+                ? static_cast<std::size_t>((ch->totalBytes * 10U) / totalBytes)
+                : 0U};
+        std::string bar(10U, '-');
+        for (std::size_t b{0U}; b < filled && b < 10U; ++b) {
+            bar[b] = '#';
+        }
+        out_ << "  [" << bar << "] " << tfm::file::formatFileSize(ch->totalBytes)
+             << "  " << ch->name << (ch->isDirectory ? "/" : "") << "\n";
     }
     return CliExitCode::Ok;
 }

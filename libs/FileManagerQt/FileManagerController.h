@@ -16,6 +16,7 @@
 #include "ArtworkCache.h"
 #include "DataSourceModel.h"
 #include "DataSourceRegistry.h"
+#include "DiskUsageTree.h"
 #include "DuplicateTreeModel.h"
 #include "ExactDuplicateFinder.h"
 #include "FileTableModel.h"
@@ -185,6 +186,24 @@ public:
     /// @return Number of files successfully deleted.
     [[nodiscard]] Q_INVOKABLE int removeSelectedDuplicates();
 
+    /// @brief Access the current hierarchical DiskUsageTree built from scanned files.
+    [[nodiscard]] const tfm::file::DiskUsageTree& diskUsageTree() const noexcept {
+        return diskUsageTree_;
+    }
+
+    /// @brief Return the active drill-down root node index in diskUsageTree().
+    [[nodiscard]] std::uint32_t diskUsageRoot() const noexcept { return diskUsageRoot_; }
+
+    /// @brief Drill down into a directory node inside diskUsageTree().
+    /// @param[in] nodeIdx Target directory node index.
+    Q_INVOKABLE void zoomDiskUsage(std::uint32_t nodeIdx);
+
+    /// @brief Ascend one level to the parent directory in diskUsageTree().
+    Q_INVOKABLE void zoomDiskUsageUp();
+
+    /// @brief Reset disk-usage drill-down back to root node 0.
+    Q_INVOKABLE void resetDiskUsageZoom();
+
 signals:
     /// @brief Emitted on the GUI thread when a directory scan finishes.
     void scanCompleted(int itemCount);
@@ -203,6 +222,9 @@ signals:
 
     /// @brief Emitted on the GUI thread when duplicate results are refreshed or pruned.
     void duplicatesUpdated(int groupCount, qint64 reclaimableBytes);
+
+    /// @brief Emitted on the GUI thread when diskUsageTree() or its zoom root changes.
+    void diskUsageUpdated();
 
 private:
     void refreshTaskModel();
@@ -229,6 +251,8 @@ private:
     DataSourceModel dataSourceModel_{this};
     TaskListModel taskListModel_{this};
     DuplicateTreeModel duplicateModel_{this};
+    tfm::file::DiskUsageTree diskUsageTree_{};
+    std::uint32_t diskUsageRoot_{0U};
     ArtworkCache artworkCache_{128U};
 };
 

@@ -21,6 +21,7 @@
 #include "DataSourcesDialog.h"
 #include "FileManagerController.h"
 #include "ScanSettingsDialog.h"
+#include "StorageMapWidget.h"
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
@@ -63,6 +64,9 @@ public:
     /// @brief Toggle the anchored TaskPopupDialog above the bottom progress bar.
     void toggleTaskPopup();
 
+    /// @brief Access the StorageMapWidget (Treemap / Sunburst / Icicle visualizer).
+    [[nodiscard]] StorageMapWidget* storageMap() noexcept { return storageMap_; }
+
     /// @brief Open the multi-source DataSourcesDialog.
     void openDataSourcesDialog();
 
@@ -90,6 +94,7 @@ private:
     QComboBox* dupModeCombo_{nullptr};
     QComboBox* dupDecoderCombo_{nullptr};
     QTreeView* duplicateView_{nullptr};
+    StorageMapWidget* storageMap_{nullptr};
     QTabWidget* inspectorTabs_{nullptr};
     QTableView* mediaFilesView_{nullptr};
     QPlainTextEdit* detailsText_{nullptr};

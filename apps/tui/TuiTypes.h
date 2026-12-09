@@ -21,7 +21,8 @@ enum class TuiTab : std::uint8_t {
     Music,
     Sync,
     Tasks,
-    Duplicates
+    Duplicates,
+    Storage
 };
 
 /// @enum TuiModalKind
@@ -54,6 +55,7 @@ struct TuiState final {
     std::string statusText{"Ready"};
     std::string syncStatus{"Idle"};
     std::string dupSummary{};
+    std::string storageSummary{};
     std::size_t selectedIdx{0U};
     std::size_t modalIdx{0U};
     tfm::file::ScanSettings scanSettings{};

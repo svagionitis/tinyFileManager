@@ -377,8 +377,11 @@ void FileManagerController::scanAllSources()
 
                     QMetaObject::invokeMethod(
                         this,
-                        [this, entries = std::move(entries), count]() mutable {
+                        [this, rootStd, entries = std::move(entries), count]() mutable {
+                            diskUsageTree_ = tfm::file::DiskUsageTree::buildSingle(rootStd, entries);
+                            diskUsageRoot_ = 0U;
                             fileModel_.setEntries(std::move(entries));
+                            emit diskUsageUpdated();
                             emit scanCompleted(count);
                             emit statusChanged(QStringLiteral("Scan complete (%1 items)").arg(count));
                         },
@@ -676,6 +679,32 @@ void FileManagerController::scanAllSources()
                     QStringLiteral("Deleted %1 duplicate file(s)").arg(static_cast<int>(removed.size())));
             }
             return static_cast<int>(removed.size());
+        }
+
+        void FileManagerController::zoomDiskUsage(std::uint32_t nodeIdx)
+        {
+            const tfm::file::DiskNode* const node{diskUsageTree_.nodeAt(nodeIdx)};
+            if (node == nullptr || !node->isDirectory) {
+                return;
+            }
+            diskUsageRoot_ = nodeIdx;
+            emit diskUsageUpdated();
+        }
+
+        void FileManagerController::zoomDiskUsageUp()
+        {
+            const tfm::file::DiskNode* const node{diskUsageTree_.nodeAt(diskUsageRoot_)};
+            if (node == nullptr || node->parentIdx == tfm::file::kInvalidDiskNode) {
+                return;
+            }
+            diskUsageRoot_ = node->parentIdx;
+            emit diskUsageUpdated();
+        }
+
+        void FileManagerController::resetDiskUsageZoom()
+        {
+            diskUsageRoot_ = 0U;
+            emit diskUsageUpdated();
         }
 
     } // namespace tfm::qt

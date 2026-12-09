@@ -4,10 +4,14 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
+#include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "FileScanner.h"
+#include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
@@ -141,6 +145,29 @@ TEST(TestTuiApp, NavigatesToDuplicatesTabAndRendersReclaimableSummary) {
     EXPECT_NE(app.screen().rowText(0U).find("[Dups]"), std::string::npos);
     EXPECT_NE(app.screen().rowText(2U).find("[KEEP]"), std::string::npos);
     EXPECT_NE(app.state().dupSummary.find("2.00 KB"), std::string::npos);
+}
+
+TEST(TestTuiApp, NavigatesToStorageTabAndRendersProportionalBars) {
+    const std::vector<tfm::file::ScannedEntry> entries{
+        tfm::file::ScannedEntry{*tfm::file::RelativePath::create("Movies/Dune.mkv"),
+                                tfm::file::FileStat{3072U, 1700000000000, false},
+                                tfm::file::MediaFileKind::Video},
+        tfm::file::ScannedEntry{*tfm::file::RelativePath::create("Music/Track.flac"),
+                                tfm::file::FileStat{1024U, 1700000000000, false},
+                                tfm::file::MediaFileKind::Audio}};
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/lib", entries)};
+
+    MockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '8'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}};
+    app.loadDiskUsage(tree, 0U);
+    EXPECT_EQ(app.run(16U), 0);
+    EXPECT_EQ(app.state().activeTab, TuiTab::Storage);
+    EXPECT_NE(app.screen().rowText(0U).find("[Map]"), std::string::npos);
+    EXPECT_NE(app.screen().rowText(2U).find("75%"), std::string::npos);
+    EXPECT_NE(app.state().storageSummary.find("4.00 KB"), std::string::npos);
 }
 
 } // namespace

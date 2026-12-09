@@ -179,6 +179,22 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_NE(out.str().find("\"mode\":\"media\""), std::string::npos);
     EXPECT_NE(out.str().find("\"groupCount\":1"), std::string::npos);
     EXPECT_NE(out.str().find("\"reclaimableBytes\":100"), std::string::npos);
+
+    // Disk-usage treemap and sunburst JSON + table output.
+    out.str("");
+    EXPECT_EQ(app.run({"usage", "/m", "--layout", "squarified", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"layout\":\"squarified\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"totalBytes\":500"), std::string::npos);
+    EXPECT_NE(out.str().find("\"rects\":["), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"usage", "/m", "--layout", "sunburst", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"layout\":\"sunburst\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"arcs\":["), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"usage", "/m"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Disk usage (squarified):"), std::string::npos);
 }
 
 } // namespace

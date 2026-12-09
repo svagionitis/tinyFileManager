@@ -14,6 +14,8 @@ add_library(GuiQtCore STATIC
     DataSourcesDialog.cpp
     ScanSettingsDialog.h
     ScanSettingsDialog.cpp
+    StorageMapWidget.h
+    StorageMapWidget.cpp
     resources.qrc
 )
 

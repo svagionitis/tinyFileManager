@@ -72,7 +72,15 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 10. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 10. Hierarchical Disk-Usage & Treemap Visualization (`libs/FileCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
+
+- Detailed plan: [treemap_visualization_plan.md](treemap_visualization_plan.md)
+- **Tier 1 (`libs/FileCore`, zero Qt):** Arena-indexed `DiskUsageTree` (iterative bottom-up aggregation, depth cap 64) and `TreemapLayout` supporting Squarified, Slice-and-Dice, Strip, Icicle, and Sunburst layouts, van Wijk cushion shading, and `noexcept` zero-heap hit-testing.
+- **Tier 2 & Tier 3 Integration:** `FileManagerController` disk-usage tree & zoom APIs, interactive Qt6 `StorageMapWidget` (`MainWindow` page `6`), `tfm-tui` `Storage` (`'8'`) proportional bar view, and `tfm-cli usage` (`--layout`, `--depth`, `--top`, `--json`).
+
+---
+
+## 11. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
@@ -86,7 +94,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 11. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 12. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.

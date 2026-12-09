@@ -142,7 +142,7 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
 
     if (ev.kind == KeyKind::Tab) {
         const std::uint8_t next{
-            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.activeTab) + 1U) % 7U)};
+            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.activeTab) + 1U) % 8U)};
         state.activeTab = static_cast<TuiTab>(next);
         state.selectedIdx = 0U;
         clampSelection(state);
@@ -170,6 +170,10 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.quitRequested = true;
     } else if (ev.ch == '7') {
         state.activeTab = TuiTab::Duplicates;
+        state.selectedIdx = 0U;
+        clampSelection(state);
+    } else if (ev.ch == '8') {
+        state.activeTab = TuiTab::Storage;
         state.selectedIdx = 0U;
         clampSelection(state);
     } else if (ev.ch == '/') {

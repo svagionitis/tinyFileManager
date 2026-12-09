@@ -12,6 +12,7 @@
 #include "MediaDuplicateFinder.h"
 #include "ScanSettings.h"
 #include "SyncTypes.h"
+#include "TreemapLayout.h"
 
 namespace tfm::cli {
 
@@ -35,7 +36,8 @@ enum class CliCommandKind : std::uint8_t {
     Rename,
     Scrape,
     Sync,
-    Dup
+    Dup,
+    Usage
 };
 
 /// @enum DupMode
@@ -111,6 +113,11 @@ struct CliRequest final {
     float dupThreshold{0.75F};
     std::string ffmpegPath{};
     std::string gstLaunchPath{};
+
+    // Disk-usage treemap options (`tfm-cli usage`).
+    tfm::file::LayoutAlgorithm usageAlgo{tfm::file::LayoutAlgorithm::Squarified};
+    std::uint16_t usageDepth{4U};
+    std::uint32_t usageTop{20U};
 };
 
 /// @struct CliParseResult

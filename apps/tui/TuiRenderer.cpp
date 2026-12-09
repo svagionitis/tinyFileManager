@@ -31,6 +31,8 @@ namespace {
             return "Tasks";
         case TuiTab::Duplicates:
             return "Dups";
+        case TuiTab::Storage:
+            return "Map";
     }
     return "Files";
 }
@@ -66,7 +68,7 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
 
     // Row 0: Top navigation tab bar.
     std::string tabs{" tfm-tui |"};
-    for (std::uint8_t t{0U}; t < 7U; ++t) {
+    for (std::uint8_t t{0U}; t < 8U; ++t) {
         const TuiTab cur{static_cast<TuiTab>(t)};
         if (cur == state.activeTab) {
             tabs.append(" [");
@@ -106,6 +108,9 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     }
     if ((state.activeTab == TuiTab::Duplicates) && !state.dupSummary.empty() && (bodyHeight > 6U)) {
         screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 6U, state.dupSummary);
+    } else if ((state.activeTab == TuiTab::Storage) && !state.storageSummary.empty() &&
+               (bodyHeight > 6U)) {
+        screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 6U, state.storageSummary);
     }
 
     // Active modal overlay.

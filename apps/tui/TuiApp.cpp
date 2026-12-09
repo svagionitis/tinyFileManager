@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "DisplayFormat.h"
+#include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
 #include "MediaDuplicateFinder.h"
 #include "TuiRenderer.h"
@@ -107,6 +108,46 @@ void TuiApp::loadMediaDuplicates(const tfm::media::MediaDupReport& report) {
     }
     state_.dupSummary = std::to_string(report.groups.size()) + " group(s) | Reclaimable: " +
                         tfm::file::formatFileSize(report.totalReclaimableBytes);
+    state_.selectedIdx = 0U;
+}
+
+void TuiApp::loadDiskUsage(const tfm::file::DiskUsageTree& tree, std::uint32_t rootIdx) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::Storage; }),
+        state_.items.end());
+
+    const tfm::file::DiskNode* const root{tree.nodeAt(rootIdx)};
+    if (root == nullptr) {
+        state_.storageSummary.clear();
+        return;
+    }
+
+    const std::uint64_t total{root->totalBytes};
+    const auto children{tree.childrenOf(rootIdx)};
+    for (std::uint32_t chIdx : children) {
+        const tfm::file::DiskNode* const ch{tree.nodeAt(chIdx)};
+        if (ch == nullptr) {
+            continue;
+        }
+        const std::size_t filled{
+            (total > 0U) ? static_cast<std::size_t>((ch->totalBytes * 10U) / total) : 0U};
+        std::string bar(10U, '-');
+        for (std::size_t b{0U}; b < filled && b < 10U; ++b) {
+            bar[b] = '#';
+        }
+        const std::uint32_t pct{
+            (total > 0U) ? static_cast<std::uint32_t>((ch->totalBytes * 100U) / total) : 0U};
+        const std::string label{"[" + bar + "] " + std::to_string(pct) + "% " + ch->name +
+                                (ch->isDirectory ? "/" : "")};
+        const std::string detail{tfm::file::formatFileSize(ch->totalBytes) + " | " +
+                                 std::to_string(ch->fileCount) + " file(s) | " + ch->fullPath};
+        state_.items.push_back(TuiItem{label, detail, TuiTab::Storage});
+    }
+
+    state_.storageSummary = "Total: " + tfm::file::formatFileSize(total) + " (" +
+                            std::to_string(root->fileCount) + " files)";
     state_.selectedIdx = 0U;
 }
 

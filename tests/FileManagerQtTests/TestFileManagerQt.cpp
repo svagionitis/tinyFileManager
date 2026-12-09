@@ -280,6 +280,49 @@ TEST(TestFileManagerQt, DuplicateTreeModelAndControllerScanSelectAndSafeDelete) 
     EXPECT_EQ(model->groupCount(), 0U);
 }
 
+TEST(TestFileManagerQt, StorageMapWidgetRendersAllLayoutsAndZooms) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/map/Movies"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/map/Music"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/map/Movies/Dune.mkv", std::vector<std::uint8_t>(4096U, 1U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/map/Music/Track.flac", std::vector<std::uint8_t>(1024U, 2U)),
+              tfm::file::FileError::Ok);
+
+    tfm::qt::FileManagerController ctrl{fs};
+    tfm::gui::MainWindow win{ctrl};
+    win.selectPage(6);
+    EXPECT_EQ(win.currentPage(), 6);
+    ASSERT_NE(win.storageMap(), nullptr);
+
+    QSignalSpy scanSpy{&ctrl, &tfm::qt::FileManagerController::scanCompleted};
+    ctrl.scanDirectory(QStringLiteral("/map"));
+    ASSERT_TRUE(scanSpy.wait(3000));
+
+    ASSERT_FALSE(ctrl.diskUsageTree().empty());
+    EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->totalBytes, 5120U);
+
+    // Render all 5 layout algorithms offscreen without error.
+    win.storageMap()->resize(400, 300);
+    for (const tfm::file::LayoutAlgorithm algo : {tfm::file::LayoutAlgorithm::Squarified,
+                                                  tfm::file::LayoutAlgorithm::Strip,
+                                                  tfm::file::LayoutAlgorithm::SliceAndDice,
+                                                  tfm::file::LayoutAlgorithm::Sunburst,
+                                                  tfm::file::LayoutAlgorithm::Icicle}) {
+        win.storageMap()->setAlgorithm(algo);
+        const QPixmap px{win.storageMap()->grab()};
+        EXPECT_FALSE(px.isNull());
+    }
+
+    // Drill down into Movies and zoom back up.
+    const auto kids{ctrl.diskUsageTree().childrenOf(0U)};
+    ASSERT_GE(kids.size(), 2U);
+    ctrl.zoomDiskUsage(kids[0U]);
+    EXPECT_EQ(ctrl.diskUsageRoot(), kids[0U]);
+    ctrl.zoomDiskUsageUp();
+    EXPECT_EQ(ctrl.diskUsageRoot(), 0U);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

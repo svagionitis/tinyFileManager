@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
@@ -42,6 +43,11 @@ public:
     /// @brief Populate the Duplicates tab from a MediaDupReport.
     /// @param[in] report Completed perceptual/metadata media duplicate report.
     void loadMediaDuplicates(const tfm::media::MediaDupReport& report);
+
+    /// @brief Populate the Storage tab with ncdu-style proportional disk-usage bars.
+    /// @param[in] tree Populated DiskUsageTree.
+    /// @param[in] rootIdx Active directory node index (0 for root).
+    void loadDiskUsage(const tfm::file::DiskUsageTree& tree, std::uint32_t rootIdx = 0U);
 
 private:
     ITerminal& terminal_;

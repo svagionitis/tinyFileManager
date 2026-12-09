@@ -16,6 +16,7 @@
 #include "IMediaDecoder.h"
 #include "MediaDuplicateFinder.h"
 #include "SyncTypes.h"
+#include "TreemapLayout.h"
 
 namespace tfm::cli {
 
@@ -210,6 +211,7 @@ std::string CliParser::usageText() {
         "  tfm-cli dup files <dir...> [--verify byte|hash] [--min-size N] [--include-empty] [--include-hardlinks] [--json]\n"
         "  tfm-cli dup media <dir...> [--kind all|video|audio] [--threshold 0.1..1.0]\n"
         "               [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
+        "  tfm-cli usage <dir...> [--layout squarified|slice|strip|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -244,6 +246,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Sync;
     } else if (cmd == "dup") {
         res.request.command = CliCommandKind::Dup;
+    } else if (cmd == "usage") {
+        res.request.command = CliCommandKind::Usage;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -361,6 +365,35 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             res.request.gstLaunchPath = *v;
+        } else if (tok == "--layout") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::file::TreemapLayout::parseAlgo(*v, res.request.usageAlgo)) {
+                return usageErr("Invalid --layout: " + *v);
+            }
+        } else if (tok == "--depth") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t d{0U};
+            if (!parseBoundedU32(*v, tfm::file::LayoutOptions::kMinDepth,
+                                 tfm::file::LayoutOptions::kMaxDepth, d)) {
+                return usageErr("Invalid --depth (expected 1..16): " + *v);
+            }
+            res.request.usageDepth = static_cast<std::uint16_t>(d);
+        } else if (tok == "--top") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t t{0U};
+            if (!parseBoundedU32(*v, 1U, 500U, t)) {
+                return usageErr("Invalid --top (expected 1..500): " + *v);
+            }
+            res.request.usageTop = t;
         } else if (tok == "--threads") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -576,6 +609,13 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             res.request.scanDirs.assign(positionals.begin() + 1, positionals.end());
             res.request.targetDir = res.request.scanDirs[0U];
+            break;
+        case CliCommandKind::Usage:
+            if (positionals.empty()) {
+                return usageErr("Expected `usage <dir...>`");
+            }
+            res.request.scanDirs = positionals;
+            res.request.targetDir = positionals[0U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

@@ -107,6 +107,20 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"dup", "media", "/a", "--decoder", "nope"}).code,
               CliExitCode::UsageError);
+
+    const CliParseResult u{CliParser::parse(
+        {"usage", "/lib", "--layout", "sunburst", "--depth", "5", "--top", "10", "--json"})};
+    EXPECT_EQ(u.code, CliExitCode::Ok);
+    EXPECT_EQ(u.request.command, CliCommandKind::Usage);
+    EXPECT_EQ(u.request.usageAlgo, tfm::file::LayoutAlgorithm::Sunburst);
+    EXPECT_EQ(u.request.usageDepth, 5U);
+    EXPECT_EQ(u.request.usageTop, 10U);
+    EXPECT_TRUE(u.request.jsonOutput);
+    EXPECT_EQ(CliParser::parse({"usage"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"usage", "/lib", "--layout", "bogus"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"usage", "/lib", "--depth", "99"}).code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

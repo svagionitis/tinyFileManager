@@ -71,6 +71,7 @@ void MainWindow::setupUi() {
     navRail_->addItem(QStringLiteral("Music"));
     navRail_->addItem(QStringLiteral("Sync Conflicts"));
     navRail_->addItem(QStringLiteral("Duplicates"));
+    navRail_->addItem(QStringLiteral("Storage Map"));
     navRail_->setMaximumWidth(180);
     mainSplitter_->addWidget(navRail_);
 
@@ -210,6 +211,11 @@ void MainWindow::setupUi() {
             });
 
     centerStack_->addWidget(dupPage);
+
+    // Storage Map page (index 6): interactive Cushion Treemap, Sunburst, and Icicle views.
+    auto mapOwner{std::make_unique<StorageMapWidget>(controller_, centerStack_)};
+    storageMap_ = mapOwner.release();
+    centerStack_->addWidget(storageMap_);
 
     // Right inspector panel.
     auto tabsOwner{std::make_unique<QTabWidget>(mainSplitter_)};
