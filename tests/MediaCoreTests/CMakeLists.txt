@@ -7,6 +7,7 @@ add_executable(TestMediaCore
     TestDataSourceRegistry.cpp
     TestMediaScanSettings.cpp
     TestMediaLibraryIndexer.cpp
+    TestPerceptualHashZeroHeap.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE

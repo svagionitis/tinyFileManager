@@ -16,6 +16,8 @@ add_library(MediaCore STATIC
     MemoryCatalogStore.cpp
     NfoCodec.h
     NfoCodec.cpp
+    PerceptualHash.h
+    PerceptualHash.cpp
     SqliteCatalogStore.h
     SqliteCatalogStore.cpp
     XmlLite.h
