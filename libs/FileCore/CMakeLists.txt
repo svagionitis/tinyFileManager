@@ -7,6 +7,8 @@ add_library(FileCore STATIC
     ContentHasher.cpp
     DisplayFormat.h
     DisplayFormat.cpp
+    ExactDuplicateFinder.h
+    ExactDuplicateFinder.cpp
     FileClassifier.h
     FileClassifier.cpp
     FileScanner.h

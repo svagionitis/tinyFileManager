@@ -161,6 +161,14 @@ void applyKeyValue(std::string_view key, std::string_view val, ScanSettings& set
         return;
     }
 
+    if (key == "exact_compare_strategy") {
+        ExactCompareStrategy parsed{ExactCompareStrategy::DirectByteByByte};
+        if (parseCompareStrategy(val, parsed)) {
+            settings.exactCompareStrategy = parsed;
+        }
+        return;
+    }
+
     if (key == "symlink_policy") {
         if (equalsIgnoreCase(val, "skip")) {
             settings.symlinkPolicy = SymlinkPolicy::Skip;
@@ -212,6 +220,10 @@ std::string serializeSettings(const ScanSettings& s) {
     } else {
         out.append("time_size\n");
     }
+
+    out.append("exact_compare_strategy=");
+    out.append(compareStrategyName(s.exactCompareStrategy));
+    out.push_back('\n');
 
     out.append("mtime_tolerance_ms=" +
                std::to_string(ScanSettings::clampMtimeTolerance(s.mtimeToleranceMs)) + "\n");

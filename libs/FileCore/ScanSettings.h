@@ -41,6 +41,7 @@ struct ScanSettings final {
     std::map<std::string, std::uint32_t, std::less<>> deviceOverrides{};
 
     CompareVariant compareVariant{CompareVariant::FileTimeAndSize};
+    ExactCompareStrategy exactCompareStrategy{ExactCompareStrategy::DirectByteByByte};
     std::int64_t mtimeToleranceMs{2000};
     SymlinkPolicy symlinkPolicy{SymlinkPolicy::Skip};
     std::size_t maxDepth{32U};

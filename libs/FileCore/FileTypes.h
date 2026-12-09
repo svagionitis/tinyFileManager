@@ -90,6 +90,14 @@ enum class CompareVariant : std::uint8_t {
     FileContent           ///< Compare byte content via SHA-256 (short-circuits on size).
 };
 
+/// @enum ExactCompareStrategy
+/// @brief Duplicate comparison strategy for ExactDuplicateFinder.
+enum class ExactCompareStrategy : std::uint8_t {
+    DirectByteByByte = 0U, ///< FreeFileSync-style streaming byte compare with early exit (default).
+    HashThenByteVerify,    ///< Partial + full SHA-256 bucketing followed by streaming memcmp.
+    HashOnly               ///< Partial + full SHA-256 bucketing without final memcmp pass.
+};
+
 /// @brief Convert a FileError enumerator to a static ASCII label.
 /// @param[in] err Error code to describe.
 /// @return Non-owning ASCII view describing the error code.
@@ -101,5 +109,19 @@ enum class CompareVariant : std::uint8_t {
 /// @return Non-owning ASCII view describing the storage kind.
 /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
 [[nodiscard]] std::string_view storageKindName(StorageKind kind) noexcept;
+
+/// @brief Convert an ExactCompareStrategy enumerator to its canonical config/CLI slug.
+/// @param[in] strategy Comparison strategy to format.
+/// @return Non-owning ASCII view ("byte", "hash-verify", or "hash").
+/// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+[[nodiscard]] std::string_view compareStrategyName(ExactCompareStrategy strategy) noexcept;
+
+/// @brief Parse an ASCII strategy slug ("byte", "hash-verify", "hash") case-insensitively.
+/// @param[in] text Input strategy token.
+/// @param[out] outStrategy Populated when parsing succeeds.
+/// @return True if text matched a known strategy; false otherwise.
+/// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+[[nodiscard]] bool parseCompareStrategy(std::string_view text,
+                                        ExactCompareStrategy& outStrategy) noexcept;
 
 } // namespace tfm::file

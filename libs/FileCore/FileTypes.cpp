@@ -4,6 +4,8 @@
 
 #include <string_view>
 
+#include "AsciiUtils.h"
+
 namespace tfm::file {
 
 std::string_view fileErrorName(FileError err) noexcept {
@@ -36,6 +38,35 @@ std::string_view storageKindName(StorageKind kind) noexcept {
             return "NetworkShare";
     }
     return "Unknown";
+}
+
+std::string_view compareStrategyName(ExactCompareStrategy strategy) noexcept {
+    switch (strategy) {
+        case ExactCompareStrategy::DirectByteByByte:
+            return "byte";
+        case ExactCompareStrategy::HashThenByteVerify:
+            return "hash-verify";
+        case ExactCompareStrategy::HashOnly:
+            return "hash";
+    }
+    return "byte";
+}
+
+bool parseCompareStrategy(std::string_view text,
+                          ExactCompareStrategy& outStrategy) noexcept {
+    if (equalsIgnoreCase(text, "byte")) {
+        outStrategy = ExactCompareStrategy::DirectByteByByte;
+        return true;
+    }
+    if (equalsIgnoreCase(text, "hash-verify")) {
+        outStrategy = ExactCompareStrategy::HashThenByteVerify;
+        return true;
+    }
+    if (equalsIgnoreCase(text, "hash")) {
+        outStrategy = ExactCompareStrategy::HashOnly;
+        return true;
+    }
+    return false;
 }
 
 } // namespace tfm::file

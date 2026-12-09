@@ -79,6 +79,7 @@ TEST(ScanSettingsTests, SavesAndLoadsAtomicallyAndClampsMalformedConfig) {
     original.networkParallelOps = 16U;
     original.unknownParallelOps = 3U;
     original.compareVariant = tfm::file::CompareVariant::FileContent;
+    original.exactCompareStrategy = tfm::file::ExactCompareStrategy::HashThenByteVerify;
     original.mtimeToleranceMs = 500;
     original.symlinkPolicy = tfm::file::SymlinkPolicy::FollowDirect;
     original.maxDepth = 16U;
@@ -100,6 +101,7 @@ TEST(ScanSettingsTests, SavesAndLoadsAtomicallyAndClampsMalformedConfig) {
     EXPECT_EQ(loaded.networkParallelOps, 16U);
     EXPECT_EQ(loaded.unknownParallelOps, 3U);
     EXPECT_EQ(loaded.compareVariant, tfm::file::CompareVariant::FileContent);
+    EXPECT_EQ(loaded.exactCompareStrategy, tfm::file::ExactCompareStrategy::HashThenByteVerify);
     EXPECT_EQ(loaded.mtimeToleranceMs, 500);
     EXPECT_EQ(loaded.symlinkPolicy, tfm::file::SymlinkPolicy::FollowDirect);
     EXPECT_EQ(loaded.maxDepth, 16U);
@@ -109,7 +111,8 @@ TEST(ScanSettingsTests, SavesAndLoadsAtomicallyAndClampsMalformedConfig) {
 
     // Malformed / out-of-range values must clamp safely and never crash.
     const std::string raw{"ssd_ops=9999\nhdd_ops=0\nmtime_tolerance_ms=-100\n"
-                          "max_depth=9999\ncompare_variant=bogus\njunk_line_no_eq\n"};
+                          "max_depth=9999\ncompare_variant=bogus\n"
+                          "exact_compare_strategy=bogus\njunk_line_no_eq\n"};
     std::vector<std::uint8_t> rawBytes{};
     for (char ch : raw) {
         rawBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
@@ -124,6 +127,7 @@ TEST(ScanSettingsTests, SavesAndLoadsAtomicallyAndClampsMalformedConfig) {
     EXPECT_EQ(clamped.mtimeToleranceMs, 0);
     EXPECT_EQ(clamped.maxDepth, 256U);
     EXPECT_EQ(clamped.compareVariant, tfm::file::CompareVariant::FileTimeAndSize);
+    EXPECT_EQ(clamped.exactCompareStrategy, tfm::file::ExactCompareStrategy::DirectByteByByte);
 }
 
 } // namespace
