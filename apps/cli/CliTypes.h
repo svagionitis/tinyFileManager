@@ -40,7 +40,8 @@ enum class CliCommandKind : std::uint8_t {
     Sync,
     Dup,
     Usage,
-    Subs
+    Subs,
+    Doctor
 };
 
 /// @enum SubsAction

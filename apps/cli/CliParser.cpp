@@ -216,6 +216,7 @@ std::string CliParser::usageText() {
         "  tfm-cli usage <dir...> [--layout squarified|slice|strip|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
         "  tfm-cli subs <hash|search|download|generate> <video> [--lang en] [--mode auto|hash|name]\n"
         "               [--model <ggml.bin>] [--translate] [--backend auto|whisper|whisper-cli] [--chunk-sec N] [--json]\n"
+        "  tfm-cli doctor [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -254,6 +255,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Usage;
     } else if (cmd == "subs") {
         res.request.command = CliCommandKind::Subs;
+    } else if (cmd == "doctor") {
+        res.request.command = CliCommandKind::Doctor;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -722,6 +725,11 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                                 positionals[0U]);
             }
             res.request.filePath = positionals[1U];
+            break;
+        case CliCommandKind::Doctor:
+            if (!positionals.empty()) {
+                return usageErr("`doctor` takes no positional arguments");
+            }
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

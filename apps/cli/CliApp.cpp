@@ -35,6 +35,7 @@
 #include "MediaValueObjects.h"
 #include "NfoCodec.h"
 #include "OpenSubtitlesHash.h"
+#include "ProcessPipe.h"
 #include "RenamerEngine.h"
 #include "SubtitleDownloader.h"
 #include "SyncEngine.h"
@@ -118,6 +119,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runUsage(parsed.request);
         case CliCommandKind::Subs:
             return runSubs(parsed.request);
+        case CliCommandKind::Doctor:
+            return runDoctor(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -816,6 +819,57 @@ CliExitCode CliApp::runSubs(const CliRequest& req) {
              << " S" << q.seasonNumber << "E" << q.episodeNumber
              << " lang=" << lang.view() << "\n";
     }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runDoctor(const CliRequest& req) {
+#if defined(TFM_HAS_SQLITE3)
+    const bool hasSqlite{true};
+#else
+    const bool hasSqlite{false};
+#endif
+#if defined(TFM_HAS_FFMPEG)
+    const bool hasFfmpegNative{true};
+#else
+    const bool hasFfmpegNative{false};
+#endif
+#if defined(TFM_HAS_GSTREAMER)
+    const bool hasGstNative{true};
+#else
+    const bool hasGstNative{false};
+#endif
+#if defined(TFM_HAS_WHISPER)
+    const bool hasWhisperNative{true};
+#else
+    const bool hasWhisperNative{false};
+#endif
+
+    std::string ffmpegBin{};
+    std::string gstBin{};
+    std::string whisperBin{};
+    const bool hasFfmpegCli{tfm::media::findExecutableInPath("ffmpeg", ffmpegBin)};
+    const bool hasGstCli{tfm::media::findExecutableInPath("gst-launch-1.0", gstBin)};
+    const bool hasWhisperCli{tfm::media::findExecutableInPath("whisper-cli", whisperBin)};
+
+    if (req.jsonOutput) {
+        out_ << "{\"native\":{\"sqlite3\":" << (hasSqlite ? "true" : "false")
+             << ",\"ffmpeg\":" << (hasFfmpegNative ? "true" : "false")
+             << ",\"gstreamer\":" << (hasGstNative ? "true" : "false")
+             << ",\"whisper\":" << (hasWhisperNative ? "true" : "false")
+             << "},\"cli\":{\"ffmpeg\":" << (hasFfmpegCli ? "true" : "false")
+             << ",\"gstreamer\":" << (hasGstCli ? "true" : "false")
+             << ",\"whisper\":" << (hasWhisperCli ? "true" : "false") << "}}\n";
+        return CliExitCode::Ok;
+    }
+
+    out_ << "tinyFileManager Environment Doctor\n"
+         << "  Native SQLite3   : " << (hasSqlite ? "enabled" : "disabled") << "\n"
+         << "  Native FFmpeg    : " << (hasFfmpegNative ? "enabled" : "disabled") << "\n"
+         << "  Native GStreamer : " << (hasGstNative ? "enabled" : "disabled") << "\n"
+         << "  Native Whisper   : " << (hasWhisperNative ? "enabled" : "disabled") << "\n"
+         << "  CLI ffmpeg       : " << (hasFfmpegCli ? ffmpegBin : "not found") << "\n"
+         << "  CLI gst-launch   : " << (hasGstCli ? gstBin : "not found") << "\n"
+         << "  CLI whisper-cli  : " << (hasWhisperCli ? whisperBin : "not found") << "\n";
     return CliExitCode::Ok;
 }
 

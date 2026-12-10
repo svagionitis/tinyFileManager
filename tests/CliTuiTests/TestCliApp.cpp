@@ -210,6 +210,16 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_NE(out.str().find("\"title\":\"Breaking Bad\""), std::string::npos);
     EXPECT_NE(out.str().find("\"season\":1,\"episode\":2"), std::string::npos);
     EXPECT_NE(out.str().find("\"language\":\"el\""), std::string::npos);
+
+    // Environment capability diagnostic (`tfm-cli doctor`).
+    out.str("");
+    EXPECT_EQ(app.run({"doctor", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"native\":{"), std::string::npos);
+    EXPECT_NE(out.str().find("\"cli\":{"), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"doctor"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Environment Doctor"), std::string::npos);
 }
 
 } // namespace

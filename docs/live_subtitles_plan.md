@@ -1,6 +1,6 @@
 # Local Speech-to-Text & Live Subtitles (`ISubtitleGenerator` + `whisper.cpp`) — Implementation Plan
 
-> Parent roadmap: [implementation_plan.md](implementation_plan.md) | Companion: [subtitle_downloader_plan.md](subtitle_downloader_plan.md) | Enhancements: [future_features.md](future_features.md)
+> Parent roadmap: [implementation_plan.md](implementation_plan.md) | Companion: [subtitle_downloader_plan.md](subtitle_downloader_plan.md) | Dependencies: [media_dependencies_plan.md](media_dependencies_plan.md) | Enhancements: [future_features.md](future_features.md)
 
 ## 1. Objective
 

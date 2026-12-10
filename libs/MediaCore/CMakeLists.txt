@@ -62,17 +62,17 @@ if(TFM_HAS_SQLITE3)
 endif()
 
 if(TFM_ENABLE_FFMPEG)
-    target_link_libraries(MediaCore PRIVATE PkgConfig::TFM_FFMPEG)
+    target_link_libraries(MediaCore PRIVATE TFM::FFmpeg)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_FFMPEG=1)
 endif()
 
 if(TFM_ENABLE_GSTREAMER)
-    target_link_libraries(MediaCore PRIVATE PkgConfig::TFM_GSTREAMER)
+    target_link_libraries(MediaCore PRIVATE TFM::GStreamer)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_GSTREAMER=1)
 endif()
 
 if(TFM_ENABLE_WHISPER)
-    target_link_libraries(MediaCore PRIVATE whisper)
+    target_link_libraries(MediaCore PRIVATE TFM::Whisper)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_WHISPER=1)
 endif()
 

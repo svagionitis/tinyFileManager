@@ -1,10 +1,10 @@
 # ==============================================================================
-# Dependencies.cmake — Minimal External Dependency Resolution
+# Dependencies.cmake — Minimal Cross-Platform External Dependency Resolution
 # ==============================================================================
 
 find_package(Threads REQUIRED)
 
-# 1. Vendored SQLite3 Amalgamation (or system SQLite3 fallback)
+# 1. Vendored SQLite3 Amalgamation (or system / vcpkg SQLite3 fallback)
 add_subdirectory(third_party/sqlite3)
 
 # 2. GoogleTest (only when tests are enabled)
@@ -30,28 +30,148 @@ if(TFM_ENABLE_QT)
     find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 endif()
 
-# 4. Optional Programmatic Media Decoders (Tier 1 MediaCore opt-in)
+# 4. Optional Programmatic Media Decoders & ASR (Tier 1 MediaCore opt-in)
 if(TFM_ENABLE_FFMPEG OR TFM_ENABLE_GSTREAMER)
-    find_package(PkgConfig REQUIRED)
+    find_package(PkgConfig QUIET)
 endif()
 
+# --- 4a. FFmpeg (libav*) -> normalized TFM::FFmpeg ---
 if(TFM_ENABLE_FFMPEG)
-    pkg_check_modules(TFM_FFMPEG REQUIRED IMPORTED_TARGET
-        libavformat
-        libavcodec
-        libavutil
-        libswscale
-        libswresample
-    )
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(TFM_FFMPEG QUIET IMPORTED_TARGET
+            libavformat
+            libavcodec
+            libavutil
+            libswscale
+            libswresample
+        )
+    endif()
+
+    if(TARGET PkgConfig::TFM_FFMPEG)
+        add_library(TFM::FFmpeg ALIAS PkgConfig::TFM_FFMPEG)
+    else()
+        # Windows MSVC / SDK prefix fallback (zero pkg-config required)
+        set(_ffmpeg_hints "")
+        if(DEFINED FFMPEG_ROOT)
+            list(APPEND _ffmpeg_hints "${FFMPEG_ROOT}")
+        elseif(DEFINED ENV{FFMPEG_ROOT})
+            list(APPEND _ffmpeg_hints "$ENV{FFMPEG_ROOT}")
+        endif()
+
+        find_path(TFM_FFMPEG_INCLUDE_DIR
+            NAMES libavformat/avformat.h
+            HINTS ${_ffmpeg_hints}
+            PATH_SUFFIXES include
+        )
+        find_library(TFM_AVFORMAT_LIB NAMES avformat HINTS ${_ffmpeg_hints} PATH_SUFFIXES lib lib/x64)
+        find_library(TFM_AVCODEC_LIB NAMES avcodec HINTS ${_ffmpeg_hints} PATH_SUFFIXES lib lib/x64)
+        find_library(TFM_AVUTIL_LIB NAMES avutil HINTS ${_ffmpeg_hints} PATH_SUFFIXES lib lib/x64)
+        find_library(TFM_SWSCALE_LIB NAMES swscale HINTS ${_ffmpeg_hints} PATH_SUFFIXES lib lib/x64)
+        find_library(TFM_SWRESAMPLE_LIB NAMES swresample HINTS ${_ffmpeg_hints} PATH_SUFFIXES lib lib/x64)
+
+        if(TFM_FFMPEG_INCLUDE_DIR AND TFM_AVFORMAT_LIB AND TFM_AVCODEC_LIB AND
+           TFM_AVUTIL_LIB AND TFM_SWSCALE_LIB AND TFM_SWRESAMPLE_LIB)
+            add_library(TFM::FFmpeg INTERFACE IMPORTED)
+            set_target_properties(TFM::FFmpeg PROPERTIES
+                INTERFACE_INCLUDE_DIRECTORIES "${TFM_FFMPEG_INCLUDE_DIR}"
+                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${TFM_FFMPEG_INCLUDE_DIR}"
+                INTERFACE_LINK_LIBRARIES "${TFM_AVFORMAT_LIB};${TFM_AVCODEC_LIB};${TFM_AVUTIL_LIB};${TFM_SWSCALE_LIB};${TFM_SWRESAMPLE_LIB}"
+            )
+        else()
+            message(FATAL_ERROR
+                "TFM_ENABLE_FFMPEG=ON but FFmpeg dev libraries were not found.\n"
+                "  Ubuntu:  ./scripts/install_deps_ubuntu.sh --ffmpeg\n"
+                "  Windows: .\\scripts\\Install-Deps.ps1 -Ffmpeg (or set -DFFMPEG_ROOT=<sdk> / vcpkg feature 'ffmpeg')"
+            )
+        endif()
+    endif()
 endif()
 
+# --- 4b. GStreamer (gstreamer-1.0 + appsink) -> normalized TFM::GStreamer ---
 if(TFM_ENABLE_GSTREAMER)
-    pkg_check_modules(TFM_GSTREAMER REQUIRED IMPORTED_TARGET
-        gstreamer-1.0
-        gstreamer-app-1.0
-    )
+    if(PKG_CONFIG_FOUND)
+        pkg_check_modules(TFM_GSTREAMER QUIET IMPORTED_TARGET
+            gstreamer-1.0
+            gstreamer-app-1.0
+        )
+    endif()
+
+    if(TARGET PkgConfig::TFM_GSTREAMER)
+        add_library(TFM::GStreamer ALIAS PkgConfig::TFM_GSTREAMER)
+    else()
+        # Windows GStreamer MSVC x86_64 SDK / custom prefix fallback
+        set(_gst_hints "")
+        if(DEFINED GSTREAMER_ROOT)
+            list(APPEND _gst_hints "${GSTREAMER_ROOT}")
+        elseif(DEFINED ENV{GSTREAMER_1_0_ROOT_MSVC_X86_64})
+            list(APPEND _gst_hints "$ENV{GSTREAMER_1_0_ROOT_MSVC_X86_64}")
+        elseif(DEFINED ENV{GSTREAMER_ROOT})
+            list(APPEND _gst_hints "$ENV{GSTREAMER_ROOT}")
+        endif()
+
+        find_path(TFM_GST_INCLUDE_DIR
+            NAMES gst/gst.h
+            HINTS ${_gst_hints}
+            PATH_SUFFIXES include/gstreamer-1.0 include
+        )
+        find_path(TFM_GLIB_INCLUDE_DIR
+            NAMES glib.h
+            HINTS ${_gst_hints}
+            PATH_SUFFIXES include/glib-2.0 include
+        )
+        find_path(TFM_GLIBCONFIG_INCLUDE_DIR
+            NAMES glibconfig.h
+            HINTS ${_gst_hints}
+            PATH_SUFFIXES lib/glib-2.0/include include/glib-2.0 include
+        )
+        find_library(TFM_GST_LIB NAMES gstreamer-1.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
+        find_library(TFM_GSTAPP_LIB NAMES gstapp-1.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
+        find_library(TFM_GOBJECT_LIB NAMES gobject-2.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
+        find_library(TFM_GLIB_LIB NAMES glib-2.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
+
+        if(TFM_GST_INCLUDE_DIR AND TFM_GLIB_INCLUDE_DIR AND TFM_GLIBCONFIG_INCLUDE_DIR AND
+           TFM_GST_LIB AND TFM_GSTAPP_LIB AND TFM_GOBJECT_LIB AND TFM_GLIB_LIB)
+            set(_gst_incs "${TFM_GST_INCLUDE_DIR};${TFM_GLIB_INCLUDE_DIR};${TFM_GLIBCONFIG_INCLUDE_DIR}")
+            add_library(TFM::GStreamer INTERFACE IMPORTED)
+            set_target_properties(TFM::GStreamer PROPERTIES
+                INTERFACE_INCLUDE_DIRECTORIES "${_gst_incs}"
+                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_gst_incs}"
+                INTERFACE_LINK_LIBRARIES "${TFM_GST_LIB};${TFM_GSTAPP_LIB};${TFM_GOBJECT_LIB};${TFM_GLIB_LIB}"
+            )
+        else()
+            message(FATAL_ERROR
+                "TFM_ENABLE_GSTREAMER=ON but GStreamer dev libraries were not found.\n"
+                "  Ubuntu:  ./scripts/install_deps_ubuntu.sh --gstreamer\n"
+                "  Windows: .\\scripts\\Install-Deps.ps1 -GStreamer (or set GSTREAMER_1_0_ROOT_MSVC_X86_64)"
+            )
+        endif()
+    endif()
 endif()
 
+# --- 4c. Whisper (whisper.cpp C-API) -> normalized TFM::Whisper ---
 if(TFM_ENABLE_WHISPER)
-    find_package(whisper CONFIG REQUIRED)
+    find_package(whisper CONFIG QUIET)
+    if(NOT TARGET whisper AND TFM_FETCH_WHISPER)
+        include(FetchContent)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+        set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+        set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(
+            whisper
+            URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.7.5.tar.gz
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        )
+        FetchContent_MakeAvailable(whisper)
+    endif()
+
+    if(TARGET whisper)
+        add_library(TFM::Whisper ALIAS whisper)
+    else()
+        message(FATAL_ERROR
+            "TFM_ENABLE_WHISPER=ON but whisper.cpp was not found.\n"
+            "  Pass -DTFM_FETCH_WHISPER=ON to build from source automatically, or run:\n"
+            "  Ubuntu:  ./scripts/install_deps_ubuntu.sh --whisper\n"
+            "  Windows: .\\scripts\\Install-Deps.ps1 -Whisper (or vcpkg feature 'whisper')"
+        )
+    endif()
 endif()

@@ -26,6 +26,7 @@ option(TFM_ENABLE_SYNC "Enable MQTT synchronization library (SyncCore)" ON)
 option(TFM_ENABLE_FFMPEG "Enable programmatic in-process FFmpeg (libav*) decoder" OFF)
 option(TFM_ENABLE_GSTREAMER "Enable programmatic in-process GStreamer (appsink) decoder" OFF)
 option(TFM_ENABLE_WHISPER "Enable programmatic in-process whisper.cpp ASR backend" OFF)
+option(TFM_FETCH_WHISPER "Fetch and build whisper.cpp from pinned source when TFM_ENABLE_WHISPER=ON" OFF)
 option(TFM_ENABLE_FUZZING "Enable libFuzzer targets (Clang only)" OFF)
 
 option(WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)

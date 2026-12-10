@@ -4,5 +4,31 @@
     "description": "Cross-platform C++17 file and media manager",
     "dependencies": [
         "gtest"
-    ]
+],
+"features": {
+    "sqlite3": {
+        "description": "SQLite3 persistent catalog and fingerprint cache",
+        "dependencies": [
+            "sqlite3"
+        ]
+    },
+    "ffmpeg": {
+        "description": "Programmatic in-process FFmpeg (libav*) media decoder",
+        "dependencies": [
+            "ffmpeg"
+        ]
+    },
+    "gstreamer": {
+        "description": "Programmatic in-process GStreamer (appsink) media decoder",
+        "dependencies": [
+            "gstreamer"
+        ]
+    },
+    "whisper": {
+        "description": "Programmatic in-process whisper.cpp ASR subtitle generator",
+        "dependencies": [
+            "whisper-cpp"
+        ]
+    }
+}
 }
