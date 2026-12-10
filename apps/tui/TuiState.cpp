@@ -92,6 +92,8 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
             state.statusText = "Scrape candidate selected";
         } else if (state.modal == TuiModalKind::ConflictResolver) {
             state.statusText = "Conflict policy applied";
+        } else if (state.modal == TuiModalKind::SubtitlePicker) {
+            state.statusText = "Subtitle candidate selected";
         } else if (state.modal == TuiModalKind::ScanSettings) {
             if (state.modalIdx == 0U) {
                 state.scanSettings.compareVariant = tfm::file::CompareVariant::FileTimeAndSize;
@@ -191,6 +193,12 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.modal = TuiModalKind::ConflictResolver;
         state.modalIdx = 0U;
         state.modalLines = {"KeepBoth (safe default)", "LocalWins", "RemoteWins"};
+    } else if (low == 'u') {
+        state.modal = TuiModalKind::SubtitlePicker;
+        state.modalIdx = 0U;
+        state.modalLines = {
+            "[HASH] [en] 4200 dl | Exact Hash Match (.srt)",
+            "[NAME] [en] [HI] 850 dl | Title + S/E Fallback (.srt)"};
     } else if (low == 'c') {
         state.modal = TuiModalKind::ScanSettings;
         state.modalIdx = 0U;

@@ -16,6 +16,7 @@
 #include "ArtworkCache.h"
 #include "FileManagerController.h"
 #include "MainWindow.h"
+#include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
@@ -321,6 +322,43 @@ TEST(TestFileManagerQt, StorageMapWidgetRendersAllLayoutsAndZooms) {
     EXPECT_EQ(ctrl.diskUsageRoot(), kids[0U]);
     ctrl.zoomDiskUsageUp();
     EXPECT_EQ(ctrl.diskUsageRoot(), 0U);
+}
+
+TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/tv"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tv/Breaking.Bad.S02E09.mkv", std::vector<std::uint8_t>(65536U, 0x02U)),
+              tfm::file::FileError::Ok);
+
+    tfm::qt::FileManagerController ctrl{fs};
+    tfm::gui::SubtitleSearchDialog dlg{ctrl, QStringLiteral("/tv/Breaking.Bad.S02E09.mkv")};
+    EXPECT_EQ(dlg.movieHashText().size(), 16);
+
+    const tfm::scraper::SubtitleQuery q{
+        dlg.buildQuery(tfm::scraper::SubtitleSearchMode::HashThenName)};
+    EXPECT_EQ(q.title, "Breaking Bad");
+    EXPECT_EQ(q.seasonNumber, 2U);
+    EXPECT_EQ(q.episodeNumber, 9U);
+
+    tfm::scraper::SubtitleResult cand{};
+    cand.releaseName = "Breaking.Bad.S02E09.1080p";
+    cand.language = *tfm::scraper::LanguageCode::create("el");
+    cand.hashMatched = true;
+    cand.hearingImpaired = true;
+    cand.downloadCount = 1234U;
+    ctrl.subtitleModel()->setResults({cand});
+    EXPECT_EQ(ctrl.subtitleModel()->rowCount(), 1);
+    EXPECT_EQ(ctrl.subtitleModel()
+                  ->data(ctrl.subtitleModel()->index(0, tfm::qt::SubtitleTableModel::kColMatch))
+                  .toString(),
+              QStringLiteral("HASH"));
+
+    const QString saved{ctrl.saveSubSidecar(
+        QStringLiteral("/tv/Breaking.Bad.S02E09.mkv"),
+        0,
+        QStringLiteral("1\n00:00:01,000 --> 00:00:02,000\nKalimera\n"))};
+    EXPECT_EQ(saved, QStringLiteral("/tv/Breaking.Bad.S02E09.el.srt"));
+    EXPECT_TRUE(fs.exists("/tv/Breaking.Bad.S02E09.el.srt"));
 }
 
 } // namespace

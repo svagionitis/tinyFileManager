@@ -15,6 +15,7 @@
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "MediaDuplicateFinder.h"
+#include "SubtitleDownloader.h"
 #include "SyncTypes.h"
 #include "TreemapLayout.h"
 
@@ -212,6 +213,8 @@ std::string CliParser::usageText() {
         "  tfm-cli dup media <dir...> [--kind all|video|audio] [--threshold 0.1..1.0]\n"
         "               [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
         "  tfm-cli usage <dir...> [--layout squarified|slice|strip|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
+        "  tfm-cli subs <hash|search|download> <video> [--lang en] [--mode auto|hash|name]\n"
+        "               [--season N] [--episode N] [--hi include|exclude|only] [--overwrite] [--hi-suffix] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -248,6 +251,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Dup;
     } else if (cmd == "usage") {
         res.request.command = CliCommandKind::Usage;
+    } else if (cmd == "subs") {
+        res.request.command = CliCommandKind::Subs;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -394,6 +399,54 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Invalid --top (expected 1..500): " + *v);
             }
             res.request.usageTop = t;
+        } else if (tok == "--lang") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.subsLang = *v;
+        } else if (tok == "--mode") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, res.request.subsMode)) {
+                return usageErr("Invalid --mode (expected auto|hash|name): " + *v);
+            }
+        } else if (tok == "--hi") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::scraper::SubtitleDownloader::parseHiPolicy(*v, res.request.subsHiPolicy)) {
+                return usageErr("Invalid --hi (expected include|exclude|only): " + *v);
+            }
+        } else if (tok == "--season") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseU16(*v, res.request.subsSeason)) {
+                return usageErr("Invalid --season: " + *v);
+            }
+        } else if (tok == "--episode") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseU16(*v, res.request.subsEpisode)) {
+                return usageErr("Invalid --episode: " + *v);
+            }
+        } else if (tok == "--api-key") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.subsApiKey = *v;
+        } else if (tok == "--overwrite") {
+            res.request.subsOverwrite = true;
+        } else if (tok == "--hi-suffix") {
+            res.request.subsHiSuffix = true;
         } else if (tok == "--threads") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -616,6 +669,22 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             res.request.scanDirs = positionals;
             res.request.targetDir = positionals[0U];
+            break;
+        case CliCommandKind::Subs:
+            if (positionals.size() != 2U) {
+                return usageErr("Expected `subs <hash|search|download> <video>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "hash")) {
+                res.request.subsAction = SubsAction::Hash;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "search")) {
+                res.request.subsAction = SubsAction::Search;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "download")) {
+                res.request.subsAction = SubsAction::Download;
+            } else {
+                return usageErr("Invalid subs action (expected hash|search|download): " +
+                                positionals[0U]);
+            }
+            res.request.filePath = positionals[1U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

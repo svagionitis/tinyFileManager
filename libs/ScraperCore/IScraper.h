@@ -2,6 +2,7 @@
 /// @brief Pluggable tinyMediaManager-style Scraper SPI interfaces.
 #pragma once
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -107,12 +108,35 @@ public:
 };
 
 /// @class ISubtitleScraper
-/// @brief SPI interface for searching external subtitle repositories.
+/// @brief SPI interface for searching and downloading subtitles from external repositories.
 class ISubtitleScraper : public virtual IScraperProvider {
 public:
-    /// @brief Search subtitles for a given query.
+    /// @brief Search subtitles for a legacy ScraperQuery.
     [[nodiscard]] virtual ScraperError searchSubtitles(const ScraperQuery& query,
                                                        std::vector<SubtitleResult>& outSubs) = 0;
+
+    /// @brief Search subtitles using a rich VLsub-style SubtitleQuery (hash + title + S/E).
+    [[nodiscard]] virtual ScraperError searchByQuery(const SubtitleQuery& query,
+                                                     std::vector<SubtitleResult>& outSubs) {
+        ScraperQuery legacy{};
+        legacy.title = query.title;
+        legacy.year = query.year;
+        legacy.externalId = query.externalId;
+        if (!query.languages.empty()) {
+            legacy.language = query.languages[0U];
+        }
+        return searchSubtitles(legacy, outSubs);
+    }
+
+    /// @brief Download raw subtitle file bytes (UTF-8 text) for a selected SubtitleResult.
+    /// @param[in] candidate Candidate returned by searchByQuery() / searchSubtitles().
+    /// @param[out] outPayload Populated subtitle file contents on ScraperError::Ok.
+    /// @param[out] outQuota Optional quota snapshot populated when provider reports quota.
+    /// @return ScraperError::Ok on success, or an error status.
+    [[nodiscard]] virtual ScraperError downloadSubtitle(
+        const SubtitleResult& candidate,
+        std::string& outPayload,
+        SubtitleQuotaInfo* outQuota = nullptr) = 0;
 };
 
 /// @class ITrailerScraper

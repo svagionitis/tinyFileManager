@@ -34,6 +34,7 @@ private:
     [[nodiscard]] CliExitCode runSync(const CliRequest& req);
     [[nodiscard]] CliExitCode runDup(const CliRequest& req);
     [[nodiscard]] CliExitCode runUsage(const CliRequest& req);
+    [[nodiscard]] CliExitCode runSubs(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;

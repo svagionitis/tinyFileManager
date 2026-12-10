@@ -32,7 +32,9 @@
 #include "MediaScanSettings.h"
 #include "MediaValueObjects.h"
 #include "NfoCodec.h"
+#include "OpenSubtitlesHash.h"
 #include "RenamerEngine.h"
+#include "SubtitleDownloader.h"
 #include "SyncEngine.h"
 #include "SyncTypes.h"
 #include "SyncValueObjects.h"
@@ -112,6 +114,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runDup(parsed.request);
         case CliCommandKind::Usage:
             return runUsage(parsed.request);
+        case CliCommandKind::Subs:
+            return runSubs(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -704,6 +708,65 @@ CliExitCode CliApp::runUsage(const CliRequest& req) {
         }
         out_ << "  [" << bar << "] " << tfm::file::formatFileSize(ch->totalBytes)
              << "  " << ch->name << (ch->isDirectory ? "/" : "") << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runSubs(const CliRequest& req) {
+    if (req.subsAction == SubsAction::Hash) {
+        std::uint64_t hashVal{0U};
+        std::uint64_t fileSize{0U};
+        const tfm::file::FileError err{
+            tfm::scraper::OpenSubtitlesHash::compute(fs_, req.filePath, hashVal, fileSize)};
+        if (err != tfm::file::FileError::Ok) {
+            err_ << "Failed to compute OpenSubtitles hash (file must exist and be >= 64 KiB)\n";
+            return CliExitCode::RuntimeError;
+        }
+        const std::string hex{tfm::scraper::OpenSubtitlesHash::toHex(hashVal)};
+        if (req.jsonOutput) {
+            out_ << "{\"path\":\"" << CliOutput::escapeJson(req.filePath)
+                 << "\",\"moviehash\":\"" << hex
+                 << "\",\"sizeBytes\":" << fileSize << "}\n";
+        } else {
+            out_ << hex << "  " << tfm::file::formatFileSize(fileSize)
+                 << "  " << req.filePath << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    // Parse query preview from filename + CLI overrides (never echo API keys).
+    const auto parsedLang{tfm::scraper::LanguageCode::create(req.subsLang)};
+    const tfm::scraper::LanguageCode lang{
+        parsedLang.has_value() ? *parsedLang : tfm::scraper::LanguageCode::english()};
+    tfm::scraper::SubtitleQuery q{
+        tfm::scraper::SubtitleDownloader::parseQueryFromPath(req.filePath, {lang})};
+    if (!req.title.empty()) {
+        q.title = req.title;
+    }
+    if (req.subsSeason > 0U) {
+        q.seasonNumber = req.subsSeason;
+    }
+    if (req.subsEpisode > 0U) {
+        q.episodeNumber = req.subsEpisode;
+    }
+    std::uint64_t hashVal{0U};
+    std::uint64_t fileSize{0U};
+    if (tfm::scraper::OpenSubtitlesHash::compute(fs_, req.filePath, hashVal, fileSize) ==
+        tfm::file::FileError::Ok) {
+        q.movieHash = tfm::scraper::OpenSubtitlesHash::toHex(hashVal);
+        q.movieByteSize = fileSize;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"status\":\"ready\",\"provider\":\"opensubtitles\",\"title\":\""
+             << CliOutput::escapeJson(q.title) << "\",\"moviehash\":\"" << q.movieHash
+             << "\",\"season\":" << q.seasonNumber << ",\"episode\":" << q.episodeNumber
+             << ",\"language\":\"" << lang.view() << "\"}\n";
+    } else {
+        out_ << "Subtitle query ready: title=\"" << q.title << "\" hash="
+             << (q.movieHash.empty() ? "(none)" : q.movieHash)
+             << " S" << q.seasonNumber << "E" << q.episodeNumber
+             << " lang=" << lang.view() << "\n";
     }
     return CliExitCode::Ok;
 }

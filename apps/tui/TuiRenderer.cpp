@@ -49,6 +49,8 @@ namespace {
             return "Sync Conflict Resolver";
         case TuiModalKind::ScanSettings:
             return "Scan Settings";
+        case TuiModalKind::SubtitlePicker:
+            return "Subtitle Picker (OpenSubtitles)";
         case TuiModalKind::None:
             return "";
     }

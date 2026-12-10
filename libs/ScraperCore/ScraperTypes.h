@@ -79,12 +79,76 @@ struct SearchResult final {
     std::optional<ScraperId> providerId{};                 ///< Originating scraper slug.
 };
 
+/// @enum SubtitleSearchMode
+/// @brief VLsub-inspired search strategy for subtitle providers.
+enum class SubtitleSearchMode : std::uint8_t {
+    HashThenName = 0U, ///< Try exact 64-bit moviehash first, then fall back to title/S/E.
+    HashOnly,          ///< Query strictly by 64-bit moviehash.
+    NameOnly           ///< Query strictly by title/year/season/episode/externalId.
+};
+
+/// @enum HearingImpairedPolicy
+/// @brief Filter policy for Hearing Impaired (HI) subtitle tracks.
+enum class HearingImpairedPolicy : std::uint8_t {
+    Include = 0U, ///< Include both standard and HI subtitles.
+    Exclude,      ///< Exclude HI subtitles.
+    Only          ///< Return HI subtitles only.
+};
+
+/// @enum SubtitleCollisionPolicy
+/// @brief Sidecar save behavior when `<stem>.<lang>.srt` already exists.
+enum class SubtitleCollisionPolicy : std::uint8_t {
+    SkipExisting = 0U, ///< Do not overwrite existing sidecar (safe default).
+    Overwrite,         ///< Atomically replace existing sidecar.
+    AppendIndex        ///< Save as `<stem>.<lang>.1.srt`, `.2.srt`, etc.
+};
+
+/// @enum HiSuffixPolicy
+/// @brief Controls whether `.hi` is appended before `.srt` for Hearing Impaired tracks.
+enum class HiSuffixPolicy : std::uint8_t {
+    OmitHi = 0U, ///< Save as `<stem>.<lang>.srt`.
+    AppendHi     ///< Save HI tracks as `<stem>.<lang>.hi.srt`.
+};
+
+/// @struct SubtitleQuery
+/// @brief Rich VLsub-style subtitle search request supporting hash, title, and S/E matching.
+struct SubtitleQuery final {
+    std::string movieHash{};                                     ///< Optional 16-char OpenSubtitles hash.
+    std::uint64_t movieByteSize{0U};                             ///< Video file size in bytes.
+    std::string title{};                                         ///< Movie title or TV show name.
+    std::optional<tfm::media::ReleaseYear> year{};               ///< Optional release year.
+    std::uint16_t seasonNumber{0U};                              ///< TV season (0 if movie).
+    std::uint16_t episodeNumber{0U};                             ///< TV episode (0 if movie).
+    std::optional<tfm::media::ExternalId> externalId{};          ///< Optional IMDb/TMDb ID.
+    std::vector<LanguageCode> languages{LanguageCode::english()}; ///< Target ISO languages.
+    SubtitleSearchMode searchMode{SubtitleSearchMode::HashThenName};
+    HearingImpairedPolicy hiPolicy{HearingImpairedPolicy::Include};
+};
+
+/// @struct SubtitleQuotaInfo
+/// @brief Provider download quota metadata returned by OpenSubtitles /download.
+struct SubtitleQuotaInfo final {
+    std::uint32_t remaining{0U}; ///< Remaining daily downloads for the API key.
+    std::string resetTimeUtc{};  ///< Provider quota reset timestamp (UTC string).
+};
+
 /// @struct SubtitleResult
-/// @brief Candidate subtitle returned by ISubtitleScraper::searchSubtitles().
+/// @brief Candidate subtitle returned by ISubtitleScraper.
 struct SubtitleResult final {
-    std::string downloadUrl{};                             ///< Subtitle download URL.
+    std::string downloadUrl{};                             ///< Direct or resolved download URL.
     std::string releaseName{};                             ///< Matched release label.
     LanguageCode language{LanguageCode::english()};        ///< Subtitle language.
+    std::uint64_t fileId{0U};                              ///< Provider file ID (OpenSubtitles v1).
+    std::string fileName{};                                ///< Original subtitle filename.
+    std::string format{"srt"};                             ///< File extension (e.g. "srt").
+    std::uint32_t downloadCount{0U};                       ///< Provider download popularity count.
+    float fps{0.0F};                                       ///< Subtitle frame rate (0 if unknown).
+    float rating{0.0F};                                    ///< User rating score.
+    bool hashMatched{false};                               ///< True when exact moviehash matched.
+    bool hearingImpaired{false};                           ///< True for HI/SDH tracks.
+    bool aiTranslated{false};                              ///< True for AI/machine translations.
+    bool trustedUploader{false};                           ///< True when from trusted uploader.
+    std::optional<ScraperId> providerId{};                 ///< Originating scraper slug.
 };
 
 /// @struct TrailerResult

@@ -28,6 +28,8 @@
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
+#include "ScraperTypes.h"
+#include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
 #include "SyncTypes.h"
 #include "TaskListModel.h"
@@ -77,6 +79,9 @@ public:
 
     /// @brief Access DuplicateTreeModel for exact and perceptual duplicate views.
     [[nodiscard]] DuplicateTreeModel* duplicateModel() noexcept { return &duplicateModel_; }
+
+    /// @brief Access SubtitleTableModel for VLsub-style subtitle search results.
+    [[nodiscard]] SubtitleTableModel* subtitleModel() noexcept { return &subtitleModel_; }
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -204,6 +209,26 @@ public:
     /// @brief Reset disk-usage drill-down back to root node 0.
     Q_INVOKABLE void resetDiskUsageZoom();
 
+    /// @brief Compute the 16-char OpenSubtitles/VLsub hash for a video file.
+    /// @param[in] videoPath Video file path.
+    /// @return 16-char lowercase hex hash, or empty QString if file < 64 KiB or unreadable.
+    [[nodiscard]] Q_INVOKABLE QString computeSubHash(const QString& videoPath) const;
+
+    /// @brief Save a subtitle payload atomically alongside videoPath (`<stem>.<lang>.srt`).
+    /// @param[in] videoPath Target video path.
+    /// @param[in] row Selected row index in subtitleModel().
+    /// @param[in] payload UTF-8 subtitle payload text.
+    /// @param[in] collision Collision handling policy.
+    /// @param[in] hiPolicy Optional `.hi` suffix policy.
+    /// @return Saved sidecar path on success, or empty QString on failure.
+    [[nodiscard]] Q_INVOKABLE QString saveSubSidecar(
+        const QString& videoPath,
+        int row,
+        const QString& payload,
+        tfm::scraper::SubtitleCollisionPolicy collision =
+            tfm::scraper::SubtitleCollisionPolicy::SkipExisting,
+        tfm::scraper::HiSuffixPolicy hiPolicy = tfm::scraper::HiSuffixPolicy::OmitHi);
+
 signals:
     /// @brief Emitted on the GUI thread when a directory scan finishes.
     void scanCompleted(int itemCount);
@@ -251,6 +276,7 @@ private:
     DataSourceModel dataSourceModel_{this};
     TaskListModel taskListModel_{this};
     DuplicateTreeModel duplicateModel_{this};
+    SubtitleTableModel subtitleModel_{this};
     tfm::file::DiskUsageTree diskUsageTree_{};
     std::uint32_t diskUsageRoot_{0U};
     ArtworkCache artworkCache_{128U};

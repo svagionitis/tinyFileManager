@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -40,6 +41,20 @@ public:
     /// @param[out] outResp Populated response.
     /// @return True if an HTTP response was received; false on transport/timeout error.
     [[nodiscard]] virtual bool get(const HttpRequest& req, HttpResponse& outResp) = 0;
+
+    /// @brief Execute an HTTP POST request with a UTF-8 request body.
+    /// @param[in] req Request URL, headers, timeout, and body cap.
+    /// @param[in] body UTF-8 request body (e.g. JSON payload).
+    /// @param[out] outResp Populated response.
+    /// @return True if an HTTP response was received; false on transport/timeout error.
+    [[nodiscard]] virtual bool post(const HttpRequest& req,
+                                    std::string_view body,
+                                    HttpResponse& outResp) {
+        (void)req;
+        (void)body;
+        outResp = HttpResponse{};
+        return false;
+    }
 };
 
 } // namespace tfm::scraper

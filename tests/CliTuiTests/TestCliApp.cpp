@@ -195,6 +195,21 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     out.str("");
     EXPECT_EQ(app.run({"usage", "/m"}), CliExitCode::Ok);
     EXPECT_NE(out.str().find("Disk usage (squarified):"), std::string::npos);
+
+    // OpenSubtitles 64-bit hash and query preview via `tfm-cli subs`.
+    ASSERT_EQ(fs.writeAtomic("/m/Breaking.Bad.S01E02.mkv", std::vector<std::uint8_t>(65536U, 0x01U)),
+              tfm::file::FileError::Ok);
+    out.str("");
+    EXPECT_EQ(app.run({"subs", "hash", "/m/Breaking.Bad.S01E02.mkv", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"moviehash\":\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"sizeBytes\":65536"), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"subs", "search", "/m/Breaking.Bad.S01E02.mkv", "--lang", "el", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"title\":\"Breaking Bad\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"season\":1,\"episode\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"language\":\"el\""), std::string::npos);
 }
 
 } // namespace

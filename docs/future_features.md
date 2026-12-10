@@ -80,12 +80,19 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 11. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 11. Subtitle Downloader (`ISubtitleScraper` & OpenSubtitles REST v1) — *Done*
+
+- Detailed plan: [subtitle_downloader_plan.md](subtitle_downloader_plan.md)
+- **Tier 1 (`libs/ScraperCore`, zero Qt):** Backward-compatible `IHttpClient::post()`, zero-heap `OpenSubtitlesHash` (O(1) 64 KiB head/tail LE64 hash), `OpenSubtitlesScraper` (REST API v1 hash-first + name fallback, `POST /download` quota, rate limit, cache), and `SubtitleDownloader` (zero-regex filename S/E & year parser, deterministic ranking, collision policies, atomic `<stem>.<lang>[.hi].srt` writer).
+- **Tier 2 & Tier 3 Integration:** `tfm-cli subs hash|search|download`, `tfm-tui` `SubtitlePicker` modal (`'u'`), `SubtitleTableModel` + `FileManagerController` hooks, and VLsub-inspired Qt6 `SubtitleSearchDialog`.
+
+---
+
+## 12. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
 - **Faceted & Missing-Metadata Filtering:** Filter tables by missing NFO, missing artwork/subtitles, watched/unwatched, year range, resolution (`4K`/`1080p`), codec, or duplicates.
-- **Subtitle Downloader (`ISubtitleScraper`):** OpenSubtitles provider matching by file hash or title/season/episode and saving `<stem>.<lang>.srt` alongside videos.
 - **Artwork & Trailer Chooser / Downloader:** Preview and select posters, fanart, clearlogos, and album covers from TMDb/Fanart.tv/TheAudioDB and save via configurable naming templates.
 - **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
 - **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
@@ -94,7 +101,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 12. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 13. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.

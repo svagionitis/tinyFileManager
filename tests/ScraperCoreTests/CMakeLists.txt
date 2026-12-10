@@ -6,6 +6,7 @@ add_executable(TestScraperCore
     TestMetaScraper.cpp
     TestMusicScrapers.cpp
     TestWikidataScraper.cpp
+    TestSubtitleDownloader.cpp
 )
 
 target_link_libraries(TestScraperCore PRIVATE

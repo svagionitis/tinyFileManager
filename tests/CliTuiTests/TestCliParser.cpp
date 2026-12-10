@@ -121,6 +121,27 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"usage", "/lib", "--depth", "99"}).code,
               CliExitCode::UsageError);
+
+    const CliParseResult sh{CliParser::parse({"subs", "hash", "/v/movie.mkv", "--json"})};
+    EXPECT_EQ(sh.code, CliExitCode::Ok);
+    EXPECT_EQ(sh.request.command, CliCommandKind::Subs);
+    EXPECT_EQ(sh.request.subsAction, tfm::cli::SubsAction::Hash);
+    EXPECT_EQ(sh.request.filePath, "/v/movie.mkv");
+
+    const CliParseResult sd{CliParser::parse(
+        {"subs", "download", "/v/show.mkv", "--lang", "el", "--mode", "hash",
+         "--season", "2", "--episode", "5", "--hi", "exclude", "--overwrite", "--hi-suffix"})};
+    EXPECT_EQ(sd.code, CliExitCode::Ok);
+    EXPECT_EQ(sd.request.subsAction, tfm::cli::SubsAction::Download);
+    EXPECT_EQ(sd.request.subsMode, tfm::scraper::SubtitleSearchMode::HashOnly);
+    EXPECT_EQ(sd.request.subsHiPolicy, tfm::scraper::HearingImpairedPolicy::Exclude);
+    EXPECT_EQ(sd.request.subsSeason, 2U);
+    EXPECT_EQ(sd.request.subsEpisode, 5U);
+    EXPECT_TRUE(sd.request.subsOverwrite);
+    EXPECT_TRUE(sd.request.subsHiSuffix);
+    EXPECT_EQ(CliParser::parse({"subs", "bogus", "/v/a.mkv"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"subs", "search", "/v/a.mkv", "--mode", "bad"}).code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

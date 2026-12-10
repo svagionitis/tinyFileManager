@@ -19,6 +19,10 @@ add_library(ScraperCore STATIC
     NextEpisodeScraper.cpp
     OmdbScraper.h
     OmdbScraper.cpp
+    OpenSubtitlesHash.h
+    OpenSubtitlesHash.cpp
+    OpenSubtitlesScraper.h
+    OpenSubtitlesScraper.cpp
     RateLimiter.h
     RateLimiter.cpp
     ResponseCache.h
@@ -32,6 +36,8 @@ add_library(ScraperCore STATIC
     ScraperUtils.cpp
     ScraperValueObjects.h
     ScraperValueObjects.cpp
+    SubtitleDownloader.h
+    SubtitleDownloader.cpp
     TheAudioDbScraper.h
     TheAudioDbScraper.cpp
     TmdbScraper.h

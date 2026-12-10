@@ -11,6 +11,7 @@
 #include "IMediaDecoder.h"
 #include "MediaDuplicateFinder.h"
 #include "ScanSettings.h"
+#include "ScraperTypes.h"
 #include "SyncTypes.h"
 #include "TreemapLayout.h"
 
@@ -19,10 +20,10 @@ namespace tfm::cli {
 /// @enum CliExitCode
 /// @brief Deterministic process exit codes for tfm-cli automation.
 enum class CliExitCode : std::uint8_t {
-    Ok = 0U,           ///< Command succeeded.
+    Ok = 0U, ///< Command succeeded.
     RuntimeError = 1U, ///< Filesystem, parse, network, or sync I/O failure.
-    UsageError = 2U,   ///< Invalid arguments, unknown flags, or missing values.
-    SyncConflict = 3U  ///< Sync completed with unresolved manual conflicts.
+    UsageError = 2U, ///< Invalid arguments, unknown flags, or missing values.
+    SyncConflict = 3U ///< Sync completed with unresolved manual conflicts.
 };
 
 /// @enum CliCommandKind
@@ -37,95 +38,93 @@ enum class CliCommandKind : std::uint8_t {
     Scrape,
     Sync,
     Dup,
-    Usage
+    Subs
 };
+
+/// @enum SubsAction
+/// @brief Sub-action for `tfm-cli subs`.
+enum class SubsAction : std::uint8_t { Hash = 0U, Search, Download };
 
 /// @enum DupMode
 /// @brief Sub-mode for `tfm-cli dup`.
-enum class DupMode : std::uint8_t {
-    ExactFiles = 0U,
-    PerceptualMedia
-};
+enum class DupMode : std::uint8_t { ExactFiles = 0U, PerceptualMedia };
 
 /// @enum LibraryKind
 /// @brief Library type stored in .tfm/config.json.
-enum class LibraryKind : std::uint8_t {
-    Files = 0U,
-    Movies,
-    TvShows,
-    Music
-};
+enum class LibraryKind : std::uint8_t { Files = 0U, Movies, TvShows, Music };
 
 /// @enum NfoAction
 /// @brief Sub-action for `tfm-cli nfo`.
-enum class NfoAction : std::uint8_t {
-    Validate = 0U,
-    Read
-};
+enum class NfoAction : std::uint8_t { Validate = 0U, Read };
 
 /// @enum NfoTargetKind
 /// @brief Media entity type for `tfm-cli nfo`.
-enum class NfoTargetKind : std::uint8_t {
-    Movie = 0U,
-    TvShow,
-    Episode,
-    Artist,
-    Album
-};
+enum class NfoTargetKind : std::uint8_t { Movie = 0U, TvShow, Episode, Artist, Album };
 
 /// @struct CliRequest
 /// @brief Validated command-line arguments produced by CliParser.
 struct CliRequest final {
-    CliCommandKind command{CliCommandKind::Help};
-    LibraryKind libraryKind{LibraryKind::Files};
-    NfoAction nfoAction{NfoAction::Validate};
-    NfoTargetKind nfoKind{NfoTargetKind::Movie};
-    tfm::sync::SyncChannelKind transport{tfm::sync::SyncChannelKind::LocalFolder};
-    tfm::sync::SyncVariant syncVariant{tfm::sync::SyncVariant::TwoWay};
-    tfm::sync::ConflictPolicy conflictPolicy{tfm::sync::ConflictPolicy::ManualQueue};
-    tfm::sync::DeletionPolicy deletionPolicy{tfm::sync::DeletionPolicy::Versioning};
+    CliCommandKind command { CliCommandKind::Help };
+    LibraryKind libraryKind { LibraryKind::Files };
+    NfoAction nfoAction { NfoAction::Validate };
+    NfoTargetKind nfoKind { NfoTargetKind::Movie };
+    tfm::sync::SyncChannelKind transport { tfm::sync::SyncChannelKind::LocalFolder };
+    tfm::sync::SyncVariant syncVariant { tfm::sync::SyncVariant::TwoWay };
+    tfm::sync::ConflictPolicy conflictPolicy { tfm::sync::ConflictPolicy::ManualQueue };
+    tfm::sync::DeletionPolicy deletionPolicy { tfm::sync::DeletionPolicy::Versioning };
 
-    std::string targetDir{};
-    std::vector<std::string> scanDirs{};
-    tfm::file::ScanSettings scanSettings{};
-    std::string filePath{};
-    std::string remoteTarget{};
-    std::string templateStr{};
-    std::string title{};
-    std::string provider{"meta"};
-    std::string nodeId{"tfm-cli"};
-    std::string libraryId{"default"};
-    std::uint16_t year{0U};
-    bool jsonOutput{false};
-    bool computeHash{false};
-    bool probeMedia{false};
-    bool groupMedia{false};
-    bool applyChanges{false};
+    std::string targetDir { };
+    std::vector<std::string> scanDirs { };
+    tfm::file::ScanSettings scanSettings { };
+    std::string filePath { };
+    std::string remoteTarget { };
+    std::string templateStr { };
+    std::string title { };
+    std::string provider { "meta" };
+    std::string nodeId { "tfm-cli" };
+    std::string libraryId { "default" };
+    std::uint16_t year { 0U };
+    bool jsonOutput { false };
+    bool computeHash { false };
+    bool probeMedia { false };
+    bool groupMedia { false };
+    bool applyChanges { false };
 
     // Deduplication options (`tfm-cli dup files|media`).
-    DupMode dupMode{DupMode::ExactFiles};
-    tfm::file::ExactCompareStrategy dupVerify{tfm::file::ExactCompareStrategy::DirectByteByByte};
-    tfm::file::EmptyFilePolicy dupEmptyPolicy{tfm::file::EmptyFilePolicy::SkipEmpty};
-    tfm::file::HardlinkPolicy dupHardlinkPolicy{tfm::file::HardlinkPolicy::SkipSameInode};
-    std::uint64_t dupMinBytes{1U};
-    tfm::media::MediaDupFilter dupMediaFilter{tfm::media::MediaDupFilter::All};
-    tfm::media::MediaDecoderBackend dupDecoder{tfm::media::MediaDecoderBackend::Auto};
-    float dupThreshold{0.75F};
-    std::string ffmpegPath{};
-    std::string gstLaunchPath{};
+    DupMode dupMode { DupMode::ExactFiles };
+    tfm::file::ExactCompareStrategy dupVerify { tfm::file::ExactCompareStrategy::DirectByteByByte };
+    tfm::file::EmptyFilePolicy dupEmptyPolicy { tfm::file::EmptyFilePolicy::SkipEmpty };
+    tfm::file::HardlinkPolicy dupHardlinkPolicy { tfm::file::HardlinkPolicy::SkipSameInode };
+    std::uint64_t dupMinBytes { 1U };
+    tfm::media::MediaDupFilter dupMediaFilter { tfm::media::MediaDupFilter::All };
+    tfm::media::MediaDecoderBackend dupDecoder { tfm::media::MediaDecoderBackend::Auto };
+    float dupThreshold { 0.75F };
+    std::string ffmpegPath { };
+    std::string gstLaunchPath { };
 
     // Disk-usage treemap options (`tfm-cli usage`).
-    tfm::file::LayoutAlgorithm usageAlgo{tfm::file::LayoutAlgorithm::Squarified};
-    std::uint16_t usageDepth{4U};
-    std::uint32_t usageTop{20U};
+    tfm::file::LayoutAlgorithm usageAlgo { tfm::file::LayoutAlgorithm::Squarified };
+    std::uint16_t usageDepth { 4U };
+    std::uint32_t usageTop { 20U };
+
+    // Subtitle downloader options (`tfm-cli subs hash|search|download`).
+    SubsAction subsAction { SubsAction::Hash };
+    tfm::scraper::SubtitleSearchMode subsMode { tfm::scraper::SubtitleSearchMode::HashThenName };
+    tfm::scraper::HearingImpairedPolicy subsHiPolicy { tfm::scraper::HearingImpairedPolicy::Include };
+    std::string subsLang { "en" };
+    std::uint16_t subsSeason { 0U };
+    std::uint16_t subsEpisode { 0U };
+    std::string subsApiKey { };
+    bool subsOverwrite { false };
+    bool subsHiSuffix { false };
 };
 
 /// @struct CliParseResult
 /// @brief Output of CliParser::parse().
 struct CliParseResult final {
-    CliExitCode code{CliExitCode::Ok};
-    CliRequest request{};
-    std::string errorMessage{};
+    CliExitCode code { CliExitCode::Ok };
+    CliRequest request { };
+    std::string errorMessage { };
 };
 
 } // namespace tfm::cli

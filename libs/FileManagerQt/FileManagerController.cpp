@@ -18,6 +18,8 @@
 #include "FileScanner.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFingerprinter.h"
+#include "OpenSubtitlesHash.h"
+#include "SubtitleDownloader.h"
 #include "FileTypes.h"
 #include "LocalFolderSyncChannel.h"
 #include "MediaLibraryIndexer.h"
@@ -705,6 +707,42 @@ void FileManagerController::scanAllSources()
         {
             diskUsageRoot_ = 0U;
             emit diskUsageUpdated();
+        }
+
+        QString FileManagerController::computeSubHash(const QString& videoPath) const
+        {
+            std::uint64_t hashVal{0U};
+            std::uint64_t sizeVal{0U};
+            const std::string pathStd{videoPath.toUtf8().constData()};
+            if (tfm::scraper::OpenSubtitlesHash::compute(fs_, pathStd, hashVal, sizeVal) !=
+                tfm::file::FileError::Ok) {
+                return QString{};
+            }
+            return QString::fromStdString(tfm::scraper::OpenSubtitlesHash::toHex(hashVal));
+        }
+
+        QString FileManagerController::saveSubSidecar(
+            const QString& videoPath,
+            int row,
+            const QString& payload,
+            tfm::scraper::SubtitleCollisionPolicy collision,
+            tfm::scraper::HiSuffixPolicy hiPolicy)
+        {
+            const tfm::scraper::SubtitleResult* const sub{subtitleModel_.at(row)};
+            if (sub == nullptr) {
+                return QString{};
+            }
+            const std::string pathStd{videoPath.toUtf8().constData()};
+            const std::string bodyStd{payload.toUtf8().constData()};
+            std::string savedPath{};
+            if (tfm::scraper::SubtitleDownloader::saveSidecar(
+                    fs_, pathStd, *sub, bodyStd, collision, hiPolicy, savedPath) !=
+                tfm::file::FileError::Ok) {
+                return QString{};
+            }
+            emit statusChanged(
+                QStringLiteral("Saved subtitle: %1").arg(QString::fromUtf8(savedPath.c_str())));
+            return QString::fromUtf8(savedPath.c_str());
         }
 
     } // namespace tfm::qt
