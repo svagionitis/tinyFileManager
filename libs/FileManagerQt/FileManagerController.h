@@ -22,6 +22,7 @@
 #include "FileTableModel.h"
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
+#include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
 #include "MediaScanSettings.h"
@@ -229,6 +230,19 @@ public:
             tfm::scraper::SubtitleCollisionPolicy::SkipExisting,
         tfm::scraper::HiSuffixPolicy hiPolicy = tfm::scraper::HiSuffixPolicy::OmitHi);
 
+    /// @brief Run local Whisper ASR on TaskScheduler, streaming live cues and saving .srt.
+    /// @param[in] videoPath Target video file path.
+    /// @param[in] modelPath Path to GGML Whisper model (.bin).
+    /// @param[in] language ISO 639-1 code or "auto".
+    /// @param[in] taskMode Transcribe or TranslateToEnglish.
+    /// @param[in] backend Preferred ASR backend.
+    Q_INVOKABLE void startLiveSubGen(
+        const QString& videoPath,
+        const QString& modelPath,
+        const QString& language = QStringLiteral("auto"),
+        tfm::media::AsrTaskMode taskMode = tfm::media::AsrTaskMode::Transcribe,
+        tfm::media::AsrBackend backend = tfm::media::AsrBackend::Auto);
+
 signals:
     /// @brief Emitted on the GUI thread when a directory scan finishes.
     void scanCompleted(int itemCount);
@@ -250,6 +264,9 @@ signals:
 
     /// @brief Emitted on the GUI thread when diskUsageTree() or its zoom root changes.
     void diskUsageUpdated();
+
+    /// @brief Emitted on the GUI thread as each live ASR SubtitleCue is recognized.
+    void liveCueReady(qint64 startMs, qint64 endMs, const QString& text);
 
 private:
     void refreshTaskModel();

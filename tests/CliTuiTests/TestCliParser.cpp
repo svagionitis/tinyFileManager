@@ -142,6 +142,21 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(CliParser::parse({"subs", "bogus", "/v/a.mkv"}).code, CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"subs", "search", "/v/a.mkv", "--mode", "bad"}).code,
               CliExitCode::UsageError);
+
+    const CliParseResult sg{CliParser::parse(
+        {"subs", "generate", "/v/a.mkv", "--model", "/m/ggml-base.bin", "--lang", "el",
+         "--translate", "--backend", "whisper-cli", "--chunk-sec", "15", "--json"})};
+    EXPECT_EQ(sg.code, CliExitCode::Ok);
+    EXPECT_EQ(sg.request.subsAction, tfm::cli::SubsAction::Generate);
+    EXPECT_EQ(sg.request.asrModelPath, "/m/ggml-base.bin");
+    EXPECT_EQ(sg.request.asrTaskMode, tfm::media::AsrTaskMode::TranslateToEnglish);
+    EXPECT_EQ(sg.request.asrBackend, tfm::media::AsrBackend::WhisperCli);
+    EXPECT_EQ(sg.request.asrChunkSec, 15U);
+    EXPECT_EQ(CliParser::parse({"subs", "generate", "/v/a.mkv"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse(
+                  {"subs", "generate", "/v/a.mkv", "--model", "/m/b.bin", "--backend", "bad"})
+                  .code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

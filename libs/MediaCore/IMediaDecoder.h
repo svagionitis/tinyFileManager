@@ -101,6 +101,50 @@ public:
         std::uint32_t maxDurationSec,
         const tfm::file::CancelToken& cancel,
         AudioPcmBuffer& outPcm) const = 0;
+
+    /// @brief Decode mono s16le PCM audio at a target sample rate (e.g. 16,000 Hz for Whisper ASR).
+    /// @details Defaults to decoding via decodeAudioPcm() and linearly resampling so existing
+    ///          decoders and mocks stay source-compatible.
+    [[nodiscard]] virtual DecodeError decodeAudioAtRate(
+        std::string_view path,
+        std::uint32_t targetSampleRateHz,
+        std::uint32_t maxDurationSec,
+        const tfm::file::CancelToken& cancel,
+        AudioPcmBuffer& outPcm) const {
+        outPcm = AudioPcmBuffer{};
+        if (targetSampleRateHz == 0U) {
+            return DecodeError::UnsupportedFormat;
+        }
+        AudioPcmBuffer src{};
+        const DecodeError err{decodeAudioPcm(path, maxDurationSec, cancel, src)};
+        if (err != DecodeError::Ok) {
+            return err;
+        }
+        if (src.sampleRateHz == 0U || src.samples.empty() ||
+            src.sampleRateHz == targetSampleRateHz) {
+            outPcm = std::move(src);
+            outPcm.sampleRateHz = targetSampleRateHz;
+            return DecodeError::Ok;
+        }
+
+        const double ratio{
+            static_cast<double>(src.sampleRateHz) / static_cast<double>(targetSampleRateHz)};
+        const std::size_t outCount{
+            static_cast<std::size_t>(static_cast<double>(src.samples.size()) / ratio)};
+        outPcm.sampleRateHz = targetSampleRateHz;
+        outPcm.durationMs = src.durationMs;
+        outPcm.samples.resize(outCount);
+        for (std::size_t i{0U}; i < outCount; ++i) {
+            const double pos{static_cast<double>(i) * ratio};
+            const std::size_t idx0{static_cast<std::size_t>(pos)};
+            const std::size_t idx1{(idx0 + 1U < src.samples.size()) ? (idx0 + 1U) : idx0};
+            const double frac{pos - static_cast<double>(idx0)};
+            const double val{(static_cast<double>(src.samples[idx0]) * (1.0 - frac)) +
+                             (static_cast<double>(src.samples[idx1]) * frac)};
+            outPcm.samples[i] = static_cast<std::int16_t>(val);
+        }
+        return DecodeError::Ok;
+    }
 };
 
 /// @brief Convert a MediaDecoderBackend enumerator to its canonical ASCII slug.

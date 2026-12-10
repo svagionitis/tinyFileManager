@@ -15,6 +15,7 @@
 
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
+#include "SrtCodec.h"
 #include "SubtitleDownloader.h"
 
 namespace tfm::gui {
@@ -85,6 +86,29 @@ SubtitleSearchDialog::SubtitleSearchDialog(tfm::qt::FileManagerController& contr
     resultsView_->horizontalHeader()->setStretchLastSection(true);
     root->addWidget(resultsView_, 1);
 
+    auto liveOwner{std::make_unique<QPlainTextEdit>(this)};
+    livePreview_ = liveOwner.release();
+    livePreview_->setReadOnly(true);
+    livePreview_->setMaximumHeight(110);
+    livePreview_->setPlaceholderText(
+        QStringLiteral("Live Whisper captions will stream here when generating subtitles..."));
+    root->addWidget(livePreview_);
+
+    connect(&controller_, &tfm::qt::FileManagerController::liveCueReady, this,
+            [this](qint64 startMs, qint64 endMs, const QString& text) {
+                char sBuf[tfm::media::SrtCodec::kTimestampLen]{};
+                char eBuf[tfm::media::SrtCodec::kTimestampLen]{};
+                tfm::media::SrtCodec::formatTimestamp(
+                    (startMs > 0) ? static_cast<std::uint64_t>(startMs) : 0U, sBuf);
+                tfm::media::SrtCodec::formatTimestamp(
+                    (endMs > 0) ? static_cast<std::uint64_t>(endMs) : 0U, eBuf);
+                livePreview_->appendPlainText(
+                    QStringLiteral("[%1 --> %2] %3")
+                        .arg(QString::fromLatin1(sBuf, 12))
+                        .arg(QString::fromLatin1(eBuf, 12))
+                        .arg(text));
+            });
+
     auto btnRowOwner{std::make_unique<QHBoxLayout>()};
     QHBoxLayout* btnRow{btnRowOwner.release()};
     auto closeOwner{std::make_unique<QPushButton>(QStringLiteral("Close"), this)};
@@ -129,6 +153,10 @@ tfm::scraper::SubtitleQuery SubtitleSearchDialog::buildQuery(
     q.hiPolicy = static_cast<tfm::scraper::HearingImpairedPolicy>(
         hiCombo_->currentData().toInt());
     return q;
+}
+
+QString SubtitleSearchDialog::livePreviewText() const {
+    return (livePreview_ != nullptr) ? livePreview_->toPlainText() : QString{};
 }
 
 } // namespace tfm::gui

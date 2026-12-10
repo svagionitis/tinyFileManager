@@ -24,7 +24,9 @@
 #include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "IMediaDecoder.h"
+#include "ISubtitleGenerator.h"
 #include "LocalFolderSyncChannel.h"
+#include "SrtCodec.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
 #include "MediaFingerprinter.h"
@@ -730,6 +732,52 @@ CliExitCode CliApp::runSubs(const CliRequest& req) {
         } else {
             out_ << hex << "  " << tfm::file::formatFileSize(fileSize)
                  << "  " << req.filePath << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.subsAction == SubsAction::Generate) {
+        auto gen{tfm::media::createSubGenerator(req.asrBackend, req.asrWhisperBin)};
+        if (!gen) {
+            err_ << "No local Whisper ASR backend available (install whisper-cli or enable TFM_ENABLE_WHISPER)\n";
+            return CliExitCode::RuntimeError;
+        }
+        auto decoder{tfm::media::MediaFingerprinter::createDecoder(
+            tfm::media::MediaDecoderBackend::Auto)};
+        tfm::media::AsrOptions asrOpts{};
+        asrOpts.modelPath = req.asrModelPath;
+        asrOpts.language = req.subsLang.empty() ? std::string{"auto"} : req.subsLang;
+        asrOpts.taskMode = req.asrTaskMode;
+        asrOpts.chunkSeconds = req.asrChunkSec;
+
+        tfm::file::CancelToken cancel{};
+        std::vector<tfm::media::SubtitleCue> cues{};
+        const tfm::media::AsrError asrErr{
+            gen->generate(fs_, decoder.get(), req.filePath, asrOpts, cancel, cues)};
+        if (asrErr != tfm::media::AsrError::Ok) {
+            err_ << "Subtitle generation failed\n";
+            return CliExitCode::RuntimeError;
+        }
+        const std::string srtText{tfm::media::SrtCodec::formatSrt(cues)};
+        tfm::scraper::SubtitleResult meta{};
+        const auto parsedLang{tfm::scraper::LanguageCode::create(req.subsLang)};
+        meta.language = parsedLang.has_value() ? *parsedLang : tfm::scraper::LanguageCode::english();
+        meta.format = "srt";
+        std::string savedPath{};
+        const tfm::file::FileError saveErr{tfm::scraper::SubtitleDownloader::saveSidecar(
+            fs_, req.filePath, meta, srtText,
+            req.subsOverwrite ? tfm::scraper::SubtitleCollisionPolicy::Overwrite
+                              : tfm::scraper::SubtitleCollisionPolicy::SkipExisting,
+            tfm::scraper::HiSuffixPolicy::OmitHi, savedPath)};
+        if (saveErr != tfm::file::FileError::Ok) {
+            err_ << "Failed to save generated subtitle sidecar\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"status\":\"ok\",\"cues\":" << cues.size()
+                 << ",\"savedPath\":\"" << CliOutput::escapeJson(savedPath) << "\"}\n";
+        } else {
+            out_ << "Generated " << cues.size() << " cue(s) -> " << savedPath << "\n";
         }
         return CliExitCode::Ok;
     }

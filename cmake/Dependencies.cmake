@@ -51,3 +51,7 @@ if(TFM_ENABLE_GSTREAMER)
         gstreamer-app-1.0
     )
 endif()
+
+if(TFM_ENABLE_WHISPER)
+    find_package(whisper CONFIG REQUIRED)
+endif()

@@ -14,6 +14,7 @@
 #include "AsciiUtils.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
+#include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
 #include "SubtitleDownloader.h"
 #include "SyncTypes.h"
@@ -213,8 +214,8 @@ std::string CliParser::usageText() {
         "  tfm-cli dup media <dir...> [--kind all|video|audio] [--threshold 0.1..1.0]\n"
         "               [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
         "  tfm-cli usage <dir...> [--layout squarified|slice|strip|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
-        "  tfm-cli subs <hash|search|download> <video> [--lang en] [--mode auto|hash|name]\n"
-        "               [--season N] [--episode N] [--hi include|exclude|only] [--overwrite] [--hi-suffix] [--json]\n"
+        "  tfm-cli subs <hash|search|download|generate> <video> [--lang en] [--mode auto|hash|name]\n"
+        "               [--model <ggml.bin>] [--translate] [--backend auto|whisper|whisper-cli] [--chunk-sec N] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -447,6 +448,37 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.subsOverwrite = true;
         } else if (tok == "--hi-suffix") {
             res.request.subsHiSuffix = true;
+        } else if (tok == "--translate") {
+            res.request.asrTaskMode = tfm::media::AsrTaskMode::TranslateToEnglish;
+        } else if (tok == "--model") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.asrModelPath = *v;
+        } else if (tok == "--whisper-bin") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.asrWhisperBin = *v;
+        } else if (tok == "--backend") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::parseAsrBackend(*v, res.request.asrBackend)) {
+                return usageErr("Invalid --backend (expected auto|whisper|whisper-cli|none): " +
+                                *v);
+            }
+        } else if (tok == "--chunk-sec") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 0U, 60U, res.request.asrChunkSec)) {
+                return usageErr("Invalid --chunk-sec (expected 0..60): " + *v);
+            }
         } else if (tok == "--threads") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -680,8 +712,13 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.subsAction = SubsAction::Search;
             } else if (tfm::file::equalsIgnoreCase(positionals[0U], "download")) {
                 res.request.subsAction = SubsAction::Download;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "generate")) {
+                res.request.subsAction = SubsAction::Generate;
+                if (res.request.asrModelPath.empty()) {
+                    return usageErr("Missing required --model <ggml.bin> for `subs generate`");
+                }
             } else {
-                return usageErr("Invalid subs action (expected hash|search|download): " +
+                return usageErr("Invalid subs action (expected hash|search|download|generate): " +
                                 positionals[0U]);
             }
             res.request.filePath = positionals[1U];

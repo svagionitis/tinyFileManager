@@ -5,6 +5,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QSpinBox>
 #include <QString>
 #include <QTableView>
@@ -42,6 +43,9 @@ public:
     [[nodiscard]] tfm::scraper::SubtitleQuery buildQuery(
         tfm::scraper::SubtitleSearchMode mode) const;
 
+    /// @brief Return current text displayed in the live Whisper caption preview pane.
+    [[nodiscard]] QString livePreviewText() const;
+
 private:
     tfm::qt::FileManagerController& controller_;
     QLineEdit* videoEdit_{nullptr};
@@ -52,6 +56,7 @@ private:
     QComboBox* langCombo_{nullptr};
     QComboBox* hiCombo_{nullptr};
     QTableView* resultsView_{nullptr};
+    QPlainTextEdit* livePreview_{nullptr};
 };
 
 } // namespace tfm::gui

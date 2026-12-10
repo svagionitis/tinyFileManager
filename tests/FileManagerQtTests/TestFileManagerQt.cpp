@@ -359,6 +359,11 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
         QStringLiteral("1\n00:00:01,000 --> 00:00:02,000\nKalimera\n"))};
     EXPECT_EQ(saved, QStringLiteral("/tv/Breaking.Bad.S02E09.el.srt"));
     EXPECT_TRUE(fs.exists("/tv/Breaking.Bad.S02E09.el.srt"));
+
+    // Live ASR cue signal streams formatted timestamps into SubtitleSearchDialog preview.
+    emit ctrl.liveCueReady(1000, 3500, QStringLiteral("Live Whisper cue"));
+    EXPECT_NE(dlg.livePreviewText().indexOf(QStringLiteral("00:00:01,000 --> 00:00:03,500")), -1);
+    EXPECT_NE(dlg.livePreviewText().indexOf(QStringLiteral("Live Whisper cue")), -1);
 }
 
 } // namespace

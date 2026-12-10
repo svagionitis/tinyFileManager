@@ -9,6 +9,7 @@
 
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
+#include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
@@ -38,12 +39,13 @@ enum class CliCommandKind : std::uint8_t {
     Scrape,
     Sync,
     Dup,
+    Usage,
     Subs
 };
 
 /// @enum SubsAction
 /// @brief Sub-action for `tfm-cli subs`.
-enum class SubsAction : std::uint8_t { Hash = 0U, Search, Download };
+enum class SubsAction : std::uint8_t { Hash = 0U, Search, Download, Generate };
 
 /// @enum DupMode
 /// @brief Sub-mode for `tfm-cli dup`.
@@ -117,6 +119,13 @@ struct CliRequest final {
     std::string subsApiKey { };
     bool subsOverwrite { false };
     bool subsHiSuffix { false };
+
+    // Local Whisper ASR options (`tfm-cli subs generate`).
+    std::string asrModelPath { };
+    std::string asrWhisperBin { };
+    tfm::media::AsrBackend asrBackend { tfm::media::AsrBackend::Auto };
+    tfm::media::AsrTaskMode asrTaskMode { tfm::media::AsrTaskMode::Transcribe };
+    std::uint32_t asrChunkSec { 0U };
 };
 
 /// @struct CliParseResult

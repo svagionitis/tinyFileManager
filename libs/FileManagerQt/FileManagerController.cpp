@@ -19,6 +19,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFingerprinter.h"
 #include "OpenSubtitlesHash.h"
+#include "SrtCodec.h"
 #include "SubtitleDownloader.h"
 #include "FileTypes.h"
 #include "LocalFolderSyncChannel.h"
@@ -743,6 +744,98 @@ void FileManagerController::scanAllSources()
             emit statusChanged(
                 QStringLiteral("Saved subtitle: %1").arg(QString::fromUtf8(savedPath.c_str())));
             return QString::fromUtf8(savedPath.c_str());
+        }
+
+        void FileManagerController::startLiveSubGen(const QString& videoPath,
+                                                    const QString& modelPath,
+                                                    const QString& language,
+                                                    tfm::media::AsrTaskMode taskMode,
+                                                    tfm::media::AsrBackend backend)
+        {
+            const std::string vidStd{videoPath.toUtf8().constData()};
+            const std::string modelStd{modelPath.toUtf8().constData()};
+            const std::string langStd{language.toUtf8().constData()};
+            const tfm::file::TrackedHandle job{taskTracker_.createTask("Live Subtitles", 1U)};
+            emit statusChanged(QStringLiteral("Generating live subtitles..."));
+
+            const auto status{scheduler_.submit(
+                [this, vidStd, modelStd, langStd, taskMode, backend, jobId = job.id](
+                    const tfm::file::CancelToken& cancel) {
+                    taskTracker_.markRunning(jobId);
+                    auto gen{tfm::media::createSubGenerator(backend)};
+                    if (!gen) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this]() {
+                                emit statusChanged(
+                                    QStringLiteral("Whisper ASR backend not available"));
+                            },
+                            Qt::QueuedConnection);
+                        return;
+                    }
+
+                    auto dec{tfm::media::MediaFingerprinter::createDecoder(
+                        tfm::media::MediaDecoderBackend::Auto)};
+                    tfm::media::AsrOptions opts{};
+                    opts.modelPath = modelStd;
+                    opts.language = langStd.empty() ? std::string{"auto"} : langStd;
+                    opts.taskMode = taskMode;
+                    opts.chunkSeconds = 15U;
+
+                    std::vector<tfm::media::SubtitleCue> cues{};
+                    const tfm::media::AsrError err{gen->generate(
+                        fs_, dec.get(), vidStd, opts, cancel, cues,
+                        [this](const tfm::media::SubtitleCue& cue) {
+                            const QString txt{QString::fromUtf8(cue.text.c_str())};
+                            const qint64 sMs{static_cast<qint64>(cue.startMs)};
+                            const qint64 eMs{static_cast<qint64>(cue.endMs)};
+                            QMetaObject::invokeMethod(
+                                this,
+                                [this, sMs, eMs, txt]() { emit liveCueReady(sMs, eMs, txt); },
+                                Qt::QueuedConnection);
+                        })};
+
+                    if (cancel.isCanceled() || err == tfm::media::AsrError::Canceled) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                        return;
+                    }
+                    if (err != tfm::media::AsrError::Ok) {
+                        taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+                        return;
+                    }
+
+                    const std::string srtText{tfm::media::SrtCodec::formatSrt(cues)};
+                    tfm::scraper::SubtitleResult meta{};
+                    const auto parsedLang{tfm::scraper::LanguageCode::create(langStd)};
+                    meta.language = parsedLang.has_value()
+                                        ? *parsedLang
+                                        : tfm::scraper::LanguageCode::english();
+                    meta.format = "srt";
+                    std::string savedPath{};
+                    (void)tfm::scraper::SubtitleDownloader::saveSidecar(
+                        fs_, vidStd, meta, srtText,
+                        tfm::scraper::SubtitleCollisionPolicy::Overwrite,
+                        tfm::scraper::HiSuffixPolicy::OmitHi, savedPath);
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+
+                    const QString savedQt{QString::fromUtf8(savedPath.c_str())};
+                    const int cueCount{static_cast<int>(cues.size())};
+                    QMetaObject::invokeMethod(
+                        this,
+                        [this, savedQt, cueCount]() {
+                            emit statusChanged(
+                                QStringLiteral("Generated %1 live cue(s) -> %2")
+                                    .arg(cueCount)
+                                    .arg(savedQt));
+                        },
+                        Qt::QueuedConnection);
+                },
+                job.cancel)};
+
+            if (status != tfm::file::SubmitStatus::Accepted) {
+                taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+            }
         }
 
     } // namespace tfm::qt

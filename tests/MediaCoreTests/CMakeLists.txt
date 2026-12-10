@@ -10,6 +10,7 @@ add_executable(TestMediaCore
     TestPerceptualHashZeroHeap.cpp
     TestMediaFingerprinter.cpp
     TestMediaDuplicateFinder.cpp
+    TestLiveSubtitles.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE

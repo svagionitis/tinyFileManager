@@ -7,9 +7,12 @@ add_library(MediaCore STATIC
     ExternalFfmpegDecoder.cpp
     ExternalGStreamerDecoder.h
     ExternalGStreamerDecoder.cpp
+    ExternalWhisperGenerator.h
+    ExternalWhisperGenerator.cpp
     ICatalogStore.h
     IMediaDecoder.h
     IMediaProbe.h
+    ISubtitleGenerator.h
     MediaDuplicateFinder.h
     MediaDuplicateFinder.cpp
     MediaEntities.h
@@ -29,6 +32,8 @@ add_library(MediaCore STATIC
     NativeFfmpegDecoder.cpp
     NativeGStreamerDecoder.h
     NativeGStreamerDecoder.cpp
+    NativeWhisperGenerator.h
+    NativeWhisperGenerator.cpp
     NfoCodec.h
     NfoCodec.cpp
     PerceptualHash.h
@@ -37,6 +42,8 @@ add_library(MediaCore STATIC
     ProcessPipe.cpp
     SqliteCatalogStore.h
     SqliteCatalogStore.cpp
+    SrtCodec.h
+    SrtCodec.cpp
     XmlLite.h
     XmlLite.cpp
 )
@@ -62,6 +69,11 @@ endif()
 if(TFM_ENABLE_GSTREAMER)
     target_link_libraries(MediaCore PRIVATE PkgConfig::TFM_GSTREAMER)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_GSTREAMER=1)
+endif()
+
+if(TFM_ENABLE_WHISPER)
+    target_link_libraries(MediaCore PRIVATE whisper)
+    target_compile_definitions(MediaCore PUBLIC TFM_HAS_WHISPER=1)
 endif()
 
 apply_compiler_flags(MediaCore)

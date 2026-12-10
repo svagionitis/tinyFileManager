@@ -88,7 +88,15 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 12. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 12. Local Speech-to-Text & Live Subtitles (`ISubtitleGenerator` + `whisper.cpp`) — *Done*
+
+- Detailed plan: [live_subtitles_plan.md](live_subtitles_plan.md)
+- **Tier 1 (`libs/MediaCore`, zero Qt):** Zero-regex `SrtCodec` (zero-heap `formatTimestamp`/`parseTimestamp`, `formatSrt`/`parseSrt`, `parseWhisperLines`, `encodeWavMono`), backward-compatible `IMediaDecoder::decodeAudioAtRate()`, `ISubtitleGenerator` live streaming seam, `ExternalWhisperGenerator` (`whisper-cli` via `ProcessPipe`), and optional in-process `NativeWhisperGenerator` (`-DTFM_ENABLE_WHISPER=ON`).
+- **Tier 2 & Tier 3 Integration:** `tfm-cli subs generate`, `FileManagerController::startLiveSubGen()` + `liveCueReady`, and live caption preview pane in `SubtitleSearchDialog`.
+
+---
+
+## 13. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
@@ -101,7 +109,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 13. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 14. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.

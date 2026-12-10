@@ -24,6 +24,7 @@ enum class TuiModalKind : std::uint8_t {
     RenamePreview,
     ScrapePicker,
     ConflictResolver,
+    ScanSettings,
     SubtitlePicker
 };
 
