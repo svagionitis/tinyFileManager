@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "BuiltinMediaProbe.h"
 #include "FileClassifier.h"
 #include "FileScanner.h"
 #include "FileTypes.h"
@@ -85,6 +86,29 @@ MediaFile makeMediaFile(const tfm::file::ScannedEntry& e, tfm::file::MediaFileKi
     mf.mtime = tfm::file::FileTimestamp{e.stat.mtimeMs};
     mf.kind = kindOverride;
     return mf;
+}
+
+void probeFilesIfEnabled(const tfm::file::IFileSystem& fs,
+                         std::string_view rootDir,
+                         const MediaScanSettings& settings,
+                         std::vector<MediaFile>& files) {
+    if (!settings.probeMediaOnScan) {
+        return;
+    }
+    const BuiltinMediaProbe probe{};
+    for (MediaFile& mf : files) {
+        if (mf.kind != tfm::file::MediaFileKind::Video &&
+            mf.kind != tfm::file::MediaFileKind::Audio) {
+            continue;
+        }
+        if (mf.tech.width > 0U || !mf.tech.audioStreams.empty()) {
+            continue;
+        }
+        TechInfo info{};
+        if (probe.probe(fs, joinFsPath(rootDir, mf.relativePath), info) == ProbeError::Ok) {
+            mf.tech = std::move(info);
+        }
+    }
 }
 
 bool readTextFile(const tfm::file::IFileSystem& fs,
@@ -373,6 +397,7 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
                 }
             }
 
+            probeFilesIfEnabled(fs, rootDir, settings, movie.files);
             movies.push_back(std::move(movie));
         }
     }

@@ -92,4 +92,40 @@ ExternalProvider parseProvider(std::string_view slug) noexcept {
     return ExternalProvider::Custom;
 }
 
+std::string_view hdrFormatSlug(HdrFormat fmt) noexcept {
+    switch (fmt) {
+        case HdrFormat::Sdr:
+            return "sdr";
+        case HdrFormat::Hdr10:
+            return "hdr10";
+        case HdrFormat::Hdr10Plus:
+            return "hdr10+";
+        case HdrFormat::Hlg:
+            return "hlg";
+        case HdrFormat::DolbyVision:
+            return "dv";
+    }
+    return "sdr";
+}
+
+HdrFormat parseHdrFormat(std::string_view slug) noexcept {
+    if (tfm::file::equalsIgnoreCase(slug, "dv") ||
+        tfm::file::equalsIgnoreCase(slug, "dolbyvision") ||
+        tfm::file::equalsIgnoreCase(slug, "dolby vision")) {
+        return HdrFormat::DolbyVision;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "hdr10+") ||
+        tfm::file::equalsIgnoreCase(slug, "hdr10plus")) {
+        return HdrFormat::Hdr10Plus;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "hdr10") ||
+        tfm::file::equalsIgnoreCase(slug, "hdr")) {
+        return HdrFormat::Hdr10;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "hlg")) {
+        return HdrFormat::Hlg;
+    }
+    return HdrFormat::Sdr;
+}
+
 } // namespace tfm::media

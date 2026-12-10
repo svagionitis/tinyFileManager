@@ -13,6 +13,8 @@ add_library(MediaCore STATIC
     IMediaDecoder.h
     IMediaProbe.h
     ISubtitleGenerator.h
+    MediaBadgeFormatter.h
+    MediaBadgeFormatter.cpp
     MediaDuplicateFinder.h
     MediaDuplicateFinder.cpp
     MediaEntities.h

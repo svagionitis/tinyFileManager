@@ -184,6 +184,18 @@ RenameError RenamerEngine::renderTemplate(std::string_view tmpl,
                 outRendered.append(meta.resolution);
             } else if (token == "codec") {
                 outRendered.append(meta.codec);
+            } else if (token == "hdr") {
+                outRendered.append(meta.hdr);
+            } else if (token == "bitdepth") {
+                outRendered.append(meta.bitDepth);
+            } else if (token == "audiocodec") {
+                outRendered.append(meta.audioCodec);
+            } else if (token == "audiochannels") {
+                outRendered.append(meta.audioChannels);
+            } else if (token == "audiolangs") {
+                outRendered.append(meta.audioLangs);
+            } else if (token == "sublangs") {
+                outRendered.append(meta.subLangs);
             } else if (token == "ext") {
                 outRendered.append(ext);
             } else {

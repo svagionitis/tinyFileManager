@@ -22,6 +22,8 @@ class BuiltinMediaProbe final : public IMediaProbe {
 public:
     static constexpr std::size_t kMaxBoxDepth{16U};
     static constexpr std::size_t kMaxProbeBytes{256U * 1024U};
+    static constexpr std::size_t kMaxStreamsPerKind{64U};
+    static constexpr std::size_t kMaxTrackNameLen{128U};
 
     /// @copydoc IMediaProbe::probe
     [[nodiscard]] ProbeError probe(const tfm::file::IFileSystem& fs,

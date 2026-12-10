@@ -13,18 +13,47 @@
 
 namespace tfm::media {
 
+/// @struct AudioStreamInfo
+/// @brief Single embedded audio track metadata extracted by IMediaProbe.
+struct AudioStreamInfo final {
+    std::string codec{};              ///< Raw or normalized audio codec (e.g. "A_TRUEHD", "ec-3").
+    std::string language{};           ///< Normalized lowercase ISO 639-2/BCP-47 language code.
+    std::string title{};              ///< Optional track title (sanitized, bounded).
+    std::uint32_t sampleRateHz{0U};   ///< Audio sample rate in Hz (e.g. 48000).
+    std::uint32_t bitrateKbps{0U};    ///< Audio bitrate in kbps if known.
+    std::uint8_t channels{0U};        ///< Channel count (e.g. 2, 6, 8).
+    bool isDefault{false};            ///< True if flagged as default track.
+    bool isForced{false};             ///< True if flagged as forced track.
+    bool hasAtmos{false};             ///< True if Dolby Atmos / JOC extension detected.
+};
+
+/// @struct SubtitleStreamInfo
+/// @brief Single embedded subtitle track metadata extracted by IMediaProbe.
+struct SubtitleStreamInfo final {
+    std::string codec{};              ///< Subtitle codec (e.g. "S_TEXT/UTF8", "S_HDMV/PGS", "tx3g").
+    std::string language{};           ///< Normalized lowercase ISO 639-2/BCP-47 language code.
+    std::string title{};              ///< Optional track title (sanitized, bounded).
+    bool isDefault{false};            ///< True if flagged as default track.
+    bool isForced{false};             ///< True if flagged as forced track.
+    bool isHearingImpaired{false};    ///< True if SDH / CC / hearing-impaired flag or title.
+};
+
 /// @struct TechInfo
 /// @brief Technical container and stream metadata extracted by IMediaProbe.
 struct TechInfo final {
-    std::uint64_t durationMs{0U};     ///< Total duration in milliseconds.
-    std::string container{};          ///< Container format (e.g. "mp4", "mkv").
-    std::string videoCodec{};         ///< Video codec identifier (e.g. "V_MPEG4/ISO/AVC", "avc1").
-    std::string audioCodec{};         ///< Primary audio codec identifier.
-    std::uint32_t width{0U};          ///< Video pixel width.
-    std::uint32_t height{0U};         ///< Video pixel height.
-    std::uint32_t sampleRateHz{0U};   ///< Audio sample rate in Hz (e.g. 44100, 48000).
-    std::uint32_t bitrateKbps{0U};    ///< Audio bitrate in kbps (e.g. 320).
-    std::uint8_t audioChannels{0U};   ///< Primary audio channel count.
+    std::uint64_t durationMs{0U};                     ///< Total duration in milliseconds.
+    std::string container{};                          ///< Container format (e.g. "mp4", "mkv").
+    std::string videoCodec{};                         ///< Video codec identifier (e.g. "V_MPEG4/ISO/AVC", "avc1").
+    std::string audioCodec{};                         ///< Primary audio codec identifier.
+    std::uint32_t width{0U};                          ///< Video pixel width.
+    std::uint32_t height{0U};                         ///< Video pixel height.
+    std::uint32_t sampleRateHz{0U};                   ///< Audio sample rate in Hz (e.g. 44100, 48000).
+    std::uint32_t bitrateKbps{0U};                    ///< Audio bitrate in kbps (e.g. 320).
+    std::uint8_t audioChannels{0U};                   ///< Primary audio channel count.
+    std::uint8_t videoBitDepth{0U};                   ///< Video bit depth (8, 10, 12; 0 if unknown).
+    HdrFormat hdrFormat{HdrFormat::Sdr};              ///< Video dynamic range / HDR classification.
+    std::vector<AudioStreamInfo> audioStreams{};      ///< Embedded audio tracks in container order.
+    std::vector<SubtitleStreamInfo> subtitleStreams{}; ///< Embedded subtitle tracks in container order.
 };
 
 /// @struct MediaFile

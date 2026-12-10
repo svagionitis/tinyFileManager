@@ -29,12 +29,18 @@ enum class RenameError : std::uint8_t {
 /// @struct RenameMetadata
 /// @brief Token substitution values supplied for a media group rename.
 struct RenameMetadata final {
-    std::string title{};        ///< Primary title (e.g. "The Matrix").
-    std::string resolution{};   ///< Video resolution label (e.g. "1080p").
-    std::string codec{};        ///< Video codec label (e.g. "x265").
-    std::uint16_t year{0U};     ///< Release year (0 if unknown).
-    std::uint16_t season{0U};   ///< Season number (0 if movie).
-    std::uint16_t episode{0U};  ///< Episode number (0 if movie).
+    std::string title{};         ///< Primary title (e.g. "The Matrix").
+    std::string resolution{};    ///< Video resolution label (e.g. "1080p", "4K").
+    std::string codec{};         ///< Video codec label (e.g. "HEVC", "x265").
+    std::uint16_t year{0U};      ///< Release year (0 if unknown).
+    std::uint16_t season{0U};    ///< Season number (0 if movie).
+    std::uint16_t episode{0U};   ///< Episode number (0 if movie).
+    std::string hdr{};           ///< Dynamic range label (e.g. "HDR10", "DV"; empty for SDR).
+    std::string bitDepth{};      ///< Video bit depth label (e.g. "10bit").
+    std::string audioCodec{};    ///< Primary audio codec label (e.g. "TrueHD", "EAC3").
+    std::string audioChannels{}; ///< Primary audio channel layout (e.g. "7.1", "5.1").
+    std::string audioLangs{};    ///< Dash-joined unique audio languages (e.g. "en-el").
+    std::string subLangs{};      ///< Dash-joined unique subtitle languages (e.g. "en-el").
 };
 
 /// @struct RenameItem

@@ -105,6 +105,9 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
         const TuiItem& sel{state.items[visible[state.selectedIdx]]};
         screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 2U, "Item: " + sel.label);
         screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 4U, sel.detail);
+        if (!sel.badges.empty() && (bodyHeight > 6U)) {
+            screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 6U, "Badges: " + sel.badges);
+        }
     } else {
         screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 2U, "(No matching items)");
     }

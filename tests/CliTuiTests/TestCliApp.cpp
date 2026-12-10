@@ -220,6 +220,35 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     out.str("");
     EXPECT_EQ(app.run({"doctor"}), CliExitCode::Ok);
     EXPECT_NE(out.str().find("Environment Doctor"), std::string::npos);
+
+    // Extended stream probe (`tfm-cli probe`) + `rename --probe`.
+    const std::vector<std::uint8_t> probeMkv{
+        0x1AU, 0x45U, 0xDFU, 0xA3U, 0x80U, // EBML header
+        0x18U, 0x53U, 0x80U, 0x67U, 0xFFU, // Segment (unknown size)
+        0x16U, 0x54U, 0xAEU, 0x6BU, 0x97U, // Tracks (23 bytes)
+        0xAEU, 0x95U,                      // TrackEntry (21 bytes)
+        0x86U, 0x89U, 'V', '_', 'M', 'P', 'E', 'G', 'H', '/', '2',
+        0xE0U, 0x88U, 0xB0U, 0x82U, 0x0FU, 0x00U, 0xBAU, 0x82U, 0x08U, 0x70U
+    };
+    ASSERT_EQ(fs.createDirs("/pdir"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/pdir/demo.mkv", probeMkv), tfm::file::FileError::Ok);
+
+    out.str("");
+    EXPECT_EQ(app.run({"probe", "/pdir/demo.mkv", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"container\":\"mkv\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"4K\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"HEVC\""), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"probe", "/pdir/demo.mkv"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Badges    : 4K | HEVC"), std::string::npos);
+    EXPECT_EQ(app.run({"probe", "/pdir/missing.mkv"}), CliExitCode::RuntimeError);
+
+    out.str("");
+    EXPECT_EQ(app.run({"rename", "/pdir", "--template", "${title} [${resolution} ${codec}]",
+                       "--title", "Demo", "--probe", "--apply", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/pdir/Demo [4K HEVC].mkv"));
 }
 
 } // namespace

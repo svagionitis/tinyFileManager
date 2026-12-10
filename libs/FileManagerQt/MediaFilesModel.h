@@ -23,7 +23,9 @@ public:
     static constexpr int kColPath{1};
     static constexpr int kColSize{2};
     static constexpr int kColModified{3};
-    static constexpr int kColumnCount{4};
+    static constexpr int kColBadges{4};
+    static constexpr int kColumnCount{5};
+    static constexpr int kBadgesRole{Qt::UserRole + 1};
 
     /// @brief Construct an empty MediaFilesModel.
     /// @param[in] parent Optional Qt parent object.

@@ -4,10 +4,14 @@
 
 #include <cstddef>
 
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <QString>
+#include <QStringList>
+
+#include "MediaBadgeFormatter.h"
 
 namespace tfm::qt {
 
@@ -41,12 +45,35 @@ int MovieTableModel::columnCount(const QModelIndex& parent) const {
 }
 
 QVariant MovieTableModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || ((role != Qt::DisplayRole) && (role != Qt::UserRole))) {
+    if (!index.isValid() ||
+        ((role != Qt::DisplayRole) && (role != Qt::UserRole) && (role != kBadgesRole))) {
         return {};
     }
     const tfm::media::Movie* movie{movieAt(index.row())};
     if (movie == nullptr) {
         return {};
+    }
+
+    auto findPrimaryTech = [](const tfm::media::Movie& m) -> const tfm::media::TechInfo* {
+        for (const tfm::media::MediaFile& f : m.files) {
+            if (f.tech.width > 0U || !f.tech.audioStreams.empty() || !f.tech.videoCodec.empty()) {
+                return &f.tech;
+            }
+        }
+        return nullptr;
+    };
+
+    if (role == kBadgesRole) {
+        if (index.column() != kColBadges) {
+            return {};
+        }
+        QStringList list{};
+        if (const tfm::media::TechInfo* tech{findPrimaryTech(*movie)}; tech != nullptr) {
+            for (const tfm::media::MediaBadge& b : tfm::media::MediaBadgeFormatter::buildBadges(*tech)) {
+                list.push_back(QString::fromUtf8(b.label.c_str(), static_cast<qsizetype>(b.label.size())));
+            }
+        }
+        return list;
     }
 
     switch (index.column()) {
@@ -63,6 +90,15 @@ QVariant MovieTableModel::data(const QModelIndex& index, int role) const {
                 : QVariant{QStringLiteral("-")};
         case kColWatched:
             return movie->watched ? QStringLiteral("Yes") : QStringLiteral("No");
+        case kColBadges: {
+            if (const tfm::media::TechInfo* tech{findPrimaryTech(*movie)}; tech != nullptr) {
+                const std::string s{tfm::media::MediaBadgeFormatter::formatBadgeSummary(*tech)};
+                if (!s.empty()) {
+                    return QString::fromUtf8(s.c_str(), static_cast<qsizetype>(s.size()));
+                }
+            }
+            return QStringLiteral("-");
+        }
         default:
             return {};
     }
@@ -81,6 +117,8 @@ QVariant MovieTableModel::headerData(int section, Qt::Orientation orientation, i
             return QStringLiteral("Runtime (m)");
         case kColWatched:
             return QStringLiteral("Watched");
+        case kColBadges:
+            return QStringLiteral("Badges");
         default:
             return {};
     }

@@ -44,6 +44,7 @@ struct MediaScanSettings final {
     bool ignoreSamples{true};
     bool parseNfoOnScan{true};
     bool attachMusicSidecars{true};
+    bool probeMediaOnScan{false};
 
     /// @brief Check if a folder name matches any entry in a list (ASCII case-insensitive).
     /// @param[in] name Bare folder name.

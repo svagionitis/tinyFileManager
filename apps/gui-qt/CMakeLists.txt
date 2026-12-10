@@ -18,6 +18,8 @@ add_library(GuiQtCore STATIC
     StorageMapWidget.cpp
     SubtitleSearchDialog.h
     SubtitleSearchDialog.cpp
+    BadgeDelegate.h
+    BadgeDelegate.cpp
     resources.qrc
 )
 

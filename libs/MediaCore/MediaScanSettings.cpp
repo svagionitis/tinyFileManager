@@ -181,6 +181,8 @@ tfm::file::FileError MediaScanSettings::load(const tfm::file::IFileSystem& fs,
                     outSettings.parseNfoOnScan = flag;
                 } else if (key == "attach_music_sidecars" && parseBool(val, flag)) {
                     outSettings.attachMusicSidecars = flag;
+                } else if (key == "probe_media_on_scan" && parseBool(val, flag)) {
+                    outSettings.probeMediaOnScan = flag;
                 } else if (key == "min_video_bytes" && parseUint64(val, u64)) {
                     outSettings.minVideoSizeBytes = u64;
                 } else if (key == "min_audio_bytes" && parseUint64(val, u64)) {
@@ -248,6 +250,7 @@ tfm::file::FileError MediaScanSettings::save(tfm::file::IFileSystem& fs,
     out.append(std::string{"ignore_samples="} + (s.ignoreSamples ? "true\n" : "false\n"));
     out.append(std::string{"parse_nfo_on_scan="} + (s.parseNfoOnScan ? "true\n" : "false\n"));
     out.append(std::string{"attach_music_sidecars="} + (s.attachMusicSidecars ? "true\n" : "false\n"));
+    out.append(std::string{"probe_media_on_scan="} + (s.probeMediaOnScan ? "true\n" : "false\n"));
     out.append("min_video_bytes=" + std::to_string(s.minVideoSizeBytes) + "\n");
     out.append("min_audio_bytes=" + std::to_string(s.minAudioSizeBytes) + "\n");
 

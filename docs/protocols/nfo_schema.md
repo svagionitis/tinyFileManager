@@ -36,6 +36,7 @@ Root element: `<movie>`
 | `<actor><name>...</name><role>...</role><thumb>...</thumb></actor>` | Repeatable Nested | No | Cast entries |
 | `<set><name>...</name><overview>...</overview></set>` | Nested | No | Movie set membership |
 | `<playcount>` / `<watched>` | `uint32` / `true\|false` | No | Watched status |
+| `<fileinfo><streamdetails>` | Nested | No | Probed `<video>` (`codec`, `width`, `height`, `durationinseconds`, `hdrtype`, `bitdepth`), `<audio>` (`codec`, `language`, `channels`), and `<subtitle>` (`language`, `codec`) |
 
 ---
 
@@ -51,6 +52,7 @@ Root element: `<tvshow>`
 | `<plot>` | String | No | Series overview |
 | `<status>` | String | No | e.g. `Continuing`, `Ended` |
 | `<uniqueid type="tvdb\|tmdb\|imdb">...</uniqueid>` | String + attrs | No | External provider IDs |
+| `<fileinfo><streamdetails>` | Nested | No | Optional probed `<video>`, `<audio>`, and `<subtitle>` tracks |
 | `<genre>` | Repeatable String | No | Series genres |
 | `<actor><name>...</name><role>...</role></actor>` | Repeatable Nested | No | Series cast |
 
@@ -69,6 +71,7 @@ Root element: `<episodedetails>`
 | `<plot>` | String | No | Episode synopsis |
 | `<rating>` | Float `[0.0, 10.0]` | No | Episode rating |
 | `<uniqueid type="tvdb\|tmdb\|imdb">...</uniqueid>` | String + attrs | No | External provider IDs |
+| `<fileinfo><streamdetails>` | Nested | No | Optional probed `<video>`, `<audio>`, and `<subtitle>` tracks |
 
 ---
 

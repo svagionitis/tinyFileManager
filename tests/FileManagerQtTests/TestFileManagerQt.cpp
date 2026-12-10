@@ -52,12 +52,27 @@ TEST(TestFileManagerQt, ModelsAndArtworkCacheEnforceContractsAndLruEviction) {
     m.year = tfm::media::ReleaseYear::create(1999U);
     m.runtime = tfm::media::RuntimeMinutes::create(136U);
     m.watched = true;
+    tfm::media::MediaFile mf{};
+    mf.kind = tfm::file::MediaFileKind::Video;
+    mf.relativePath = "matrix.mkv";
+    mf.tech.width = 3840U;
+    mf.tech.height = 2160U;
+    mf.tech.videoCodec = "V_MPEGH/ISO/HEVC";
+    mf.tech.hdrFormat = tfm::media::HdrFormat::Hdr10;
+    mf.tech.audioStreams.push_back({"A_TRUEHD", "eng", "", 48000U, 0U, 8U, true, false, false});
+    m.files.push_back(mf);
     ctrl.movieModel()->setMovies({m});
 
     ASSERT_EQ(ctrl.movieModel()->rowCount(), 1);
     EXPECT_EQ(ctrl.movieModel()->data(ctrl.movieModel()->index(0, 0)).toString(),
               QStringLiteral("The Matrix"));
     EXPECT_EQ(ctrl.movieModel()->data(ctrl.movieModel()->index(0, 1)).toInt(), 1999);
+    EXPECT_EQ(ctrl.movieModel()->data(ctrl.movieModel()->index(0, tfm::qt::MovieTableModel::kColBadges)).toString(),
+              QStringLiteral("4K | HDR10 | HEVC | TrueHD | 7.1 | EN"));
+    EXPECT_EQ(ctrl.movieModel()->data(
+                  ctrl.movieModel()->index(0, tfm::qt::MovieTableModel::kColBadges),
+                  tfm::qt::MovieTableModel::kBadgesRole).toStringList().size(),
+              6);
     EXPECT_FALSE(ctrl.movieModel()->data(ctrl.movieModel()->index(99, 0)).isValid());
 
     ctrl.musicModel()->setRows({MusicRow{"Queen", "A Night at the Opera", "Bohemian Rhapsody", 11U, 354U}});

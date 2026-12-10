@@ -23,7 +23,9 @@ public:
     static constexpr int kColYear{1};
     static constexpr int kColRuntime{2};
     static constexpr int kColWatched{3};
-    static constexpr int kColumnCount{4};
+    static constexpr int kColBadges{4};
+    static constexpr int kColumnCount{5};
+    static constexpr int kBadgesRole{Qt::UserRole + 1};
 
     /// @brief Construct an empty MovieTableModel.
     /// @param[in] parent Optional Qt parent object.

@@ -34,6 +34,7 @@ struct TuiItem final {
     std::string label { };
     std::string detail { };
     TuiTab tab { TuiTab::Files };
+    std::string badges { };
 };
 
 /// @struct TuiState

@@ -117,6 +117,154 @@ void parseActor(const XmlNode& child, std::vector<Person>& outCast) {
     }
 }
 
+void parseFileInfo(const XmlNode& fileInfoNode, std::vector<MediaFile>& outFiles) {
+    const XmlNode* const sd{fileInfoNode.findChild("streamdetails")};
+    if (sd == nullptr) {
+        return;
+    }
+    TechInfo tech{};
+    for (const XmlNode& child : sd->children) {
+        if (child.tag == "video") {
+            if (const XmlNode* c{child.findChild("codec")}; c != nullptr) {
+                tech.videoCodec = std::string{trimWs(c->text)};
+            }
+            if (const XmlNode* w{child.findChild("width")}; w != nullptr) {
+                (void)parseU32(w->text, tech.width);
+            }
+            if (const XmlNode* h{child.findChild("height")}; h != nullptr) {
+                (void)parseU32(h->text, tech.height);
+            }
+            if (const XmlNode* d{child.findChild("durationinseconds")}; d != nullptr) {
+                std::uint32_t secs{0U};
+                if (parseU32(d->text, secs)) {
+                    tech.durationMs = static_cast<std::uint64_t>(secs) * 1000ULL;
+                }
+            }
+            if (const XmlNode* hdr{child.findChild("hdrtype")}; hdr != nullptr) {
+                tech.hdrFormat = parseHdrFormat(trimWs(hdr->text));
+            }
+            if (const XmlNode* bd{child.findChild("bitdepth")}; bd != nullptr) {
+                std::uint32_t bits{0U};
+                if (parseU32(bd->text, bits) && bits <= 16U) {
+                    tech.videoBitDepth = static_cast<std::uint8_t>(bits);
+                }
+            }
+        } else if (child.tag == "audio" && tech.audioStreams.size() < 64U) {
+            AudioStreamInfo a{};
+            if (const XmlNode* c{child.findChild("codec")}; c != nullptr) {
+                a.codec = std::string{trimWs(c->text)};
+            }
+            if (const XmlNode* l{child.findChild("language")}; l != nullptr) {
+                a.language = std::string{trimWs(l->text)};
+            }
+            if (const XmlNode* ch{child.findChild("channels")}; ch != nullptr) {
+                std::uint32_t cnt{0U};
+                if (parseU32(ch->text, cnt) && cnt <= 16U) {
+                    a.channels = static_cast<std::uint8_t>(cnt);
+                }
+            }
+            if (tech.audioStreams.empty()) {
+                a.isDefault = true;
+                tech.audioCodec = a.codec;
+                tech.audioChannels = a.channels;
+            }
+            tech.audioStreams.push_back(std::move(a));
+        } else if (child.tag == "subtitle" && tech.subtitleStreams.size() < 64U) {
+            SubtitleStreamInfo s{};
+            if (const XmlNode* l{child.findChild("language")}; l != nullptr) {
+                s.language = std::string{trimWs(l->text)};
+            }
+            if (const XmlNode* c{child.findChild("codec")}; c != nullptr) {
+                s.codec = std::string{trimWs(c->text)};
+            }
+            tech.subtitleStreams.push_back(std::move(s));
+        }
+    }
+
+    const bool hasTech{tech.width > 0U || !tech.videoCodec.empty() ||
+                       !tech.audioStreams.empty() || !tech.subtitleStreams.empty()};
+    if (!hasTech) {
+        return;
+    }
+    if (outFiles.empty()) {
+        MediaFile mf{};
+        mf.kind = tfm::file::MediaFileKind::Video;
+        mf.tech = std::move(tech);
+        outFiles.push_back(std::move(mf));
+    } else {
+        outFiles.front().tech = std::move(tech);
+    }
+}
+
+void writeFileInfo(XmlNode& root, const std::vector<MediaFile>& files) {
+    const TechInfo* tech{nullptr};
+    for (const MediaFile& mf : files) {
+        if (mf.tech.width > 0U || !mf.tech.videoCodec.empty() ||
+            !mf.tech.audioStreams.empty() || !mf.tech.subtitleStreams.empty()) {
+            tech = &mf.tech;
+            break;
+        }
+    }
+    if (tech == nullptr) {
+        return;
+    }
+
+    XmlNode sd{};
+    sd.tag = "streamdetails";
+
+    if (tech->width > 0U || !tech->videoCodec.empty()) {
+        XmlNode v{};
+        v.tag = "video";
+        addTextIfNotEmpty(v, "codec", tech->videoCodec);
+        if (tech->width > 0U) {
+            v.children.push_back(makeTextNode("width", std::to_string(tech->width)));
+        }
+        if (tech->height > 0U) {
+            v.children.push_back(makeTextNode("height", std::to_string(tech->height)));
+        }
+        if (tech->durationMs > 0U) {
+            v.children.push_back(
+                makeTextNode("durationinseconds", std::to_string(tech->durationMs / 1000ULL)));
+        }
+        if (tech->hdrFormat != HdrFormat::Sdr) {
+            v.children.push_back(
+                makeTextNode("hdrtype", std::string{hdrFormatSlug(tech->hdrFormat)}));
+        }
+        if (tech->videoBitDepth > 0U) {
+            v.children.push_back(
+                makeTextNode("bitdepth", std::to_string(static_cast<unsigned>(tech->videoBitDepth))));
+        }
+        sd.children.push_back(std::move(v));
+    }
+
+    for (const AudioStreamInfo& a : tech->audioStreams) {
+        XmlNode an{};
+        an.tag = "audio";
+        addTextIfNotEmpty(an, "codec", a.codec);
+        addTextIfNotEmpty(an, "language", a.language);
+        if (a.channels > 0U) {
+            an.children.push_back(
+                makeTextNode("channels", std::to_string(static_cast<unsigned>(a.channels))));
+        }
+        sd.children.push_back(std::move(an));
+    }
+
+    for (const SubtitleStreamInfo& s : tech->subtitleStreams) {
+        XmlNode sn{};
+        sn.tag = "subtitle";
+        addTextIfNotEmpty(sn, "language", s.language);
+        addTextIfNotEmpty(sn, "codec", s.codec);
+        sd.children.push_back(std::move(sn));
+    }
+
+    if (!sd.children.empty()) {
+        XmlNode fi{};
+        fi.tag = "fileinfo";
+        fi.children.push_back(std::move(sd));
+        root.children.push_back(std::move(fi));
+    }
+}
+
 void writeUniqueIds(XmlNode& root, const std::vector<ExternalId>& ids) {
     for (const ExternalId& ext : ids) {
         XmlNode node{makeTextNode("uniqueid", ext.id)};
@@ -236,6 +384,8 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
             }
         } else if (child.tag == "watched") {
             outMovie.watched = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
+        } else if (child.tag == "fileinfo") {
+            parseFileInfo(child, outMovie.files);
         }
     }
     return XmlError::Ok;
@@ -300,6 +450,7 @@ std::string NfoCodec::writeMovieNfo(const Movie& movie) {
     writeActors(root, movie.cast);
     root.children.push_back(makeTextNode("playcount", std::to_string(movie.playCount)));
     root.children.push_back(makeTextNode("watched", movie.watched ? "true" : "false"));
+    writeFileInfo(root, movie.files);
 
     return XmlLite::serialize(root);
 }
@@ -396,6 +547,8 @@ XmlError NfoCodec::parseEpisodeNfo(std::string_view xml, Episode& outEp) {
             }
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outEp.externalIds);
+        } else if (child.tag == "fileinfo") {
+            parseFileInfo(child, outEp.files);
         }
     }
     return XmlError::Ok;
@@ -413,6 +566,7 @@ std::string NfoCodec::writeEpisodeNfo(const Episode& ep) {
         root.children.push_back(makeTextNode("rating", formatFloat1(ep.rating->value())));
     }
     writeUniqueIds(root, ep.externalIds);
+    writeFileInfo(root, ep.files);
     return XmlLite::serialize(root);
 }
 

@@ -9,9 +9,11 @@
 #include <vector>
 
 #include <QString>
+#include <QStringList>
 
 #include "DisplayFormat.h"
 #include "FileValueObjects.h"
+#include "MediaBadgeFormatter.h"
 
 namespace tfm::qt {
 
@@ -93,9 +95,23 @@ QVariant MediaFilesModel::data(const QModelIndex& index, int role) const {
                 return static_cast<qulonglong>(mf.size.value());
             case kColModified:
                 return static_cast<qlonglong>(mf.mtime.value());
+            case kColBadges: {
+                const std::string s{tfm::media::MediaBadgeFormatter::formatBadgeSummary(mf.tech)};
+                return QString::fromUtf8(s.c_str(), static_cast<qsizetype>(s.size()));
+            }
             default:
                 return {};
         }
+    }
+    if (role == kBadgesRole) {
+        if (index.column() != kColBadges) {
+            return {};
+        }
+        QStringList list{};
+        for (const tfm::media::MediaBadge& b : tfm::media::MediaBadgeFormatter::buildBadges(mf.tech)) {
+            list.push_back(QString::fromUtf8(b.label.c_str(), static_cast<qsizetype>(b.label.size())));
+        }
+        return list;
     }
     if (role != Qt::DisplayRole) {
         return {};
@@ -116,6 +132,11 @@ QVariant MediaFilesModel::data(const QModelIndex& index, int role) const {
                 tfm::file::formatEpochMs(mf.mtime.value(), tfm::file::TimeZoneMode::Local)};
             return QString::fromUtf8(dt.c_str(), static_cast<qsizetype>(dt.size()));
         }
+        case kColBadges: {
+            const std::string s{tfm::media::MediaBadgeFormatter::formatBadgeSummary(mf.tech)};
+            return s.empty() ? QStringLiteral("-")
+                             : QString::fromUtf8(s.c_str(), static_cast<qsizetype>(s.size()));
+        }
         default:
             return {};
     }
@@ -134,6 +155,8 @@ QVariant MediaFilesModel::headerData(int section, Qt::Orientation orientation, i
             return QStringLiteral("Size");
         case kColModified:
             return QStringLiteral("Modified");
+        case kColBadges:
+            return QStringLiteral("Badges");
         default:
             return {};
     }

@@ -19,7 +19,10 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include "BadgeDelegate.h"
 #include "DisplayFormat.h"
+#include "MediaFilesModel.h"
+#include "MovieTableModel.h"
 
 static void initGuiResources() {
     Q_INIT_RESOURCE(resources);
@@ -228,6 +231,10 @@ void MainWindow::setupUi() {
     mediaFilesView_->setModel(controller_.mediaFilesModel());
     mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
+    auto movieBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MovieTableModel::kBadgesRole, this)};
+    movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges, movieBadgeDel.release());
+    auto filesBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MediaFilesModel::kBadgesRole, this)};
+    mediaFilesView_->setItemDelegateForColumn(tfm::qt::MediaFilesModel::kColBadges, filesBadgeDel.release());
     inspectorTabs_->addTab(mediaFilesView_, QStringLiteral("Media Files"));
 
     connect(movieView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,

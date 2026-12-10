@@ -139,6 +139,27 @@ TEST(RenamerEngineTests, HandlesCaseOnlyRenameTemplateLimitsAndCreateDirFault) {
     const tfm::file::RenameResult dirFailRes{tfm::file::RenamerEngine::applyPlan(dirFailPlan, fs)};
     EXPECT_EQ(dirFailRes.error, tfm::file::RenameError::IoError);
     EXPECT_TRUE(fs.exists("/lib/Matrix.mkv"));
+
+    // Extended stream tokens: hdr, bitdepth, audiocodec, audiochannels, audiolangs, sublangs.
+    tfm::file::RenameMetadata extMeta{};
+    extMeta.title = "Dune";
+    extMeta.year = 2021U;
+    extMeta.resolution = "4K";
+    extMeta.codec = "HEVC";
+    extMeta.hdr = "HDR10";
+    extMeta.bitDepth = "10bit";
+    extMeta.audioCodec = "TrueHD";
+    extMeta.audioChannels = "7.1";
+    extMeta.audioLangs = "en-el";
+    extMeta.subLangs = "en-el";
+
+    std::string rendered{};
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title} (${year}) [${resolution} ${hdr} ${bitdepth} ${codec} "
+                  "${audiocodec} ${audiochannels} ${audiolangs} sub-${sublangs}]",
+                  extMeta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Dune (2021) [4K HDR10 10bit HEVC TrueHD 7.1 en-el sub-en-el]");
 }
 
 } // namespace

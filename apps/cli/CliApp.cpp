@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "BuiltinMediaProbe.h"
+#include "MediaBadgeFormatter.h"
 #include "CancelToken.h"
 #include "CliOutput.h"
 #include "CliParser.h"
@@ -121,6 +122,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runSubs(parsed.request);
         case CliCommandKind::Doctor:
             return runDoctor(parsed.request);
+        case CliCommandKind::Probe:
+            return runProbe(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -340,6 +343,14 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
             req.targetDir, "", req.templateStr, grp.primary.path, {}, {}};
         rReq.meta.title = req.title.empty() ? std::string{grp.primary.path.fileName()} : req.title;
         rReq.meta.year = req.year;
+        if (req.probeMedia) {
+            const tfm::media::BuiltinMediaProbe probe{};
+            tfm::media::TechInfo tech{};
+            if (probe.probe(fs_, joinPath(req.targetDir, grp.primary.path.view()), tech) ==
+                tfm::media::ProbeError::Ok) {
+                tfm::media::MediaBadgeFormatter::fillRenameMeta(tech, rReq.meta);
+            }
+        }
         for (const tfm::file::ScannedEntry& sc : grp.sidecars) {
             rReq.sidecarRels.push_back(sc.path);
         }
@@ -870,6 +881,73 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
          << "  CLI ffmpeg       : " << (hasFfmpegCli ? ffmpegBin : "not found") << "\n"
          << "  CLI gst-launch   : " << (hasGstCli ? gstBin : "not found") << "\n"
          << "  CLI whisper-cli  : " << (hasWhisperCli ? whisperBin : "not found") << "\n";
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runProbe(const CliRequest& req) {
+    const tfm::media::BuiltinMediaProbe probe{};
+    tfm::media::TechInfo info{};
+    const tfm::media::ProbeError err{probe.probe(fs_, req.filePath, info)};
+    if (err != tfm::media::ProbeError::Ok) {
+        err_ << "Probe failed for: " << req.filePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const std::vector<tfm::media::MediaBadge> badges{
+        tfm::media::MediaBadgeFormatter::buildBadges(info)};
+    const std::string summary{tfm::media::MediaBadgeFormatter::formatBadgeSummary(info)};
+
+    if (req.jsonOutput) {
+        out_ << "{\"path\":\"" << CliOutput::escapeJson(req.filePath)
+             << "\",\"container\":\"" << CliOutput::escapeJson(info.container)
+             << "\",\"durationMs\":" << info.durationMs
+             << ",\"width\":" << info.width
+             << ",\"height\":" << info.height
+             << ",\"videoCodec\":\"" << CliOutput::escapeJson(info.videoCodec)
+             << "\",\"bitDepth\":" << static_cast<unsigned>(info.videoBitDepth)
+             << ",\"hdr\":\"" << tfm::media::hdrFormatSlug(info.hdrFormat)
+             << "\",\"audioStreams\":[";
+        for (std::size_t i{0U}; i < info.audioStreams.size(); ++i) {
+            if (i > 0U) {
+                out_ << ",";
+            }
+            const auto& a{info.audioStreams[i]};
+            out_ << "{\"codec\":\"" << CliOutput::escapeJson(a.codec)
+                 << "\",\"language\":\"" << CliOutput::escapeJson(a.language)
+                 << "\",\"channels\":" << static_cast<unsigned>(a.channels)
+                 << ",\"sampleRateHz\":" << a.sampleRateHz
+                 << ",\"atmos\":" << (a.hasAtmos ? "true" : "false") << "}";
+        }
+        out_ << "],\"subtitleStreams\":[";
+        for (std::size_t i{0U}; i < info.subtitleStreams.size(); ++i) {
+            if (i > 0U) {
+                out_ << ",";
+            }
+            const auto& s{info.subtitleStreams[i]};
+            out_ << "{\"codec\":\"" << CliOutput::escapeJson(s.codec)
+                 << "\",\"language\":\"" << CliOutput::escapeJson(s.language)
+                 << "\",\"forced\":" << (s.isForced ? "true" : "false")
+                 << ",\"hi\":" << (s.isHearingImpaired ? "true" : "false") << "}";
+        }
+        out_ << "],\"badges\":[";
+        for (std::size_t i{0U}; i < badges.size(); ++i) {
+            if (i > 0U) {
+                out_ << ",";
+            }
+            out_ << "\"" << CliOutput::escapeJson(badges[i].label) << "\"";
+        }
+        out_ << "]}\n";
+        return CliExitCode::Ok;
+    }
+
+    out_ << "File      : " << req.filePath << "\n"
+         << "Container : " << info.container << "\n"
+         << "Badges    : " << (summary.empty() ? "(none)" : summary) << "\n"
+         << "Video     : " << info.width << "x" << info.height << " " << info.videoCodec
+         << " (" << static_cast<unsigned>(info.videoBitDepth) << "-bit, "
+         << tfm::media::hdrFormatSlug(info.hdrFormat) << ")\n"
+         << "Audio     : " << info.audioStreams.size() << " track(s)\n"
+         << "Subtitles : " << info.subtitleStreams.size() << " track(s)\n";
     return CliExitCode::Ok;
 }
 

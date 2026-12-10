@@ -130,6 +130,36 @@ TEST(NfoCodecTests, HandlesBomCdataCommentsSelfClosingEntitiesAndErrors) {
     const std::string huge(tfm::media::XmlLite::kMaxPayloadBytes + 1U, ' ');
     EXPECT_EQ(tfm::media::XmlLite::parse(huge, node),
               tfm::media::XmlError::PayloadTooLarge);
+
+    // Round-trip <fileinfo><streamdetails> in Movie NFO.
+    tfm::media::Movie withStreams{};
+    withStreams.title = "Interstellar";
+    tfm::media::MediaFile vf{};
+    vf.kind = tfm::file::MediaFileKind::Video;
+    vf.tech.videoCodec = "HEVC";
+    vf.tech.width = 3840U;
+    vf.tech.height = 2160U;
+    vf.tech.durationMs = 10140000ULL;
+    vf.tech.hdrFormat = tfm::media::HdrFormat::Hdr10;
+    vf.tech.videoBitDepth = 10U;
+    vf.tech.audioStreams.push_back({"DTS-HD", "eng", "", 48000U, 0U, 6U, true, false, false});
+    vf.tech.subtitleStreams.push_back({"SRT", "ell", "", false, false, false});
+    withStreams.files.push_back(vf);
+
+    const std::string nfoXml{tfm::media::NfoCodec::writeMovieNfo(withStreams)};
+    EXPECT_NE(nfoXml.find("<streamdetails>"), std::string::npos);
+    EXPECT_NE(nfoXml.find("<hdrtype>hdr10</hdrtype>"), std::string::npos);
+
+    tfm::media::Movie parsed{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseMovieNfo(nfoXml, parsed), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsed.files.size(), 1U);
+    EXPECT_EQ(parsed.files[0].tech.width, 3840U);
+    EXPECT_EQ(parsed.files[0].tech.hdrFormat, tfm::media::HdrFormat::Hdr10);
+    EXPECT_EQ(parsed.files[0].tech.videoBitDepth, 10U);
+    ASSERT_EQ(parsed.files[0].tech.audioStreams.size(), 1U);
+    EXPECT_EQ(parsed.files[0].tech.audioStreams[0].channels, 6U);
+    ASSERT_EQ(parsed.files[0].tech.subtitleStreams.size(), 1U);
+    EXPECT_EQ(parsed.files[0].tech.subtitleStreams[0].language, "ell");
 }
 
 } // namespace

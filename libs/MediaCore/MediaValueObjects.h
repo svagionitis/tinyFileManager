@@ -33,6 +33,16 @@ enum class ArtworkKind : std::uint8_t {
     DiscArt      ///< Optical disc artwork.
 };
 
+/// @enum HdrFormat
+/// @brief High Dynamic Range video transfer/metadata classification.
+enum class HdrFormat : std::uint8_t {
+    Sdr = 0U,    ///< Standard Dynamic Range (BT.709 / unspecified).
+    Hdr10,       ///< SMPTE ST 2084 (PQ) static HDR10.
+    Hdr10Plus,   ///< PQ with SMPTE ST 2094-40 dynamic metadata.
+    Hlg,         ///< ARIB STD-B67 Hybrid Log-Gamma.
+    DolbyVision  ///< Dolby Vision (dvcC / dvvC / Matroska BlockAdditionMapping).
+};
+
 /// @enum DataSourceKind
 /// @brief Media library type assigned to a configured root data source.
 enum class DataSourceKind : std::uint8_t {
@@ -210,5 +220,15 @@ struct ExternalId final {
 /// @param[in] slug Provider slug string.
 /// @return Matching ExternalProvider (falls back to ExternalProvider::Custom).
 [[nodiscard]] ExternalProvider parseProvider(std::string_view slug) noexcept;
+
+/// @brief Convert HdrFormat enum to canonical lowercase ASCII slug.
+/// @param[in] fmt HDR format enumerator.
+/// @return Static ASCII view ("sdr", "hdr10", "hdr10+", "hlg", "dv").
+[[nodiscard]] std::string_view hdrFormatSlug(HdrFormat fmt) noexcept;
+
+/// @brief Parse an HDR slug (ASCII case-insensitive) into HdrFormat.
+/// @param[in] slug HDR slug string.
+/// @return Matching HdrFormat (defaults to HdrFormat::Sdr).
+[[nodiscard]] HdrFormat parseHdrFormat(std::string_view slug) noexcept;
 
 } // namespace tfm::media

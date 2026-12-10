@@ -163,6 +163,14 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(doc.request.command, CliCommandKind::Doctor);
     EXPECT_TRUE(doc.request.jsonOutput);
     EXPECT_EQ(CliParser::parse({"doctor", "extra"}).code, CliExitCode::UsageError);
+
+    const CliParseResult pr{CliParser::parse({"probe", "/movies/dune.mkv", "--json"})};
+    EXPECT_EQ(pr.code, CliExitCode::Ok);
+    EXPECT_EQ(pr.request.command, CliCommandKind::Probe);
+    EXPECT_EQ(pr.request.filePath, "/movies/dune.mkv");
+    EXPECT_TRUE(pr.request.jsonOutput);
+    EXPECT_EQ(CliParser::parse({"probe"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"probe", "/a.mkv", "/b.mkv"}).code, CliExitCode::UsageError);
 }
 
 } // namespace
