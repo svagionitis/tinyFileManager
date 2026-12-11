@@ -17,7 +17,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # ==============================================================================
 # Feature & Quality Options
 # ==============================================================================
-option(TFM_ENABLE_QT "Build Qt6 adapter (FileManagerQt) and Qt6 GUI (tfm-gui)" OFF)
+option(TFM_ENABLE_QT "Build Qt6 adapter (FileManagerQt) and Qt6 GUI (tfm-gui)" ON)
 option(TFM_BUILD_APPS "Build Tier 3 applications (CLI, TUI, optional GUI)" ON)
 option(TFM_BUILD_CLI "Build headless CLI client (tfm-cli)" ON)
 option(TFM_BUILD_TUI "Build interactive terminal UI client (tfm-tui)" ON)
