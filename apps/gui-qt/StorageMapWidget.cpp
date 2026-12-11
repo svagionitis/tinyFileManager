@@ -235,9 +235,9 @@ void StorageMapWidget::renderCushionCache(int width, int height) {
             for (int px{x0}; px < x1; ++px) {
                 const double worldX{static_cast<double>(px + area.x()) + 0.5};
                 const float shade{tfm::file::TreemapLayout::cushionShade(r.cushion, worldX, worldY)};
-                const int cr{std::clamp(static_cast<int>(base.red() * shade), 0, 255)};
-                const int cg{std::clamp(static_cast<int>(base.green() * shade), 0, 255)};
-                const int cb{std::clamp(static_cast<int>(base.blue() * shade), 0, 255)};
+                const int cr{std::clamp(static_cast<int>(static_cast<float>(base.red()) * shade), 0, 255)};
+                const int cg{std::clamp(static_cast<int>(static_cast<float>(base.green()) * shade), 0, 255)};
+                const int cb{std::clamp(static_cast<int>(static_cast<float>(base.blue()) * shade), 0, 255)};
                 scan[px] = qRgb(cr, cg, cb);
             }
         }
