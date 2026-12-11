@@ -41,6 +41,7 @@ enum class CliCommandKind : std::uint8_t {
     Dup,
     Usage,
     Subs,
+    Doctor,
     Probe
 };
 
