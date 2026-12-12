@@ -105,6 +105,35 @@ public:
                                                     ScraperMediaKind kind,
                                                     LanguageCode lang,
                                                     std::vector<tfm::media::ArtworkRef>& outArtwork) = 0;
+
+    /// @brief Fetch rich artwork candidates with dimensions, language, likes, and preview URLs.
+    /// @param[in] extId External provider ID.
+    /// @param[in] kind Target media kind (Movie, TvShow, Artist, Album).
+    /// @param[in] lang Preferred language.
+    /// @param[out] outCandidates Populated candidate list on ScraperError::Ok.
+    /// @return ScraperError::Ok on success.
+    [[nodiscard]] virtual ScraperError fetchArtworkCandidates(
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<ArtworkCandidate>& outCandidates) {
+        outCandidates.clear();
+        std::vector<tfm::media::ArtworkRef> refs{};
+        const ScraperError err{fetchArtwork(extId, kind, lang, refs)};
+        if (err != ScraperError::Ok) {
+            return err;
+        }
+        outCandidates.reserve(refs.size());
+        for (const tfm::media::ArtworkRef& ref : refs) {
+            ArtworkCandidate c{};
+            c.url = ref.urlOrPath;
+            c.previewUrl = ref.urlOrPath;
+            c.kind = ref.kind;
+            c.providerId = id();
+            outCandidates.push_back(std::move(c));
+        }
+        return ScraperError::Ok;
+    }
 };
 
 /// @class ISubtitleScraper
@@ -147,6 +176,16 @@ public:
     [[nodiscard]] virtual ScraperError fetchTrailers(const tfm::media::ExternalId& extId,
                                                      LanguageCode lang,
                                                      std::vector<TrailerResult>& outTrailers) = 0;
+
+    /// @brief Fetch trailers for a specific media kind (Movie or TvShow).
+    [[nodiscard]] virtual ScraperError fetchTrailersForKind(
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<TrailerResult>& outTrailers) {
+        (void)kind;
+        return fetchTrailers(extId, lang, outTrailers);
+    }
 };
 
 } // namespace tfm::scraper

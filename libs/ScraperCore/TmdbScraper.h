@@ -19,7 +19,9 @@ class ResponseCache;
 
 /// @class TmdbScraper
 /// @brief Built-in scraper for The Movie Database (TMDb v3 API).
-class TmdbScraper final : public IMetadataScraper, public IArtworkScraper {
+class TmdbScraper final : public IMetadataScraper,
+                          public IArtworkScraper,
+                          public ITrailerScraper {
 public:
     /// @brief Construct a TmdbScraper bound to an IHttpClient seam.
     /// @param[in] http Non-null HTTP client seam.
@@ -60,6 +62,25 @@ public:
                                             ScraperMediaKind kind,
                                             LanguageCode lang,
                                             std::vector<tfm::media::ArtworkRef>& outArtwork) override;
+
+    /// @copydoc IArtworkScraper::fetchArtworkCandidates
+    [[nodiscard]] ScraperError fetchArtworkCandidates(
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<ArtworkCandidate>& outCandidates) override;
+
+    /// @copydoc ITrailerScraper::fetchTrailers
+    [[nodiscard]] ScraperError fetchTrailers(const tfm::media::ExternalId& extId,
+                                             LanguageCode lang,
+                                             std::vector<TrailerResult>& outTrailers) override;
+
+    /// @copydoc ITrailerScraper::fetchTrailersForKind
+    [[nodiscard]] ScraperError fetchTrailersForKind(
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<TrailerResult>& outTrailers) override;
 
 private:
     IHttpClient& http_;

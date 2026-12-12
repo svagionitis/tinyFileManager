@@ -249,6 +249,24 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
                        "--title", "Demo", "--probe", "--apply", "--json"}),
               CliExitCode::Ok);
     EXPECT_TRUE(fs.exists("/pdir/Demo [4K HEVC].mkv"));
+
+    // Artwork template preview + Trailer .strm atomic save + unsafe URL rejection.
+    out.str("");
+    EXPECT_EQ(app.run({"artwork", "search", "/pdir", "--art-kind", "clearlogo",
+                       "--stem", "Demo", "--template", "${stem}-${kind}.${ext}", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"filename\":\"Demo-clearlogo.jpg\""), std::string::npos);
+
+    EXPECT_EQ(app.run({"artwork", "save", "/pdir", "--url", "file:///etc/passwd"}),
+              CliExitCode::RuntimeError);
+
+    out.str("");
+    EXPECT_EQ(app.run({"trailer", "save", "/pdir", "--url",
+                       "https://www.youtube.com/watch?v=vKQi3bBA1y8",
+                       "--stem", "Demo", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/pdir/Demo-trailer.strm"));
+    EXPECT_NE(out.str().find("Demo-trailer.strm"), std::string::npos);
 }
 
 } // namespace

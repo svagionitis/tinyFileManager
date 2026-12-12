@@ -14,6 +14,8 @@
 #include <QStringList>
 
 #include "ArtworkCache.h"
+#include "ArtworkChooserModel.h"
+#include "ArtworkDownloader.h"
 #include "DataSourceModel.h"
 #include "DataSourceRegistry.h"
 #include "DiskUsageTree.h"
@@ -36,6 +38,7 @@
 #include "TaskListModel.h"
 #include "TaskScheduler.h"
 #include "TaskTracker.h"
+#include "TrailerTableModel.h"
 #include "TvShowTableModel.h"
 
 namespace tfm::qt {
@@ -83,6 +86,25 @@ public:
 
     /// @brief Access SubtitleTableModel for VLsub-style subtitle search results.
     [[nodiscard]] SubtitleTableModel* subtitleModel() noexcept { return &subtitleModel_; }
+
+    /// @brief Access ArtworkChooserModel for browsing artwork candidates.
+    [[nodiscard]] ArtworkChooserModel* artworkModel() noexcept { return &artworkModel_; }
+
+    /// @brief Access TrailerTableModel for browsing scraped trailers.
+    [[nodiscard]] TrailerTableModel* trailerModel() noexcept { return &trailerModel_; }
+
+    /// @brief Save a selected trailer URL as a Kodi `.strm` file via ArtworkDownloader.
+    /// @param[in] targetDir Destination folder path.
+    /// @param[in] stem Media filename stem.
+    /// @param[in] trailer Selected trailer candidate.
+    /// @param[in] tmpl Configurable naming template (empty = default).
+    /// @param[in] overwrite Overwrite existing file if true; otherwise skip.
+    /// @return Saved path on success, or empty QString on error.
+    [[nodiscard]] QString saveTrailerStrm(const QString& targetDir,
+                                          const QString& stem,
+                                          const tfm::scraper::TrailerResult& trailer,
+                                          const QString& tmpl = QString{},
+                                          bool overwrite = false);
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -297,6 +319,8 @@ private:
     tfm::file::DiskUsageTree diskUsageTree_{};
     std::uint32_t diskUsageRoot_{0U};
     ArtworkCache artworkCache_{128U};
+    ArtworkChooserModel artworkModel_{&artworkCache_, this};
+    TrailerTableModel trailerModel_{this};
 };
 
 } // namespace tfm::qt

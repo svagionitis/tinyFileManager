@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include "ArtworkCache.h"
+#include "ArtworkChooserDialog.h"
 #include "FileManagerController.h"
 #include "MainWindow.h"
 #include "SubtitleSearchDialog.h"
@@ -379,6 +380,42 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     emit ctrl.liveCueReady(1000, 3500, QStringLiteral("Live Whisper cue"));
     EXPECT_NE(dlg.livePreviewText().indexOf(QStringLiteral("00:00:01,000 --> 00:00:03,500")), -1);
     EXPECT_NE(dlg.livePreviewText().indexOf(QStringLiteral("Live Whisper cue")), -1);
+
+    // ArtworkChooserModel (with LRU cache + kind filter), TrailerTableModel, and ArtworkChooserDialog.
+    tfm::scraper::ArtworkCandidate pCand{};
+    pCand.url = "https://image.tmdb.org/t/p/original/p.jpg";
+    pCand.previewUrl = "https://image.tmdb.org/t/p/w342/p.jpg";
+    pCand.kind = tfm::media::ArtworkKind::Poster;
+    pCand.width = 2000U;
+    pCand.height = 3000U;
+    pCand.language = "en";
+    tfm::scraper::ArtworkCandidate lCand{};
+    lCand.url = "https://assets.fanart.tv/fanart/movies/603/hdmovielogo/l.png";
+    lCand.kind = tfm::media::ArtworkKind::ClearLogo;
+    ctrl.artworkCache().put(pCand.previewUrl, QPixmap{8, 12});
+    ctrl.artworkModel()->setCandidates({pCand, lCand});
+    EXPECT_EQ(ctrl.artworkModel()->rowCount(), 2);
+    EXPECT_TRUE(ctrl.artworkModel()->data(ctrl.artworkModel()->index(0), Qt::DecorationRole).isValid());
+    ctrl.artworkModel()->setKindFilter(tfm::media::ArtworkKind::ClearLogo);
+    EXPECT_EQ(ctrl.artworkModel()->rowCount(), 1);
+
+    tfm::scraper::TrailerResult tr{};
+    tr.name = "Official Trailer";
+    tr.url = "https://www.youtube.com/watch?v=vKQi3bBA1y8";
+    tr.quality = "1080p";
+    tr.site = "YouTube";
+    tr.language = "en";
+    tr.official = true;
+    ctrl.trailerModel()->setTrailers({tr});
+    EXPECT_EQ(ctrl.trailerModel()->rowCount(), 1);
+    const QString strmSaved{ctrl.saveTrailerStrm(QStringLiteral("/tv"), QStringLiteral("Show"), tr)};
+    EXPECT_EQ(strmSaved, QStringLiteral("/tv/Show-trailer.strm"));
+    EXPECT_TRUE(fs.exists("/tv/Show-trailer.strm"));
+
+    tfm::gui::ArtworkChooserDialog artDlg{ctrl, QStringLiteral("/tv"), QStringLiteral("Show")};
+    EXPECT_EQ(artDlg.renderedPreview(), QStringLiteral("Preview: Show-poster.jpg"));
+    artDlg.setTemplateText(QStringLiteral("../bad.${ext}"));
+    EXPECT_EQ(artDlg.renderedPreview(), QStringLiteral("Invalid template"));
 }
 
 } // namespace

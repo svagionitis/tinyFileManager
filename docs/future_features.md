@@ -104,19 +104,26 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 14. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 14. Artwork & Trailer Chooser / Downloader (`libs/ScraperCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
+
+- Detailed plan: [artwork_trailer_chooser_plan.md](artwork_trailer_chooser_plan.md)
+- **Tier 1 (`libs/ScraperCore`, zero Qt):** Rich `ArtworkCandidate` & `IArtworkScraper::fetchArtworkCandidates()` across `TmdbScraper` (images + `ITrailerScraper` `/videos`), `FanartScraper` (Movie/TV/Artist/Album with `likes`/`lang`/preview URLs), and `TheAudioDbScraper`; `ArtworkDownloader` with zero-heap `isSafeHttpUrl()`/`sniffImageExt()` (`JPEG`/`PNG`/`WebP`), configurable Kodi/Jellyfin naming templates (`${stem}`, `${kind}`, `${lang}`, `${index}`, `${ext}`), deterministic ranking, multi-provider deduplication, collision policies, atomic `writeAtomic()`, and Kodi `.strm`/direct trailer saving.
+- **Tier 2 & Tier 3 Integration:** `tfm-cli artwork <search|save>` and `tfm-cli trailer <search|save>`, `tfm-tui` `ArtworkPicker` modal (`'a'`), `ArtworkChooserModel` (LRU `ArtworkCache`) + `TrailerTableModel`, and tabbed Qt6 `ArtworkChooserDialog` with live template preview.
+
+---
+
+## 15. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
 - **Faceted & Missing-Metadata Filtering:** Filter tables by missing NFO, missing artwork/subtitles, watched/unwatched, year range, resolution (`4K`/`1080p`), codec, or duplicates.
-- **Artwork & Trailer Chooser / Downloader:** Preview and select posters, fanart, clearlogos, and album covers from TMDb/Fanart.tv/TheAudioDB and save via configurable naming templates.
 - **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
 - **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
 - **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.
 
 ---
 
-## 15. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 16. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.

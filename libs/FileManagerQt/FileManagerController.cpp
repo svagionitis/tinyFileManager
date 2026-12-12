@@ -838,4 +838,29 @@ void FileManagerController::scanAllSources()
             }
         }
 
+        QString FileManagerController::saveTrailerStrm(const QString& targetDir,
+                                                       const QString& stem,
+                                                       const tfm::scraper::TrailerResult& trailer,
+                                                       const QString& tmpl,
+                                                       bool overwrite) {
+            tfm::scraper::ArtworkNamingConfig cfg{};
+            if (!tmpl.trimmed().isEmpty()) {
+                cfg.trailerTemplate = tmpl.trimmed().toUtf8().toStdString();
+            }
+            const tfm::scraper::ArtworkCollisionPolicy policy{
+                overwrite ? tfm::scraper::ArtworkCollisionPolicy::Overwrite
+                          : tfm::scraper::ArtworkCollisionPolicy::SkipExisting};
+            std::string saved{};
+            const tfm::scraper::ArtworkError err{tfm::scraper::ArtworkDownloader::saveTrailerStrm(
+                fs_, targetDir.toUtf8().toStdString(), stem.toUtf8().toStdString(),
+                trailer, cfg, policy, saved)};
+            if (err != tfm::scraper::ArtworkError::Ok) {
+                emit statusChanged(QStringLiteral("Failed to save trailer pointer"));
+                return {};
+            }
+            const QString outQt{QString::fromUtf8(saved.c_str(), static_cast<qsizetype>(saved.size()))};
+            emit statusChanged(QStringLiteral("Saved trailer -> %1").arg(outQt));
+            return outQt;
+        }
+
     } // namespace tfm::qt

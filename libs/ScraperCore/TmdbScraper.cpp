@@ -23,6 +23,7 @@ namespace {
 
 constexpr std::string_view kDefaultTmdbBase{"https://api.themoviedb.org/3"};
 constexpr std::string_view kTmdbImageBase{"https://image.tmdb.org/t/p/original"};
+constexpr std::string_view kTmdbPreviewBase{"https://image.tmdb.org/t/p/w342"};
 
 std::string buildBaseUrl(const ScraperConfig& cfg) {
     return cfg.baseUrl.empty() ? std::string{kDefaultTmdbBase} : cfg.baseUrl;
@@ -40,6 +41,7 @@ ScraperCaps TmdbScraper::capabilities() const noexcept {
     ScraperCaps caps{};
     caps.metadata = true;
     caps.artwork = true;
+    caps.trailers = true;
     return caps;
 }
 
@@ -286,6 +288,150 @@ ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                       tfm::media::ArtworkKind::Fanart});
             }
         }
+    }
+    if (const JsonValue* const logos{root.find("logos")}; logos != nullptr && logos->isArray()) {
+        for (const JsonValue& l : logos->arrayVal) {
+            const std::string_view fp{l.getString("file_path")};
+            if (!fp.empty()) {
+                outArtwork.push_back({std::string{kTmdbImageBase} + std::string{fp},
+                                      tfm::media::ArtworkKind::ClearLogo});
+            }
+        }
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError TmdbScraper::fetchArtworkCandidates(const tfm::media::ExternalId& extId,
+                                                 ScraperMediaKind kind,
+                                                 LanguageCode lang,
+                                                 std::vector<ArtworkCandidate>& outCandidates) {
+    outCandidates.clear();
+    if (config_.apiKey.empty()) {
+        return ScraperError::Unauthorized;
+    }
+    const std::string kindSeg{(kind == ScraperMediaKind::TvShow) ? "tv" : "movie"};
+    HttpRequest req{};
+    req.url = buildBaseUrl(config_) + "/" + kindSeg + "/" + urlEncode(extId.id) +
+              "/images?include_image_language=" + std::string{lang.view()} + ",null" +
+              "&api_key=" + std::string{config_.apiKey.raw()};
+    req.timeoutMs = config_.timeoutMs;
+
+    const std::string cacheKey{"tmdb:artc:" + kindSeg + ":" + std::string{lang.view()} + ":" + extId.id};
+    std::string body{};
+    const ScraperError err{fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+
+    auto collect = [&](std::string_view key, tfm::media::ArtworkKind artKind) {
+        const JsonValue* const arr{root.find(key)};
+        if (arr == nullptr || !arr->isArray()) {
+            return;
+        }
+        for (const JsonValue& item : arr->arrayVal) {
+            const std::string_view fp{item.getString("file_path")};
+            if (fp.empty()) {
+                continue;
+            }
+            ArtworkCandidate c{};
+            c.url = std::string{kTmdbImageBase} + std::string{fp};
+            c.previewUrl = std::string{kTmdbPreviewBase} + std::string{fp};
+            c.kind = artKind;
+            c.language = std::string{item.getString("iso_639_1")};
+            const std::int64_t w{item.getInt64("width", 0)};
+            const std::int64_t h{item.getInt64("height", 0)};
+            const std::int64_t vc{item.getInt64("vote_count", 0)};
+            c.width = (w > 0) ? static_cast<std::uint32_t>(w) : 0U;
+            c.height = (h > 0) ? static_cast<std::uint32_t>(h) : 0U;
+            c.likes = (vc > 0) ? static_cast<std::uint32_t>(vc) : 0U;
+            c.voteAverage = static_cast<float>(item.getNumber("vote_average", 0.0));
+            c.providerId = id_;
+            outCandidates.push_back(std::move(c));
+        }
+    };
+
+    collect("posters", tfm::media::ArtworkKind::Poster);
+    collect("backdrops", tfm::media::ArtworkKind::Fanart);
+    collect("logos", tfm::media::ArtworkKind::ClearLogo);
+    return ScraperError::Ok;
+}
+
+ScraperError TmdbScraper::fetchTrailers(const tfm::media::ExternalId& extId,
+                                        LanguageCode lang,
+                                        std::vector<TrailerResult>& outTrailers) {
+    return fetchTrailersForKind(extId, ScraperMediaKind::Movie, lang, outTrailers);
+}
+
+ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& extId,
+                                               ScraperMediaKind kind,
+                                               LanguageCode lang,
+                                               std::vector<TrailerResult>& outTrailers) {
+    outTrailers.clear();
+    if (config_.apiKey.empty()) {
+        return ScraperError::Unauthorized;
+    }
+    if (extId.id.empty()) {
+        return ScraperError::NotFound;
+    }
+    const std::string kindSeg{(kind == ScraperMediaKind::TvShow) ? "tv" : "movie"};
+    HttpRequest req{};
+    req.url = buildBaseUrl(config_) + "/" + kindSeg + "/" + urlEncode(extId.id) +
+              "/videos?language=" + std::string{lang.view()} +
+              "&api_key=" + std::string{config_.apiKey.raw()};
+    req.timeoutMs = config_.timeoutMs;
+
+    const std::string cacheKey{"tmdb:vid:" + kindSeg + ":" + std::string{lang.view()} + ":" + extId.id};
+    std::string body{};
+    const ScraperError err{fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+    const JsonValue* const results{root.find("results")};
+    if (results == nullptr || !results->isArray()) {
+        return ScraperError::Ok;
+    }
+
+    for (const JsonValue& item : results->arrayVal) {
+        const std::string_view typeStr{item.getString("type")};
+        if (typeStr != "Trailer" && typeStr != "Teaser") {
+            continue;
+        }
+        const std::string_view site{item.getString("site")};
+        const std::string_view key{item.getString("key")};
+        if (key.empty()) {
+            continue;
+        }
+        std::string url{};
+        if (site == "YouTube") {
+            url = "https://www.youtube.com/watch?v=" + urlEncode(key);
+        } else if (site == "Vimeo") {
+            url = "https://vimeo.com/" + urlEncode(key);
+        } else {
+            continue;
+        }
+        TrailerResult tr{};
+        tr.name = std::string{item.getString("name")};
+        tr.url = std::move(url);
+        const std::int64_t sz{item.getInt64("size", 0)};
+        if (sz > 0) {
+            tr.quality = std::to_string(sz) + "p";
+        }
+        tr.site = std::string{site};
+        tr.language = std::string{item.getString("iso_639_1")};
+        const JsonValue* const offNode{item.find("official")};
+        tr.official = (offNode != nullptr && offNode->isBool() && offNode->boolVal);
+        tr.providerId = id_;
+        outTrailers.push_back(std::move(tr));
     }
     return ScraperError::Ok;
 }

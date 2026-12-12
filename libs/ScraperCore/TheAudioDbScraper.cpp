@@ -218,4 +218,27 @@ ScraperError TheAudioDbScraper::fetchArtwork(const tfm::media::ExternalId& extId
     return err;
 }
 
+ScraperError TheAudioDbScraper::fetchArtworkCandidates(
+    const tfm::media::ExternalId& extId,
+    ScraperMediaKind kind,
+    LanguageCode lang,
+    std::vector<ArtworkCandidate>& outCandidates) {
+    outCandidates.clear();
+    std::vector<tfm::media::ArtworkRef> refs{};
+    const ScraperError err{fetchArtwork(extId, kind, lang, refs)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+    outCandidates.reserve(refs.size());
+    for (const tfm::media::ArtworkRef& ref : refs) {
+        ArtworkCandidate c{};
+        c.url = ref.urlOrPath;
+        c.previewUrl = ref.urlOrPath + "/preview";
+        c.kind = ref.kind;
+        c.providerId = id_;
+        outCandidates.push_back(std::move(c));
+    }
+    return ScraperError::Ok;
+}
+
 } // namespace tfm::scraper

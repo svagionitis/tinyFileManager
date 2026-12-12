@@ -171,6 +171,24 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_TRUE(pr.request.jsonOutput);
     EXPECT_EQ(CliParser::parse({"probe"}).code, CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"probe", "/a.mkv", "/b.mkv"}).code, CliExitCode::UsageError);
+
+    const CliParseResult art{CliParser::parse(
+        {"artwork", "search", "/movies/Dune", "--art-kind", "clearlogo", "--stem", "Dune", "--json"})};
+    EXPECT_EQ(art.code, CliExitCode::Ok);
+    EXPECT_EQ(art.request.command, CliCommandKind::Artwork);
+    EXPECT_EQ(art.request.artworkKind, tfm::media::ArtworkKind::ClearLogo);
+    EXPECT_EQ(art.request.artworkStem, "Dune");
+    EXPECT_EQ(CliParser::parse({"artwork", "save", "/movies/Dune"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"artwork", "search", "/d", "--art-kind", "bogus"}).code,
+              CliExitCode::UsageError);
+
+    const CliParseResult tr{CliParser::parse(
+        {"trailer", "save", "/movies/Dune", "--url", "https://www.youtube.com/watch?v=abc",
+         "--stem", "Dune", "--json"})};
+    EXPECT_EQ(tr.code, CliExitCode::Ok);
+    EXPECT_EQ(tr.request.command, CliCommandKind::Trailer);
+    EXPECT_EQ(tr.request.artworkAction, tfm::cli::ArtworkAction::Save);
+    EXPECT_EQ(CliParser::parse({"trailer", "bogus", "/d"}).code, CliExitCode::UsageError);
 }
 
 } // namespace

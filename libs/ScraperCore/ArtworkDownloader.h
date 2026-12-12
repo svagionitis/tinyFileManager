@@ -1,0 +1,192 @@
+/// @file ArtworkDownloader.h
+/// @brief Artwork & trailer ranking, configurable naming templates, magic-byte validation, and atomic save.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "IFileSystem.h"
+#include "IHttpClient.h"
+#include "IScraper.h"
+#include "MediaValueObjects.h"
+#include "ScraperTypes.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+/// @enum ArtworkError
+/// @brief Status codes returned by ArtworkDownloader operations.
+enum class ArtworkError : std::uint8_t {
+    Ok = 0U,         ///< Operation succeeded.
+    InvalidUrl,      ///< URL failed http(s):// or ASCII safety validation.
+    InvalidTemplate, ///< Naming template malformed, unknown token, or traversal attempt.
+    InvalidImage,    ///< Payload failed JPEG/PNG/WebP magic-byte check or exceeded size cap.
+    NetworkError,    ///< HTTP GET failed or returned non-2xx status.
+    AlreadyExists,   ///< Target exists and collision policy is SkipExisting.
+    IoError          ///< Atomic filesystem write failed.
+};
+
+/// @struct ArtworkNamingConfig
+/// @brief Configurable Kodi/Jellyfin/tinyMediaManager naming templates for artwork and trailers.
+struct ArtworkNamingConfig final {
+    std::string posterTemplate{"poster.${ext}"};
+    std::string fanartTemplate{"fanart.${ext}"};
+    std::string bannerTemplate{"banner.${ext}"};
+    std::string clearLogoTemplate{"clearlogo.${ext}"};
+    std::string thumbTemplate{"thumb.${ext}"};
+    std::string discArtTemplate{"discart.${ext}"};
+    std::string albumCoverTemplate{"folder.${ext}"};
+    std::string trailerTemplate{"${stem}-trailer.${ext}"};
+    bool useStemPrefix{false}; ///< When true, default Movie/TV artwork uses `${stem}-<kind>.${ext}`.
+};
+
+/// @class ArtworkDownloader
+/// @brief Pure C++17 artwork & trailer ranker, template resolver, and atomic downloader.
+class ArtworkDownloader final {
+public:
+    static constexpr std::size_t kMaxArtworkBytes{16U * 1024U * 1024U};
+    static constexpr std::size_t kMaxTrailerBytes{64U * 1024U * 1024U};
+    static constexpr std::size_t kMaxTemplateLen{256U};
+
+    /// @brief Validate that a URL is an http:// or https:// printable ASCII URL (zero-heap).
+    /// @param[in] url Candidate URL string.
+    /// @return True if safe HTTP(S) URL without whitespace, control chars, or leading '-'.
+    [[nodiscard]] static bool isSafeHttpUrl(std::string_view url) noexcept;
+
+    /// @brief Sniff image format from raw leading magic bytes (zero-heap).
+    /// @param[in] data Pointer to image payload bytes.
+    /// @param[in] len Byte length of payload.
+    /// @return Static extension ("jpg", "png", "webp") or "" if unrecognized.
+    [[nodiscard]] static std::string_view sniffImageExt(const std::uint8_t* data,
+                                                        std::size_t len) noexcept;
+
+    /// @brief Map ArtworkKind to canonical lowercase slug (zero-heap).
+    /// @param[in] kind Artwork category.
+    /// @return Static slug ("poster", "fanart", "banner", "clearlogo", "thumb", "discart").
+    [[nodiscard]] static std::string_view artworkKindSlug(tfm::media::ArtworkKind kind) noexcept;
+
+    /// @brief Parse an artwork kind slug (ASCII case-insensitive, zero-heap).
+    /// @param[in] slug Input text (e.g. "poster", "fanart", "clearlogo", "discart").
+    /// @param[out] outKind Parsed ArtworkKind on true.
+    /// @return True if recognized.
+    [[nodiscard]] static bool parseArtworkKind(std::string_view slug,
+                                               tfm::media::ArtworkKind& outKind) noexcept;
+
+    /// @brief Render a configurable artwork/trailer relative path template safely.
+    /// @param[in] tmpl Template supporting `${stem}`, `${kind}`, `${lang}`, `${index}`, `${ext}`.
+    /// @param[in] stem Primary media filename stem (may be empty for folder-level artwork).
+    /// @param[in] kind Artwork kind slug.
+    /// @param[in] lang Optional language code.
+    /// @param[in] ext File extension without leading dot (e.g. "jpg", "png", "strm").
+    /// @param[in] index Optional collision index (0 = omitted unless `${index}` used).
+    /// @param[out] outRelPath Validated relative filename/path on ArtworkError::Ok.
+    /// @return ArtworkError::Ok or ArtworkError::InvalidTemplate.
+    [[nodiscard]] static ArtworkError renderName(std::string_view tmpl,
+                                                 std::string_view stem,
+                                                 tfm::media::ArtworkKind kind,
+                                                 std::string_view lang,
+                                                 std::string_view ext,
+                                                 std::uint32_t index,
+                                                 std::string& outRelPath);
+
+    /// @brief Resolve the template string from ArtworkNamingConfig for a given kind and media type.
+    /// @param[in] cfg Naming configuration.
+    /// @param[in] kind Artwork kind.
+    /// @param[in] mediaKind Target media kind (Album uses albumCoverTemplate for Poster).
+    /// @return Template string.
+    [[nodiscard]] static std::string selectTemplate(const ArtworkNamingConfig& cfg,
+                                                    tfm::media::ArtworkKind kind,
+                                                    ScraperMediaKind mediaKind);
+
+    /// @brief Deterministically rank artwork candidates (preferred lang -> textless -> resolution -> likes).
+    /// @param[in,out] candidates Vector sorted in-place best-first.
+    /// @param[in] preferredLang Preferred display language.
+    static void rankArtwork(std::vector<ArtworkCandidate>& candidates,
+                            LanguageCode preferredLang);
+
+    /// @brief Deterministically rank trailer candidates (official -> language -> quality -> YouTube).
+    /// @param[in,out] trailers Vector sorted in-place best-first.
+    /// @param[in] preferredLang Preferred language.
+    static void rankTrailers(std::vector<TrailerResult>& trailers,
+                             LanguageCode preferredLang);
+
+    /// @brief Aggregate and deduplicate artwork candidates across multiple IArtworkScraper providers.
+    /// @param[in] providers Non-owning provider pointers.
+    /// @param[in] extId External provider ID.
+    /// @param[in] kind Target media kind.
+    /// @param[in] lang Preferred language.
+    /// @param[out] outCandidates Deduplicated, ranked candidate list.
+    /// @return ScraperError::Ok if at least one provider succeeded or returned empty cleanly.
+    [[nodiscard]] static ScraperError aggregateArtwork(
+        const std::vector<IArtworkScraper*>& providers,
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<ArtworkCandidate>& outCandidates);
+
+    /// @brief Download an artwork image over IHttpClient, sniff magic bytes, and save atomically.
+    /// @param[in,out] http HTTP client seam.
+    /// @param[in,out] fs Filesystem seam.
+    /// @param[in] targetDir Destination directory path.
+    /// @param[in] stem Primary media filename stem.
+    /// @param[in] candidate Selected artwork candidate.
+    /// @param[in] mediaKind Target media kind for template selection.
+    /// @param[in] cfg Configurable naming templates.
+    /// @param[in] policy Collision handling policy.
+    /// @param[out] outSavedPath Full saved path on ArtworkError::Ok.
+    /// @return ArtworkError::Ok on success, or an error code.
+    [[nodiscard]] static ArtworkError downloadArtwork(
+        IHttpClient& http,
+        tfm::file::IFileSystem& fs,
+        std::string_view targetDir,
+        std::string_view stem,
+        const ArtworkCandidate& candidate,
+        ScraperMediaKind mediaKind,
+        const ArtworkNamingConfig& cfg,
+        ArtworkCollisionPolicy policy,
+        std::string& outSavedPath);
+
+    /// @brief Save a Kodi-compatible `.strm` trailer pointer atomically (zero external dependencies).
+    /// @param[in,out] fs Filesystem seam.
+    /// @param[in] targetDir Destination directory path.
+    /// @param[in] stem Primary media filename stem.
+    /// @param[in] trailer Selected trailer candidate.
+    /// @param[in] cfg Configurable naming templates.
+    /// @param[in] policy Collision handling policy.
+    /// @param[out] outSavedPath Full saved `.strm` path on ArtworkError::Ok.
+    /// @return ArtworkError::Ok on success, or an error code.
+    [[nodiscard]] static ArtworkError saveTrailerStrm(
+        tfm::file::IFileSystem& fs,
+        std::string_view targetDir,
+        std::string_view stem,
+        const TrailerResult& trailer,
+        const ArtworkNamingConfig& cfg,
+        ArtworkCollisionPolicy policy,
+        std::string& outSavedPath);
+
+    /// @brief Download a direct HTTP(S) trailer media payload (<= 64 MiB) and save atomically.
+    /// @param[in,out] http HTTP client seam.
+    /// @param[in,out] fs Filesystem seam.
+    /// @param[in] targetDir Destination directory path.
+    /// @param[in] stem Primary media filename stem.
+    /// @param[in] trailer Selected direct-URL trailer candidate.
+    /// @param[in] cfg Configurable naming templates.
+    /// @param[in] policy Collision handling policy.
+    /// @param[out] outSavedPath Full saved path on ArtworkError::Ok.
+    /// @return ArtworkError::Ok on success, or an error code.
+    [[nodiscard]] static ArtworkError downloadTrailerDirect(
+        IHttpClient& http,
+        tfm::file::IFileSystem& fs,
+        std::string_view targetDir,
+        std::string_view stem,
+        const TrailerResult& trailer,
+        const ArtworkNamingConfig& cfg,
+        ArtworkCollisionPolicy policy,
+        std::string& outSavedPath);
+};
+
+} // namespace tfm::scraper

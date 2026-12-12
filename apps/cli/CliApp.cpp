@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "ArtworkDownloader.h"
 #include "BuiltinMediaProbe.h"
 #include "MediaBadgeFormatter.h"
 #include "CancelToken.h"
@@ -124,6 +125,10 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runDoctor(parsed.request);
         case CliCommandKind::Probe:
             return runProbe(parsed.request);
+        case CliCommandKind::Artwork:
+            return runArtwork(parsed.request);
+        case CliCommandKind::Trailer:
+            return runTrailer(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -948,6 +953,81 @@ CliExitCode CliApp::runProbe(const CliRequest& req) {
          << tfm::media::hdrFormatSlug(info.hdrFormat) << ")\n"
          << "Audio     : " << info.audioStreams.size() << " track(s)\n"
          << "Subtitles : " << info.subtitleStreams.size() << " track(s)\n";
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runArtwork(const CliRequest& req) {
+    tfm::scraper::ArtworkNamingConfig cfg{};
+    const std::string tmpl{req.templateStr.empty()
+                               ? tfm::scraper::ArtworkDownloader::selectTemplate(
+                                     cfg, req.artworkKind, tfm::scraper::ScraperMediaKind::Movie)
+                               : req.templateStr};
+    std::string rendered{};
+    if (tfm::scraper::ArtworkDownloader::renderName(
+            tmpl, req.artworkStem, req.artworkKind, req.subsLang, "jpg", 0U, rendered) !=
+        tfm::scraper::ArtworkError::Ok) {
+        err_ << "Invalid artwork naming template\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.artworkAction == ArtworkAction::Save &&
+        !tfm::scraper::ArtworkDownloader::isSafeHttpUrl(req.artworkUrl)) {
+        err_ << "Unsafe or invalid artwork URL\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const std::string_view kindSlug{
+        tfm::scraper::ArtworkDownloader::artworkKindSlug(req.artworkKind)};
+    if (req.jsonOutput) {
+        out_ << "{\"status\":\"ready\",\"kind\":\"" << kindSlug
+             << "\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
+             << "\",\"filename\":\"" << CliOutput::escapeJson(rendered) << "\"}\n";
+    } else {
+        out_ << "Artwork (" << kindSlug << ") -> " << joinPath(req.targetDir, rendered) << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runTrailer(const CliRequest& req) {
+    tfm::scraper::ArtworkNamingConfig cfg{};
+    if (!req.templateStr.empty()) {
+        cfg.trailerTemplate = req.templateStr;
+    }
+    if (req.artworkAction == ArtworkAction::Search) {
+        std::string preview{};
+        if (tfm::scraper::ArtworkDownloader::renderName(
+                cfg.trailerTemplate, req.artworkStem, tfm::media::ArtworkKind::Thumb,
+                req.subsLang, "strm", 0U, preview) != tfm::scraper::ArtworkError::Ok) {
+            err_ << "Invalid trailer naming template\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"status\":\"ready\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
+                 << "\",\"filename\":\"" << CliOutput::escapeJson(preview) << "\"}\n";
+        } else {
+            out_ << "Trailer target -> " << joinPath(req.targetDir, preview) << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    tfm::scraper::TrailerResult tr{};
+    tr.url = req.artworkUrl;
+    tr.language = req.subsLang;
+    std::string savedPath{};
+    const tfm::scraper::ArtworkCollisionPolicy pol{
+        req.subsOverwrite ? tfm::scraper::ArtworkCollisionPolicy::Overwrite
+                          : tfm::scraper::ArtworkCollisionPolicy::SkipExisting};
+    const tfm::scraper::ArtworkError err{tfm::scraper::ArtworkDownloader::saveTrailerStrm(
+        fs_, req.targetDir, req.artworkStem, tr, cfg, pol, savedPath)};
+    if (err != tfm::scraper::ArtworkError::Ok) {
+        err_ << "Failed to save trailer pointer\n";
+        return CliExitCode::RuntimeError;
+    }
+    if (req.jsonOutput) {
+        out_ << "{\"status\":\"saved\",\"savedPath\":\"" << CliOutput::escapeJson(savedPath) << "\"}\n";
+    } else {
+        out_ << "Saved trailer -> " << savedPath << "\n";
+    }
     return CliExitCode::Ok;
 }
 

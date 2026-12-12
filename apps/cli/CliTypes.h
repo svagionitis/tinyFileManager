@@ -11,6 +11,7 @@
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaValueObjects.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
 #include "SyncTypes.h"
@@ -42,8 +43,14 @@ enum class CliCommandKind : std::uint8_t {
     Usage,
     Subs,
     Doctor,
-    Probe
+    Probe,
+    Artwork,
+    Trailer
 };
+
+/// @enum ArtworkAction
+/// @brief Sub-action for `tfm-cli artwork` and `tfm-cli trailer`.
+enum class ArtworkAction : std::uint8_t { Search = 0U, Save };
 
 /// @enum SubsAction
 /// @brief Sub-action for `tfm-cli subs`.
@@ -128,6 +135,13 @@ struct CliRequest final {
     tfm::media::AsrBackend asrBackend { tfm::media::AsrBackend::Auto };
     tfm::media::AsrTaskMode asrTaskMode { tfm::media::AsrTaskMode::Transcribe };
     std::uint32_t asrChunkSec { 0U };
+
+    // Artwork & Trailer Chooser options (`tfm-cli artwork|trailer`).
+    ArtworkAction artworkAction { ArtworkAction::Search };
+    tfm::media::ArtworkKind artworkKind { tfm::media::ArtworkKind::Poster };
+    std::string artworkUrl { };
+    std::string artworkStem { };
+    tfm::scraper::TrailerSaveMode trailerMode { tfm::scraper::TrailerSaveMode::StrmLink };
 };
 
 /// @struct CliParseResult

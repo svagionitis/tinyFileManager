@@ -25,7 +25,8 @@ enum class TuiModalKind : std::uint8_t {
     ScrapePicker,
     ConflictResolver,
     ScanSettings,
-    SubtitlePicker
+    SubtitlePicker,
+    ArtworkPicker
 };
 
 /// @struct TuiItem

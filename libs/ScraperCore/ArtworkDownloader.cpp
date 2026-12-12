@@ -1,0 +1,571 @@
+/// @file ArtworkDownloader.cpp
+/// @brief Implementation of ArtworkDownloader ranking, naming templates, and atomic saving.
+#include "ArtworkDownloader.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <algorithm>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "AsciiUtils.h"
+#include "FileTypes.h"
+#include "FileValueObjects.h"
+#include "IFileSystem.h"
+#include "IHttpClient.h"
+#include "IScraper.h"
+#include "MediaValueObjects.h"
+#include "RenamerEngine.h"
+#include "ScraperTypes.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+namespace {
+
+std::string joinFsPath(std::string_view dir, std::string_view rel) {
+    std::string out{dir};
+    if (!out.empty() && out.back() != '/' && out.back() != '\\') {
+        out.push_back('/');
+    }
+    out.append(rel);
+    return out;
+}
+
+std::string parentDirOf(std::string_view path) {
+    const std::size_t slash{path.find_last_of("/\\")};
+    if (slash == std::string_view::npos) {
+        return {};
+    }
+    return std::string{path.substr(0U, slash)};
+}
+
+std::uint32_t parseQualityP(std::string_view q) noexcept {
+    std::uint32_t acc{0U};
+    for (char ch : q) {
+        if (tfm::file::isAsciiDigit(ch)) {
+            acc = (acc * 10U) + static_cast<std::uint32_t>(ch - '0');
+            if (acc > 10000U) {
+                return 10000U;
+            }
+        } else if (acc > 0U) {
+            break;
+        }
+    }
+    return acc;
+}
+
+std::uint64_t artworkScore(const ArtworkCandidate& c, std::string_view prefLang) noexcept {
+    std::uint64_t score{0U};
+    if (!prefLang.empty() && tfm::file::equalsIgnoreCase(c.language, prefLang)) {
+        score += 1000000000ULL;
+    } else if (c.language.empty()) {
+        // Textless artwork ranks second after exact language match.
+        score += 500000000ULL;
+    }
+
+    const std::uint64_t pixels{
+        static_cast<std::uint64_t>(c.width) * static_cast<std::uint64_t>(c.height)};
+    const std::uint64_t cappedPixels{(pixels > 40000000ULL) ? 40000000ULL : pixels};
+    score += cappedPixels * 4ULL;
+    score += static_cast<std::uint64_t>(c.likes) * 1000ULL;
+
+    if (c.providerId.has_value()) {
+        const std::string_view pid{c.providerId->view()};
+        if ((c.kind == tfm::media::ArtworkKind::ClearLogo ||
+             c.kind == tfm::media::ArtworkKind::DiscArt) &&
+            pid == "fanart") {
+            score += 2000000ULL;
+        } else if (pid == "tmdb") {
+            score += 1000000ULL;
+        }
+    }
+    return score;
+}
+
+std::uint64_t trailerScore(const TrailerResult& t, std::string_view prefLang) noexcept {
+    std::uint64_t score{0U};
+    if (t.official) {
+        score += 1000000ULL;
+    }
+    if (!prefLang.empty() && tfm::file::equalsIgnoreCase(t.language, prefLang)) {
+        score += 500000ULL;
+    }
+    score += static_cast<std::uint64_t>(parseQualityP(t.quality)) * 100ULL;
+    if (tfm::file::equalsIgnoreCase(t.site, "youtube")) {
+        score += 50ULL;
+    }
+    return score;
+}
+
+ArtworkError resolveTargetPath(tfm::file::IFileSystem& fs,
+                               std::string_view targetDir,
+                               std::string_view tmpl,
+                               std::string_view stem,
+                               tfm::media::ArtworkKind kind,
+                               std::string_view lang,
+                               std::string_view ext,
+                               ArtworkCollisionPolicy policy,
+                               std::string& outFullPath) {
+    std::string rel{};
+    const ArtworkError rErr{ArtworkDownloader::renderName(tmpl, stem, kind, lang, ext, 0U, rel)};
+    if (rErr != ArtworkError::Ok) {
+        return rErr;
+    }
+
+    std::string full{joinFsPath(targetDir, rel)};
+    if (!fs.exists(full)) {
+        outFullPath = std::move(full);
+        return ArtworkError::Ok;
+    }
+
+    if (policy == ArtworkCollisionPolicy::Overwrite) {
+        outFullPath = std::move(full);
+        return ArtworkError::Ok;
+    }
+    if (policy == ArtworkCollisionPolicy::SkipExisting) {
+        return ArtworkError::AlreadyExists;
+    }
+
+    // AppendIndex: try `<stem>-1.<ext>` .. `<stem>-99.<ext>`.
+    const std::size_t dot{rel.find_last_of('.')};
+    const std::string base{(dot == std::string::npos) ? rel : rel.substr(0U, dot)};
+    const std::string suffix{(dot == std::string::npos) ? std::string{} : rel.substr(dot)};
+    for (std::uint32_t idx{1U}; idx <= 99U; ++idx) {
+        const std::string candRel{base + "-" + std::to_string(idx) + suffix};
+        const std::string candFull{joinFsPath(targetDir, candRel)};
+        if (!fs.exists(candFull)) {
+            outFullPath = candFull;
+            return ArtworkError::Ok;
+        }
+    }
+    return ArtworkError::AlreadyExists;
+}
+
+} // namespace
+
+bool ArtworkDownloader::isSafeHttpUrl(std::string_view url) noexcept {
+    if (url.size() < 10U || url.size() > 2048U) {
+        return false;
+    }
+    if (url.front() == '-') {
+        return false;
+    }
+    const bool isHttps{(url.size() > 8U) && tfm::file::equalsIgnoreCase(url.substr(0U, 8U), "https://")};
+    const bool isHttp{(url.size() > 7U) && tfm::file::equalsIgnoreCase(url.substr(0U, 7U), "http://")};
+    if (!isHttps && !isHttp) {
+        return false;
+    }
+    for (char ch : url) {
+        const std::uint8_t b{static_cast<std::uint8_t>(static_cast<unsigned char>(ch))};
+        if (b <= 0x20U || b >= 0x7FU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string_view ArtworkDownloader::sniffImageExt(const std::uint8_t* data,
+                                                  std::size_t len) noexcept {
+    if (data == nullptr || len < 4U) {
+        return {};
+    }
+    // JPEG: FF D8 FF
+    if (data[0] == 0xFFU && data[1] == 0xD8U && data[2] == 0xFFU) {
+        return "jpg";
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (len >= 8U && data[0] == 0x89U && data[1] == 0x50U && data[2] == 0x4EU &&
+        data[3] == 0x47U && data[4] == 0x0DU && data[5] == 0x0AU &&
+        data[6] == 0x1AU && data[7] == 0x0AU) {
+        return "png";
+    }
+    // WebP: RIFF....WEBP
+    if (len >= 12U && data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F' &&
+        data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P') {
+        return "webp";
+    }
+    return {};
+}
+
+std::string_view ArtworkDownloader::artworkKindSlug(tfm::media::ArtworkKind kind) noexcept {
+    switch (kind) {
+        case tfm::media::ArtworkKind::Poster:
+            return "poster";
+        case tfm::media::ArtworkKind::Fanart:
+            return "fanart";
+        case tfm::media::ArtworkKind::Banner:
+            return "banner";
+        case tfm::media::ArtworkKind::ClearLogo:
+            return "clearlogo";
+        case tfm::media::ArtworkKind::Thumb:
+            return "thumb";
+        case tfm::media::ArtworkKind::DiscArt:
+            return "discart";
+    }
+    return "poster";
+}
+
+bool ArtworkDownloader::parseArtworkKind(std::string_view slug,
+                                         tfm::media::ArtworkKind& outKind) noexcept {
+    if (tfm::file::equalsIgnoreCase(slug, "poster") || tfm::file::equalsIgnoreCase(slug, "cover")) {
+        outKind = tfm::media::ArtworkKind::Poster;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "fanart") || tfm::file::equalsIgnoreCase(slug, "backdrop")) {
+        outKind = tfm::media::ArtworkKind::Fanart;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "banner")) {
+        outKind = tfm::media::ArtworkKind::Banner;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "clearlogo") || tfm::file::equalsIgnoreCase(slug, "logo")) {
+        outKind = tfm::media::ArtworkKind::ClearLogo;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "thumb")) {
+        outKind = tfm::media::ArtworkKind::Thumb;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "discart") || tfm::file::equalsIgnoreCase(slug, "cdart")) {
+        outKind = tfm::media::ArtworkKind::DiscArt;
+        return true;
+    }
+    return false;
+}
+
+ArtworkError ArtworkDownloader::renderName(std::string_view tmpl,
+                                           std::string_view stem,
+                                           tfm::media::ArtworkKind kind,
+                                           std::string_view lang,
+                                           std::string_view ext,
+                                           std::uint32_t index,
+                                           std::string& outRelPath) {
+    outRelPath.clear();
+    if (tmpl.empty() || tmpl.size() > kMaxTemplateLen || ext.empty()) {
+        return ArtworkError::InvalidTemplate;
+    }
+
+    std::string rendered{};
+    rendered.reserve(tmpl.size() + 32U);
+    std::size_t pos{0U};
+    std::size_t tokenCount{0U};
+
+    while (pos < tmpl.size()) {
+        if (tmpl[pos] == '$' && (pos + 1U) < tmpl.size() && tmpl[pos + 1U] == '{') {
+            if (tokenCount >= 16U) {
+                return ArtworkError::InvalidTemplate;
+            }
+            const std::size_t close{tmpl.find('}', pos + 2U)};
+            if (close == std::string_view::npos) {
+                return ArtworkError::InvalidTemplate;
+            }
+            const std::string_view tok{tmpl.substr(pos + 2U, close - (pos + 2U))};
+            ++tokenCount;
+
+            if (tok == "stem") {
+                rendered.append(stem.empty() ? std::string_view{"media"} : stem);
+            } else if (tok == "kind") {
+                rendered.append(artworkKindSlug(kind));
+            } else if (tok == "lang") {
+                rendered.append(lang);
+            } else if (tok == "ext") {
+                rendered.append(ext);
+            } else if (tok == "index") {
+                if (index > 0U) {
+                    rendered.append(std::to_string(index));
+                }
+            } else {
+                return ArtworkError::InvalidTemplate;
+            }
+            pos = close + 1U;
+            continue;
+        }
+        if (tmpl[pos] == '\\') {
+            return ArtworkError::InvalidTemplate;
+        }
+        rendered.push_back(tmpl[pos]);
+        ++pos;
+    }
+
+    // Reject path traversal segments before sanitization.
+    std::string built{};
+    std::size_t segStart{0U};
+    while (segStart < rendered.size()) {
+        const std::size_t slash{rendered.find('/', segStart)};
+        const std::size_t segEnd{(slash == std::string::npos) ? rendered.size() : slash};
+        const std::string_view rawSeg{rendered.data() + segStart, segEnd - segStart};
+        if (rawSeg.empty() || rawSeg == "." || rawSeg == "..") {
+            return ArtworkError::InvalidTemplate;
+        }
+        const std::string safeSeg{tfm::file::RenamerEngine::sanitizeSegment(rawSeg)};
+        if (safeSeg.empty()) {
+            return ArtworkError::InvalidTemplate;
+        }
+        if (!built.empty()) {
+            built.push_back('/');
+        }
+        built.append(safeSeg);
+        if (slash == std::string::npos) {
+            break;
+        }
+        segStart = slash + 1U;
+    }
+
+    const std::optional<tfm::file::RelativePath> validated{tfm::file::RelativePath::create(built)};
+    if (!validated.has_value()) {
+        return ArtworkError::InvalidTemplate;
+    }
+    outRelPath = validated->str();
+    return ArtworkError::Ok;
+}
+
+std::string ArtworkDownloader::selectTemplate(const ArtworkNamingConfig& cfg,
+                                              tfm::media::ArtworkKind kind,
+                                              ScraperMediaKind mediaKind) {
+    if (mediaKind == ScraperMediaKind::Album && kind == tfm::media::ArtworkKind::Poster) {
+        return cfg.albumCoverTemplate;
+    }
+    if (cfg.useStemPrefix) {
+        return "${stem}-${kind}.${ext}";
+    }
+    switch (kind) {
+        case tfm::media::ArtworkKind::Poster:
+            return cfg.posterTemplate;
+        case tfm::media::ArtworkKind::Fanart:
+            return cfg.fanartTemplate;
+        case tfm::media::ArtworkKind::Banner:
+            return cfg.bannerTemplate;
+        case tfm::media::ArtworkKind::ClearLogo:
+            return cfg.clearLogoTemplate;
+        case tfm::media::ArtworkKind::Thumb:
+            return cfg.thumbTemplate;
+        case tfm::media::ArtworkKind::DiscArt:
+            return cfg.discArtTemplate;
+    }
+    return cfg.posterTemplate;
+}
+
+void ArtworkDownloader::rankArtwork(std::vector<ArtworkCandidate>& candidates,
+                                    LanguageCode preferredLang) {
+    const std::string_view lang{preferredLang.view()};
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [lang](const ArtworkCandidate& a, const ArtworkCandidate& b) {
+                         const std::uint64_t sa{artworkScore(a, lang)};
+                         const std::uint64_t sb{artworkScore(b, lang)};
+                         if (sa != sb) {
+                             return sa > sb;
+                         }
+                         return a.url < b.url;
+                     });
+}
+
+void ArtworkDownloader::rankTrailers(std::vector<TrailerResult>& trailers,
+                                     LanguageCode preferredLang) {
+    const std::string_view lang{preferredLang.view()};
+    std::stable_sort(trailers.begin(), trailers.end(),
+                     [lang](const TrailerResult& a, const TrailerResult& b) {
+                         const std::uint64_t sa{trailerScore(a, lang)};
+                         const std::uint64_t sb{trailerScore(b, lang)};
+                         if (sa != sb) {
+                             return sa > sb;
+                         }
+                         return a.name < b.name;
+                     });
+}
+
+ScraperError ArtworkDownloader::aggregateArtwork(
+    const std::vector<IArtworkScraper*>& providers,
+    const tfm::media::ExternalId& extId,
+    ScraperMediaKind kind,
+    LanguageCode lang,
+    std::vector<ArtworkCandidate>& outCandidates) {
+    outCandidates.clear();
+    std::set<std::string> seenUrls{};
+    ScraperError lastErr{ScraperError::NotFound};
+    bool anyOk{false};
+
+    for (IArtworkScraper* prov : providers) {
+        if (prov == nullptr) {
+            continue;
+        }
+        std::vector<ArtworkCandidate> batch{};
+        const ScraperError err{prov->fetchArtworkCandidates(extId, kind, lang, batch)};
+        if (err != ScraperError::Ok) {
+            lastErr = err;
+            continue;
+        }
+        anyOk = true;
+        for (ArtworkCandidate& c : batch) {
+            if (!isSafeHttpUrl(c.url)) {
+                continue;
+            }
+            if (seenUrls.insert(c.url).second) {
+                outCandidates.push_back(std::move(c));
+            }
+        }
+    }
+
+    if (!anyOk) {
+        return lastErr;
+    }
+    rankArtwork(outCandidates, lang);
+    return ScraperError::Ok;
+}
+
+ArtworkError ArtworkDownloader::downloadArtwork(IHttpClient& http,
+                                                tfm::file::IFileSystem& fs,
+                                                std::string_view targetDir,
+                                                std::string_view stem,
+                                                const ArtworkCandidate& candidate,
+                                                ScraperMediaKind mediaKind,
+                                                const ArtworkNamingConfig& cfg,
+                                                ArtworkCollisionPolicy policy,
+                                                std::string& outSavedPath) {
+    outSavedPath.clear();
+    if (!isSafeHttpUrl(candidate.url)) {
+        return ArtworkError::InvalidUrl;
+    }
+
+    HttpRequest req{};
+    req.url = candidate.url;
+    req.maxBodyBytes = kMaxArtworkBytes;
+    HttpResponse resp{};
+    if (!http.get(req, resp) || resp.statusCode < 200U || resp.statusCode >= 300U) {
+        return ArtworkError::NetworkError;
+    }
+    if (resp.body.empty() || resp.body.size() > kMaxArtworkBytes) {
+        return ArtworkError::InvalidImage;
+    }
+
+    const std::uint8_t* const rawPtr{reinterpret_cast<const std::uint8_t*>(resp.body.data())};
+    const std::string_view ext{sniffImageExt(rawPtr, resp.body.size())};
+    if (ext.empty()) {
+        return ArtworkError::InvalidImage;
+    }
+
+    const std::string tmpl{selectTemplate(cfg, candidate.kind, mediaKind)};
+    std::string destPath{};
+    const ArtworkError pErr{resolveTargetPath(
+        fs, targetDir, tmpl, stem, candidate.kind, candidate.language, ext, policy, destPath)};
+    if (pErr != ArtworkError::Ok) {
+        return pErr;
+    }
+
+    const std::string parent{parentDirOf(destPath)};
+    if (!parent.empty() && !fs.exists(parent)) {
+        if (fs.createDirs(parent) != tfm::file::FileError::Ok) {
+            return ArtworkError::IoError;
+        }
+    }
+
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(resp.body.size());
+    for (char ch : resp.body) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    if (fs.writeAtomic(destPath, bytes) != tfm::file::FileError::Ok) {
+        return ArtworkError::IoError;
+    }
+    outSavedPath = std::move(destPath);
+    return ArtworkError::Ok;
+}
+
+ArtworkError ArtworkDownloader::saveTrailerStrm(tfm::file::IFileSystem& fs,
+                                                std::string_view targetDir,
+                                                std::string_view stem,
+                                                const TrailerResult& trailer,
+                                                const ArtworkNamingConfig& cfg,
+                                                ArtworkCollisionPolicy policy,
+                                                std::string& outSavedPath) {
+    outSavedPath.clear();
+    if (!isSafeHttpUrl(trailer.url)) {
+        return ArtworkError::InvalidUrl;
+    }
+
+    std::string destPath{};
+    const ArtworkError pErr{resolveTargetPath(
+        fs, targetDir, cfg.trailerTemplate, stem, tfm::media::ArtworkKind::Thumb,
+        trailer.language, "strm", policy, destPath)};
+    if (pErr != ArtworkError::Ok) {
+        return pErr;
+    }
+
+    const std::string parent{parentDirOf(destPath)};
+    if (!parent.empty() && !fs.exists(parent)) {
+        if (fs.createDirs(parent) != tfm::file::FileError::Ok) {
+            return ArtworkError::IoError;
+        }
+    }
+
+    const std::string content{trailer.url + "\n"};
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(content.size());
+    for (char ch : content) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    if (fs.writeAtomic(destPath, bytes) != tfm::file::FileError::Ok) {
+        return ArtworkError::IoError;
+    }
+    outSavedPath = std::move(destPath);
+    return ArtworkError::Ok;
+}
+
+ArtworkError ArtworkDownloader::downloadTrailerDirect(IHttpClient& http,
+                                                      tfm::file::IFileSystem& fs,
+                                                      std::string_view targetDir,
+                                                      std::string_view stem,
+                                                      const TrailerResult& trailer,
+                                                      const ArtworkNamingConfig& cfg,
+                                                      ArtworkCollisionPolicy policy,
+                                                      std::string& outSavedPath) {
+    outSavedPath.clear();
+    if (!isSafeHttpUrl(trailer.url)) {
+        return ArtworkError::InvalidUrl;
+    }
+
+    HttpRequest req{};
+    req.url = trailer.url;
+    req.maxBodyBytes = kMaxTrailerBytes;
+    HttpResponse resp{};
+    if (!http.get(req, resp) || resp.statusCode < 200U || resp.statusCode >= 300U) {
+        return ArtworkError::NetworkError;
+    }
+    if (resp.body.empty() || resp.body.size() > kMaxTrailerBytes) {
+        return ArtworkError::InvalidImage;
+    }
+
+    std::string destPath{};
+    const ArtworkError pErr{resolveTargetPath(
+        fs, targetDir, cfg.trailerTemplate, stem, tfm::media::ArtworkKind::Thumb,
+        trailer.language, "mp4", policy, destPath)};
+    if (pErr != ArtworkError::Ok) {
+        return pErr;
+    }
+
+    const std::string parent{parentDirOf(destPath)};
+    if (!parent.empty() && !fs.exists(parent)) {
+        if (fs.createDirs(parent) != tfm::file::FileError::Ok) {
+            return ArtworkError::IoError;
+        }
+    }
+
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(resp.body.size());
+    for (char ch : resp.body) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    if (fs.writeAtomic(destPath, bytes) != tfm::file::FileError::Ok) {
+        return ArtworkError::IoError;
+    }
+    outSavedPath = std::move(destPath);
+    return ArtworkError::Ok;
+}
+
+} // namespace tfm::scraper

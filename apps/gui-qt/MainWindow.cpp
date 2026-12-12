@@ -19,6 +19,7 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include "ArtworkChooserDialog.h"
 #include "BadgeDelegate.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -275,10 +276,12 @@ void MainWindow::setupUi() {
     QAction* sourcesAct{toolbar->addAction(QStringLiteral("Data Sources..."))};
     QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
     QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
+    QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
+    connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -339,6 +342,11 @@ void MainWindow::openDataSourcesDialog() {
 
 void MainWindow::openScanSettingsDialog() {
     ScanSettingsDialog dlg{controller_, this};
+    dlg.exec();
+}
+
+void MainWindow::openArtworkDialog() {
+    ArtworkChooserDialog dlg{controller_, QStringLiteral("."), QStringLiteral("media"), this};
     dlg.exec();
 }
 

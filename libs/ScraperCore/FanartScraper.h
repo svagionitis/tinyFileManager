@@ -44,6 +44,13 @@ public:
                                             LanguageCode lang,
                                             std::vector<tfm::media::ArtworkRef>& outArtwork) override;
 
+    /// @copydoc IArtworkScraper::fetchArtworkCandidates
+    [[nodiscard]] ScraperError fetchArtworkCandidates(
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<ArtworkCandidate>& outCandidates) override;
+
 private:
     IHttpClient& http_;
     RateLimiter* limiter_{nullptr};

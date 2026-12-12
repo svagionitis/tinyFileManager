@@ -2,9 +2,15 @@
 /// @brief Implementation of Fanart.tv v3 artwork scraper.
 #include "FanartScraper.h"
 
+#include <cstddef>
+#include <cstdint>
+
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+#include "AsciiUtils.h"
 
 #include "IHttpClient.h"
 #include "JsonLite.h"
@@ -36,6 +42,77 @@ void collectUrls(const JsonValue& root,
     }
 }
 
+std::uint32_t parseLikes(const JsonValue& item) noexcept {
+    const std::string_view s{item.getString("likes")};
+    if (!s.empty()) {
+        std::uint64_t acc{0U};
+        for (char ch : s) {
+            if (!tfm::file::isAsciiDigit(ch)) {
+                return 0U;
+            }
+            acc = (acc * 10U) + static_cast<std::uint64_t>(ch - '0');
+            if (acc > 0xFFFFFFFFULL) {
+                return 0xFFFFFFFFU;
+            }
+        }
+        return static_cast<std::uint32_t>(acc);
+    }
+    const std::int64_t n{item.getInt64("likes", 0)};
+    return (n > 0) ? static_cast<std::uint32_t>(n) : 0U;
+}
+
+std::string toPreviewUrl(std::string_view url) {
+    const std::size_t pos{url.find("/fanart/")};
+    if (pos == std::string_view::npos) {
+        return std::string{url};
+    }
+    std::string out{url.substr(0U, pos)};
+    out.append("/preview/");
+    out.append(url.substr(pos + 8U));
+    return out;
+}
+
+void collectCandidates(const JsonValue& root,
+                       std::string_view key,
+                       tfm::media::ArtworkKind kind,
+                       const ScraperId& providerId,
+                       std::vector<ArtworkCandidate>& out) {
+    const JsonValue* const arr{root.find(key)};
+    if (arr == nullptr || !arr->isArray()) {
+        return;
+    }
+    for (const JsonValue& item : arr->arrayVal) {
+        const std::string_view url{item.getString("url")};
+        if (url.empty()) {
+            continue;
+        }
+        ArtworkCandidate c{};
+        c.url = std::string{url};
+        c.previewUrl = toPreviewUrl(url);
+        c.kind = kind;
+        c.language = std::string{item.getString("lang")};
+        c.likes = parseLikes(item);
+        c.providerId = providerId;
+        out.push_back(std::move(c));
+    }
+}
+
+std::string_view fanartSegment(ScraperMediaKind kind) noexcept {
+    switch (kind) {
+        case ScraperMediaKind::TvShow:
+            return "tv";
+        case ScraperMediaKind::Artist:
+            return "music";
+        case ScraperMediaKind::Album:
+            return "music/albums";
+        case ScraperMediaKind::Movie:
+        case ScraperMediaKind::Episode:
+        case ScraperMediaKind::Song:
+            return "movies";
+    }
+    return "movies";
+}
+
 } // namespace
 
 FanartScraper::FanartScraper(IHttpClient& http, RateLimiter* limiter, ResponseCache* cache)
@@ -64,7 +141,7 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
     }
 
     const std::string base{config_.baseUrl.empty() ? std::string{kDefaultFanartBase} : config_.baseUrl};
-    const std::string seg{(kind == ScraperMediaKind::TvShow) ? "tv" : "movies"};
+    const std::string seg{fanartSegment(kind)};
     HttpRequest req{};
     req.url = base + "/" + seg + "/" + urlEncode(extId.id) +
               "?api_key=" + std::string{config_.apiKey.raw()};
@@ -87,12 +164,79 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         collectUrls(root, "showbackground", tfm::media::ArtworkKind::Fanart, outArtwork);
         collectUrls(root, "tvbanner", tfm::media::ArtworkKind::Banner, outArtwork);
         collectUrls(root, "hdtvlogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+    } else if (kind == ScraperMediaKind::Artist) {
+        collectUrls(root, "artistthumb", tfm::media::ArtworkKind::Poster, outArtwork);
+        collectUrls(root, "artistbackground", tfm::media::ArtworkKind::Fanart, outArtwork);
+        collectUrls(root, "musicbanner", tfm::media::ArtworkKind::Banner, outArtwork);
+        collectUrls(root, "hdmusiclogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+    } else if (kind == ScraperMediaKind::Album) {
+        collectUrls(root, "albumcover", tfm::media::ArtworkKind::Poster, outArtwork);
+        collectUrls(root, "cdart", tfm::media::ArtworkKind::DiscArt, outArtwork);
     } else {
         collectUrls(root, "movieposter", tfm::media::ArtworkKind::Poster, outArtwork);
         collectUrls(root, "moviebackground", tfm::media::ArtworkKind::Fanart, outArtwork);
         collectUrls(root, "moviebanner", tfm::media::ArtworkKind::Banner, outArtwork);
         collectUrls(root, "hdmovielogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
         collectUrls(root, "moviedisc", tfm::media::ArtworkKind::DiscArt, outArtwork);
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId& extId,
+                                                   ScraperMediaKind kind,
+                                                   LanguageCode,
+                                                   std::vector<ArtworkCandidate>& outCandidates) {
+    outCandidates.clear();
+    if (config_.apiKey.empty()) {
+        return ScraperError::Unauthorized;
+    }
+
+    const std::string base{config_.baseUrl.empty() ? std::string{kDefaultFanartBase} : config_.baseUrl};
+    const std::string seg{fanartSegment(kind)};
+    HttpRequest req{};
+    req.url = base + "/" + seg + "/" + urlEncode(extId.id) +
+              "?api_key=" + std::string{config_.apiKey.raw()};
+    req.timeoutMs = config_.timeoutMs;
+
+    std::string body{};
+    const ScraperError err{fetchCachedGet(
+        http_, id_.view(), req, "fanart:" + seg + ":" + extId.id, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+
+    if (kind == ScraperMediaKind::TvShow) {
+        collectCandidates(root, "tvposter", tfm::media::ArtworkKind::Poster, id_, outCandidates);
+        collectCandidates(root, "showbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
+        collectCandidates(root, "tvbanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
+        collectCandidates(root, "hdtvlogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+    } else if (kind == ScraperMediaKind::Artist) {
+        collectCandidates(root, "artistthumb", tfm::media::ArtworkKind::Poster, id_, outCandidates);
+        collectCandidates(root, "artistbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
+        collectCandidates(root, "musicbanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
+        collectCandidates(root, "hdmusiclogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+    } else if (kind == ScraperMediaKind::Album) {
+        // Fanart.tv /music/albums/{mbid} nests albumcover/cdart under "albums": {"<mbid>": {...}}.
+        if (const JsonValue* const albums{root.find("albums")}; albums != nullptr && albums->isObject()) {
+            for (const auto& kv : albums->objectVal) {
+                collectCandidates(kv.second, "albumcover", tfm::media::ArtworkKind::Poster, id_, outCandidates);
+                collectCandidates(kv.second, "cdart", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);
+            }
+        } else {
+            collectCandidates(root, "albumcover", tfm::media::ArtworkKind::Poster, id_, outCandidates);
+            collectCandidates(root, "cdart", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);
+        }
+    } else {
+        collectCandidates(root, "movieposter", tfm::media::ArtworkKind::Poster, id_, outCandidates);
+        collectCandidates(root, "moviebackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
+        collectCandidates(root, "moviebanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
+        collectCandidates(root, "hdmovielogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        collectCandidates(root, "moviedisc", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);
     }
     return ScraperError::Ok;
 }

@@ -73,6 +73,9 @@ public:
     /// @brief Open the client-side ScanSettingsDialog.
     void openScanSettingsDialog();
 
+    /// @brief Open the modal ArtworkChooserDialog for previewing & saving artwork/trailers.
+    void openArtworkDialog();
+
 private:
     void setupUi();
 

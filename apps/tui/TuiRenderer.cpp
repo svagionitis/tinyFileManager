@@ -51,6 +51,8 @@ namespace {
             return "Scan Settings";
         case TuiModalKind::SubtitlePicker:
             return "Subtitle Picker (OpenSubtitles)";
+        case TuiModalKind::ArtworkPicker:
+            return "Artwork & Trailer Chooser";
         case TuiModalKind::None:
             return "";
     }

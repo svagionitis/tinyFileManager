@@ -23,6 +23,10 @@ add_library(FileManagerQt STATIC
     TaskListModel.cpp
     ArtworkCache.h
     ArtworkCache.cpp
+    ArtworkChooserModel.h
+    ArtworkChooserModel.cpp
+    TrailerTableModel.h
+    TrailerTableModel.cpp
     FileManagerController.h
     FileManagerController.cpp
 )

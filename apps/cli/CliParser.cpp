@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
@@ -218,6 +219,8 @@ std::string CliParser::usageText() {
         "               [--model <ggml.bin>] [--translate] [--backend auto|whisper|whisper-cli] [--chunk-sec N] [--json]\n"
         "  tfm-cli doctor [--json]\n"
         "  tfm-cli probe <file> [--json]\n"
+        "  tfm-cli artwork <search|save> <dir> [--art-kind poster|fanart|clearlogo|banner|thumb|discart] [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
+        "  tfm-cli trailer <search|save> <dir> [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -260,6 +263,10 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Doctor;
     } else if (cmd == "probe") {
         res.request.command = CliCommandKind::Probe;
+    } else if (cmd == "artwork") {
+        res.request.command = CliCommandKind::Artwork;
+    } else if (cmd == "trailer") {
+        res.request.command = CliCommandKind::Trailer;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -631,6 +638,26 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             res.request.nodeId = *v;
+        } else if (tok == "--art-kind") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::scraper::ArtworkDownloader::parseArtworkKind(*v, res.request.artworkKind)) {
+                return usageErr("Invalid --art-kind: " + *v);
+            }
+        } else if (tok == "--url") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.artworkUrl = *v;
+        } else if (tok == "--stem") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.artworkStem = *v;
         } else if (!tok.empty() && (tok[0U] == '-')) {
             return usageErr("Unknown flag: " + std::string{tok});
         } else {
@@ -739,6 +766,24 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Expected `probe <file>`");
             }
             res.request.filePath = positionals[0U];
+            break;
+        case CliCommandKind::Artwork:
+        case CliCommandKind::Trailer:
+            if (positionals.size() != 2U) {
+                return usageErr("Expected `<search|save> <dir>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "search")) {
+                res.request.artworkAction = ArtworkAction::Search;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "save") ||
+                       tfm::file::equalsIgnoreCase(positionals[0U], "download")) {
+                res.request.artworkAction = ArtworkAction::Save;
+                if (res.request.artworkUrl.empty()) {
+                    return usageErr("Missing required --url <url>");
+                }
+            } else {
+                return usageErr("Invalid action (expected search|save): " + positionals[0U]);
+            }
+            res.request.targetDir = positionals[1U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

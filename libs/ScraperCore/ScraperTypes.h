@@ -151,12 +151,46 @@ struct SubtitleResult final {
     std::optional<ScraperId> providerId{};                 ///< Originating scraper slug.
 };
 
+/// @enum ArtworkCollisionPolicy
+/// @brief Sidecar save behavior when a target artwork or trailer file already exists.
+enum class ArtworkCollisionPolicy : std::uint8_t {
+    SkipExisting = 0U, ///< Do not overwrite existing file (safe default).
+    Overwrite,         ///< Atomically replace existing file.
+    AppendIndex        ///< Save as `<stem>-1.<ext>`, `<stem>-2.<ext>`, etc.
+};
+
+/// @enum TrailerSaveMode
+/// @brief Strategy for persisting a selected trailer candidate locally.
+enum class TrailerSaveMode : std::uint8_t {
+    StrmLink = 0U,  ///< Save Kodi-compatible `<stem>-trailer.strm` pointer (zero deps).
+    DirectDownload, ///< Download direct HTTP(S) media stream (<= 64 MiB).
+    ExternalYtDlp   ///< Invoke external `yt-dlp` via ProcessPipe (argv-only).
+};
+
+/// @struct ArtworkCandidate
+/// @brief Rich artwork candidate returned by IArtworkScraper::fetchArtworkCandidates().
+struct ArtworkCandidate final {
+    std::string url{};                                                 ///< Full-resolution URL.
+    std::string previewUrl{};                                          ///< Smaller preview URL.
+    tfm::media::ArtworkKind kind{tfm::media::ArtworkKind::Poster};     ///< Artwork category.
+    std::string language{};                                            ///< Lowercase ISO-639-1 ("" = textless).
+    std::uint32_t width{0U};                                           ///< Width in pixels (0 if unknown).
+    std::uint32_t height{0U};                                          ///< Height in pixels (0 if unknown).
+    std::uint32_t likes{0U};                                           ///< Likes or vote count.
+    float voteAverage{0.0F};                                           ///< Provider score [0.0, 10.0].
+    std::optional<ScraperId> providerId{};                             ///< Originating scraper slug.
+};
+
 /// @struct TrailerResult
 /// @brief Candidate trailer returned by ITrailerScraper::fetchTrailers().
 struct TrailerResult final {
     std::string name{};                                    ///< Trailer title.
     std::string url{};                                     ///< Video URL (e.g. YouTube).
     std::string quality{};                                 ///< Resolution label (e.g. "1080p").
+    std::string site{};                                    ///< Hosting site ("YouTube", "Vimeo", "Direct").
+    std::string language{};                                ///< Lowercase ISO-639-1 language code.
+    bool official{false};                                  ///< True if marked official by provider.
+    std::optional<ScraperId> providerId{};                 ///< Originating scraper slug.
 };
 
 } // namespace tfm::scraper

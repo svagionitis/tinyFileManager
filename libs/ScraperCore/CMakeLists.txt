@@ -1,4 +1,6 @@
 add_library(ScraperCore STATIC
+    ArtworkDownloader.h
+    ArtworkDownloader.cpp
     DiscogsScraper.h
     DiscogsScraper.cpp
     FanartScraper.h

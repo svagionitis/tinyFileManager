@@ -20,6 +20,8 @@ add_library(GuiQtCore STATIC
     SubtitleSearchDialog.cpp
     BadgeDelegate.h
     BadgeDelegate.cpp
+    ArtworkChooserDialog.h
+    ArtworkChooserDialog.cpp
     resources.qrc
 )
 

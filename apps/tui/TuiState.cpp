@@ -94,6 +94,8 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
             state.statusText = "Conflict policy applied";
         } else if (state.modal == TuiModalKind::SubtitlePicker) {
             state.statusText = "Subtitle candidate selected";
+        } else if (state.modal == TuiModalKind::ArtworkPicker) {
+            state.statusText = "Artwork/trailer candidate selected";
         } else if (state.modal == TuiModalKind::ScanSettings) {
             if (state.modalIdx == 0U) {
                 state.scanSettings.compareVariant = tfm::file::CompareVariant::FileTimeAndSize;
@@ -199,6 +201,13 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.modalLines = {
             "[HASH] [en] 4200 dl | Exact Hash Match (.srt)",
             "[NAME] [en] [HI] 850 dl | Title + S/E Fallback (.srt)"};
+    } else if (low == 'a') {
+        state.modal = TuiModalKind::ArtworkPicker;
+        state.modalIdx = 0U;
+        state.modalLines = {
+            "[POSTER] 2000x3000 [en] TMDb -> poster.jpg",
+            "[CLEARLOGO] 800x300 [en] Fanart.tv -> clearlogo.png",
+            "[TRAILER] 1080p Official YouTube -> trailer.strm"};
     } else if (low == 'c') {
         state.modal = TuiModalKind::ScanSettings;
         state.modalIdx = 0U;
