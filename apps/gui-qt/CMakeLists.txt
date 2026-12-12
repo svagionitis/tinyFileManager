@@ -22,6 +22,8 @@ add_library(GuiQtCore STATIC
     BadgeDelegate.cpp
     ArtworkChooserDialog.h
     ArtworkChooserDialog.cpp
+    FacetFilterBar.h
+    FacetFilterBar.cpp
     resources.qrc
 )
 

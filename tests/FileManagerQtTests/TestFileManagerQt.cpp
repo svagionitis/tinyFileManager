@@ -15,7 +15,9 @@
 
 #include "ArtworkCache.h"
 #include "ArtworkChooserDialog.h"
+#include "FacetFilterBar.h"
 #include "FileManagerController.h"
+#include "MediaFilterProxyModel.h"
 #include "MainWindow.h"
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
@@ -416,6 +418,57 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     EXPECT_EQ(artDlg.renderedPreview(), QStringLiteral("Preview: Show-poster.jpg"));
     artDlg.setTemplateText(QStringLiteral("../bad.${ext}"));
     EXPECT_EQ(artDlg.renderedPreview(), QStringLiteral("Invalid template"));
+
+    // MediaFilterProxyModel & FacetFilterBar faceted filtering on MovieTableModel.
+    tfm::media::Movie m1{};
+    m1.title = "Dune";
+    m1.year = tfm::media::ReleaseYear::create(2021U);
+    m1.watched = true;
+    tfm::media::MediaFile vf1{};
+    vf1.relativePath = "Dune.mkv";
+    vf1.kind = tfm::file::MediaFileKind::Video;
+    vf1.tech.width = 3840U;
+    vf1.tech.height = 2160U;
+    vf1.tech.videoCodec = "hvc1";
+    m1.files.push_back(vf1);
+    tfm::media::MediaFile nfo1{};
+    nfo1.relativePath = "movie.nfo";
+    nfo1.kind = tfm::file::MediaFileKind::Nfo;
+    m1.files.push_back(nfo1);
+
+    tfm::media::Movie m2{};
+    m2.title = "BareClip";
+    m2.year = tfm::media::ReleaseYear::create(1999U);
+    m2.watched = false;
+    tfm::media::MediaFile vf2{};
+    vf2.relativePath = "BareClip.mkv";
+    vf2.kind = tfm::file::MediaFileKind::Video;
+    vf2.tech.width = 1920U;
+    vf2.tech.height = 1080U;
+    vf2.tech.videoCodec = "avc1";
+    m2.files.push_back(vf2);
+
+    ctrl.movieModel()->setMovies({m1, m2});
+    tfm::qt::MediaFilterProxyModel proxy{};
+    proxy.setSourceModel(ctrl.movieModel());
+    EXPECT_EQ(proxy.rowCount(), 2);
+
+    tfm::media::MediaFilterCriteria missingNfo{};
+    missingNfo.hasNfo = tfm::media::TriFilter::OnlyNo;
+    proxy.setCriteria(missingNfo);
+    EXPECT_EQ(proxy.rowCount(), 1);
+    EXPECT_EQ(proxy.data(proxy.index(0, 0)).toString(), QStringLiteral("BareClip"));
+
+    proxy.setDuplicatePaths({"Dune.mkv"});
+    tfm::media::MediaFilterCriteria dupOnly{};
+    dupOnly.isDuplicate = tfm::media::TriFilter::OnlyYes;
+    proxy.setCriteria(dupOnly);
+    EXPECT_EQ(proxy.rowCount(), 1);
+    EXPECT_EQ(proxy.data(proxy.index(0, 0)).toString(), QStringLiteral("Dune"));
+
+    tfm::gui::FacetFilterBar filterBar{};
+    filterBar.clearFilters();
+    EXPECT_TRUE(filterBar.currentCriteria().isDefault());
 }
 
 } // namespace

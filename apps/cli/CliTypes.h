@@ -11,6 +11,7 @@
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaFilter.h"
 #include "MediaValueObjects.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
@@ -45,7 +46,8 @@ enum class CliCommandKind : std::uint8_t {
     Doctor,
     Probe,
     Artwork,
-    Trailer
+    Trailer,
+    Filter
 };
 
 /// @enum ArtworkAction
@@ -142,6 +144,9 @@ struct CliRequest final {
     std::string artworkUrl { };
     std::string artworkStem { };
     tfm::scraper::TrailerSaveMode trailerMode { tfm::scraper::TrailerSaveMode::StrmLink };
+
+    // Faceted filtering options (`tfm-cli filter`).
+    tfm::media::MediaFilterCriteria filterCriteria { };
 };
 
 /// @struct CliParseResult

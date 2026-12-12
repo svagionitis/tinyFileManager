@@ -267,6 +267,14 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
               CliExitCode::Ok);
     EXPECT_TRUE(fs.exists("/pdir/Demo-trailer.strm"));
     EXPECT_NE(out.str().find("Demo-trailer.strm"), std::string::npos);
+
+    // Faceted & missing-metadata filter (`tfm-cli filter --missing nfo --probe --res 4k`).
+    out.str("");
+    EXPECT_EQ(app.run({"filter", "/pdir", "--missing", "nfo", "--probe", "--res", "4k", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"total\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"matched\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"missingNfo\":1"), std::string::npos);
 }
 
 } // namespace

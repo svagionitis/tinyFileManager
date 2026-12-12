@@ -127,7 +127,9 @@ std::vector<std::size_t> TuiController::visibleIndices(const TuiState& state) {
         if (state.items[i].tab != state.activeTab) {
             continue;
         }
-        if (containsIgnoreCase(state.items[i].label, state.filterText)) {
+        if (containsIgnoreCase(state.items[i].label, state.filterText) ||
+            containsIgnoreCase(state.items[i].detail, state.filterText) ||
+            containsIgnoreCase(state.items[i].badges, state.filterText)) {
             out.push_back(i);
         }
     }

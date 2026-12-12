@@ -14,6 +14,7 @@
 #include "ArtworkDownloader.h"
 #include "BuiltinMediaProbe.h"
 #include "MediaBadgeFormatter.h"
+#include "MediaFilter.h"
 #include "CancelToken.h"
 #include "CliOutput.h"
 #include "CliParser.h"
@@ -129,6 +130,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runArtwork(parsed.request);
         case CliCommandKind::Trailer:
             return runTrailer(parsed.request);
+        case CliCommandKind::Filter:
+            return runFilter(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1027,6 +1030,57 @@ CliExitCode CliApp::runTrailer(const CliRequest& req) {
         out_ << "{\"status\":\"saved\",\"savedPath\":\"" << CliOutput::escapeJson(savedPath) << "\"}\n";
     } else {
         out_ << "Saved trailer -> " << savedPath << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runFilter(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for filter root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = req.probeMedia;
+    const std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+    const tfm::media::FacetCounts counts{tfm::media::MediaFilter::computeMovieCounts(movies)};
+
+    std::vector<const tfm::media::Movie*> matched{};
+    for (const tfm::media::Movie& m : movies) {
+        if (tfm::media::MediaFilter::matchesMovie(m, req.filterCriteria)) {
+            matched.push_back(&m);
+        }
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"total\":" << counts.total
+             << ",\"matched\":" << matched.size()
+             << ",\"missingNfo\":" << counts.missingNfo
+             << ",\"missingArtwork\":" << counts.missingArtwork
+             << ",\"missingSubtitles\":" << counts.missingSubtitles
+             << ",\"unwatched\":" << counts.unwatched
+             << ",\"items\":[";
+        for (std::size_t i{0U}; i < matched.size(); ++i) {
+            if (i > 0U) {
+                out_ << ",";
+            }
+            out_ << "{\"title\":\"" << CliOutput::escapeJson(matched[i]->title) << "\"}";
+        }
+        out_ << "]}\n";
+    } else {
+        out_ << "Matched " << matched.size() << " / " << counts.total
+             << " movie(s) (missing NFO: " << counts.missingNfo
+             << ", missing art: " << counts.missingArtwork
+             << ", missing subs: " << counts.missingSubtitles << ")\n";
+        for (const tfm::media::Movie* m : matched) {
+            out_ << "  " << m->title << "\n";
+        }
     }
     return CliExitCode::Ok;
 }

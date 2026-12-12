@@ -13,6 +13,7 @@
 
 #include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
+#include "MediaFilter.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
@@ -221,6 +222,8 @@ std::string CliParser::usageText() {
         "  tfm-cli probe <file> [--json]\n"
         "  tfm-cli artwork <search|save> <dir> [--art-kind poster|fanart|clearlogo|banner|thumb|discart] [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli trailer <search|save> <dir> [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
+        "  tfm-cli filter <dir> [--missing nfo|artwork|subs] [--watched yes|no] [--year-min Y] [--year-max Y]\n"
+        "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -267,6 +270,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Artwork;
     } else if (cmd == "trailer") {
         res.request.command = CliCommandKind::Trailer;
+    } else if (cmd == "filter") {
+        res.request.command = CliCommandKind::Filter;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -658,6 +663,85 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             res.request.artworkStem = *v;
+        } else if (tok == "--missing") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (tfm::file::equalsIgnoreCase(*v, "nfo")) {
+                res.request.filterCriteria.hasNfo = tfm::media::TriFilter::OnlyNo;
+            } else if (tfm::file::equalsIgnoreCase(*v, "art") ||
+                       tfm::file::equalsIgnoreCase(*v, "artwork")) {
+                res.request.filterCriteria.hasArtwork = tfm::media::TriFilter::OnlyNo;
+            } else if (tfm::file::equalsIgnoreCase(*v, "sub") ||
+                       tfm::file::equalsIgnoreCase(*v, "subs") ||
+                       tfm::file::equalsIgnoreCase(*v, "subtitles")) {
+                res.request.filterCriteria.hasSubtitles = tfm::media::TriFilter::OnlyNo;
+            } else {
+                return usageErr("Invalid --missing (expected nfo|artwork|subs): " + *v);
+            }
+        } else if (tok == "--watched") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (tfm::file::equalsIgnoreCase(*v, "yes") || tfm::file::equalsIgnoreCase(*v, "true")) {
+                res.request.filterCriteria.watched = tfm::media::TriFilter::OnlyYes;
+            } else if (tfm::file::equalsIgnoreCase(*v, "no") || tfm::file::equalsIgnoreCase(*v, "false")) {
+                res.request.filterCriteria.watched = tfm::media::TriFilter::OnlyNo;
+            } else {
+                return usageErr("Invalid --watched (expected yes|no): " + *v);
+            }
+        } else if (tok == "--year-min") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t y{0U};
+            if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
+                return usageErr("Invalid --year-min (expected 1888..2150): " + *v);
+            }
+            res.request.filterCriteria.minYear = static_cast<std::uint16_t>(y);
+        } else if (tok == "--year-max") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t y{0U};
+            if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
+                return usageErr("Invalid --year-max (expected 1888..2150): " + *v);
+            }
+            res.request.filterCriteria.maxYear = static_cast<std::uint16_t>(y);
+        } else if (tok == "--res") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::MediaFilter::parseResFilter(*v, res.request.filterCriteria.resolution)) {
+                return usageErr("Invalid --res: " + *v);
+            }
+        } else if (tok == "--hdr") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::MediaFilter::parseHdrFilter(*v, res.request.filterCriteria.hdr)) {
+                return usageErr("Invalid --hdr: " + *v);
+            }
+        } else if (tok == "--codec") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.videoCodec = *v;
+        } else if (tok == "--duplicates") {
+            res.request.filterCriteria.isDuplicate = tfm::media::TriFilter::OnlyYes;
+        } else if (tok == "--query") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            tfm::media::MediaFilter::parseQueryExpr(*v, res.request.filterCriteria);
         } else if (!tok.empty() && (tok[0U] == '-')) {
             return usageErr("Unknown flag: " + std::string{tok});
         } else {
@@ -784,6 +868,12 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Invalid action (expected search|save): " + positionals[0U]);
             }
             res.request.targetDir = positionals[1U];
+            break;
+        case CliCommandKind::Filter:
+            if (positionals.size() != 1U) {
+                return usageErr("Expected `filter <dir>`");
+            }
+            res.request.targetDir = positionals[0U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

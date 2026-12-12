@@ -39,6 +39,7 @@ private:
     [[nodiscard]] CliExitCode runProbe(const CliRequest& req);
     [[nodiscard]] CliExitCode runArtwork(const CliRequest& req);
     [[nodiscard]] CliExitCode runTrailer(const CliRequest& req);
+    [[nodiscard]] CliExitCode runFilter(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;

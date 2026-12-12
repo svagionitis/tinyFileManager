@@ -19,7 +19,9 @@
 #include <QWidget>
 
 #include "DataSourcesDialog.h"
+#include "FacetFilterBar.h"
 #include "FileManagerController.h"
+#include "MediaFilterProxyModel.h"
 #include "ScanSettingsDialog.h"
 #include "StorageMapWidget.h"
 #include "TaskPopupDialog.h"
@@ -76,18 +78,23 @@ public:
     /// @brief Open the modal ArtworkChooserDialog for previewing & saving artwork/trailers.
     void openArtworkDialog();
 
+    /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
+    [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
+
 private:
     void setupUi();
+    void applyFacetFilter();
 
     tfm::qt::FileManagerController& controller_;
     QSortFilterProxyModel fileProxy_{this};
-    QSortFilterProxyModel movieProxy_{this};
-    QSortFilterProxyModel tvShowProxy_{this};
+    tfm::qt::MediaFilterProxyModel movieProxy_{this};
+    tfm::qt::MediaFilterProxyModel tvShowProxy_{this};
     QSortFilterProxyModel musicProxy_{this};
 
     QSplitter* mainSplitter_{nullptr};
     QListWidget* navRail_{nullptr};
     QLineEdit* filterEdit_{nullptr};
+    FacetFilterBar* facetBar_{nullptr};
     QStackedWidget* centerStack_{nullptr};
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};

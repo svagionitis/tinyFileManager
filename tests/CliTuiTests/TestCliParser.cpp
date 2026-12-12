@@ -189,6 +189,24 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(tr.request.command, CliCommandKind::Trailer);
     EXPECT_EQ(tr.request.artworkAction, tfm::cli::ArtworkAction::Save);
     EXPECT_EQ(CliParser::parse({"trailer", "bogus", "/d"}).code, CliExitCode::UsageError);
+
+    const CliParseResult flt{CliParser::parse(
+        {"filter", "/movies", "--missing", "nfo", "--watched", "no",
+         "--year-min", "2000", "--year-max", "2024", "--res", "4k",
+         "--hdr", "hdr10", "--codec", "hevc", "--duplicates", "--probe", "--json"})};
+    EXPECT_EQ(flt.code, CliExitCode::Ok);
+    EXPECT_EQ(flt.request.command, CliCommandKind::Filter);
+    EXPECT_EQ(flt.request.filterCriteria.hasNfo, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(flt.request.filterCriteria.watched, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(flt.request.filterCriteria.minYear, 2000U);
+    EXPECT_EQ(flt.request.filterCriteria.maxYear, 2024U);
+    EXPECT_EQ(flt.request.filterCriteria.resolution, tfm::media::ResolutionFilter::Uhd4K);
+    EXPECT_EQ(flt.request.filterCriteria.hdr, tfm::media::HdrFilter::Hdr10);
+    EXPECT_EQ(flt.request.filterCriteria.videoCodec, "hevc");
+    EXPECT_EQ(flt.request.filterCriteria.isDuplicate, tfm::media::TriFilter::OnlyYes);
+    EXPECT_EQ(CliParser::parse({"filter"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"filter", "/m", "--missing", "bogus"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"filter", "/m", "--res", "bogus"}).code, CliExitCode::UsageError);
 }
 
 } // namespace

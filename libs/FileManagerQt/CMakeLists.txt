@@ -9,6 +9,8 @@ add_library(FileManagerQt STATIC
     TvShowTableModel.cpp
     MediaFilesModel.h
     MediaFilesModel.cpp
+    MediaFilterProxyModel.h
+    MediaFilterProxyModel.cpp
     MusicTableModel.h
     MusicTableModel.cpp
     SyncConflictModel.h

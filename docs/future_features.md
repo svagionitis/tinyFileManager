@@ -112,18 +112,25 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 15. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 15. Faceted & Missing-Metadata Filtering (`libs/MediaCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
+
+- Detailed plan: [faceted_filtering_plan.md](faceted_filtering_plan.md)
+- **Tier 1 (`libs/MediaCore`, zero Qt):** Pure C++17 zero-heap `MediaFilter` (`TriFilter`, `ResolutionFilter`, `HdrFilter`, `MediaFilterCriteria`, `MediaFacetSummary`, `FacetCounts`) with `noexcept` `summarizeMovie()`/`summarizeShow()`/`matchesSummary()`, embedded + sidecar subtitle detection, normalized video/audio codec matching, duplicate-set membership, and zero-regex query DSL (`parseQueryExpr`).
+- **Tier 2 & Tier 3 Integration:** `MediaFilterProxyModel` (`QSortFilterProxyModel`), `FacetFilterBar` in `MainWindow`, `tfm-cli filter` (`--missing`, `--watched`, `--year-min/--year-max`, `--res`, `--hdr`, `--codec`, `--duplicates`, `--query`, `--probe`, `--json`), and TUI badge/detail filtering.
+
+---
+
+## 16. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
-- **Faceted & Missing-Metadata Filtering:** Filter tables by missing NFO, missing artwork/subtitles, watched/unwatched, year range, resolution (`4K`/`1080p`), codec, or duplicates.
 - **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
 - **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
 - **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.
 
 ---
 
-## 16. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 17. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.

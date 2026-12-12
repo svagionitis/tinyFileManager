@@ -79,10 +79,21 @@ void MainWindow::setupUi() {
     navRail_->setMaximumWidth(180);
     mainSplitter_->addWidget(navRail_);
 
-    // Center stacked table views with proxy filtering.
-    auto stackOwner{std::make_unique<QStackedWidget>(mainSplitter_)};
+    // Center pane: FacetFilterBar + stacked table views with proxy filtering.
+    auto centerWrapOwner{std::make_unique<QWidget>(mainSplitter_)};
+    QWidget* centerWrap{centerWrapOwner.release()};
+    auto centerLayoutOwner{std::make_unique<QVBoxLayout>(centerWrap)};
+    QVBoxLayout* centerLayout{centerLayoutOwner.release()};
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto facetOwner{std::make_unique<FacetFilterBar>(centerWrap)};
+    facetBar_ = facetOwner.release();
+    centerLayout->addWidget(facetBar_);
+
+    auto stackOwner{std::make_unique<QStackedWidget>(centerWrap)};
     centerStack_ = stackOwner.release();
-    mainSplitter_->addWidget(centerStack_);
+    centerLayout->addWidget(centerStack_, 1);
+    mainSplitter_->addWidget(centerWrap);
 
     fileProxy_.setSourceModel(controller_.fileModel());
     fileProxy_.setFilterCaseSensitivity(Qt::CaseInsensitive);
@@ -267,6 +278,8 @@ void MainWindow::setupUi() {
 
     connect(navRail_, &QListWidget::currentRowChanged, this, &MainWindow::selectPage);
     connect(filterEdit_, &QLineEdit::textChanged, this, &MainWindow::setFilterText);
+    connect(facetBar_, &FacetFilterBar::criteriaChanged,
+            this, [this](const tfm::media::MediaFilterCriteria&) { applyFacetFilter(); });
 
     navRail_->setCurrentRow(0);
     statusBar()->showMessage(QStringLiteral("Ready"));
@@ -305,9 +318,25 @@ int MainWindow::currentPage() const noexcept {
 
 void MainWindow::setFilterText(const QString& text) {
     fileProxy_.setFilterFixedString(text);
-    movieProxy_.setFilterFixedString(text);
-    tvShowProxy_.setFilterFixedString(text);
     musicProxy_.setFilterFixedString(text);
+    applyFacetFilter();
+}
+
+void MainWindow::applyFacetFilter() {
+    tfm::media::MediaFilterCriteria crit{
+        (facetBar_ != nullptr) ? facetBar_->currentCriteria()
+                               : tfm::media::MediaFilterCriteria{}};
+    if (filterEdit_ != nullptr) {
+        const QString txt{filterEdit_->text().trimmed()};
+        if (!txt.isEmpty()) {
+            crit.textQuery = txt.toUtf8().toStdString();
+        }
+    }
+    movieProxy_.setCriteria(crit);
+    tvShowProxy_.setCriteria(crit);
+    if (facetBar_ != nullptr) {
+        facetBar_->updateMatchCount(movieProxy_.rowCount(), controller_.movieModel()->rowCount());
+    }
 }
 
 bool MainWindow::applyDarkTheme() {

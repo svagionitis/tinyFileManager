@@ -11,6 +11,7 @@ add_executable(TestMediaCore
     TestPerceptualHashZeroHeap.cpp
     TestMediaFingerprinter.cpp
     TestMediaDuplicateFinder.cpp
+    TestMediaFilter.cpp
     TestLiveSubtitles.cpp
 )
 
