@@ -230,4 +230,50 @@ SyncPlan SyncPlanner::plan(const std::vector<SyncEntry>& baseline,
     return result;
 }
 
+SyncPlan SyncPlanner::planFiltered(const std::vector<SyncEntry>& baseline,
+                                   const std::vector<SyncEntry>& local,
+                                   const std::vector<SyncEntry>& remote,
+                                   SyncVariant variant,
+                                   std::int64_t mtimeToleranceMs,
+                                   const SyncFilterSet& globalFilter,
+                                   const FolderPairFilter& pairFilter,
+                                   std::int64_t nowEpochMs,
+                                   std::size_t* outFilteredOut) {
+    if (outFilteredOut != nullptr) {
+        *outFilteredOut = 0U;
+    }
+    const bool noGlobal{globalFilter.isDefault()};
+    const bool noPair{pairFilter.filter.isDefault()};
+    if (noGlobal && noPair) {
+        return plan(baseline, local, remote, variant, mtimeToleranceMs);
+    }
+
+    std::set<std::string> excludedPaths{};
+    auto filterList = [&](const std::vector<SyncEntry>& src) -> std::vector<SyncEntry> {
+        std::vector<SyncEntry> kept{};
+        kept.reserve(src.size());
+        for (const SyncEntry& e : src) {
+            if (e.deleted) {
+                continue;
+            }
+            if (SyncFilter::accepts(e.path.view(), e.size.value(), e.mtime.value(),
+                                    globalFilter, pairFilter, nowEpochMs)) {
+                kept.push_back(e);
+            } else {
+                excludedPaths.insert(e.path.str());
+            }
+        }
+        return kept;
+    };
+
+    const std::vector<SyncEntry> fBase{filterList(baseline)};
+    const std::vector<SyncEntry> fLocal{filterList(local)};
+    const std::vector<SyncEntry> fRemote{filterList(remote)};
+
+    if (outFilteredOut != nullptr) {
+        *outFilteredOut = excludedPaths.size();
+    }
+    return plan(fBase, fLocal, fRemote, variant, mtimeToleranceMs);
+}
+
 } // namespace tfm::sync

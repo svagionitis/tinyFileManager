@@ -207,6 +207,21 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(CliParser::parse({"filter"}).code, CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"filter", "/m", "--missing", "bogus"}).code, CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"filter", "/m", "--res", "bogus"}).code, CliExitCode::UsageError);
+
+    const CliParseResult sf{CliParser::parse(
+        {"sync", "once", "--local", "/a", "--target", "/b",
+         "--include", "*.mkv", "--exclude", "*.tmp",
+         "--min-size", "100", "--max-size", "9000", "--max-age-days", "7"})};
+    EXPECT_EQ(sf.code, CliExitCode::Ok);
+    ASSERT_EQ(sf.request.syncFilter.includePatterns.size(), 1U);
+    ASSERT_EQ(sf.request.syncFilter.excludePatterns.size(), 1U);
+    EXPECT_EQ(sf.request.syncFilter.minSizeBytes, 100U);
+    EXPECT_EQ(sf.request.syncFilter.maxSizeBytes, 9000U);
+    EXPECT_EQ(sf.request.syncFilter.timeSpanUnit, tfm::sync::TimeSpanUnit::Days);
+    EXPECT_EQ(sf.request.syncFilter.timeSpanValue, 7U);
+    EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
+                                "--max-age-days", "0"}).code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

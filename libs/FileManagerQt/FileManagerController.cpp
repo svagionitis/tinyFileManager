@@ -446,6 +446,7 @@ void FileManagerController::scanAllSources()
                 return;
             }
 
+            sCfg.globalFilter = syncFilter_;
             tfm::sync::SyncEngine engine { fs_, localDir.toUtf8().constData(), channel, *nodeId, sCfg };
             tfm::sync::SyncSummary summary { };
             static_cast<void>(engine.syncOnce(summary));

@@ -335,7 +335,66 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 }
                 acc = (acc * 10U) + digit;
             }
-            res.request.dupMinBytes = acc;
+            if (res.request.command == CliCommandKind::Sync) {
+                res.request.syncFilter.minSizeBytes = acc;
+            } else {
+                res.request.dupMinBytes = acc;
+            }
+        } else if (tok == "--max-size") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (v->empty()) {
+                return usageErr("Invalid --max-size: empty");
+            }
+            std::uint64_t acc{0U};
+            const std::uint64_t maxVal{std::numeric_limits<std::uint64_t>::max()};
+            for (const char ch : *v) {
+                if (!tfm::file::isAsciiDigit(ch)) {
+                    return usageErr("Invalid --max-size: " + *v);
+                }
+                const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+                if (acc > (maxVal - digit) / 10U) {
+                    return usageErr("Invalid --max-size (overflow): " + *v);
+                }
+                acc = (acc * 10U) + digit;
+            }
+            res.request.syncFilter.maxSizeBytes = acc;
+        } else if (tok == "--include") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.syncFilter.includePatterns.push_back(*v);
+        } else if (tok == "--exclude") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.syncFilter.excludePatterns.push_back(*v);
+        } else if (tok == "--max-age-days") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t d{0U};
+            if (!parseBoundedU32(*v, 1U, 36500U, d)) {
+                return usageErr("Invalid --max-age-days: " + *v);
+            }
+            res.request.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Days;
+            res.request.syncFilter.timeSpanValue = d;
+        } else if (tok == "--max-age-hours") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t h{0U};
+            if (!parseBoundedU32(*v, 1U, 876000U, h)) {
+                return usageErr("Invalid --max-age-hours: " + *v);
+            }
+            res.request.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Hours;
+            res.request.syncFilter.timeSpanValue = h;
         } else if (tok == "--kind") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

@@ -302,8 +302,11 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
         return fetchErr;
     }
 
-    const SyncPlan plan{SyncPlanner::plan(
-        baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs)};
+    std::size_t filteredCount{0U};
+    const SyncPlan plan{SyncPlanner::planFiltered(
+        baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs,
+        config_.globalFilter, config_.pairFilter, config_.nowEpochMs, &filteredCount)};
+    outSummary.filteredOut = filteredCount;
 
     for (const SyncAction& action : plan.actions) {
         SyncError stepErr{SyncError::Ok};

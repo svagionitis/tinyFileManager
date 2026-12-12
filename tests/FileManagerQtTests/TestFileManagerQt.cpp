@@ -18,6 +18,7 @@
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
 #include "MediaFilterProxyModel.h"
+#include "SyncFilterDialog.h"
 #include "MainWindow.h"
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
@@ -469,6 +470,14 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     tfm::gui::FacetFilterBar filterBar{};
     filterBar.clearFilters();
     EXPECT_TRUE(filterBar.currentCriteria().isDefault());
+
+    // SyncFilterDialog + FileManagerController sync filter forwarding.
+    tfm::sync::SyncFilterSet sf{};
+    sf.excludePatterns = {"*.tmp"};
+    ctrl.setSyncFilter(sf);
+    tfm::gui::SyncFilterDialog sfDlg{ctrl};
+    EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.mkv")), QStringLiteral("Included"));
+    EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.tmp")), QStringLiteral("Excluded"));
 }
 
 } // namespace

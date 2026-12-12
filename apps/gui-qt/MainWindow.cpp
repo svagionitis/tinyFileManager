@@ -21,6 +21,7 @@
 
 #include "ArtworkChooserDialog.h"
 #include "BadgeDelegate.h"
+#include "SyncFilterDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
@@ -290,11 +291,13 @@ void MainWindow::setupUi() {
     QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
     QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
     QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
+    QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
     connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
+    connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -376,6 +379,11 @@ void MainWindow::openScanSettingsDialog() {
 
 void MainWindow::openArtworkDialog() {
     ArtworkChooserDialog dlg{controller_, QStringLiteral("."), QStringLiteral("media"), this};
+    dlg.exec();
+}
+
+void MainWindow::openSyncFilterDialog() {
+    SyncFilterDialog dlg{controller_, this};
     dlg.exec();
 }
 

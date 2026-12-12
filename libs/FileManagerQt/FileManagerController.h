@@ -34,6 +34,7 @@
 #include "ScraperTypes.h"
 #include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
+#include "SyncFilter.h"
 #include "SyncTypes.h"
 #include "TaskListModel.h"
 #include "TaskScheduler.h"
@@ -108,6 +109,13 @@ public:
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
+
+    /// @brief Access active global SyncFilterSet forwarded to sync jobs.
+    [[nodiscard]] const tfm::sync::SyncFilterSet& syncFilter() const noexcept { return syncFilter_; }
+
+    /// @brief Update global SyncFilterSet for subsequent sync runs.
+    /// @param[in] filter New include/exclude, size, and time-span filter rules.
+    void setSyncFilter(tfm::sync::SyncFilterSet filter) { syncFilter_ = std::move(filter); }
 
     /// @brief Access current client-configurable ScanSettings.
     [[nodiscard]] const tfm::file::ScanSettings& scanSettings() const noexcept { return scanSettings_; }
@@ -297,6 +305,7 @@ private:
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
     tfm::media::MediaScanSettings mediaScanSettings_{};
+    tfm::sync::SyncFilterSet syncFilter_{};
     std::string settingsPath_{};
     std::string mediaSettingsPath_{};
     tfm::file::TaskScheduler scheduler_{2U, 32U};

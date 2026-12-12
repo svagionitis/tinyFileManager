@@ -1,6 +1,8 @@
 add_library(SyncCore STATIC
     SyncValueObjects.h
     SyncValueObjects.cpp
+    SyncFilter.h
+    SyncFilter.cpp
     SyncTypes.h
     ITransport.h
     TcpTransport.h

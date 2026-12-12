@@ -138,6 +138,23 @@ TEST(TestSyncPlannerAndConflicts, ConflictResolverPoliciesAndPathBuilder) {
         act.localEntry->path, "nodeA", 1700000000)};
     ASSERT_TRUE(cPath.has_value());
     EXPECT_EQ(cPath->view(), "Movies/m.conflict-nodeA-1700000000.nfo");
+
+    // Filtered planning: excluded baseline+remote file must NOT trigger DeleteRemote.
+    tfm::sync::SyncFilterSet global{};
+    global.excludePatterns = {"*.tmp"};
+    tfm::sync::FolderPairFilter pair{};
+    const std::vector<SyncEntry> fBase{makeEntry("cache.tmp", "T1", 1000),
+                                       makeEntry("keep.mkv", "K1", 1000)};
+    const std::vector<SyncEntry> fLoc{makeEntry("keep.mkv", "K2", 5000)};
+    const std::vector<SyncEntry> fRem{makeEntry("cache.tmp", "T1", 1000),
+                                      makeEntry("keep.mkv", "K1", 1000)};
+    std::size_t skipped{0U};
+    const SyncPlan fPlan{SyncPlanner::planFiltered(
+        fBase, fLoc, fRem, SyncVariant::Mirror, 2000, global, pair, 5000, &skipped)};
+    EXPECT_EQ(skipped, 1U);
+    ASSERT_EQ(fPlan.actions.size(), 1U);
+    EXPECT_EQ(fPlan.actions[0].kind, SyncActionKind::PushFile);
+    EXPECT_EQ(fPlan.actions[0].localEntry->path.view(), "keep.mkv");
 }
 
 } // namespace

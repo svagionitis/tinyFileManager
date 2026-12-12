@@ -1,5 +1,6 @@
 add_executable(TestSyncCore
     TestSyncValueObjects.cpp
+    TestSyncFilter.cpp
     TestMqttCodecZeroHeap.cpp
     TestMqttClient.cpp
     TestPeerAndHttpChannels.cpp

@@ -24,6 +24,8 @@ add_library(GuiQtCore STATIC
     ArtworkChooserDialog.cpp
     FacetFilterBar.h
     FacetFilterBar.cpp
+    SyncFilterDialog.h
+    SyncFilterDialog.cpp
     resources.qrc
 )
 

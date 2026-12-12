@@ -15,6 +15,7 @@
 #include "MediaValueObjects.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
+#include "SyncFilter.h"
 #include "SyncTypes.h"
 #include "TreemapLayout.h"
 
@@ -147,6 +148,9 @@ struct CliRequest final {
 
     // Faceted filtering options (`tfm-cli filter`).
     tfm::media::MediaFilterCriteria filterCriteria { };
+
+    // Sync filter options (`tfm-cli sync once`).
+    tfm::sync::SyncFilterSet syncFilter { };
 };
 
 /// @struct CliParseResult

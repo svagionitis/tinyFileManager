@@ -120,7 +120,15 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 16. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 16. Sync Include/Exclude, Size & Time-Span Filters (`libs/SyncCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
+
+- Detailed plan: [sync_filters_plan.md](sync_filters_plan.md)
+- **Tier 1 (`libs/SyncCore`, zero Qt):** ReDoS-proof, zero-regex, zero-heap `SyncFilter` (`GlobCaseMode`, `TimeSpanUnit`, `PairFilterMode`, `SyncFilterSet`, `FolderPairFilter`) supporting `*`, `**`, `?`, root-anchored `/`, directory `dir/`, min/max file size bounds, and overflow-safe modification-age windows; symmetric 3-way `SyncPlanner::planFiltered()` (filtering `baseline`, `local`, and `remote` identically to prevent false deletes) and `SyncEngine::syncOnce()` `filteredOut` reporting.
+- **Tier 2 & Tier 3 Integration:** `tfm-cli sync once` (`--include`, `--exclude`, `--min-size`, `--max-size`, `--max-age-days`, `--max-age-hours`), `FileManagerController::setSyncFilter()`, and modal Qt6 `SyncFilterDialog` with live path inclusion preview.
+
+---
+
+## 17. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
@@ -130,11 +138,10 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 17. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 18. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.
-- **Sync Include/Exclude, Size & Time-Span Filters:** Global and per-folder-pair include/exclude globs plus min/max file size and modification-age filters in `SyncPlanner`.
 - **Daylight Saving Time (DST) & Time-Shift Ignore:** Treat exact `+/-1 hour` (or custom integer-hour) timestamp offsets between NTFS/ext4 and FAT32/exFAT/SMB volumes as unchanged.
 - **Versioning Retention & Naming Policies:** Extend `DeletionPolicy::Versioning` with `Replace` vs `TimeStamp` modes plus retention caps (max `N` versions per file, prune older than `D` days).
 - **Pre-Sync Comparison Grid & Per-Row Overrides (`tfm-gui`):** Side-by-side `SyncPlan` preview allowing users to toggle individual files or override action directions (`Push` / `Pull` / `Skip`) before applying.

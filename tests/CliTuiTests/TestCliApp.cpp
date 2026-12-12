@@ -98,6 +98,19 @@ TEST(TestCliApp, SyncOnceOverFolderTransportReturnsOkAndConflictExitCode) {
                        "--transport", "folder", "--conflict", "manual", "--json"}),
               CliExitCode::SyncConflict);
     EXPECT_NE(out.str().find("\"conflicts\":1"), std::string::npos);
+
+    // Filtered sync skips excluded *.tmp and reports filteredOut.
+    ASSERT_EQ(fs.createDirs("/floc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/frem"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/floc/keep.txt", toBytes("good")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/floc/skip.tmp", toBytes("temp")), tfm::file::FileError::Ok);
+    out.str("");
+    EXPECT_EQ(app.run({"sync", "once", "--local", "/floc", "--target", "/frem",
+                       "--transport", "folder", "--exclude", "*.tmp", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/frem/keep.txt"));
+    EXPECT_FALSE(fs.exists("/frem/skip.tmp"));
+    EXPECT_NE(out.str().find("\"filteredOut\":1"), std::string::npos);
 }
 
 TEST(TestCliApp, ScanFlagsConfigureParallelSettingsAndRejectInvalidRanges) {

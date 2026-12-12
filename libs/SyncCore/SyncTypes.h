@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "FileValueObjects.h"
+#include "SyncFilter.h"
 #include "SyncValueObjects.h"
 
 namespace tfm::sync {
@@ -129,6 +130,8 @@ struct SyncConfig final {
     std::int64_t mtimeToleranceMs{2000};
     std::uint64_t maxInlineFileBytes{64ULL * 1024ULL * 1024ULL};
     std::int64_t nowEpochMs{0};
+    SyncFilterSet globalFilter{};
+    FolderPairFilter pairFilter{};
 };
 
 /// @struct SyncSummary
@@ -142,6 +145,7 @@ struct SyncSummary final {
     std::size_t deletedRemote{0U};
     std::size_t archivedVersions{0U};
     std::vector<SyncConflict> unresolvedConflicts{};
+    std::size_t filteredOut{0U};
 };
 
 } // namespace tfm::sync

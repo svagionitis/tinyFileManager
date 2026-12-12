@@ -78,6 +78,9 @@ public:
     /// @brief Open the modal ArtworkChooserDialog for previewing & saving artwork/trailers.
     void openArtworkDialog();
 
+    /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
+    void openSyncFilterDialog();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 
