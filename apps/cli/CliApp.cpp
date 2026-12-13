@@ -411,6 +411,9 @@ CliExitCode CliApp::runSync(const CliRequest& req) {
     sCfg.conflictPolicy = req.conflictPolicy;
     sCfg.deletionPolicy = req.deletionPolicy;
     sCfg.globalFilter = req.syncFilter;
+    sCfg.maxBandwidthBytesPerSec = req.syncBandwidthBps;
+    sCfg.streamChunkBytes = req.syncChunkBytes;
+    sCfg.enableResume = req.syncEnableResume;
 
     tfm::sync::SyncEngine engine{fs_, req.targetDir, channel, *nodeId, sCfg};
     tfm::sync::SyncSummary summary{};
@@ -428,6 +431,8 @@ CliExitCode CliApp::runSync(const CliRequest& req) {
              << ",\"movedRemote\":" << summary.movedRemote
              << ",\"movedLocal\":" << summary.movedLocal
              << ",\"filteredOut\":" << summary.filteredOut
+             << ",\"streamedBytes\":" << summary.streamedBytes
+             << ",\"resumedFiles\":" << summary.resumedFiles
              << ",\"conflicts\":" << summary.unresolvedConflicts.size() << "}\n";
     } else {
         out_ << "Sync complete: pushed=" << summary.pushedFiles

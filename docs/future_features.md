@@ -128,7 +128,15 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 17. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
+## 17. Streaming Large-File Copy, Resume & Bandwidth Throttling (`libs/FileCore`, `libs/SyncCore`, `apps/*`) — *Done*
+
+- Detailed plan: [streaming_copy_resume_plan.md](streaming_copy_resume_plan.md) | Sync transports spec: [sync_transports_v1.md](protocols/sync_transports_v1.md)
+- **Tier 1 (`libs/FileCore` & `libs/SyncCore`, zero Qt):** Cross-platform `IFileSystem::writeRange()` (Win32 + POSIX + `MockFileSystem`), zero-heap token-bucket `BandwidthLimiter` with injectable clock/sleep callbacks, bounded-chunk resumable `StreamingCopier` (`.tfm-part` + `.tfm-part.meta` checkpoint, cooperative cancellation, streaming SHA-256 verification, atomic `renameFile()` commit), chunked `ISyncChannel`/`LocalFolderSyncChannel`, and automatic `SyncEngine` streaming dispatch for files `> maxInlineFileBytes`.
+- **Tier 2 & Tier 3 Integration:** `tfm-cli sync once` (`--bandwidth-mbps`, `--chunk-kb`, `--no-resume`, `streamedBytes`/`resumedFiles` JSON output) and `FileManagerController` + `SyncFilterDialog` bandwidth/resume controls.
+
+---
+
+## 18. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
@@ -138,7 +146,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ---
 
-## 18. Planned FreeFileSync-Inspired Enhancements — *Backlog*
+## 19. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
 - **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.
@@ -146,6 +154,5 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 - **Versioning Retention & Naming Policies:** Extend `DeletionPolicy::Versioning` with `Replace` vs `TimeStamp` modes plus retention caps (max `N` versions per file, prune older than `D` days).
 - **Pre-Sync Comparison Grid & Per-Row Overrides (`tfm-gui`):** Side-by-side `SyncPlan` preview allowing users to toggle individual files or override action directions (`Push` / `Pull` / `Skip`) before applying.
 - **Directory Lockfiles & Pre-Flight Free-Space Check:** Write a `.tfm.lock` lockfile during active syncs on shared SMB/USB storage and verify destination free space before copying.
-- **Streaming Large-File Copy, Resume & Bandwidth Throttling:** Stream files larger than `maxInlineFileBytes` in bounded chunks with optional MB/s throttling and resumable temp files.
 - **Path Macros & Volume-Label Resolution:** Support `%date%`, `%time%`, `%computer%`, `%user%`, and volume-label roots (e.g. `[MEDIA_USB]/Movies`) resilient to drive-letter changes.
 - **OS Recycle Bin / Trash Deletion Policy:** Add `DeletionPolicy::RecycleBin` (Win32 Shell recycle bin / Linux FreeDesktop Trash) alongside `Permanent` and `Versioning`.

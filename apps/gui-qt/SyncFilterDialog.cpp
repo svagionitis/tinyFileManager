@@ -89,6 +89,23 @@ SyncFilterDialog::SyncFilterDialog(tfm::qt::FileManagerController& controller, Q
     ageRow->addWidget(spanValSpin_);
     root->addLayout(ageRow);
 
+    auto bwRowOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* bwRow{bwRowOwner.release()};
+    auto bwSpinOwner{std::make_unique<QSpinBox>(this)};
+    bandwidthMbpsSpin_ = bwSpinOwner.release();
+    bandwidthMbpsSpin_->setRange(0, 10000);
+    bandwidthMbpsSpin_->setPrefix(QStringLiteral("Limit MB/s: "));
+    bandwidthMbpsSpin_->setSpecialValueText(QStringLiteral("Limit MB/s: Unlimited"));
+    bandwidthMbpsSpin_->setValue(
+        static_cast<int>(controller_.syncBandwidthBps() / (1024ULL * 1024ULL)));
+    bwRow->addWidget(bandwidthMbpsSpin_);
+
+    auto resChkOwner{std::make_unique<QCheckBox>(QStringLiteral("Enable Resume (.tfm-part)"), this)};
+    resumeCheck_ = resChkOwner.release();
+    resumeCheck_->setChecked(controller_.syncEnableResume());
+    bwRow->addWidget(resumeCheck_);
+    root->addLayout(bwRow);
+
     auto testRowOwner{std::make_unique<QHBoxLayout>()};
     QHBoxLayout* testRow{testRowOwner.release()};
     auto testEditOwner{std::make_unique<QLineEdit>(this)};
@@ -186,6 +203,12 @@ void SyncFilterDialog::updateTestPreview() {
 
 void SyncFilterDialog::onApplyClicked() {
     controller_.setSyncFilter(buildFilterSet());
+    const std::uint64_t bps{
+        (bandwidthMbpsSpin_ != nullptr && bandwidthMbpsSpin_->value() > 0)
+            ? (static_cast<std::uint64_t>(bandwidthMbpsSpin_->value()) * 1024ULL * 1024ULL)
+            : 0ULL};
+    const bool enResume{(resumeCheck_ == nullptr) || resumeCheck_->isChecked()};
+    controller_.setSyncTransferOpts(bps, enResume);
     accept();
 }
 

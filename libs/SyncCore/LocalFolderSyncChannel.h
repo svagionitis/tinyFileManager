@@ -66,6 +66,29 @@ public:
     /// @copydoc ISyncChannel::deleteRemote
     [[nodiscard]] SyncError deleteRemote(const tfm::file::RelativePath& relPath) override;
 
+    /// @copydoc ISyncChannel::supportsChunkedTransfer
+    [[nodiscard]] bool supportsChunkedTransfer() const noexcept override { return true; }
+
+    /// @copydoc ISyncChannel::queryResumeOffset
+    [[nodiscard]] SyncError queryResumeOffset(const tfm::file::RelativePath& relPath,
+                                              std::uint64_t expectedSize,
+                                              const tfm::file::ContentHash& expectedHash,
+                                              std::uint64_t& outOffset) override;
+
+    /// @copydoc ISyncChannel::pullChunk
+    [[nodiscard]] SyncError pullChunk(const tfm::file::RelativePath& relPath,
+                                      std::uint64_t offset,
+                                      std::size_t maxBytes,
+                                      std::vector<std::uint8_t>& outBytes) override;
+
+    /// @copydoc ISyncChannel::pushChunk
+    [[nodiscard]] SyncError pushChunk(const tfm::file::RelativePath& relPath,
+                                      std::uint64_t offset,
+                                      const std::vector<std::uint8_t>& data,
+                                      bool isFinal,
+                                      const tfm::file::ContentHash& expectedHash,
+                                      std::uint64_t totalSize) override;
+
 private:
     [[nodiscard]] std::string joinRemote(std::string_view rel) const;
     [[nodiscard]] SyncError archiveVersion(const tfm::file::RelativePath& relPath);

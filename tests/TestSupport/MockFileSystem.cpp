@@ -295,6 +295,46 @@ tfm::file::FileError MockFileSystem::readRange(std::string_view path,
     return tfm::file::FileError::Ok;
 }
 
+tfm::file::FileError MockFileSystem::writeRange(std::string_view path,
+                                                std::uint64_t offset,
+                                                const std::vector<std::uint8_t>& data,
+                                                bool truncate) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const tfm::file::FileError injected{consumeInjectedError()};
+    if (injected != tfm::file::FileError::Ok) {
+        return injected;
+    }
+
+    std::string norm{};
+    if (!normalizePath(path, norm) || norm == "/") {
+        return tfm::file::FileError::InvalidPath;
+    }
+    if (dirs_.find(norm) != dirs_.end()) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    const std::string parent{parentDir(norm)};
+    if (dirs_.find(parent) == dirs_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+
+    FileNode& node{files_[norm]};
+    if (node.fileId == 0U) {
+        node.fileId = nextFileId_++;
+    }
+    if (truncate) {
+        node.data.clear();
+    }
+    const std::uint64_t endPos{offset + static_cast<std::uint64_t>(data.size())};
+    if (endPos > static_cast<std::uint64_t>(node.data.size())) {
+        node.data.resize(static_cast<std::size_t>(endPos), 0U);
+    }
+    for (std::size_t i{0U}; i < data.size(); ++i) {
+        node.data[static_cast<std::size_t>(offset) + i] = data[i];
+    }
+    node.mtimeMs = clockMs_;
+    return tfm::file::FileError::Ok;
+}
+
 tfm::file::FileError MockFileSystem::writeAtomic(std::string_view path,
                                                  const std::vector<std::uint8_t>& data) {
     const std::lock_guard<std::mutex> lock{mutex_};

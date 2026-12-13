@@ -1,6 +1,8 @@
 add_library(FileCore STATIC
     AsciiUtils.h
     AsciiUtils.cpp
+    BandwidthLimiter.h
+    BandwidthLimiter.cpp
     CancelToken.h
     CancelToken.cpp
     ContentHasher.h
@@ -30,6 +32,8 @@ add_library(FileCore STATIC
     RenamerEngine.cpp
     ScanSettings.h
     ScanSettings.cpp
+    StreamingCopier.h
+    StreamingCopier.cpp
     TaskScheduler.h
     TaskScheduler.cpp
     TaskTracker.h

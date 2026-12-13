@@ -211,7 +211,8 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     const CliParseResult sf{CliParser::parse(
         {"sync", "once", "--local", "/a", "--target", "/b",
          "--include", "*.mkv", "--exclude", "*.tmp",
-         "--min-size", "100", "--max-size", "9000", "--max-age-days", "7"})};
+         "--min-size", "100", "--max-size", "9000", "--max-age-days", "7",
+         "--bandwidth-mbps", "25", "--chunk-kb", "128", "--no-resume"})};
     EXPECT_EQ(sf.code, CliExitCode::Ok);
     ASSERT_EQ(sf.request.syncFilter.includePatterns.size(), 1U);
     ASSERT_EQ(sf.request.syncFilter.excludePatterns.size(), 1U);
@@ -219,6 +220,12 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(sf.request.syncFilter.maxSizeBytes, 9000U);
     EXPECT_EQ(sf.request.syncFilter.timeSpanUnit, tfm::sync::TimeSpanUnit::Days);
     EXPECT_EQ(sf.request.syncFilter.timeSpanValue, 7U);
+    EXPECT_EQ(sf.request.syncBandwidthBps, 25ULL * 1024ULL * 1024ULL);
+    EXPECT_EQ(sf.request.syncChunkBytes, 128U * 1024U);
+    EXPECT_FALSE(sf.request.syncEnableResume);
+    EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
+                                "--chunk-kb", "1"}).code,
+              CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
                                 "--max-age-days", "0"}).code,
               CliExitCode::UsageError);

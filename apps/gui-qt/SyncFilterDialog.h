@@ -2,6 +2,7 @@
 /// @brief Modal Qt6 dialog for configuring Sync Include/Exclude globs, size, and time-span filters.
 #pragma once
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QLabel>
@@ -49,6 +50,8 @@ private:
     QSpinBox* maxKbSpin_{nullptr};
     QComboBox* spanUnitCombo_{nullptr};
     QSpinBox* spanValSpin_{nullptr};
+    QSpinBox* bandwidthMbpsSpin_{nullptr};
+    QCheckBox* resumeCheck_{nullptr};
     QLineEdit* testPathEdit_{nullptr};
     QLabel* testResultLabel_{nullptr};
 };

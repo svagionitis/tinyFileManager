@@ -89,6 +89,12 @@ public:
     [[nodiscard]] tfm::file::FileError writeAtomic(std::string_view path,
                                                    const std::vector<std::uint8_t>& data) override;
 
+    /// @copydoc tfm::file::IFileSystem::writeRange
+    [[nodiscard]] tfm::file::FileError writeRange(std::string_view path,
+                                                  std::uint64_t offset,
+                                                  const std::vector<std::uint8_t>& data,
+                                                  bool truncate = false) override;
+
     /// @copydoc tfm::file::IFileSystem::renameFile
     [[nodiscard]] tfm::file::FileError renameFile(std::string_view fromPath,
                                                   std::string_view toPath) override;

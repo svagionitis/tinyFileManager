@@ -72,3 +72,14 @@ Minimal HTTP/1.1 client over `ITransport` (keeps `libs/SyncCore` independent of 
 
 - **Authentication:** Optional `Authorization: Bearer <token>` or `Basic <base64>` header (never logged).
 - **Security Bounds:** Every `<relPath>` must pass `FileCore::RelativePath::create()`; response header cap `16 KiB`; response body cap configurable via `SyncConfig::maxTransferBytes`.
+
+---
+
+## 5. Chunked Large-File Streaming & Resumable Staging (`.tfm-part`)
+
+When a file's size exceeds `SyncConfig::maxInlineFileBytes` and the active `ISyncChannel::supportsChunkedTransfer()` returns `true` (e.g., `LocalFolderSyncChannel`):
+
+- **Staging Files:** In-flight transfers write bounded chunks (`[4 KiB, 4 MiB]`, default `256 KiB`) to `<target>.tfm-part` with a key=value checkpoint sidecar `<target>.tfm-part.meta` (`size`, `sha256`).
+- **Scanner Exclusion:** Both `SyncEngine::scanDir()` and `LocalFolderSyncChannel::scanRecursive()` ignore `.tfm-part` and `.tfm-part.meta` entries.
+- **Resume Verification:** On retry with `SyncConfig::enableResume = true`, transfers resume from the existing `.tfm-part` byte length only when `size` and `sha256` in `.tfm-part.meta` match the source entry and `partSize <= totalSize`.
+- **Atomic Commit & Cleanup:** Before committing `<target>.tfm-part` -> `<target>` via `renameFile()`, full streaming SHA-256 is verified; any mismatch deletes `.tfm-part` and `.tfm-part.meta` and returns `SyncError::HashMismatch`.

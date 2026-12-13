@@ -117,6 +117,18 @@ public:
     /// @param[in] filter New include/exclude, size, and time-span filter rules.
     void setSyncFilter(tfm::sync::SyncFilterSet filter) { syncFilter_ = std::move(filter); }
 
+    /// @brief Configure sync bandwidth ceiling (bytes/sec, 0 = unlimited) and resume toggle.
+    void setSyncTransferOpts(std::uint64_t maxBytesPerSec, bool enableResume) noexcept {
+        syncBandwidthBps_ = maxBytesPerSec;
+        syncEnableResume_ = enableResume;
+    }
+
+    /// @brief Return configured sync bandwidth ceiling in bytes/sec (0 = unlimited).
+    [[nodiscard]] std::uint64_t syncBandwidthBps() const noexcept { return syncBandwidthBps_; }
+
+    /// @brief Return whether `.tfm-part` resume is enabled for large sync transfers.
+    [[nodiscard]] bool syncEnableResume() const noexcept { return syncEnableResume_; }
+
     /// @brief Access current client-configurable ScanSettings.
     [[nodiscard]] const tfm::file::ScanSettings& scanSettings() const noexcept { return scanSettings_; }
 
@@ -330,6 +342,8 @@ private:
     ArtworkCache artworkCache_{128U};
     ArtworkChooserModel artworkModel_{&artworkCache_, this};
     TrailerTableModel trailerModel_{this};
+    std::uint64_t syncBandwidthBps_{0U};
+    bool syncEnableResume_{true};
 };
 
 } // namespace tfm::qt

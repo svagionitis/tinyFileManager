@@ -88,6 +88,34 @@ public:
     [[nodiscard]] virtual FileError writeAtomic(std::string_view path,
                                                 const std::vector<std::uint8_t>& data) = 0;
 
+    /// @brief Write a chunk of bytes at a specific byte offset (creating the file if needed).
+    /// @details Defaults to read-modify-write via writeAtomic() so existing mocks stay valid.
+    /// @param[in] path Destination file path.
+    /// @param[in] offset Zero-based byte offset to write at.
+    /// @param[in] data Chunk bytes to write.
+    /// @param[in] truncate When true, truncates/recreates the file before writing.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual FileError writeRange(std::string_view path,
+                                               std::uint64_t offset,
+                                               const std::vector<std::uint8_t>& data,
+                                               bool truncate = false) {
+        std::vector<std::uint8_t> buf{};
+        if (!truncate && exists(path)) {
+            const FileError rErr{readBytes(path, buf)};
+            if (rErr != FileError::Ok) {
+                return rErr;
+            }
+        }
+        const std::uint64_t endPos{offset + static_cast<std::uint64_t>(data.size())};
+        if (endPos > static_cast<std::uint64_t>(buf.size())) {
+            buf.resize(static_cast<std::size_t>(endPos), 0U);
+        }
+        for (std::size_t i{0U}; i < data.size(); ++i) {
+            buf[static_cast<std::size_t>(offset) + i] = data[i];
+        }
+        return writeAtomic(path, buf);
+    }
+
     /// @brief Rename or move a file atomically within the filesystem.
     /// @param[in] fromPath Existing source path.
     /// @param[in] toPath Destination path.

@@ -2,6 +2,7 @@
 /// @brief Pluggable transport seam decoupling SyncEngine from wire protocols.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <vector>
@@ -70,6 +71,50 @@ public:
     /// @param[in] relPath Remote relative path to remove.
     /// @return SyncError::Ok on success.
     [[nodiscard]] virtual SyncError deleteRemote(const tfm::file::RelativePath& relPath) = 0;
+
+    /// @brief Indicate whether this channel supports O(1)-memory chunked push/pull/resume.
+    [[nodiscard]] virtual bool supportsChunkedTransfer() const noexcept { return false; }
+
+    /// @brief Query a valid resumable byte offset for a pending remote `.tfm-part` upload.
+    [[nodiscard]] virtual SyncError queryResumeOffset(
+        const tfm::file::RelativePath& relPath,
+        std::uint64_t expectedSize,
+        const tfm::file::ContentHash& expectedHash,
+        std::uint64_t& outOffset) {
+        (void)relPath;
+        (void)expectedSize;
+        (void)expectedHash;
+        outOffset = 0U;
+        return SyncError::Ok;
+    }
+
+    /// @brief Pull a single bounded chunk from a remote file starting at offset.
+    [[nodiscard]] virtual SyncError pullChunk(const tfm::file::RelativePath& relPath,
+                                              std::uint64_t offset,
+                                              std::size_t maxBytes,
+                                              std::vector<std::uint8_t>& outBytes) {
+        (void)relPath;
+        (void)offset;
+        (void)maxBytes;
+        outBytes.clear();
+        return SyncError::ProtocolError;
+    }
+
+    /// @brief Push a single bounded chunk to a remote `.tfm-part` file, committing on isFinal.
+    [[nodiscard]] virtual SyncError pushChunk(const tfm::file::RelativePath& relPath,
+                                              std::uint64_t offset,
+                                              const std::vector<std::uint8_t>& data,
+                                              bool isFinal,
+                                              const tfm::file::ContentHash& expectedHash,
+                                              std::uint64_t totalSize) {
+        (void)relPath;
+        (void)offset;
+        (void)data;
+        (void)isFinal;
+        (void)expectedHash;
+        (void)totalSize;
+        return SyncError::ProtocolError;
+    }
 };
 
 } // namespace tfm::sync

@@ -11,6 +11,7 @@ add_executable(TestFileCore
     TestParallelScannerConcurrency.cpp
     TestRenamerEngine.cpp
     TestScanSettings.cpp
+    TestStreamingCopier.cpp
     TestTaskTracker.cpp
 )
 

@@ -13,6 +13,7 @@
 #include "CancelToken.h"
 #include "ContentHasher.h"
 #include "FileTypes.h"
+#include "StreamingCopier.h"
 #include "SyncStateDb.h"
 
 namespace tfm::sync {
@@ -21,8 +22,13 @@ namespace {
 
 constexpr std::size_t kMaxScanDepth{64U};
 
+[[nodiscard]] bool endsWithSuffix(std::string_view s, std::string_view suf) noexcept {
+    return (s.size() >= suf.size()) && (s.substr(s.size() - suf.size()) == suf);
+}
+
 [[nodiscard]] bool isInternalSyncDir(std::string_view name) noexcept {
-    return (name == ".tfm-sync") || (name == ".tfm-versions");
+    return (name == ".tfm-sync") || (name == ".tfm-versions") ||
+           endsWithSuffix(name, ".tfm-part") || endsWithSuffix(name, ".tfm-part.meta");
 }
 
 } // namespace
@@ -228,6 +234,122 @@ SyncError LocalFolderSyncChannel::deleteRemote(const tfm::file::RelativePath& re
     }
     const tfm::file::FileError err{fs_.removeFile(fullPath)};
     return (err == tfm::file::FileError::Ok) ? SyncError::Ok : SyncError::IoError;
+}
+
+SyncError LocalFolderSyncChannel::queryResumeOffset(
+    const tfm::file::RelativePath& relPath,
+    std::uint64_t expectedSize,
+    const tfm::file::ContentHash& expectedHash,
+    std::uint64_t& outOffset) {
+    outOffset = 0U;
+    if (!connected_) {
+        return SyncError::Disconnected;
+    }
+    const std::string dstFull{joinRemote(relPath.view())};
+    const std::string partPath{tfm::file::StreamingCopier::partPathFor(dstFull)};
+    const std::string metaPath{tfm::file::StreamingCopier::metaPathFor(dstFull)};
+    if (!fs_.exists(partPath) || !fs_.exists(metaPath)) {
+        return SyncError::Ok;
+    }
+    tfm::file::FileStat st{};
+    if (fs_.stat(partPath, st) != tfm::file::FileError::Ok || st.isDirectory ||
+        st.sizeBytes > expectedSize) {
+        return SyncError::Ok;
+    }
+    std::vector<std::uint8_t> metaRaw{};
+    if (fs_.readBytes(metaPath, metaRaw) != tfm::file::FileError::Ok) {
+        return SyncError::Ok;
+    }
+    std::string metaStr{};
+    metaStr.reserve(metaRaw.size());
+    for (std::uint8_t b : metaRaw) {
+        metaStr.push_back(static_cast<char>(b));
+    }
+    const std::string wantSize{"size=" + std::to_string(expectedSize)};
+    const std::string wantHash{
+        expectedHash.isZero() ? std::string{} : ("sha256=" + expectedHash.toHexString())};
+    if (metaStr.find(wantSize) != std::string::npos &&
+        (wantHash.empty() || metaStr.find(wantHash) != std::string::npos)) {
+        outOffset = st.sizeBytes;
+    }
+    return SyncError::Ok;
+}
+
+SyncError LocalFolderSyncChannel::pullChunk(const tfm::file::RelativePath& relPath,
+                                            std::uint64_t offset,
+                                            std::size_t maxBytes,
+                                            std::vector<std::uint8_t>& outBytes) {
+    outBytes.clear();
+    if (!connected_) {
+        return SyncError::Disconnected;
+    }
+    const tfm::file::FileError err{
+        fs_.readRange(joinRemote(relPath.view()), offset, maxBytes, outBytes)};
+    if (err == tfm::file::FileError::NotFound) {
+        return SyncError::NotFound;
+    }
+    return (err == tfm::file::FileError::Ok) ? SyncError::Ok : SyncError::IoError;
+}
+
+SyncError LocalFolderSyncChannel::pushChunk(const tfm::file::RelativePath& relPath,
+                                            std::uint64_t offset,
+                                            const std::vector<std::uint8_t>& data,
+                                            bool isFinal,
+                                            const tfm::file::ContentHash& expectedHash,
+                                            std::uint64_t totalSize) {
+    if (!connected_) {
+        return SyncError::Disconnected;
+    }
+    const std::string dstFull{joinRemote(relPath.view())};
+    const std::string_view parent{relPath.parentView()};
+    if (!parent.empty()) {
+        static_cast<void>(fs_.createDirs(joinRemote(parent)));
+    }
+    const std::string partPath{tfm::file::StreamingCopier::partPathFor(dstFull)};
+    const std::string metaPath{tfm::file::StreamingCopier::metaPathFor(dstFull)};
+
+    if (fs_.writeRange(partPath, offset, data, offset == 0U) != tfm::file::FileError::Ok) {
+        return SyncError::IoError;
+    }
+    const std::string metaText{
+        "size=" + std::to_string(totalSize) + "\nsha256=" +
+        (expectedHash.isZero() ? std::string{} : expectedHash.toHexString()) + "\n"};
+    std::vector<std::uint8_t> metaBytes{};
+    metaBytes.reserve(metaText.size());
+    for (char ch : metaText) {
+        metaBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    static_cast<void>(fs_.writeAtomic(metaPath, metaBytes));
+
+    if (!isFinal) {
+        return SyncError::Ok;
+    }
+
+    if (!expectedHash.isZero()) {
+        tfm::file::ContentHash actual{};
+        const tfm::file::CancelToken cancel{};
+        if (tfm::file::ContentHasher::hashFile(fs_, partPath, cancel, actual) !=
+            tfm::file::FileError::Ok) {
+            return SyncError::IoError;
+        }
+        if (actual != expectedHash) {
+            static_cast<void>(fs_.removeFile(partPath));
+            static_cast<void>(fs_.removeFile(metaPath));
+            return SyncError::HashMismatch;
+        }
+    }
+
+    if (fs_.exists(dstFull) && (config_.deletionPolicy == DeletionPolicy::Versioning)) {
+        const SyncError archErr{archiveVersion(relPath)};
+        if (archErr != SyncError::Ok) {
+            return archErr;
+        }
+    }
+    if (fs_.renameFile(partPath, dstFull) != tfm::file::FileError::Ok) {
+        return SyncError::IoError;
+    }
+    static_cast<void>(fs_.removeFile(metaPath));
+    return SyncError::Ok;
 }
 
 } // namespace tfm::sync

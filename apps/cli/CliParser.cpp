@@ -395,6 +395,28 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             res.request.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Hours;
             res.request.syncFilter.timeSpanValue = h;
+        } else if (tok == "--bandwidth-mbps") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t mbps{0U};
+            if (!parseBoundedU32(*v, 0U, 10000U, mbps)) {
+                return usageErr("Invalid --bandwidth-mbps (expected 0..10000): " + *v);
+            }
+            res.request.syncBandwidthBps = static_cast<std::uint64_t>(mbps) * 1024ULL * 1024ULL;
+        } else if (tok == "--chunk-kb") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t kb{0U};
+            if (!parseBoundedU32(*v, 4U, 4096U, kb)) {
+                return usageErr("Invalid --chunk-kb (expected 4..4096): " + *v);
+            }
+            res.request.syncChunkBytes = static_cast<std::size_t>(kb) * 1024U;
+        } else if (tok == "--no-resume") {
+            res.request.syncEnableResume = false;
         } else if (tok == "--kind") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

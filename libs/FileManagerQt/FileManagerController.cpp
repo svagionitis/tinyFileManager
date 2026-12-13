@@ -447,6 +447,8 @@ void FileManagerController::scanAllSources()
             }
 
             sCfg.globalFilter = syncFilter_;
+            sCfg.maxBandwidthBytesPerSec = syncBandwidthBps_;
+            sCfg.enableResume = syncEnableResume_;
             tfm::sync::SyncEngine engine { fs_, localDir.toUtf8().constData(), channel, *nodeId, sCfg };
             tfm::sync::SyncSummary summary { };
             static_cast<void>(engine.syncOnce(summary));

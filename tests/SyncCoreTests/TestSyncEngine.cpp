@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "CancelToken.h"
 #include "ContentHasher.h"
 #include "ITransport.h"
 #include "LocalFolderSyncChannel.h"
@@ -118,6 +119,34 @@ TEST(TestSyncEngine, LocalFolderTwoWaySyncMoveVersioningAndKeepBothConflict) {
     EXPECT_EQ(s4.archivedVersions, 1U);
     EXPECT_FALSE(fs.exists("/local/renamed.nfo"));
     EXPECT_TRUE(fs.exists("/local/.tfm-versions/1000/renamed.nfo"));
+
+    // Cycle 5: Large-file chunked streaming (> maxInlineFileBytes) + .tfm-part resume.
+    std::vector<std::uint8_t> big(12U * 1024U, 0x42U);
+    ASSERT_EQ(fs.writeAtomic("/local/big.bin", big), tfm::file::FileError::Ok);
+    tfm::file::ContentHash bigHash{};
+    ASSERT_EQ(tfm::file::ContentHasher::hashFile(fs, "/local/big.bin", tfm::file::CancelToken{}, bigHash),
+              tfm::file::FileError::Ok);
+
+    // Pre-populate a 4 KiB remote .tfm-part + matching .meta to verify resume.
+    std::vector<std::uint8_t> partial(4U * 1024U, 0x42U);
+    ASSERT_EQ(fs.writeAtomic("/remote/big.bin.tfm-part", partial), tfm::file::FileError::Ok);
+    const std::string metaStr{
+        "size=" + std::to_string(big.size()) + "\nsha256=" + bigHash.toHexString() + "\n"};
+    ASSERT_EQ(fs.writeAtomic("/remote/big.bin.tfm-part.meta", strBytes(metaStr)),
+              tfm::file::FileError::Ok);
+
+    SyncConfig streamCfg{cfg};
+    streamCfg.maxInlineFileBytes = 2048U;
+    streamCfg.streamChunkBytes = 4U * 1024U;
+    streamCfg.enableResume = true;
+    SyncEngine streamEng{fs, "/local", channel, *NodeId::create("nodeA"), streamCfg};
+    SyncSummary s5{};
+    ASSERT_EQ(streamEng.syncOnce(s5), SyncError::Ok);
+    EXPECT_EQ(s5.pushedFiles, 1U);
+    EXPECT_EQ(s5.resumedFiles, 1U);
+    EXPECT_EQ(s5.streamedBytes, 8U * 1024U);
+    EXPECT_TRUE(fs.exists("/remote/big.bin"));
+    EXPECT_FALSE(fs.exists("/remote/big.bin.tfm-part"));
 }
 
 class MockMqttWire final : public ITransport {

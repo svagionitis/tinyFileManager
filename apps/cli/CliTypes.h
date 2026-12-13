@@ -149,8 +149,11 @@ struct CliRequest final {
     // Faceted filtering options (`tfm-cli filter`).
     tfm::media::MediaFilterCriteria filterCriteria { };
 
-    // Sync filter options (`tfm-cli sync once`).
+    // Sync filter & streaming options (`tfm-cli sync once`).
     tfm::sync::SyncFilterSet syncFilter { };
+    std::uint64_t syncBandwidthBps { 0U };
+    std::size_t syncChunkBytes { 256U * 1024U };
+    bool syncEnableResume { true };
 };
 
 /// @struct CliParseResult

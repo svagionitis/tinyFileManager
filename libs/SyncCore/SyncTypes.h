@@ -132,6 +132,9 @@ struct SyncConfig final {
     std::int64_t nowEpochMs{0};
     SyncFilterSet globalFilter{};
     FolderPairFilter pairFilter{};
+    std::size_t streamChunkBytes{256U * 1024U};
+    std::uint64_t maxBandwidthBytesPerSec{0U};
+    bool enableResume{true};
 };
 
 /// @struct SyncSummary
@@ -146,6 +149,8 @@ struct SyncSummary final {
     std::size_t archivedVersions{0U};
     std::vector<SyncConflict> unresolvedConflicts{};
     std::size_t filteredOut{0U};
+    std::uint64_t streamedBytes{0U};
+    std::size_t resumedFiles{0U};
 };
 
 } // namespace tfm::sync

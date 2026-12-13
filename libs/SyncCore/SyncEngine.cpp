@@ -10,10 +10,12 @@
 #include <utility>
 #include <vector>
 
+#include "BandwidthLimiter.h"
 #include "CancelToken.h"
 #include "ConflictResolver.h"
 #include "ContentHasher.h"
 #include "FileTypes.h"
+#include "StreamingCopier.h"
 #include "SyncPlanner.h"
 #include "SyncStateDb.h"
 
@@ -23,8 +25,18 @@ namespace {
 
 constexpr std::size_t kMaxLocalScanDepth{64U};
 
+[[nodiscard]] bool hasPartSuffix(std::string_view name) noexcept {
+    constexpr std::string_view kPart{".tfm-part"};
+    constexpr std::string_view kMeta{".tfm-part.meta"};
+    const bool isPart{(name.size() >= kPart.size()) &&
+                      (name.substr(name.size() - kPart.size()) == kPart)};
+    const bool isMeta{(name.size() >= kMeta.size()) &&
+                      (name.substr(name.size() - kMeta.size()) == kMeta)};
+    return isPart || isMeta;
+}
+
 [[nodiscard]] bool isSyncMetaDir(std::string_view name) noexcept {
-    return (name == ".tfm-sync") || (name == ".tfm-versions");
+    return (name == ".tfm-sync") || (name == ".tfm-versions") || hasPartSuffix(name);
 }
 
 } // namespace
@@ -178,6 +190,51 @@ SyncError SyncEngine::execPush(const SyncEntry& entry, SyncSummary& summary) {
         return SyncError::Ok;
     }
 
+    if ((entry.size.value() > config_.maxInlineFileBytes) && channel_.supportsChunkedTransfer()) {
+        const std::uint64_t totalSize{entry.size.value()};
+        std::uint64_t offset{0U};
+        if (config_.enableResume) {
+            if (channel_.queryResumeOffset(entry.path, totalSize, entry.hash, offset) ==
+                    SyncError::Ok &&
+                offset > 0U && offset <= totalSize) {
+                ++summary.resumedFiles;
+            } else {
+                offset = 0U;
+            }
+        }
+        const std::size_t chunkSz{
+            (config_.streamChunkBytes < tfm::file::StreamCopyOptions::kMinChunkBytes)
+                ? tfm::file::StreamCopyOptions::kMinChunkBytes
+                : ((config_.streamChunkBytes > tfm::file::StreamCopyOptions::kMaxChunkBytes)
+                       ? tfm::file::StreamCopyOptions::kMaxChunkBytes
+                       : config_.streamChunkBytes)};
+        tfm::file::BandwidthLimiter limiter{config_.maxBandwidthBytesPerSec};
+        std::vector<std::uint8_t> chunk{};
+        const std::string srcFull{joinLocal(entry.path.view())};
+
+        while (offset < totalSize) {
+            const std::uint64_t remain{totalSize - offset};
+            const std::size_t toRead{(remain < static_cast<std::uint64_t>(chunkSz))
+                                         ? static_cast<std::size_t>(remain)
+                                         : chunkSz};
+            if (localFs_.readRange(srcFull, offset, toRead, chunk) != tfm::file::FileError::Ok ||
+                chunk.empty()) {
+                return SyncError::IoError;
+            }
+            limiter.throttle(chunk.size());
+            const bool isFinal{(offset + static_cast<std::uint64_t>(chunk.size())) >= totalSize};
+            const SyncError pErr{
+                channel_.pushChunk(entry.path, offset, chunk, isFinal, entry.hash, totalSize)};
+            if (pErr != SyncError::Ok) {
+                return pErr;
+            }
+            offset += static_cast<std::uint64_t>(chunk.size());
+            summary.streamedBytes += static_cast<std::uint64_t>(chunk.size());
+        }
+        ++summary.pushedFiles;
+        return SyncError::Ok;
+    }
+
     std::vector<std::uint8_t> bytes{};
     if (localFs_.readBytes(joinLocal(entry.path.view()), bytes) != tfm::file::FileError::Ok) {
         return SyncError::IoError;
@@ -191,6 +248,83 @@ SyncError SyncEngine::execPush(const SyncEntry& entry, SyncSummary& summary) {
 }
 
 SyncError SyncEngine::execPull(const SyncEntry& entry, SyncSummary& summary) {
+    if ((entry.size.value() > config_.maxInlineFileBytes) && channel_.supportsChunkedTransfer()) {
+        const std::uint64_t totalSize{entry.size.value()};
+        const std::string dstFull{joinLocal(entry.path.view())};
+        const std::string_view parent{entry.path.parentView()};
+        if (!parent.empty()) {
+            static_cast<void>(localFs_.createDirs(joinLocal(parent)));
+        }
+        const std::string partPath{tfm::file::StreamingCopier::partPathFor(dstFull)};
+        const std::string metaPath{tfm::file::StreamingCopier::metaPathFor(dstFull)};
+
+        std::uint64_t offset{0U};
+        if (config_.enableResume && localFs_.exists(partPath) && localFs_.exists(metaPath)) {
+            tfm::file::FileStat st{};
+            if (localFs_.stat(partPath, st) == tfm::file::FileError::Ok && !st.isDirectory &&
+                st.sizeBytes <= totalSize) {
+                offset = st.sizeBytes;
+                if (offset > 0U) {
+                    ++summary.resumedFiles;
+                }
+            }
+        }
+
+        const std::size_t chunkSz{
+            (config_.streamChunkBytes < tfm::file::StreamCopyOptions::kMinChunkBytes)
+                ? tfm::file::StreamCopyOptions::kMinChunkBytes
+                : ((config_.streamChunkBytes > tfm::file::StreamCopyOptions::kMaxChunkBytes)
+                       ? tfm::file::StreamCopyOptions::kMaxChunkBytes
+                       : config_.streamChunkBytes)};
+        tfm::file::BandwidthLimiter limiter{config_.maxBandwidthBytesPerSec};
+        std::vector<std::uint8_t> chunk{};
+
+        while (offset < totalSize) {
+            const std::uint64_t remain{totalSize - offset};
+            const std::size_t toRead{(remain < static_cast<std::uint64_t>(chunkSz))
+                                         ? static_cast<std::size_t>(remain)
+                                         : chunkSz};
+            const SyncError pErr{channel_.pullChunk(entry.path, offset, toRead, chunk)};
+            if (pErr != SyncError::Ok || chunk.empty()) {
+                return (pErr == SyncError::Ok) ? SyncError::IoError : pErr;
+            }
+            limiter.throttle(chunk.size());
+            if (localFs_.writeRange(partPath, offset, chunk, offset == 0U) !=
+                tfm::file::FileError::Ok) {
+                return SyncError::IoError;
+            }
+            offset += static_cast<std::uint64_t>(chunk.size());
+            summary.streamedBytes += static_cast<std::uint64_t>(chunk.size());
+        }
+
+        if (!entry.hash.isZero()) {
+            tfm::file::ContentHash actual{};
+            const tfm::file::CancelToken cancel{};
+            if (tfm::file::ContentHasher::hashFile(localFs_, partPath, cancel, actual) !=
+                tfm::file::FileError::Ok) {
+                return SyncError::IoError;
+            }
+            if (actual != entry.hash) {
+                static_cast<void>(localFs_.removeFile(partPath));
+                static_cast<void>(localFs_.removeFile(metaPath));
+                return SyncError::HashMismatch;
+            }
+        }
+
+        if (localFs_.exists(dstFull)) {
+            const SyncError archErr{archiveLocal(entry.path, summary)};
+            if (archErr != SyncError::Ok) {
+                return archErr;
+            }
+        }
+        if (localFs_.renameFile(partPath, dstFull) != tfm::file::FileError::Ok) {
+            return SyncError::IoError;
+        }
+        static_cast<void>(localFs_.removeFile(metaPath));
+        ++summary.pulledFiles;
+        return SyncError::Ok;
+    }
+
     std::vector<std::uint8_t> bytes{};
     const SyncError pullErr{channel_.pullFile(entry.path, bytes)};
     if (pullErr != SyncError::Ok) {
