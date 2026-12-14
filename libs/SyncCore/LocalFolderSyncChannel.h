@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "DirectoryLock.h"
 #include "IFileSystem.h"
 #include "ISyncChannel.h"
 
@@ -89,6 +90,17 @@ public:
                                       const tfm::file::ContentHash& expectedHash,
                                       std::uint64_t totalSize) override;
 
+    /// @copydoc ISyncChannel::acquireRemoteLock
+    [[nodiscard]] SyncError acquireRemoteLock(std::string_view nodeId,
+                                              std::int64_t nowEpochMs,
+                                              std::int64_t staleAfterMs) override;
+
+    /// @copydoc ISyncChannel::releaseRemoteLock
+    void releaseRemoteLock() noexcept override;
+
+    /// @copydoc ISyncChannel::queryRemoteFreeSpace
+    [[nodiscard]] SyncError queryRemoteFreeSpace(std::uint64_t& outFreeBytes) const override;
+
 private:
     [[nodiscard]] std::string joinRemote(std::string_view rel) const;
     [[nodiscard]] SyncError archiveVersion(const tfm::file::RelativePath& relPath);
@@ -99,6 +111,7 @@ private:
 
     tfm::file::IFileSystem& fs_;
     LocalFolderConfig config_{};
+    DirectoryLock remoteLock_{};
     bool connected_{false};
 };
 

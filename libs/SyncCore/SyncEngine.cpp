@@ -14,7 +14,9 @@
 #include "CancelToken.h"
 #include "ConflictResolver.h"
 #include "ContentHasher.h"
+#include "DirectoryLock.h"
 #include "FileTypes.h"
+#include "FreeSpaceChecker.h"
 #include "StreamingCopier.h"
 #include "SyncPlanner.h"
 #include "SyncStateDb.h"
@@ -36,8 +38,31 @@ constexpr std::size_t kMaxLocalScanDepth{64U};
 }
 
 [[nodiscard]] bool isSyncMetaDir(std::string_view name) noexcept {
-    return (name == ".tfm-sync") || (name == ".tfm-versions") || hasPartSuffix(name);
+    return (name == ".tfm-sync") || (name == ".tfm-versions") ||
+           (name == DirectoryLock::kLockFileName) || hasPartSuffix(name);
 }
+
+class RemoteLockGuard final {
+public:
+    explicit RemoteLockGuard(ISyncChannel& channel) noexcept : channel_{&channel} {}
+    ~RemoteLockGuard() noexcept { release(); }
+
+    RemoteLockGuard(const RemoteLockGuard&) = delete;
+    RemoteLockGuard& operator=(const RemoteLockGuard&) = delete;
+
+    void arm() noexcept { armed_ = true; }
+
+    void release() noexcept {
+        if (armed_ && channel_ != nullptr) {
+            channel_->releaseRemoteLock();
+            armed_ = false;
+        }
+    }
+
+private:
+    ISyncChannel* channel_{nullptr};
+    bool armed_{false};
+};
 
 } // namespace
 
@@ -417,6 +442,29 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
         }
     }
 
+    if (!localFs_.exists(localRoot_)) {
+        return SyncError::IoError;
+    }
+
+    DirectoryLock localLock{};
+    RemoteLockGuard remoteLock{channel_};
+    if (config_.enableLockfiles) {
+        const SyncError locLockErr{DirectoryLock::acquire(
+            localFs_, localRoot_, localNodeId_.view(), config_.nowEpochMs,
+            config_.lockStaleAfterMs, localLock)};
+        if (locLockErr != SyncError::Ok) {
+            return locLockErr;
+        }
+        outSummary.lockReclaimed = localLock.wasReclaimed();
+
+        const SyncError remLockErr{channel_.acquireRemoteLock(
+            localNodeId_.view(), config_.nowEpochMs, config_.lockStaleAfterMs)};
+        if (remLockErr != SyncError::Ok) {
+            return remLockErr;
+        }
+        remoteLock.arm();
+    }
+
     const std::string baselinePath{joinLocal(".tfm-sync/sync.tfm_db")};
     std::vector<SyncEntry> baseline{};
     const SyncError loadErr{SyncStateDb::load(localFs_, baselinePath, baseline)};
@@ -441,6 +489,14 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
         baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs,
         config_.globalFilter, config_.pairFilter, config_.nowEpochMs, &filteredCount)};
     outSummary.filteredOut = filteredCount;
+
+    if (config_.enableFreeSpaceCheck) {
+        const SyncError spaceErr{
+            FreeSpaceChecker::verify(localFs_, localRoot_, channel_, plan, config_)};
+        if (spaceErr != SyncError::Ok) {
+            return spaceErr;
+        }
+    }
 
     for (const SyncAction& action : plan.actions) {
         SyncError stepErr{SyncError::Ok};

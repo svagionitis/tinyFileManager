@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -154,6 +155,36 @@ public:
         (void)order;
         (void)symlinks;
         return listDir(dirPath, outEntries);
+    }
+
+    /// @brief Atomically create a new file only if it does not already exist.
+    /// @details Uses OS-level exclusive creation (Win32 CREATE_NEW / POSIX O_EXCL) in
+    ///          LocalFileSystem to prevent TOCTOU races on lockfiles. Defaults to an
+    ///          exists()+writeAtomic() fallback for custom mocks.
+    /// @param[in] path Destination file path.
+    /// @param[in] data Byte buffer to write into the newly created file.
+    /// @return FileError::Ok on creation, FileError::AlreadyExists if present, or an error.
+    [[nodiscard]] virtual FileError createFileExclusive(std::string_view path,
+                                                        const std::vector<std::uint8_t>& data) {
+        if (exists(path)) {
+            return FileError::AlreadyExists;
+        }
+        return writeAtomic(path, data);
+    }
+
+    /// @brief Query available free bytes on the filesystem containing path.
+    /// @details Defaults to reporting unlimited free space (UINT64_MAX) so legacy
+    ///          mock filesystems remain backward-compatible.
+    /// @param[in] path Existing directory or file path on the target volume.
+    /// @param[out] outFreeBytes Populated with available bytes on FileError::Ok.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual FileError queryFreeSpace(std::string_view path,
+                                                   std::uint64_t& outFreeBytes) const {
+        if (path.empty()) {
+            return FileError::InvalidPath;
+        }
+        outFreeBytes = std::numeric_limits<std::uint64_t>::max();
+        return FileError::Ok;
     }
 
     /// @brief Resolve the physical device or network share root for a path.

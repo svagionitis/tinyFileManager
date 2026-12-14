@@ -212,7 +212,8 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
         {"sync", "once", "--local", "/a", "--target", "/b",
          "--include", "*.mkv", "--exclude", "*.tmp",
          "--min-size", "100", "--max-size", "9000", "--max-age-days", "7",
-         "--bandwidth-mbps", "25", "--chunk-kb", "128", "--no-resume"})};
+         "--bandwidth-mbps", "25", "--chunk-kb", "128", "--no-resume",
+         "--no-lock", "--lock-stale-sec", "120", "--no-space-check", "--space-margin-mb", "64"})};
     EXPECT_EQ(sf.code, CliExitCode::Ok);
     ASSERT_EQ(sf.request.syncFilter.includePatterns.size(), 1U);
     ASSERT_EQ(sf.request.syncFilter.excludePatterns.size(), 1U);
@@ -223,8 +224,15 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(sf.request.syncBandwidthBps, 25ULL * 1024ULL * 1024ULL);
     EXPECT_EQ(sf.request.syncChunkBytes, 128U * 1024U);
     EXPECT_FALSE(sf.request.syncEnableResume);
+    EXPECT_FALSE(sf.request.syncEnableLockfiles);
+    EXPECT_EQ(sf.request.syncLockStaleMs, 120000);
+    EXPECT_FALSE(sf.request.syncEnableFreeSpace);
+    EXPECT_EQ(sf.request.syncSpaceMarginBytes, 64ULL * 1024ULL * 1024ULL);
     EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
                                 "--chunk-kb", "1"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
+                                "--lock-stale-sec", "999999"}).code,
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
                                 "--max-age-days", "0"}).code,

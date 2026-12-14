@@ -414,6 +414,10 @@ CliExitCode CliApp::runSync(const CliRequest& req) {
     sCfg.maxBandwidthBytesPerSec = req.syncBandwidthBps;
     sCfg.streamChunkBytes = req.syncChunkBytes;
     sCfg.enableResume = req.syncEnableResume;
+    sCfg.enableLockfiles = req.syncEnableLockfiles;
+    sCfg.lockStaleAfterMs = req.syncLockStaleMs;
+    sCfg.enableFreeSpaceCheck = req.syncEnableFreeSpace;
+    sCfg.freeSpaceMarginBytes = req.syncSpaceMarginBytes;
 
     tfm::sync::SyncEngine engine{fs_, req.targetDir, channel, *nodeId, sCfg};
     tfm::sync::SyncSummary summary{};
@@ -421,7 +425,13 @@ CliExitCode CliApp::runSync(const CliRequest& req) {
 
     if ((syncErr != tfm::sync::SyncError::Ok) &&
         (syncErr != tfm::sync::SyncError::ConflictPending)) {
-        err_ << "Sync failed\n";
+        if (syncErr == tfm::sync::SyncError::Locked) {
+            err_ << "Sync aborted: directory is locked (.tfm.lock)\n";
+        } else if (syncErr == tfm::sync::SyncError::InsufficientSpace) {
+            err_ << "Sync aborted: insufficient free disk space\n";
+        } else {
+            err_ << "Sync failed\n";
+        }
         return CliExitCode::RuntimeError;
     }
 

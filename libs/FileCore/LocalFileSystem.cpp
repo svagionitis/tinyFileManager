@@ -174,6 +174,9 @@ FileError mapWin32Error(DWORD err) noexcept {
     if (err == ERROR_ACCESS_DENIED) {
         return FileError::PermissionDenied;
     }
+    if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
+        return FileError::AlreadyExists;
+    }
     return FileError::IoError;
 }
 
@@ -284,6 +287,9 @@ FileError mapErrno(int err) noexcept {
     }
     if (err == EACCES || err == EPERM) {
         return FileError::PermissionDenied;
+    }
+    if (err == EEXIST) {
+        return FileError::AlreadyExists;
     }
     return FileError::IoError;
 }
@@ -623,6 +629,89 @@ FileError LocalFileSystem::writeAtomic(std::string_view path,
         fs::remove(tmpPath, rmEc);
     }
     return repErr;
+}
+
+FileError LocalFileSystem::createFileExclusive(std::string_view path,
+                                               const std::vector<std::uint8_t>& data) {
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+
+    const fs::path fpath{toFsPath(path)};
+    const fs::path parent{fpath.parent_path()};
+    if (!parent.empty()) {
+        std::error_code ec{};
+        if (!fs::exists(parent, ec) || ec) {
+            return FileError::NotFound;
+        }
+    }
+
+#if defined(_WIN32)
+    const WinHandleGuard hFile{::CreateFileW(
+        fpath.c_str(),
+        GENERIC_WRITE,
+        FILE_SHARE_READ,
+        nullptr,
+        CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr)};
+    if (hFile.get() == INVALID_HANDLE_VALUE) {
+        return mapWin32Error(::GetLastError());
+    }
+
+    std::size_t totalWritten{0U};
+    while (totalWritten < data.size()) {
+        const std::size_t remain{data.size() - totalWritten};
+        constexpr std::size_t kMaxWinChunk{16U * 1024U * 1024U};
+        const DWORD chunk{static_cast<DWORD>((remain < kMaxWinChunk) ? remain : kMaxWinChunk)};
+        DWORD wrote{0U};
+        if (::WriteFile(hFile.get(), data.data() + totalWritten, chunk, &wrote, nullptr) == 0) {
+            return mapWin32Error(::GetLastError());
+        }
+        totalWritten += static_cast<std::size_t>(wrote);
+    }
+#else
+    const int flags{O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC};
+    const PosixFdGuard fdGuard{::open(fpath.c_str(), flags, 0644)};
+    if (fdGuard.get() < 0) {
+        return mapErrno(errno);
+    }
+
+    std::size_t totalWritten{0U};
+    while (totalWritten < data.size()) {
+        const ssize_t wrote{::write(
+            fdGuard.get(),
+            data.data() + totalWritten,
+            data.size() - totalWritten)};
+        if (wrote < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return mapErrno(errno);
+        }
+        totalWritten += static_cast<std::size_t>(wrote);
+    }
+#endif
+    return FileError::Ok;
+}
+
+FileError LocalFileSystem::queryFreeSpace(std::string_view path,
+                                          std::uint64_t& outFreeBytes) const {
+    outFreeBytes = 0U;
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+
+    std::error_code ec{};
+    const fs::space_info info{fs::space(toFsPath(path), ec)};
+    if (ec) {
+        return mapErrorCode(ec);
+    }
+    if (info.available == static_cast<std::uintmax_t>(-1)) {
+        return FileError::IoError;
+    }
+    outFreeBytes = static_cast<std::uint64_t>(info.available);
+    return FileError::Ok;
 }
 
 FileError LocalFileSystem::renameFile(std::string_view fromPath, std::string_view toPath) {

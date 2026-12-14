@@ -27,7 +27,9 @@ enum class SyncError : std::uint8_t {
     IoError,          ///< Filesystem or socket I/O failed.
     NotFound,         ///< Requested remote file or manifest does not exist.
     AuthError,        ///< Broker or server rejected credentials.
-    ConflictPending   ///< One or more conflicts require manual resolution.
+    ConflictPending,  ///< One or more conflicts require manual resolution.
+    Locked,           ///< Local or remote directory is locked by another sync.
+    InsufficientSpace ///< Destination filesystem lacks required free space.
 };
 
 /// @enum SyncChannelKind
@@ -135,6 +137,10 @@ struct SyncConfig final {
     std::size_t streamChunkBytes{256U * 1024U};
     std::uint64_t maxBandwidthBytesPerSec{0U};
     bool enableResume{true};
+    bool enableLockfiles{true};
+    std::int64_t lockStaleAfterMs{1800000};
+    bool enableFreeSpaceCheck{true};
+    std::uint64_t freeSpaceMarginBytes{0U};
 };
 
 /// @struct SyncSummary
@@ -151,6 +157,7 @@ struct SyncSummary final {
     std::size_t filteredOut{0U};
     std::uint64_t streamedBytes{0U};
     std::size_t resumedFiles{0U};
+    bool lockReclaimed{false};
 };
 
 } // namespace tfm::sync

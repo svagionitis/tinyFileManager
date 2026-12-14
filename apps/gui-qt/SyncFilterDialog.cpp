@@ -106,6 +106,19 @@ SyncFilterDialog::SyncFilterDialog(tfm::qt::FileManagerController& controller, Q
     bwRow->addWidget(resumeCheck_);
     root->addLayout(bwRow);
 
+    auto safetyRowOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* safetyRow{safetyRowOwner.release()};
+    auto lockChkOwner{std::make_unique<QCheckBox>(QStringLiteral("Directory Lockfiles (.tfm.lock)"), this)};
+    lockfileCheck_ = lockChkOwner.release();
+    lockfileCheck_->setChecked(controller_.syncEnableLockfiles());
+    safetyRow->addWidget(lockfileCheck_);
+
+    auto spaceChkOwner{std::make_unique<QCheckBox>(QStringLiteral("Pre-Flight Free-Space Check"), this)};
+    freeSpaceCheck_ = spaceChkOwner.release();
+    freeSpaceCheck_->setChecked(controller_.syncEnableFreeSpace());
+    safetyRow->addWidget(freeSpaceCheck_);
+    root->addLayout(safetyRow);
+
     auto testRowOwner{std::make_unique<QHBoxLayout>()};
     QHBoxLayout* testRow{testRowOwner.release()};
     auto testEditOwner{std::make_unique<QLineEdit>(this)};
@@ -209,6 +222,9 @@ void SyncFilterDialog::onApplyClicked() {
             : 0ULL};
     const bool enResume{(resumeCheck_ == nullptr) || resumeCheck_->isChecked()};
     controller_.setSyncTransferOpts(bps, enResume);
+    const bool enLock{(lockfileCheck_ == nullptr) || lockfileCheck_->isChecked()};
+    const bool enSpace{(freeSpaceCheck_ == nullptr) || freeSpaceCheck_->isChecked()};
+    controller_.setSyncSafetyOpts(enLock, enSpace);
     accept();
 }
 

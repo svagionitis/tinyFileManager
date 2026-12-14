@@ -288,6 +288,27 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_NE(out.str().find("\"total\":1"), std::string::npos);
     EXPECT_NE(out.str().find("\"matched\":1"), std::string::npos);
     EXPECT_NE(out.str().find("\"missingNfo\":1"), std::string::npos);
+
+    // Sync lockfile & pre-flight free-space rejection via CLI.
+    ASSERT_EQ(fs.createDirs("/sync_loc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/sync_rem"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/sync_loc/data.bin", std::vector<std::uint8_t>(64U, 0x41U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/sync_rem/.tfm.lock",
+                             {'n', 'o', 'd', 'e', 'I', 'd', '=', 'x', '\n',
+                              'a', 'c', 'q', 'u', 'i', 'r', 'e', 'd', 'M', 's', '=', '0', '\n'}),
+              tfm::file::FileError::Ok);
+    err.str("");
+    EXPECT_EQ(app.run({"sync", "once", "--local", "/sync_loc", "--target", "/sync_rem"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(err.str().find(".tfm.lock"), std::string::npos);
+
+    ASSERT_EQ(fs.removeFile("/sync_rem/.tfm.lock"), tfm::file::FileError::Ok);
+    fs.setFreeSpaceBytes("/sync_rem", 8U);
+    err.str("");
+    EXPECT_EQ(app.run({"sync", "once", "--local", "/sync_loc", "--target", "/sync_rem"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(err.str().find("insufficient free disk space"), std::string::npos);
 }
 
 } // namespace

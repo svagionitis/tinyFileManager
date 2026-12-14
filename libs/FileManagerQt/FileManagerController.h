@@ -129,6 +129,18 @@ public:
     /// @brief Return whether `.tfm-part` resume is enabled for large sync transfers.
     [[nodiscard]] bool syncEnableResume() const noexcept { return syncEnableResume_; }
 
+    /// @brief Configure `.tfm.lock` directory lockfiles and pre-flight free-space checks.
+    void setSyncSafetyOpts(bool enableLockfiles, bool enableFreeSpace) noexcept {
+        syncEnableLockfiles_ = enableLockfiles;
+        syncEnableFreeSpace_ = enableFreeSpace;
+    }
+
+    /// @brief Return whether `.tfm.lock` directory lockfiles are enabled for sync.
+    [[nodiscard]] bool syncEnableLockfiles() const noexcept { return syncEnableLockfiles_; }
+
+    /// @brief Return whether pre-flight free-space verification is enabled for sync.
+    [[nodiscard]] bool syncEnableFreeSpace() const noexcept { return syncEnableFreeSpace_; }
+
     /// @brief Access current client-configurable ScanSettings.
     [[nodiscard]] const tfm::file::ScanSettings& scanSettings() const noexcept { return scanSettings_; }
 
@@ -344,6 +356,8 @@ private:
     TrailerTableModel trailerModel_{this};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
+    bool syncEnableLockfiles_{true};
+    bool syncEnableFreeSpace_{true};
 };
 
 } // namespace tfm::qt

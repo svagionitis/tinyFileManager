@@ -36,6 +36,11 @@ public:
     /// @param[in] info Simulated DeviceRootInfo returned by resolveDeviceRoot().
     void setDeviceRoot(std::string_view prefix, tfm::file::DeviceRootInfo info);
 
+    /// @brief Configure simulated available free bytes for paths under prefix.
+    /// @param[in] prefix Directory prefix (normalized to POSIX '/').
+    /// @param[in] freeBytes Available bytes returned by queryFreeSpace().
+    void setFreeSpaceBytes(std::string_view prefix, std::uint64_t freeBytes);
+
     /// @brief Inject a persistent listDir error for a specific directory path.
     /// @param[in] dirPath Directory path to fail on listDir/listDirFast.
     /// @param[in] err Error code to return (FileError::Ok clears the fault).
@@ -115,6 +120,16 @@ public:
                                                    tfm::file::SymlinkPolicy symlinks,
                                                    std::vector<tfm::file::DirEntry>& outEntries) const override;
 
+    /// @copydoc tfm::file::IFileSystem::createFileExclusive
+    [[nodiscard]] tfm::file::FileError createFileExclusive(
+        std::string_view path,
+        const std::vector<std::uint8_t>& data) override;
+
+    /// @copydoc tfm::file::IFileSystem::queryFreeSpace
+    [[nodiscard]] tfm::file::FileError queryFreeSpace(
+        std::string_view path,
+        std::uint64_t& outFreeBytes) const override;
+
     /// @copydoc tfm::file::IFileSystem::resolveDeviceRoot
     [[nodiscard]] tfm::file::FileError resolveDeviceRoot(std::string_view path,
                                                          tfm::file::DeviceRootInfo& outInfo) const override;
@@ -141,6 +156,7 @@ private:
     std::map<std::string, FileNode, std::less<>> files_{};
     std::set<std::string, std::less<>> dirs_{"/"};
     std::map<std::string, tfm::file::DeviceRootInfo, std::less<>> deviceRoots_{};
+    std::map<std::string, std::uint64_t, std::less<>> freeSpaceBytes_{};
     std::map<std::string, tfm::file::FileError, std::less<>> dirErrors_{};
     std::map<std::string, ReadRangeFault, std::less<>> readRangeFaults_{};
     mutable std::map<std::string, std::uint32_t, std::less<>> activeListOps_{};

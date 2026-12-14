@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <limits>
+#include <string_view>
 #include <vector>
 
 #include "FileValueObjects.h"
@@ -98,6 +100,32 @@ public:
         (void)maxBytes;
         outBytes.clear();
         return SyncError::ProtocolError;
+    }
+
+    /// @brief Acquire an exclusive remote directory lock (`.tfm.lock`) if supported.
+    /// @param[in] nodeId Identifier of the local sync node acquiring the lock.
+    /// @param[in] nowEpochMs Current UTC epoch timestamp in milliseconds.
+    /// @param[in] staleAfterMs Age threshold after which an orphaned lock is reclaimed.
+    /// @return SyncError::Ok on success, SyncError::Locked if held, or an error code.
+    [[nodiscard]] virtual SyncError acquireRemoteLock(std::string_view nodeId,
+                                                      std::int64_t nowEpochMs,
+                                                      std::int64_t staleAfterMs) {
+        (void)nodeId;
+        (void)nowEpochMs;
+        (void)staleAfterMs;
+        return SyncError::Ok;
+    }
+
+    /// @brief Release a previously acquired remote directory lock.
+    virtual void releaseRemoteLock() noexcept {}
+
+    /// @brief Query available free bytes on the remote destination if supported.
+    /// @details Defaults to unlimited (UINT64_MAX) for remote broker/HTTP transports.
+    /// @param[out] outFreeBytes Populated with available bytes on SyncError::Ok.
+    /// @return SyncError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual SyncError queryRemoteFreeSpace(std::uint64_t& outFreeBytes) const {
+        outFreeBytes = std::numeric_limits<std::uint64_t>::max();
+        return SyncError::Ok;
     }
 
     /// @brief Push a single bounded chunk to a remote `.tfm-part` file, committing on isFinal.

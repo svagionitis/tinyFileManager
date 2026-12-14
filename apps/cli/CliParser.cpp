@@ -417,6 +417,30 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.syncChunkBytes = static_cast<std::size_t>(kb) * 1024U;
         } else if (tok == "--no-resume") {
             res.request.syncEnableResume = false;
+        } else if (tok == "--no-lock") {
+            res.request.syncEnableLockfiles = false;
+        } else if (tok == "--lock-stale-sec") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t sec{0U};
+            if (!parseBoundedU32(*v, 0U, 86400U, sec)) {
+                return usageErr("Invalid --lock-stale-sec (expected 0..86400): " + *v);
+            }
+            res.request.syncLockStaleMs = static_cast<std::int64_t>(sec) * 1000LL;
+        } else if (tok == "--no-space-check") {
+            res.request.syncEnableFreeSpace = false;
+        } else if (tok == "--space-margin-mb") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t mb{0U};
+            if (!parseBoundedU32(*v, 0U, 1048576U, mb)) {
+                return usageErr("Invalid --space-margin-mb (expected 0..1048576): " + *v);
+            }
+            res.request.syncSpaceMarginBytes = static_cast<std::uint64_t>(mb) * 1024ULL * 1024ULL;
         } else if (tok == "--kind") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

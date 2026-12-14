@@ -72,6 +72,14 @@ public:
                                         SymlinkPolicy symlinks,
                                         std::vector<DirEntry>& outEntries) const override;
 
+    /// @copydoc IFileSystem::createFileExclusive
+    [[nodiscard]] FileError createFileExclusive(std::string_view path,
+                                                const std::vector<std::uint8_t>& data) override;
+
+    /// @copydoc IFileSystem::queryFreeSpace
+    [[nodiscard]] FileError queryFreeSpace(std::string_view path,
+                                           std::uint64_t& outFreeBytes) const override;
+
     /// @copydoc IFileSystem::resolveDeviceRoot
     [[nodiscard]] FileError resolveDeviceRoot(std::string_view path,
                                               DeviceRootInfo& outInfo) const override;

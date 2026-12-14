@@ -471,10 +471,13 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     filterBar.clearFilters();
     EXPECT_TRUE(filterBar.currentCriteria().isDefault());
 
-    // SyncFilterDialog + FileManagerController sync filter forwarding.
+    // SyncFilterDialog + FileManagerController sync filter & safety option forwarding.
     tfm::sync::SyncFilterSet sf{};
     sf.excludePatterns = {"*.tmp"};
     ctrl.setSyncFilter(sf);
+    ctrl.setSyncSafetyOpts(false, true);
+    EXPECT_FALSE(ctrl.syncEnableLockfiles());
+    EXPECT_TRUE(ctrl.syncEnableFreeSpace());
     tfm::gui::SyncFilterDialog sfDlg{ctrl};
     EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.mkv")), QStringLiteral("Included"));
     EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.tmp")), QStringLiteral("Excluded"));

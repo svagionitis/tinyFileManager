@@ -223,4 +223,31 @@ TEST(LocalFileSystemTests, StatPopulatesFileIdentityAndDetectsHardlinks) {
     EXPECT_FALSE(stOrig.sameFileIdentity(emptyStat));
 }
 
+TEST(LocalFileSystemTests, CreateFileExclusiveAndQueryFreeSpace) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    const std::string lockPath{tmp.utf8() + "/.tfm.lock"};
+    const std::vector<std::uint8_t> first{'n', 'o', 'd', 'e', 'A'};
+    const std::vector<std::uint8_t> second{'n', 'o', 'd', 'e', 'B'};
+
+    ASSERT_EQ(lfs.createFileExclusive(lockPath, first), tfm::file::FileError::Ok);
+    EXPECT_EQ(lfs.createFileExclusive(lockPath, second), tfm::file::FileError::AlreadyExists);
+
+    std::vector<std::uint8_t> readBack{};
+    ASSERT_EQ(lfs.readBytes(lockPath, readBack), tfm::file::FileError::Ok);
+    EXPECT_EQ(readBack, first);
+
+    EXPECT_EQ(lfs.createFileExclusive("", first), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(lfs.createFileExclusive(tmp.utf8() + "/no_such_dir/.tfm.lock", first),
+              tfm::file::FileError::NotFound);
+
+    std::uint64_t freeBytes{0U};
+    ASSERT_EQ(lfs.queryFreeSpace(tmp.utf8(), freeBytes), tfm::file::FileError::Ok);
+    EXPECT_GT(freeBytes, 0U);
+    EXPECT_EQ(lfs.queryFreeSpace("", freeBytes), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(lfs.queryFreeSpace(tmp.utf8() + "/missing_dir", freeBytes),
+              tfm::file::FileError::NotFound);
+}
+
 } // namespace

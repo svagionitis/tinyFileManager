@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -41,6 +42,15 @@ void MockFileSystem::setDeviceRoot(std::string_view prefix, tfm::file::DeviceRoo
     }
     const std::lock_guard<std::mutex> lock{mutex_};
     deviceRoots_[norm] = std::move(info);
+}
+
+void MockFileSystem::setFreeSpaceBytes(std::string_view prefix, std::uint64_t freeBytes) {
+    std::string norm{};
+    if (!normalizePath(prefix, norm)) {
+        return;
+    }
+    const std::lock_guard<std::mutex> lock{mutex_};
+    freeSpaceBytes_[norm] = freeBytes;
 }
 
 void MockFileSystem::setDirError(std::string_view dirPath, tfm::file::FileError err) {
@@ -537,6 +547,69 @@ tfm::file::FileError MockFileSystem::listDirFast(std::string_view dirPath,
                   });
     }
     return result;
+}
+
+tfm::file::FileError MockFileSystem::createFileExclusive(
+    std::string_view path,
+    const std::vector<std::uint8_t>& data) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const tfm::file::FileError injected{consumeInjectedError()};
+    if (injected != tfm::file::FileError::Ok) {
+        return injected;
+    }
+
+    std::string norm{};
+    if (!normalizePath(path, norm) || norm == "/") {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    if (dirs_.find(norm) != dirs_.end() || files_.find(norm) != files_.end()) {
+        return tfm::file::FileError::AlreadyExists;
+    }
+
+    const std::string parent{parentDir(norm)};
+    if (dirs_.find(parent) == dirs_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+
+    FileNode node{};
+    node.data = data;
+    node.mtimeMs = clockMs_;
+    node.deviceId = 1U;
+    node.fileId = nextFileId_++;
+    files_[norm] = node;
+    return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError MockFileSystem::queryFreeSpace(std::string_view path,
+                                                    std::uint64_t& outFreeBytes) const {
+    outFreeBytes = 0U;
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    const std::lock_guard<std::mutex> lock{mutex_};
+    if (dirs_.find(norm) == dirs_.end() && files_.find(norm) == files_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+
+    std::uint64_t best{std::numeric_limits<std::uint64_t>::max()};
+    std::size_t bestLen{0U};
+    for (const auto& kv : freeSpaceBytes_) {
+        const std::string& pfx{kv.first};
+        const bool exactMatch{norm == pfx};
+        const bool childMatch{pfx == "/" ||
+                              (norm.size() > pfx.size() &&
+                               norm.substr(0U, pfx.size()) == pfx &&
+                               norm[pfx.size()] == '/')};
+        if ((exactMatch || childMatch) && pfx.size() >= bestLen) {
+            best = kv.second;
+            bestLen = pfx.size();
+        }
+    }
+    outFreeBytes = best;
+    return tfm::file::FileError::Ok;
 }
 
 tfm::file::FileError MockFileSystem::resolveDeviceRoot(std::string_view path,

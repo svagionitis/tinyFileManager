@@ -28,6 +28,7 @@ constexpr std::size_t kMaxScanDepth{64U};
 
 [[nodiscard]] bool isInternalSyncDir(std::string_view name) noexcept {
     return (name == ".tfm-sync") || (name == ".tfm-versions") ||
+           (name == DirectoryLock::kLockFileName) ||
            endsWithSuffix(name, ".tfm-part") || endsWithSuffix(name, ".tfm-part.meta");
 }
 
@@ -61,7 +62,30 @@ SyncError LocalFolderSyncChannel::connect() {
 }
 
 void LocalFolderSyncChannel::disconnect() noexcept {
+    remoteLock_.release();
     connected_ = false;
+}
+
+SyncError LocalFolderSyncChannel::acquireRemoteLock(std::string_view nodeId,
+                                                    std::int64_t nowEpochMs,
+                                                    std::int64_t staleAfterMs) {
+    if (!connected_) {
+        return SyncError::Disconnected;
+    }
+    return DirectoryLock::acquire(
+        fs_, config_.remoteRoot, nodeId, nowEpochMs, staleAfterMs, remoteLock_);
+}
+
+void LocalFolderSyncChannel::releaseRemoteLock() noexcept {
+    remoteLock_.release();
+}
+
+SyncError LocalFolderSyncChannel::queryRemoteFreeSpace(std::uint64_t& outFreeBytes) const {
+    if (!connected_) {
+        return SyncError::Disconnected;
+    }
+    const tfm::file::FileError err{fs_.queryFreeSpace(config_.remoteRoot, outFreeBytes)};
+    return (err == tfm::file::FileError::Ok) ? SyncError::Ok : SyncError::IoError;
 }
 
 SyncError LocalFolderSyncChannel::archiveVersion(const tfm::file::RelativePath& relPath) {

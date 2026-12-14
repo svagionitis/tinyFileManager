@@ -52,6 +52,8 @@ private:
     QSpinBox* spanValSpin_{nullptr};
     QSpinBox* bandwidthMbpsSpin_{nullptr};
     QCheckBox* resumeCheck_{nullptr};
+    QCheckBox* lockfileCheck_{nullptr};
+    QCheckBox* freeSpaceCheck_{nullptr};
     QLineEdit* testPathEdit_{nullptr};
     QLabel* testResultLabel_{nullptr};
 };

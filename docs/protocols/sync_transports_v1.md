@@ -83,3 +83,20 @@ When a file's size exceeds `SyncConfig::maxInlineFileBytes` and the active `ISyn
 - **Scanner Exclusion:** Both `SyncEngine::scanDir()` and `LocalFolderSyncChannel::scanRecursive()` ignore `.tfm-part` and `.tfm-part.meta` entries.
 - **Resume Verification:** On retry with `SyncConfig::enableResume = true`, transfers resume from the existing `.tfm-part` byte length only when `size` and `sha256` in `.tfm-part.meta` match the source entry and `partSize <= totalSize`.
 - **Atomic Commit & Cleanup:** Before committing `<target>.tfm-part` -> `<target>` via `renameFile()`, full streaming SHA-256 is verified; any mismatch deletes `.tfm-part` and `.tfm-part.meta` and returns `SyncError::HashMismatch`.
+
+---
+
+## 6. Directory Lockfiles (`.tfm.lock`) & Pre-Flight Free-Space Check
+
+To prevent concurrent multi-host corruption on shared SMB/USB storage and mid-sync disk exhaustion:
+
+- **Atomic Lock Acquisition:** `DirectoryLock::acquire()` creates `<root>/.tfm.lock` using OS-level exclusive creation (`CreateFileW(..., CREATE_NEW, ...)` on Win32; `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)` on POSIX) via `IFileSystem::createFileExclusive()`.
+- **Lockfile Format (UTF-8 key=value, max `1024` bytes):**
+  ```text
+  nodeId=<localNodeId>
+  acquiredMs=<utcEpochMs>
+  staleAfterMs=<staleThresholdMs>
+  ```
+- **Stale Recovery:** If `.tfm.lock` exists and `staleAfterMs > 0` and `(nowEpochMs - acquiredMs) >= staleAfterMs`, the stale lock is removed and exclusive creation is retried once. Malformed or oversized lockfiles are conservatively treated as `SyncError::Locked`.
+- **Scanner Exclusion & RAII Cleanup:** Both `SyncEngine::scanDir()` and `LocalFolderSyncChannel::scanRecursive()` ignore `.tfm.lock`. RAII guards (`DirectoryLock` and `RemoteLockGuard`) release local and remote locks on all exit paths.
+- **Pre-Flight Space Verification:** After planning and before executing any transfer, `FreeSpaceChecker::verify()` sums required local and remote bytes using zero-heap saturated `std::uint64_t` arithmetic (plus `SyncConfig::freeSpaceMarginBytes` on any side with `> 0` bytes to write) and aborts with `SyncError::InsufficientSpace` if `queryFreeSpace()` reports insufficient room.

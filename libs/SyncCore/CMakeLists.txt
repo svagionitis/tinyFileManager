@@ -28,6 +28,10 @@ add_library(SyncCore STATIC
     SyncPlanner.cpp
     ConflictResolver.h
     ConflictResolver.cpp
+    DirectoryLock.h
+    DirectoryLock.cpp
+    FreeSpaceChecker.h
+    FreeSpaceChecker.cpp
     SyncEngine.h
     SyncEngine.cpp
 )

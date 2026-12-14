@@ -273,4 +273,61 @@ TEST(TestSyncEngine, MqttSyncChannelPullsVerifiedFileAndRejectsCorruptedHash) {
     EXPECT_FALSE(fsBad.exists("/local/Music/song.nfo"));
 }
 
+TEST(SyncEngineTests, DirectoryLockBlocksFreshReclaimsStaleAndReleasesOnSpaceFailure) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/local"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/remote"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/local/movie.mkv", strBytes("0123456789ABCDEF")),
+              tfm::file::FileError::Ok);
+
+    // 1. Fresh remote .tfm.lock blocks syncOnce with SyncError::Locked and zero mutations.
+    ASSERT_EQ(fs.writeAtomic(
+                  "/remote/.tfm.lock",
+                  strBytes("nodeId=peerHost\nacquiredMs=50000\nstaleAfterMs=10000\n")),
+              tfm::file::FileError::Ok);
+
+    LocalFolderConfig folderCfg{};
+    folderCfg.remoteRoot = "/remote";
+    LocalFolderSyncChannel channel{fs, folderCfg};
+
+    SyncConfig cfg{};
+    cfg.variant = SyncVariant::Mirror;
+    cfg.nowEpochMs = 55000;
+    cfg.lockStaleAfterMs = 10000;
+    cfg.enableLockfiles = true;
+    cfg.enableFreeSpaceCheck = true;
+
+    SyncEngine engine{fs, "/local", channel, NodeId::create("nodeA").value(), cfg};
+    SyncSummary summary{};
+    EXPECT_EQ(engine.syncOnce(summary), SyncError::Locked);
+    EXPECT_FALSE(fs.exists("/remote/movie.mkv"));
+    // Local lock was released via RAII on remote lock failure; remote lock stays intact.
+    EXPECT_FALSE(fs.exists("/local/.tfm.lock"));
+    EXPECT_TRUE(fs.exists("/remote/.tfm.lock"));
+
+    // 2. Insufficient free space on /remote aborts before copying and releases both locks.
+    cfg.nowEpochMs = 70000; // Remote lock (50000) is now stale (age 20000 >= 10000).
+    fs.setFreeSpaceBytes("/remote", 4U);
+    SyncEngine lowSpaceEngine{fs, "/local", channel, NodeId::create("nodeA").value(), cfg};
+    SyncSummary lowSummary{};
+    EXPECT_EQ(lowSpaceEngine.syncOnce(lowSummary), SyncError::InsufficientSpace);
+    EXPECT_FALSE(fs.exists("/remote/movie.mkv"));
+    EXPECT_FALSE(fs.exists("/local/.tfm.lock"));
+    EXPECT_FALSE(fs.exists("/remote/.tfm.lock"));
+
+    // 3. Sufficient free space + stale lock -> reclaims lock, syncs file, cleans up .tfm.lock.
+    ASSERT_EQ(fs.writeAtomic(
+                  "/remote/.tfm.lock",
+                  strBytes("nodeId=crashedHost\nacquiredMs=1000\nstaleAfterMs=10000\n")),
+              tfm::file::FileError::Ok);
+    fs.setFreeSpaceBytes("/remote", 1024U);
+    SyncEngine okEngine{fs, "/local", channel, NodeId::create("nodeA").value(), cfg};
+    SyncSummary okSummary{};
+    ASSERT_EQ(okEngine.syncOnce(okSummary), SyncError::Ok);
+    EXPECT_EQ(okSummary.pushedFiles, 1U);
+    EXPECT_TRUE(fs.exists("/remote/movie.mkv"));
+    EXPECT_FALSE(fs.exists("/local/.tfm.lock"));
+    EXPECT_FALSE(fs.exists("/remote/.tfm.lock"));
+}
+
 } // namespace

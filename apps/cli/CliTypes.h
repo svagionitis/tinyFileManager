@@ -154,6 +154,10 @@ struct CliRequest final {
     std::uint64_t syncBandwidthBps { 0U };
     std::size_t syncChunkBytes { 256U * 1024U };
     bool syncEnableResume { true };
+    bool syncEnableLockfiles { true };
+    std::int64_t syncLockStaleMs { 1800000 };
+    bool syncEnableFreeSpace { true };
+    std::uint64_t syncSpaceMarginBytes { 0U };
 };
 
 /// @struct CliParseResult
