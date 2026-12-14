@@ -11,6 +11,7 @@
 
 #include <QMetaObject>
 
+#include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
 #include "CancelToken.h"
 #include "DisplayFormat.h"
@@ -580,6 +581,195 @@ bool FileManagerController::applySyncPlan()
             .arg(pulled)
             .arg(conflicts));
     return true;
+}
+
+int FileManagerController::applyBulkMovieEdit(const QList<int>& rows,
+    const tfm::media::BulkEditPatch& patch)
+{
+    std::vector<std::size_t> indices { };
+    indices.reserve(static_cast<std::size_t>(rows.size()));
+    for (const int r : rows) {
+        if (r >= 0) {
+            indices.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    const tfm::media::BulkEditReport rep {
+        tfm::media::BulkMetadataEditor::applyMovies(movies, indices, patch) };
+    if (rep.itemsModified > 0U) {
+        movieModel_.setMovies(std::move(movies));
+    }
+    const int modified { static_cast<int>(rep.itemsModified) };
+    emit bulkEditCompleted(modified);
+    emit statusChanged(QStringLiteral("Bulk edit: updated %1 movie(s)").arg(modified));
+    return modified;
+}
+
+int FileManagerController::applyBulkShowEdit(const QList<int>& rows,
+    const tfm::media::BulkEditPatch& patch)
+{
+    std::vector<std::size_t> indices { };
+    indices.reserve(static_cast<std::size_t>(rows.size()));
+    for (const int r : rows) {
+        if (r >= 0) {
+            indices.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    const tfm::media::BulkEditReport rep {
+        tfm::media::BulkMetadataEditor::applyShows(shows, indices, patch) };
+    if (rep.itemsModified > 0U) {
+        tvShowModel_.setShows(std::move(shows));
+    }
+    const int modified { static_cast<int>(rep.itemsModified) };
+    emit bulkEditCompleted(modified);
+    emit statusChanged(QStringLiteral("Bulk edit: updated %1 TV show(s)").arg(modified));
+    return modified;
+}
+
+int FileManagerController::applyBulkMusicEdit(const QList<int>& rows,
+    const tfm::media::BulkEditPatch& patch)
+{
+    std::vector<MusicRow> musicRows { musicModel_.rows() };
+    std::vector<tfm::media::Song> songs { };
+    songs.reserve(musicRows.size());
+    for (const MusicRow& mr : musicRows) {
+        tfm::media::Song s { };
+        s.artistName = mr.artist;
+        s.albumTitle = mr.album;
+        s.title = mr.title;
+        s.genres = mr.genres;
+        s.tags = mr.tags;
+        s.rating = mr.rating;
+        songs.push_back(std::move(s));
+    }
+    std::vector<std::size_t> indices { };
+    indices.reserve(static_cast<std::size_t>(rows.size()));
+    for (const int r : rows) {
+        if (r >= 0) {
+            indices.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    const tfm::media::BulkEditReport rep {
+        tfm::media::BulkMetadataEditor::applySongs(songs, indices, patch) };
+    if (rep.itemsModified > 0U) {
+        for (std::size_t i { 0U }; i < musicRows.size(); ++i) {
+            musicRows[i].genres = std::move(songs[i].genres);
+            musicRows[i].tags = std::move(songs[i].tags);
+            musicRows[i].rating = songs[i].rating;
+        }
+        musicModel_.setRows(std::move(musicRows));
+    }
+    const int modified { static_cast<int>(rep.itemsModified) };
+    emit bulkEditCompleted(modified);
+    emit statusChanged(QStringLiteral("Bulk edit: updated %1 song(s)").arg(modified));
+    return modified;
+}
+
+void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const QList<int>& movieRows)
+{
+    std::vector<tfm::media::Movie> selected { };
+    const auto& allMovies { movieModel_.movies() };
+    for (const int r : movieRows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < allMovies.size()) {
+            selected.push_back(allMovies[static_cast<std::size_t>(r)]);
+        }
+    }
+    if (selected.empty()) {
+        return;
+    }
+
+    const std::string rootStd { rootDir.toUtf8().constData() };
+    const std::uint64_t total { static_cast<std::uint64_t>(selected.size()) };
+    const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Write NFO", total) };
+    emit statusChanged(QStringLiteral("Queued batch NFO write for %1 movie(s)").arg(static_cast<int>(total)));
+
+    const auto status { scheduler_.submit(
+        [this, rootStd, selected = std::move(selected), jobId = job.id, total](
+            const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::writeMovieNfos(
+                fs_, rootStd, selected, cancel,
+                [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
+                    taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
+                        std::string { label });
+                }) };
+            if (res.canceled) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+            } else if (res.failed > 0U && res.succeeded == 0U) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+            } else {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this, ok = static_cast<int>(res.succeeded), fail = static_cast<int>(res.failed)]() {
+                    refreshTaskModel();
+                    emit statusChanged(QStringLiteral("Batch NFO complete: %1 ok, %2 failed")
+                            .arg(ok)
+                            .arg(fail));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+    refreshTaskModel();
+}
+
+void FileManagerController::enqueueBatchRename(const QString& rootDir,
+    const QList<int>& movieRows, const QString& tmpl, bool applyChanges)
+{
+    std::vector<tfm::media::Movie> selected { };
+    const auto& allMovies { movieModel_.movies() };
+    for (const int r : movieRows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < allMovies.size()) {
+            selected.push_back(allMovies[static_cast<std::size_t>(r)]);
+        }
+    }
+    if (selected.empty() || tmpl.trimmed().isEmpty()) {
+        return;
+    }
+
+    const std::string rootStd { rootDir.toUtf8().constData() };
+    const std::string tmplStd { tmpl.trimmed().toUtf8().constData() };
+    const std::uint64_t total { static_cast<std::uint64_t>(selected.size()) };
+    const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Rename", total) };
+    emit statusChanged(QStringLiteral("Queued batch rename for %1 movie(s)").arg(static_cast<int>(total)));
+
+    const auto status { scheduler_.submit(
+        [this, rootStd, tmplStd, applyChanges, selected = std::move(selected), jobId = job.id, total](
+            const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::renameMovies(
+                fs_, rootStd, selected, tmplStd, applyChanges, cancel,
+                [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
+                    taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
+                        std::string { label });
+                }) };
+            if (res.canceled) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+            } else if (res.failed > 0U && res.succeeded == 0U) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+            } else {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this, ok = static_cast<int>(res.succeeded), fail = static_cast<int>(res.failed)]() {
+                    refreshTaskModel();
+                    emit statusChanged(QStringLiteral("Batch rename complete: %1 ok, %2 failed")
+                            .arg(ok)
+                            .arg(fail));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+    refreshTaskModel();
 }
 
 void FileManagerController::startExactDupScan(tfm::file::ExactCompareStrategy strategy)

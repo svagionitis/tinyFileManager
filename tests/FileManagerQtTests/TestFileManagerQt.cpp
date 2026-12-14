@@ -15,6 +15,7 @@
 
 #include "ArtworkCache.h"
 #include "ArtworkChooserDialog.h"
+#include "BulkEditDialog.h"
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
 #include "MediaFilterProxyModel.h"
@@ -541,6 +542,37 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     EXPECT_TRUE(fs.exists("/cmp_loc/only_rem.mkv"));
     EXPECT_FALSE(fs.exists("/cmp_rem/skip.mkv"));
     EXPECT_EQ(planModel->rowCount(), 0);
+
+    // Bulk Editor & Batch Queue Actions across Movies, TV Shows, Songs, and BulkEditDialog.
+    tfm::media::BulkEditPatch bPatch{};
+    bPatch.genresMode = tfm::media::ListEditMode::Add;
+    bPatch.genres = {"Sci-Fi"};
+    bPatch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
+    EXPECT_EQ(ctrl.applyBulkMovieEdit({0, 1}, bPatch), 2);
+    ASSERT_NE(ctrl.movieModel()->movieAt(0), nullptr);
+    EXPECT_TRUE(ctrl.movieModel()->movieAt(0)->watched);
+    ASSERT_NE(ctrl.movieModel()->movieAt(1), nullptr);
+    EXPECT_TRUE(ctrl.movieModel()->movieAt(1)->watched);
+
+    tfm::media::TvShow sh{};
+    sh.title = "Andor";
+    ctrl.tvShowModel()->setShows({sh});
+    EXPECT_EQ(ctrl.applyBulkShowEdit({0}, bPatch), 1);
+    ASSERT_NE(ctrl.tvShowModel()->showAt(0), nullptr);
+    ASSERT_EQ(ctrl.tvShowModel()->showAt(0)->genres.size(), 1U);
+
+    tfm::qt::MusicRow mr{};
+    mr.artist = "Zimmer";
+    mr.title = "Time";
+    ctrl.musicModel()->setRows({mr});
+    EXPECT_EQ(ctrl.applyBulkMusicEdit({0}, bPatch), 1);
+    ASSERT_EQ(ctrl.musicModel()->rows().size(), 1U);
+    EXPECT_EQ(ctrl.musicModel()->rows()[0].genres.size(), 1U);
+
+    tfm::gui::BulkEditDialog bulkDlg{QStringLiteral("Movie(s)"), 2, true};
+    EXPECT_TRUE(tfm::media::BulkMetadataEditor::isNoOp(bulkDlg.buildPatch()));
+    EXPECT_FALSE(bulkDlg.writeNfoRequested());
+    EXPECT_FALSE(bulkDlg.renameRequested());
 }
 
 } // namespace

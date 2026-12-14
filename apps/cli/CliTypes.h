@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "BulkMetadataEditor.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
@@ -48,7 +49,8 @@ enum class CliCommandKind : std::uint8_t {
     Probe,
     Artwork,
     Trailer,
-    Filter
+    Filter,
+    Batch
 };
 
 /// @enum ArtworkAction
@@ -158,6 +160,10 @@ struct CliRequest final {
     std::int64_t syncLockStaleMs { 1800000 };
     bool syncEnableFreeSpace { true };
     std::uint64_t syncSpaceMarginBytes { 0U };
+
+    // Bulk metadata editor & batch actions (`tfm-cli batch`).
+    tfm::media::BulkEditPatch batchPatch { };
+    bool batchWriteNfo { false };
 };
 
 /// @struct CliParseResult

@@ -309,6 +309,15 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_EQ(app.run({"sync", "once", "--local", "/sync_loc", "--target", "/sync_rem"}),
               CliExitCode::RuntimeError);
     EXPECT_NE(err.str().find("insufficient free disk space"), std::string::npos);
+
+    // Bulk metadata editor & batch NFO write via `tfm-cli batch`.
+    out.str("");
+    EXPECT_EQ(app.run({"batch", "/pdir", "--add-genre", "Sci-Fi", "--mark-watched",
+                       "--rating", "8.5", "--write-nfo", "--apply", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"modified\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"nfoWritten\":1"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/pdir/Demo [4K HEVC].nfo"));
 }
 
 } // namespace

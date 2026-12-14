@@ -40,6 +40,9 @@ public:
     /// @return Pointer to Movie or nullptr if out of range.
     [[nodiscard]] const tfm::media::Movie* movieAt(int row) const noexcept;
 
+    /// @brief Access the full movie list stored in the model.
+    [[nodiscard]] const std::vector<tfm::media::Movie>& movies() const noexcept { return movies_; }
+
     /// @copydoc QAbstractTableModel::rowCount
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex{}) const override;
 

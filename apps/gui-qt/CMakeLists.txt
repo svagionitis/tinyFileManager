@@ -28,6 +28,8 @@ add_library(GuiQtCore STATIC
     SyncFilterDialog.cpp
     SyncComparisonWidget.h
     SyncComparisonWidget.cpp
+    BulkEditDialog.h
+    BulkEditDialog.cpp
     resources.qrc
 )
 

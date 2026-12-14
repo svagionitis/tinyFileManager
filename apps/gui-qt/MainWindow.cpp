@@ -21,6 +21,7 @@
 
 #include "ArtworkChooserDialog.h"
 #include "BadgeDelegate.h"
+#include "BulkEditDialog.h"
 #include "SyncFilterDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -119,6 +120,7 @@ void MainWindow::setupUi() {
         view->setModel(model);
         view->setSortingEnabled(true);
         view->setSelectionBehavior(QAbstractItemView::SelectRows);
+        view->setSelectionMode(QAbstractItemView::ExtendedSelection);
         view->horizontalHeader()->setStretchLastSection(true);
         return view;
     };
@@ -297,12 +299,14 @@ void MainWindow::setupUi() {
     QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
     QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
+    QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
     connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
+    connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -390,6 +394,65 @@ void MainWindow::openArtworkDialog() {
 void MainWindow::openSyncFilterDialog() {
     SyncFilterDialog dlg{controller_, this};
     dlg.exec();
+}
+
+void MainWindow::openBulkEditDialog() {
+    const int page{currentPage()};
+    QList<int> sourceRows{};
+    QString label{};
+    bool allowBatch{false};
+
+    if (page == 1 && movieView_ != nullptr && movieView_->selectionModel() != nullptr) {
+        label = QStringLiteral("Movie(s)");
+        allowBatch = true;
+        for (const QModelIndex& idx : movieView_->selectionModel()->selectedRows()) {
+            const QModelIndex src{movieProxy_.mapToSource(idx)};
+            if (src.isValid()) {
+                sourceRows.push_back(src.row());
+            }
+        }
+    } else if (page == 2 && tvShowView_ != nullptr && tvShowView_->selectionModel() != nullptr) {
+        label = QStringLiteral("TV Show(s)");
+        for (const QModelIndex& idx : tvShowView_->selectionModel()->selectedRows()) {
+            const QModelIndex src{tvShowProxy_.mapToSource(idx)};
+            if (src.isValid()) {
+                sourceRows.push_back(src.row());
+            }
+        }
+    } else if (page == 3 && musicView_ != nullptr && musicView_->selectionModel() != nullptr) {
+        label = QStringLiteral("Song(s)");
+        for (const QModelIndex& idx : musicView_->selectionModel()->selectedRows()) {
+            const QModelIndex src{musicProxy_.mapToSource(idx)};
+            if (src.isValid()) {
+                sourceRows.push_back(src.row());
+            }
+        }
+    }
+
+    if (sourceRows.isEmpty()) {
+        statusBar()->showMessage(QStringLiteral("Select one or more Movies, TV Shows, or Songs first"));
+        return;
+    }
+
+    BulkEditDialog dlg{label, static_cast<int>(sourceRows.size()), allowBatch, this};
+    if (dlg.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const tfm::media::BulkEditPatch patch{dlg.buildPatch()};
+    if (page == 1) {
+        static_cast<void>(controller_.applyBulkMovieEdit(sourceRows, patch));
+        if (dlg.writeNfoRequested()) {
+            controller_.enqueueBatchNfoWrite(QStringLiteral("."), sourceRows);
+        }
+        if (dlg.renameRequested()) {
+            controller_.enqueueBatchRename(QStringLiteral("."), sourceRows, dlg.renameTemplate(), true);
+        }
+    } else if (page == 2) {
+        static_cast<void>(controller_.applyBulkShowEdit(sourceRows, patch));
+    } else if (page == 3) {
+        static_cast<void>(controller_.applyBulkMusicEdit(sourceRows, patch));
+    }
 }
 
 } // namespace tfm::gui

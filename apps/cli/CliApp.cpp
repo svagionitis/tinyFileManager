@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "ArtworkDownloader.h"
+#include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaFilter.h"
@@ -132,6 +133,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runTrailer(parsed.request);
         case CliCommandKind::Filter:
             return runFilter(parsed.request);
+        case CliCommandKind::Batch:
+            return runBatch(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1098,6 +1101,50 @@ CliExitCode CliApp::runFilter(const CliRequest& req) {
         for (const tfm::media::Movie* m : matched) {
             out_ << "  " << m->title << "\n";
         }
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runBatch(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for batch root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+
+    std::vector<std::size_t> allIdx{};
+    allIdx.reserve(movies.size());
+    for (std::size_t i{0U}; i < movies.size(); ++i) {
+        allIdx.push_back(i);
+    }
+
+    const tfm::media::BulkEditReport editRep{
+        tfm::media::BulkMetadataEditor::applyMovies(movies, allIdx, req.batchPatch)};
+
+    std::size_t nfoWritten{0U};
+    if (req.batchWriteNfo && req.applyChanges) {
+        const tfm::media::BatchRunResult nfoRes{
+            tfm::media::BatchMediaRunner::writeMovieNfos(fs_, req.targetDir, movies, cancel)};
+        nfoWritten = nfoRes.succeeded;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"evaluated\":" << editRep.itemsEvaluated
+             << ",\"modified\":" << editRep.itemsModified
+             << ",\"fieldsChanged\":" << editRep.fieldsChanged
+             << ",\"nfoWritten\":" << nfoWritten << "}\n";
+    } else {
+        out_ << "Batch edit: evaluated=" << editRep.itemsEvaluated
+             << " modified=" << editRep.itemsModified
+             << " nfoWritten=" << nfoWritten << "\n";
     }
     return CliExitCode::Ok;
 }

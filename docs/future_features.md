@@ -139,7 +139,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 ## 18. Planned tinyMediaManager-Inspired Enhancements — *Backlog*
 
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
-- **Bulk Editor & Batch Queue Actions:** Multi-select Movies, TV Shows, Episodes, or Songs to batch-edit genres, tags, watched state, ratings, or enqueue batch scrape/NFO/rename jobs.
+- ~~**Bulk Editor & Batch Queue Actions:**~~ *Done* — Zero-Qt `BulkMetadataEditor` (ASCII deduplicated Add/Remove/Replace genres/tags, watched + episode cascade, validated ratings, zero-heap `isNoOp()`), cooperative `BatchMediaRunner` (atomic `.nfo` rewrite + `RenamerEngine` batch rename with `CancelToken`), `FileManagerController` bulk-edit & tracked `TaskScheduler` queue methods, Qt6 `BulkEditDialog` + `MainWindow` multi-select wiring, and `tfm-cli batch`. Detailed plan: [bulk_editor_and_batch_plan.md](bulk_editor_and_batch_plan.md).
 - **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
 - **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
 - **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.

@@ -82,6 +82,9 @@ public:
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 
+    /// @brief Open the modal BulkEditDialog for the currently selected Movies, TV Shows, or Songs.
+    void openBulkEditDialog();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 

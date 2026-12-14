@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,8 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QVariant>
+
+#include "MediaValueObjects.h"
 
 namespace tfm::qt {
 
@@ -22,6 +25,9 @@ struct MusicRow final {
     std::string title{};
     std::uint16_t trackNumber{0U};
     std::uint32_t durationSec{0U};
+    std::vector<std::string> genres{};
+    std::vector<std::string> tags{};
+    std::optional<tfm::media::RatingScore> rating{};
 };
 
 /// @class MusicTableModel
@@ -44,6 +50,9 @@ public:
     /// @brief Replace all rows with a new list of songs.
     /// @param[in] rows Song rows to display.
     void setRows(std::vector<MusicRow> rows);
+
+    /// @brief Access the full song row list stored in the model.
+    [[nodiscard]] const std::vector<MusicRow>& rows() const noexcept { return rows_; }
 
     /// @copydoc QAbstractTableModel::rowCount
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex{}) const override;

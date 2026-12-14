@@ -3,6 +3,10 @@ add_library(MediaCore STATIC
     BuiltinMediaProbe.cpp
     BuiltinWavDecoder.h
     BuiltinWavDecoder.cpp
+    BulkMetadataEditor.h
+    BulkMetadataEditor.cpp
+    BatchMediaRunner.h
+    BatchMediaRunner.cpp
     ExternalFfmpegDecoder.h
     ExternalFfmpegDecoder.cpp
     ExternalGStreamerDecoder.h

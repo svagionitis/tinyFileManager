@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -16,6 +17,7 @@
 #include "ArtworkCache.h"
 #include "ArtworkChooserModel.h"
 #include "ArtworkDownloader.h"
+#include "BulkMetadataEditor.h"
 #include "DataSourceModel.h"
 #include "DataSourceRegistry.h"
 #include "DiskUsageTree.h"
@@ -247,6 +249,42 @@ public:
     /// @return True if execution completed without fatal errors.
     [[nodiscard]] Q_INVOKABLE bool applySyncPlan();
 
+    /// @brief Apply a BulkEditPatch to selected MovieTableModel rows.
+    /// @param[in] rows Zero-based source row indices in MovieTableModel.
+    /// @param[in] patch Bulk metadata patch to apply.
+    /// @return Number of movies modified.
+    [[nodiscard]] int applyBulkMovieEdit(const QList<int>& rows,
+                                         const tfm::media::BulkEditPatch& patch);
+
+    /// @brief Apply a BulkEditPatch to selected TvShowTableModel rows.
+    /// @param[in] rows Zero-based source row indices in TvShowTableModel.
+    /// @param[in] patch Bulk metadata patch to apply.
+    /// @return Number of TV shows modified.
+    [[nodiscard]] int applyBulkShowEdit(const QList<int>& rows,
+                                        const tfm::media::BulkEditPatch& patch);
+
+    /// @brief Apply a BulkEditPatch to selected MusicTableModel rows.
+    /// @param[in] rows Zero-based source row indices in MusicTableModel.
+    /// @param[in] patch Bulk metadata patch to apply.
+    /// @return Number of songs modified.
+    [[nodiscard]] int applyBulkMusicEdit(const QList<int>& rows,
+                                         const tfm::media::BulkEditPatch& patch);
+
+    /// @brief Enqueue a tracked background batch NFO rewrite job for selected movies.
+    /// @param[in] rootDir Library root directory containing the movies.
+    /// @param[in] movieRows Zero-based source row indices in MovieTableModel.
+    void enqueueBatchNfoWrite(const QString& rootDir, const QList<int>& movieRows);
+
+    /// @brief Enqueue a tracked background batch rename job for selected movies.
+    /// @param[in] rootDir Library root directory containing the movies.
+    /// @param[in] movieRows Zero-based source row indices in MovieTableModel.
+    /// @param[in] tmpl Renamer template string.
+    /// @param[in] applyChanges True to execute renames; false for dry-run validation.
+    void enqueueBatchRename(const QString& rootDir,
+                            const QList<int>& movieRows,
+                            const QString& tmpl,
+                            bool applyChanges);
+
     /// @brief Run an exact byte-by-byte duplicate scan across all configured data sources.
     /// @param[in] strategy Byte-by-byte or hash-accelerated comparison strategy.
     Q_INVOKABLE void startExactDupScan(
@@ -325,6 +363,9 @@ signals:
 
     /// @brief Emitted when SyncPlanModel is populated by compareFolders().
     void syncPlanUpdated(int rowCount, qint64 localBytes, qint64 remoteBytes);
+
+    /// @brief Emitted after a bulk metadata edit completes.
+    void bulkEditCompleted(int modifiedCount);
 
     /// @brief Emitted on status updates for the status bar.
     void statusChanged(const QString& message);

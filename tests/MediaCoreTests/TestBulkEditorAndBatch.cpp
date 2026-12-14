@@ -1,0 +1,230 @@
+/// @file TestBulkEditorAndBatch.cpp
+/// @brief Zero-heap, MC/DC, edge-case, and cancellation tests for BulkMetadataEditor and BatchMediaRunner.
+#include <cstddef>
+#include <cstdint>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "BatchMediaRunner.h"
+#include "BulkMetadataEditor.h"
+#include "CancelToken.h"
+#include "FileClassifier.h"
+#include "FileTypes.h"
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "MockFileSystem.h"
+#include "NfoCodec.h"
+#include "ZeroHeapGuard.h"
+
+namespace {
+
+using tfm::file::CancelToken;
+using tfm::file::FileError;
+using tfm::file::MediaFileKind;
+using tfm::media::BatchMediaRunner;
+using tfm::media::BatchRunResult;
+using tfm::media::BulkEditPatch;
+using tfm::media::BulkEditReport;
+using tfm::media::BulkMetadataEditor;
+using tfm::media::Episode;
+using tfm::media::ListEditMode;
+using tfm::media::MediaFile;
+using tfm::media::Movie;
+using tfm::media::NfoCodec;
+using tfm::media::RatingEdit;
+using tfm::media::RatingScore;
+using tfm::media::ReleaseYear;
+using tfm::media::Season;
+using tfm::media::Song;
+using tfm::media::TvShow;
+using tfm::media::WatchedEdit;
+using tfm::test::MockFileSystem;
+
+TEST(TestBulkEditorAndBatch, IsNoOpIsZeroHeapAndTokenParserDeduplicatesCaseInsensitively) {
+    BulkEditPatch emptyPatch{};
+    BulkEditPatch setNoScore{};
+    setNoScore.ratingEdit = RatingEdit::Set;
+
+    BulkEditPatch activePatch{};
+    activePatch.watchedEdit = WatchedEdit::MarkWatched;
+
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_TRUE(BulkMetadataEditor::isNoOp(emptyPatch));
+        EXPECT_TRUE(BulkMetadataEditor::isNoOp(setNoScore));
+        EXPECT_FALSE(BulkMetadataEditor::isNoOp(activePatch));
+    }
+
+    const std::vector<std::string> tokens{
+        BulkMetadataEditor::parseTokenList(" Sci-Fi , , drama;SCI-FI ; Action \t ")};
+    ASSERT_EQ(tokens.size(), 3U);
+    EXPECT_EQ(tokens[0], "Sci-Fi");
+    EXPECT_EQ(tokens[1], "drama");
+    EXPECT_EQ(tokens[2], "Action");
+}
+
+TEST(TestBulkEditorAndBatch, AppliesMoviesShowsEpisodesAndSongsWithDedupAndBoundsGuards) {
+    Movie m1{};
+    m1.title = "Dune";
+    m1.genres = {"Sci-Fi"};
+    m1.tags = {"4K", "HDR"};
+    m1.watched = false;
+
+    Movie m2{};
+    m2.title = "Arrival";
+    m2.genres = {"Drama"};
+    m2.watched = true;
+    m2.playCount = 2U;
+
+    std::vector<Movie> movies{m1, m2};
+
+    BulkEditPatch patch{};
+    patch.genresMode = ListEditMode::Add;
+    patch.genres = {"sci-fi", "Adventure"};
+    patch.tagsMode = ListEditMode::Remove;
+    patch.tags = {"hdr"};
+    patch.watchedEdit = WatchedEdit::MarkWatched;
+    patch.ratingEdit = RatingEdit::Set;
+    patch.ratingSource = "imdb";
+    patch.ratingScore = RatingScore::create(8.5F);
+    patch.ratingVotes = 100U;
+
+    // Duplicate index 0 and out-of-range index 99 are safely deduplicated/ignored.
+    const BulkEditReport rep{BulkMetadataEditor::applyMovies(movies, {0U, 0U, 99U}, patch)};
+    EXPECT_EQ(rep.itemsEvaluated, 1U);
+    EXPECT_EQ(rep.itemsModified, 1U);
+    EXPECT_EQ(rep.fieldsChanged, 4U);
+
+    ASSERT_EQ(movies[0].genres.size(), 2U);
+    EXPECT_EQ(movies[0].genres[0], "Sci-Fi");
+    EXPECT_EQ(movies[0].genres[1], "Adventure");
+    ASSERT_EQ(movies[0].tags.size(), 1U);
+    EXPECT_EQ(movies[0].tags[0], "4K");
+    EXPECT_TRUE(movies[0].watched);
+    EXPECT_EQ(movies[0].playCount, 1U);
+    ASSERT_EQ(movies[0].ratings.size(), 1U);
+    EXPECT_EQ(movies[0].ratings[0].source, "imdb");
+    EXPECT_FLOAT_EQ(movies[0].ratings[0].score->value(), 8.5F);
+
+    // Movie 1 untouched.
+    EXPECT_EQ(movies[1].genres.size(), 1U);
+    EXPECT_EQ(movies[1].playCount, 2U);
+
+    // TvShow watched cascade to episodes + Replace genres + Clear ratings.
+    TvShow show{};
+    show.title = "Andor";
+    show.genres = {"Old"};
+    Season s1{};
+    s1.seasonNumber = 1U;
+    Episode ep1{};
+    ep1.title = "Kassa";
+    ep1.watched = false;
+    s1.episodes.push_back(ep1);
+    show.seasons.push_back(s1);
+
+    BulkEditPatch showPatch{};
+    showPatch.genresMode = ListEditMode::Replace;
+    showPatch.genres = {"Sci-Fi", "Thriller"};
+    showPatch.watchedEdit = WatchedEdit::MarkWatched;
+    showPatch.cascadeWatchedToEpisodes = true;
+
+    std::size_t showFields{0U};
+    ASSERT_TRUE(BulkMetadataEditor::applyShow(show, showPatch, showFields));
+    EXPECT_EQ(showFields, 2U);
+    ASSERT_EQ(show.genres.size(), 2U);
+    EXPECT_TRUE(show.seasons[0].episodes[0].watched);
+
+    // Song bulk edit (tags + rating + playCount).
+    Song song{};
+    song.title = "Time";
+    BulkEditPatch songPatch{};
+    songPatch.tagsMode = ListEditMode::Add;
+    songPatch.tags = {"soundtrack"};
+    songPatch.ratingEdit = RatingEdit::Set;
+    songPatch.ratingScore = RatingScore::create(9.0F);
+    std::size_t songFields{0U};
+    ASSERT_TRUE(BulkMetadataEditor::applySong(song, songPatch, songFields));
+    EXPECT_EQ(songFields, 2U);
+    ASSERT_EQ(song.tags.size(), 1U);
+    ASSERT_TRUE(song.rating.has_value());
+    EXPECT_FLOAT_EQ(song.rating->value(), 9.0F);
+}
+
+TEST(TestBulkEditorAndBatch, BatchRunnerWritesNfosRenamesAndHonorsCancellation) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/movies"), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/movies/a.mkv", {1U, 2U, 3U}), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/movies/b.mkv", {4U, 5U, 6U}), FileError::Ok);
+
+    Movie m1{};
+    m1.title = "Dune";
+    m1.year = ReleaseYear::create(2021U);
+    m1.genres = {"Sci-Fi"};
+    m1.watched = true;
+    MediaFile f1{};
+    f1.relativePath = "a.mkv";
+    f1.kind = MediaFileKind::Video;
+    m1.files.push_back(f1);
+
+    Movie m2{};
+    m2.title = "Arrival";
+    m2.year = ReleaseYear::create(2016U);
+    MediaFile f2{};
+    f2.relativePath = "b.mkv";
+    f2.kind = MediaFileKind::Video;
+    m2.files.push_back(f2);
+
+    // 1. Atomic NFO rewrite for both movies.
+    CancelToken cancel{};
+    std::size_t progressCalls{0U};
+    const BatchRunResult nfoRes{BatchMediaRunner::writeMovieNfos(
+        fs, "/movies", {m1, m2}, cancel,
+        [&progressCalls](std::size_t, std::size_t, std::string_view) { ++progressCalls; })};
+    EXPECT_EQ(nfoRes.succeeded, 2U);
+    EXPECT_EQ(nfoRes.failed, 0U);
+    EXPECT_FALSE(nfoRes.canceled);
+    EXPECT_EQ(progressCalls, 2U);
+    ASSERT_TRUE(fs.exists("/movies/a.nfo"));
+    ASSERT_TRUE(fs.exists("/movies/b.nfo"));
+
+    std::vector<std::uint8_t> rawNfo{};
+    ASSERT_EQ(fs.readBytes("/movies/a.nfo", rawNfo), FileError::Ok);
+    Movie parsed{};
+    ASSERT_EQ(NfoCodec::parseMovieNfo(
+                  std::string_view{reinterpret_cast<const char*>(rawNfo.data()), rawNfo.size()},
+                  parsed),
+              tfm::media::XmlError::Ok);
+    EXPECT_EQ(parsed.title, "Dune");
+    ASSERT_EQ(parsed.genres.size(), 1U);
+    EXPECT_EQ(parsed.genres[0], "Sci-Fi");
+
+    // 2. Cooperative cancellation stops before item 2.
+    tfm::file::CancelSource midCancel{};
+    const BatchRunResult cancelRes{BatchMediaRunner::writeMovieNfos(
+        fs, "/movies", {m1, m2}, midCancel.token(),
+        [&midCancel](std::size_t done, std::size_t, std::string_view) {
+            if (done == 1U) {
+                midCancel.cancel();
+            }
+        })};
+    EXPECT_TRUE(cancelRes.canceled);
+    EXPECT_EQ(cancelRes.succeeded, 1U);
+
+    // 3. Batch rename dry-run leaves files untouched; apply renames both.
+    const BatchRunResult dryRes{BatchMediaRunner::renameMovies(
+        fs, "/movies", {m1, m2}, "${title} (${year})", false, cancel)};
+    EXPECT_EQ(dryRes.succeeded, 2U);
+    EXPECT_TRUE(fs.exists("/movies/a.mkv"));
+
+    const BatchRunResult applyRes{BatchMediaRunner::renameMovies(
+        fs, "/movies", {m1, m2}, "${title} (${year})", true, cancel)};
+    EXPECT_EQ(applyRes.succeeded, 2U);
+    EXPECT_TRUE(fs.exists("/movies/Dune (2021).mkv"));
+    EXPECT_TRUE(fs.exists("/movies/Arrival (2016).mkv"));
+}
+
+} // namespace

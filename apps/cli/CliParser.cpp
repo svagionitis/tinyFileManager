@@ -224,6 +224,8 @@ std::string CliParser::usageText() {
         "  tfm-cli trailer <search|save> <dir> [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli filter <dir> [--missing nfo|artwork|subs] [--watched yes|no] [--year-min Y] [--year-max Y]\n"
         "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
+        "  tfm-cli batch <dir> [--add-genre G] [--remove-genre G] [--add-tag T] [--remove-tag T]\n"
+        "               [--mark-watched|--mark-unwatched] [--rating R] [--write-nfo] [--apply] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -272,6 +274,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Trailer;
     } else if (cmd == "filter") {
         res.request.command = CliCommandKind::Filter;
+    } else if (cmd == "batch") {
+        res.request.command = CliCommandKind::Batch;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -441,6 +445,61 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Invalid --space-margin-mb (expected 0..1048576): " + *v);
             }
             res.request.syncSpaceMarginBytes = static_cast<std::uint64_t>(mb) * 1024ULL * 1024ULL;
+        } else if (tok == "--add-genre") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.batchPatch.genresMode = tfm::media::ListEditMode::Add;
+            res.request.batchPatch.genres.push_back(*v);
+        } else if (tok == "--remove-genre") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.batchPatch.genresMode = tfm::media::ListEditMode::Remove;
+            res.request.batchPatch.genres.push_back(*v);
+        } else if (tok == "--add-tag") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.batchPatch.tagsMode = tfm::media::ListEditMode::Add;
+            res.request.batchPatch.tags.push_back(*v);
+        } else if (tok == "--remove-tag") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.batchPatch.tagsMode = tfm::media::ListEditMode::Remove;
+            res.request.batchPatch.tags.push_back(*v);
+        } else if (tok == "--mark-watched") {
+            res.request.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
+        } else if (tok == "--mark-unwatched") {
+            res.request.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkUnwatched;
+        } else if (tok == "--rating") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            float parsedVal{0.0F};
+            try {
+                std::size_t consumed{0U};
+                parsedVal = std::stof(*v, &consumed);
+                if (consumed != v->size()) {
+                    return usageErr("Invalid --rating (expected 0.0..10.0): " + *v);
+                }
+            } catch (...) {
+                return usageErr("Invalid --rating (expected 0.0..10.0): " + *v);
+            }
+            const auto score{tfm::media::RatingScore::create(parsedVal)};
+            if (!score.has_value()) {
+                return usageErr("Invalid --rating out of range [0.0, 10.0]: " + *v);
+            }
+            res.request.batchPatch.ratingEdit = tfm::media::RatingEdit::Set;
+            res.request.batchPatch.ratingScore = *score;
+        } else if (tok == "--write-nfo") {
+            res.request.batchWriteNfo = true;
         } else if (tok == "--kind") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -977,6 +1036,12 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         case CliCommandKind::Filter:
             if (positionals.size() != 1U) {
                 return usageErr("Expected `filter <dir>`");
+            }
+            res.request.targetDir = positionals[0U];
+            break;
+        case CliCommandKind::Batch:
+            if (positionals.size() != 1U) {
+                return usageErr("Expected `batch <dir>`");
             }
             res.request.targetDir = positionals[0U];
             break;

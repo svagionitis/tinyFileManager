@@ -176,6 +176,8 @@ struct TvShow final {
     std::vector<Person> cast{};                 ///< Series cast.
     std::vector<ArtworkRef> artwork{};          ///< Series posters/fanart/banners.
     std::vector<Season> seasons{};              ///< Season hierarchy.
+    std::vector<std::string> tags{};            ///< Custom user tags.
+    std::vector<RatingEntry> ratings{};         ///< Multi-provider ratings.
 };
 
 /// @struct Song
@@ -198,6 +200,7 @@ struct Song final {
     MediaFile file{};                           ///< Primary audio file metadata.
     std::uint32_t durationSec{0U};              ///< Duration in seconds.
     std::uint32_t playCount{0U};                ///< Number of times played.
+    std::optional<RatingScore> rating{};        ///< Optional user or provider rating.
 };
 
 /// @struct Album

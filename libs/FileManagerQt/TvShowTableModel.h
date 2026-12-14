@@ -39,6 +39,9 @@ public:
     /// @return Pointer to TvShow or nullptr if out of range.
     [[nodiscard]] const tfm::media::TvShow* showAt(int row) const noexcept;
 
+    /// @brief Access the full TV show list stored in the model.
+    [[nodiscard]] const std::vector<tfm::media::TvShow>& shows() const noexcept { return shows_; }
+
     /// @copydoc QAbstractTableModel::rowCount
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex{}) const override;
 

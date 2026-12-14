@@ -237,6 +237,22 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
                                 "--max-age-days", "0"}).code,
               CliExitCode::UsageError);
+
+    const CliParseResult bat{CliParser::parse(
+        {"batch", "/movies", "--add-genre", "Sci-Fi", "--add-tag", "4K",
+         "--mark-watched", "--rating", "8.5", "--write-nfo", "--apply", "--json"})};
+    EXPECT_EQ(bat.code, CliExitCode::Ok);
+    EXPECT_EQ(bat.request.command, CliCommandKind::Batch);
+    EXPECT_EQ(bat.request.batchPatch.genresMode, tfm::media::ListEditMode::Add);
+    EXPECT_EQ(bat.request.batchPatch.tagsMode, tfm::media::ListEditMode::Add);
+    EXPECT_EQ(bat.request.batchPatch.watchedEdit, tfm::media::WatchedEdit::MarkWatched);
+    ASSERT_TRUE(bat.request.batchPatch.ratingScore.has_value());
+    EXPECT_FLOAT_EQ(bat.request.batchPatch.ratingScore->value(), 8.5F);
+    EXPECT_TRUE(bat.request.batchWriteNfo);
+    EXPECT_TRUE(bat.request.applyChanges);
+    EXPECT_EQ(CliParser::parse({"batch", "/movies", "--rating", "11.5"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"batch"}).code, CliExitCode::UsageError);
 }
 
 } // namespace
