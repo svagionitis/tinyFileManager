@@ -26,6 +26,8 @@ add_library(SyncCore STATIC
     SyncStateDb.cpp
     SyncPlanner.h
     SyncPlanner.cpp
+    SyncPlanOverrides.h
+    SyncPlanOverrides.cpp
     ConflictResolver.h
     ConflictResolver.cpp
     DirectoryLock.h

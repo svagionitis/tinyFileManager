@@ -24,6 +24,7 @@
 #include "MediaFilterProxyModel.h"
 #include "ScanSettingsDialog.h"
 #include "StorageMapWidget.h"
+#include "SyncComparisonWidget.h"
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
@@ -84,6 +85,9 @@ public:
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 
+    /// @brief Access the Pre-Sync Comparison Grid widget on the Sync page.
+    [[nodiscard]] SyncComparisonWidget* syncComparison() noexcept { return syncComparison_; }
+
 private:
     void setupUi();
     void applyFacetFilter();
@@ -103,6 +107,7 @@ private:
     QTableView* movieView_{nullptr};
     QTableView* tvShowView_{nullptr};
     QTableView* musicView_{nullptr};
+    SyncComparisonWidget* syncComparison_{nullptr};
     QTableView* conflictView_{nullptr};
     QComboBox* dupModeCombo_{nullptr};
     QComboBox* dupDecoderCombo_{nullptr};

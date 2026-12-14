@@ -468,6 +468,120 @@ bool FileManagerController::resolveConflict(int row)
     return conflictModel_.removeConflict(row);
 }
 
+bool FileManagerController::compareFolders(const QString& localDir, const QString& remoteDir,
+    tfm::sync::SyncVariant variant, tfm::sync::ConflictPolicy conflictPolicy)
+{
+    const std::string localStd { localDir.toUtf8().constData() };
+    const std::string remoteStd { remoteDir.toUtf8().constData() };
+    if (localStd.empty() || remoteStd.empty()) {
+        emit statusChanged(QStringLiteral("Compare aborted: local and remote directories required"));
+        return false;
+    }
+
+    const auto nodeId { tfm::sync::NodeId::create("tfm-gui") };
+    if (!nodeId.has_value()) {
+        return false;
+    }
+
+    tfm::sync::LocalFolderConfig fCfg { };
+    fCfg.remoteRoot = remoteStd;
+    tfm::sync::LocalFolderSyncChannel channel { fs_, fCfg };
+
+    tfm::sync::SyncConfig sCfg { };
+    sCfg.variant = variant;
+    sCfg.conflictPolicy = conflictPolicy;
+    sCfg.globalFilter = syncFilter_;
+    sCfg.maxBandwidthBytesPerSec = syncBandwidthBps_;
+    sCfg.enableResume = syncEnableResume_;
+    sCfg.enableLockfiles = syncEnableLockfiles_;
+    sCfg.enableFreeSpaceCheck = syncEnableFreeSpace_;
+
+    tfm::sync::SyncEngine engine { fs_, localStd, channel, *nodeId, sCfg };
+    tfm::sync::SyncPlan plan { };
+    std::size_t filteredOut { 0U };
+    const tfm::sync::SyncError err { engine.planOnce(plan, filteredOut) };
+    if (err != tfm::sync::SyncError::Ok) {
+        syncPlanModel_.clearPlan();
+        hasPendingSyncPlan_ = false;
+        emit statusChanged(QStringLiteral("Compare failed"));
+        return false;
+    }
+
+    pendingSyncLocal_ = localStd;
+    pendingSyncRemote_ = remoteStd;
+    pendingSyncVariant_ = variant;
+    pendingSyncConflict_ = conflictPolicy;
+    hasPendingSyncPlan_ = true;
+
+    syncPlanModel_.setPlan(std::move(plan), sCfg.deletionPolicy, conflictPolicy);
+    const SyncPlanSummary sum { syncPlanModel_.summary() };
+    emit syncPlanUpdated(syncPlanModel_.rowCount(),
+        static_cast<qint64>(sum.localRequiredBytes),
+        static_cast<qint64>(sum.remoteRequiredBytes));
+    emit statusChanged(QStringLiteral("Compared: %1 action(s), %2 filtered")
+            .arg(syncPlanModel_.rowCount())
+            .arg(static_cast<int>(filteredOut)));
+    return true;
+}
+
+bool FileManagerController::applySyncPlan()
+{
+    if (!hasPendingSyncPlan_) {
+        emit statusChanged(QStringLiteral("No sync plan to apply: run Compare first"));
+        return false;
+    }
+
+    const auto nodeId { tfm::sync::NodeId::create("tfm-gui") };
+    if (!nodeId.has_value()) {
+        return false;
+    }
+
+    tfm::sync::LocalFolderConfig fCfg { };
+    fCfg.remoteRoot = pendingSyncRemote_;
+    tfm::sync::LocalFolderSyncChannel channel { fs_, fCfg };
+
+    tfm::sync::SyncConfig sCfg { };
+    sCfg.variant = pendingSyncVariant_;
+    sCfg.conflictPolicy = pendingSyncConflict_;
+    sCfg.globalFilter = syncFilter_;
+    sCfg.maxBandwidthBytesPerSec = syncBandwidthBps_;
+    sCfg.enableResume = syncEnableResume_;
+    sCfg.enableLockfiles = syncEnableLockfiles_;
+    sCfg.enableFreeSpaceCheck = syncEnableFreeSpace_;
+
+    tfm::sync::SyncEngine engine { fs_, pendingSyncLocal_, channel, *nodeId, sCfg };
+    const tfm::sync::SyncPlan effective { syncPlanModel_.effectivePlan() };
+    tfm::sync::SyncSummary summary { };
+    const tfm::sync::SyncError syncErr { engine.executePlan(effective, summary) };
+    if (syncErr == tfm::sync::SyncError::Locked) {
+        emit statusChanged(QStringLiteral("Sync aborted: directory locked (.tfm.lock)"));
+        return false;
+    }
+    if (syncErr == tfm::sync::SyncError::InsufficientSpace) {
+        emit statusChanged(QStringLiteral("Sync aborted: insufficient free space"));
+        return false;
+    }
+    if ((syncErr != tfm::sync::SyncError::Ok) &&
+        (syncErr != tfm::sync::SyncError::ConflictPending)) {
+        emit statusChanged(QStringLiteral("Sync apply failed"));
+        return false;
+    }
+
+    const int pushed { static_cast<int>(summary.pushedFiles) };
+    const int pulled { static_cast<int>(summary.pulledFiles) };
+    const int conflicts { static_cast<int>(summary.unresolvedConflicts.size()) };
+    conflictModel_.setConflicts(std::move(summary.unresolvedConflicts));
+    syncPlanModel_.clearPlan();
+    hasPendingSyncPlan_ = false;
+
+    emit syncCompleted(pushed, pulled, conflicts);
+    emit statusChanged(QStringLiteral("Sync applied: pushed=%1 pulled=%2 conflicts=%3")
+            .arg(pushed)
+            .arg(pulled)
+            .arg(conflicts));
+    return true;
+}
+
 void FileManagerController::startExactDupScan(tfm::file::ExactCompareStrategy strategy)
 {
     std::vector<std::string> roots { };

@@ -5,6 +5,7 @@ add_executable(TestSyncCore
     TestMqttClient.cpp
     TestPeerAndHttpChannels.cpp
     TestSyncPlannerAndConflicts.cpp
+    TestSyncPlanOverrides.cpp
     TestSyncLockAndSpace.cpp
     TestSyncEngine.cpp
 )

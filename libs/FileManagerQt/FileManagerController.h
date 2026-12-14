@@ -34,6 +34,7 @@
 #include "ScraperTypes.h"
 #include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
+#include "SyncPlanModel.h"
 #include "SyncFilter.h"
 #include "SyncTypes.h"
 #include "TaskListModel.h"
@@ -75,6 +76,9 @@ public:
 
     /// @brief Access SyncConflictModel for Qt views.
     [[nodiscard]] SyncConflictModel* conflictModel() noexcept { return &conflictModel_; }
+
+    /// @brief Access SyncPlanModel for the Pre-Sync Comparison Grid.
+    [[nodiscard]] SyncPlanModel* syncPlanModel() noexcept { return &syncPlanModel_; }
 
     /// @brief Access DataSourceModel for multi-source configuration views.
     [[nodiscard]] DataSourceModel* dataSourceModel() noexcept { return &dataSourceModel_; }
@@ -228,6 +232,21 @@ public:
     /// @return True if removed.
     [[nodiscard]] Q_INVOKABLE bool resolveConflict(int row);
 
+    /// @brief Compute a read-only SyncPlan and populate SyncPlanModel for user preview.
+    /// @param[in] localDir Local library root.
+    /// @param[in] remoteDir Remote folder / USB / SMB mount root.
+    /// @param[in] variant Sync direction policy.
+    /// @param[in] conflictPolicy Conflict resolution policy.
+    /// @return True if comparison succeeded.
+    [[nodiscard]] Q_INVOKABLE bool compareFolders(const QString& localDir,
+                                                  const QString& remoteDir,
+                                                  tfm::sync::SyncVariant variant,
+                                                  tfm::sync::ConflictPolicy conflictPolicy);
+
+    /// @brief Execute the overridden effective SyncPlan from SyncPlanModel.
+    /// @return True if execution completed without fatal errors.
+    [[nodiscard]] Q_INVOKABLE bool applySyncPlan();
+
     /// @brief Run an exact byte-by-byte duplicate scan across all configured data sources.
     /// @param[in] strategy Byte-by-byte or hash-accelerated comparison strategy.
     Q_INVOKABLE void startExactDupScan(
@@ -304,6 +323,9 @@ signals:
     /// @brief Emitted on the GUI thread when a sync cycle completes.
     void syncCompleted(int pushed, int pulled, int conflicts);
 
+    /// @brief Emitted when SyncPlanModel is populated by compareFolders().
+    void syncPlanUpdated(int rowCount, qint64 localBytes, qint64 remoteBytes);
+
     /// @brief Emitted on status updates for the status bar.
     void statusChanged(const QString& message);
 
@@ -358,6 +380,12 @@ private:
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};
     bool syncEnableFreeSpace_{true};
+    SyncPlanModel syncPlanModel_{this};
+    std::string pendingSyncLocal_{};
+    std::string pendingSyncRemote_{};
+    tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
+    tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
+    bool hasPendingSyncPlan_{false};
 };
 
 } // namespace tfm::qt

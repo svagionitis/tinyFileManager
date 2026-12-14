@@ -127,13 +127,18 @@ void MainWindow::setupUi() {
     movieView_ = makeTable(&movieProxy_);
     tvShowView_ = makeTable(&tvShowProxy_);
     musicView_ = makeTable(&musicProxy_);
-    conflictView_ = makeTable(controller_.conflictModel());
+
+    auto syncCmpOwner{std::make_unique<SyncComparisonWidget>(controller_, centerStack_)};
+    syncComparison_ = syncCmpOwner.release();
+    conflictView_ = syncComparison_->conflictView();
+    connect(syncComparison_, &SyncComparisonWidget::filtersRequested, this,
+            &MainWindow::openSyncFilterDialog);
 
     centerStack_->addWidget(fileView_);
     centerStack_->addWidget(movieView_);
     centerStack_->addWidget(tvShowView_);
     centerStack_->addWidget(musicView_);
-    centerStack_->addWidget(conflictView_);
+    centerStack_->addWidget(syncComparison_);
 
     // Duplicates page (index 5): mode/decoder selectors, tree view, and confirmed deletion.
     auto dupPageOwner{std::make_unique<QWidget>(centerStack_)};

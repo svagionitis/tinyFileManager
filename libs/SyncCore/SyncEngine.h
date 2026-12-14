@@ -37,7 +37,20 @@ public:
     /// @return SyncError::Ok (or SyncError::ConflictPending if manual conflicts remain).
     [[nodiscard]] SyncError syncOnce(SyncSummary& outSummary);
 
+    /// @brief Compute a read-only 3-way SyncPlan without mutating files or holding locks.
+    /// @param[out] outPlan Populated with planned actions for user preview and overrides.
+    /// @param[out] outFilteredOut Count of paths excluded by global/pair SyncFilter rules.
+    /// @return SyncError::Ok on success, or an error code on scan/channel failure.
+    [[nodiscard]] SyncError planOnce(SyncPlan& outPlan, std::size_t& outFilteredOut);
+
+    /// @brief Execute a caller-supplied (possibly overridden) SyncPlan under lock & space checks.
+    /// @param[in] plan Effective SyncPlan to execute.
+    /// @param[out] outSummary Populated with transfer, move, delete, archive, and conflict counts.
+    /// @return SyncError::Ok, SyncError::ConflictPending, or an error code.
+    [[nodiscard]] SyncError executePlan(const SyncPlan& plan, SyncSummary& outSummary);
+
 private:
+    [[nodiscard]] SyncError execActions(const SyncPlan& plan, SyncSummary& outSummary);
     [[nodiscard]] std::string joinLocal(std::string_view rel) const;
     [[nodiscard]] SyncError scanLocal(std::vector<SyncEntry>& outEntries) const;
     [[nodiscard]] SyncError scanDir(std::string_view dirPath,

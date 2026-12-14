@@ -481,6 +481,66 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     tfm::gui::SyncFilterDialog sfDlg{ctrl};
     EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.mkv")), QStringLiteral("Included"));
     EXPECT_EQ(sfDlg.testPathStatus(QStringLiteral("movies/a.tmp")), QStringLiteral("Excluded"));
+
+    // Pre-Sync Comparison Grid & Per-Row Overrides end-to-end test.
+    EXPECT_FALSE(ctrl.applySyncPlan());
+
+    ASSERT_EQ(fs.createDirs("/cmp_loc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/cmp_rem"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/cmp_loc/keep.mkv", {1U, 2U, 3U, 4U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/cmp_loc/skip.mkv", {5U, 6U, 7U, 8U, 9U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/cmp_rem/only_rem.mkv", {10U, 11U}), tfm::file::FileError::Ok);
+
+    ctrl.setSyncFilter(tfm::sync::SyncFilterSet{});
+    tfm::gui::MainWindow win{ctrl};
+    win.selectPage(4);
+    ASSERT_NE(win.syncComparison(), nullptr);
+    win.syncComparison()->setDirectories(QStringLiteral("/cmp_loc"), QStringLiteral("/cmp_rem"));
+    ASSERT_TRUE(win.syncComparison()->triggerCompare());
+
+    tfm::qt::SyncPlanModel* planModel{ctrl.syncPlanModel()};
+    ASSERT_EQ(planModel->rowCount(), 3);
+    EXPECT_FALSE(fs.exists("/cmp_rem/keep.mkv"));
+    EXPECT_FALSE(fs.exists("/cmp_loc/only_rem.mkv"));
+
+    // Locate rows by local/remote path to test valid & invalid overrides deterministically.
+    int skipRow{-1};
+    int remOnlyRow{-1};
+    for (int r{0}; r < planModel->rowCount(); ++r) {
+        const QString locName{planModel->data(planModel->index(r, tfm::qt::SyncPlanModel::kColLocalPath)).toString()};
+        const QString remName{planModel->data(planModel->index(r, tfm::qt::SyncPlanModel::kColRemotePath)).toString()};
+        if (locName == QStringLiteral("skip.mkv")) {
+            skipRow = r;
+        }
+        if (remName == QStringLiteral("only_rem.mkv")) {
+            remOnlyRow = r;
+        }
+    }
+    ASSERT_GE(skipRow, 0);
+    ASSERT_GE(remOnlyRow, 0);
+
+    // Invalid override: Push on remote-only file must be rejected.
+    EXPECT_FALSE(planModel->setRowOverride(remOnlyRow, tfm::sync::SyncActionOverride::Push));
+
+    // Uncheck skip.mkv via CheckStateRole -> Skip, lowering remote required bytes to 4.
+    ASSERT_TRUE(planModel->setData(
+        planModel->index(skipRow, tfm::qt::SyncPlanModel::kColInclude),
+        Qt::Unchecked,
+        Qt::CheckStateRole));
+    const tfm::qt::SyncPlanSummary sum{planModel->summary()};
+    EXPECT_EQ(sum.pushCount, 1U);
+    EXPECT_EQ(sum.pullCount, 1U);
+    EXPECT_EQ(sum.skipCount, 1U);
+    EXPECT_EQ(sum.remoteRequiredBytes, 4U);
+    EXPECT_EQ(sum.localRequiredBytes, 2U);
+    EXPECT_TRUE(win.syncComparison()->summaryText().contains(QStringLiteral("Skip: 1")));
+
+    // Apply overridden plan: keep.mkv pushed, only_rem.mkv pulled, skip.mkv skipped.
+    ASSERT_TRUE(ctrl.applySyncPlan());
+    EXPECT_TRUE(fs.exists("/cmp_rem/keep.mkv"));
+    EXPECT_TRUE(fs.exists("/cmp_loc/only_rem.mkv"));
+    EXPECT_FALSE(fs.exists("/cmp_rem/skip.mkv"));
+    EXPECT_EQ(planModel->rowCount(), 0);
 }
 
 } // namespace

@@ -432,64 +432,7 @@ SyncError SyncEngine::execConflict(const SyncAction& action, SyncSummary& summar
     return SyncError::Ok;
 }
 
-SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
-    outSummary = SyncSummary{};
-
-    if (!channel_.isConnected()) {
-        const SyncError connErr{channel_.connect()};
-        if (connErr != SyncError::Ok) {
-            return connErr;
-        }
-    }
-
-    if (!localFs_.exists(localRoot_)) {
-        return SyncError::IoError;
-    }
-
-    DirectoryLock localLock{};
-    RemoteLockGuard remoteLock{channel_};
-    if (config_.enableLockfiles) {
-        const SyncError locLockErr{DirectoryLock::acquire(
-            localFs_, localRoot_, localNodeId_.view(), config_.nowEpochMs,
-            config_.lockStaleAfterMs, localLock)};
-        if (locLockErr != SyncError::Ok) {
-            return locLockErr;
-        }
-        outSummary.lockReclaimed = localLock.wasReclaimed();
-
-        const SyncError remLockErr{channel_.acquireRemoteLock(
-            localNodeId_.view(), config_.nowEpochMs, config_.lockStaleAfterMs)};
-        if (remLockErr != SyncError::Ok) {
-            return remLockErr;
-        }
-        remoteLock.arm();
-    }
-
-    const std::string baselinePath{joinLocal(".tfm-sync/sync.tfm_db")};
-    std::vector<SyncEntry> baseline{};
-    const SyncError loadErr{SyncStateDb::load(localFs_, baselinePath, baseline)};
-    if (loadErr != SyncError::Ok) {
-        return loadErr;
-    }
-
-    std::vector<SyncEntry> localEntries{};
-    const SyncError scanErr{scanLocal(localEntries)};
-    if (scanErr != SyncError::Ok) {
-        return scanErr;
-    }
-
-    std::vector<SyncEntry> remoteEntries{};
-    const SyncError fetchErr{channel_.fetchManifest(remoteEntries)};
-    if (fetchErr != SyncError::Ok) {
-        return fetchErr;
-    }
-
-    std::size_t filteredCount{0U};
-    const SyncPlan plan{SyncPlanner::planFiltered(
-        baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs,
-        config_.globalFilter, config_.pairFilter, config_.nowEpochMs, &filteredCount)};
-    outSummary.filteredOut = filteredCount;
-
+SyncError SyncEngine::execActions(const SyncPlan& plan, SyncSummary& outSummary) {
     if (config_.enableFreeSpaceCheck) {
         const SyncError spaceErr{
             FreeSpaceChecker::verify(localFs_, localRoot_, channel_, plan, config_)};
@@ -504,9 +447,15 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
             case SyncActionKind::NoOp:
                 break;
             case SyncActionKind::PushFile:
+                if (!action.localEntry.has_value()) {
+                    return SyncError::InvalidArg;
+                }
                 stepErr = execPush(*action.localEntry, outSummary);
                 break;
             case SyncActionKind::PullFile:
+                if (!action.remoteEntry.has_value()) {
+                    return SyncError::InvalidArg;
+                }
                 stepErr = execPull(*action.remoteEntry, outSummary);
                 break;
             case SyncActionKind::MoveRemote:
@@ -565,6 +514,7 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
         return rescanErr;
     }
 
+    const std::string baselinePath{joinLocal(".tfm-sync/sync.tfm_db")};
     static_cast<void>(localFs_.createDirs(joinLocal(".tfm-sync")));
     const SyncError saveErr{SyncStateDb::save(localFs_, baselinePath, updatedLocal)};
     if (saveErr != SyncError::Ok) {
@@ -579,6 +529,143 @@ SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
     return outSummary.unresolvedConflicts.empty()
         ? SyncError::Ok
         : SyncError::ConflictPending;
+}
+
+SyncError SyncEngine::planOnce(SyncPlan& outPlan, std::size_t& outFilteredOut) {
+    outPlan = SyncPlan{};
+    outFilteredOut = 0U;
+
+    if (!channel_.isConnected()) {
+        const SyncError connErr{channel_.connect()};
+        if (connErr != SyncError::Ok) {
+            return connErr;
+        }
+    }
+
+    if (!localFs_.exists(localRoot_)) {
+        return SyncError::IoError;
+    }
+
+    const std::string baselinePath{joinLocal(".tfm-sync/sync.tfm_db")};
+    std::vector<SyncEntry> baseline{};
+    const SyncError loadErr{SyncStateDb::load(localFs_, baselinePath, baseline)};
+    if (loadErr != SyncError::Ok) {
+        return loadErr;
+    }
+
+    std::vector<SyncEntry> localEntries{};
+    const SyncError scanErr{scanLocal(localEntries)};
+    if (scanErr != SyncError::Ok) {
+        return scanErr;
+    }
+
+    std::vector<SyncEntry> remoteEntries{};
+    const SyncError fetchErr{channel_.fetchManifest(remoteEntries)};
+    if (fetchErr != SyncError::Ok) {
+        return fetchErr;
+    }
+
+    outPlan = SyncPlanner::planFiltered(
+        baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs,
+        config_.globalFilter, config_.pairFilter, config_.nowEpochMs, &outFilteredOut);
+    return SyncError::Ok;
+}
+
+SyncError SyncEngine::executePlan(const SyncPlan& plan, SyncSummary& outSummary) {
+    outSummary = SyncSummary{};
+
+    if (!channel_.isConnected()) {
+        const SyncError connErr{channel_.connect()};
+        if (connErr != SyncError::Ok) {
+            return connErr;
+        }
+    }
+
+    if (!localFs_.exists(localRoot_)) {
+        return SyncError::IoError;
+    }
+
+    DirectoryLock localLock{};
+    RemoteLockGuard remoteLock{channel_};
+    if (config_.enableLockfiles) {
+        const SyncError locLockErr{DirectoryLock::acquire(
+            localFs_, localRoot_, localNodeId_.view(), config_.nowEpochMs,
+            config_.lockStaleAfterMs, localLock)};
+        if (locLockErr != SyncError::Ok) {
+            return locLockErr;
+        }
+        outSummary.lockReclaimed = localLock.wasReclaimed();
+
+        const SyncError remLockErr{channel_.acquireRemoteLock(
+            localNodeId_.view(), config_.nowEpochMs, config_.lockStaleAfterMs)};
+        if (remLockErr != SyncError::Ok) {
+            return remLockErr;
+        }
+        remoteLock.arm();
+    }
+
+    return execActions(plan, outSummary);
+}
+
+SyncError SyncEngine::syncOnce(SyncSummary& outSummary) {
+    outSummary = SyncSummary{};
+
+    if (!channel_.isConnected()) {
+        const SyncError connErr{channel_.connect()};
+        if (connErr != SyncError::Ok) {
+            return connErr;
+        }
+    }
+
+    if (!localFs_.exists(localRoot_)) {
+        return SyncError::IoError;
+    }
+
+    DirectoryLock localLock{};
+    RemoteLockGuard remoteLock{channel_};
+    if (config_.enableLockfiles) {
+        const SyncError locLockErr{DirectoryLock::acquire(
+            localFs_, localRoot_, localNodeId_.view(), config_.nowEpochMs,
+            config_.lockStaleAfterMs, localLock)};
+        if (locLockErr != SyncError::Ok) {
+            return locLockErr;
+        }
+        outSummary.lockReclaimed = localLock.wasReclaimed();
+
+        const SyncError remLockErr{channel_.acquireRemoteLock(
+            localNodeId_.view(), config_.nowEpochMs, config_.lockStaleAfterMs)};
+        if (remLockErr != SyncError::Ok) {
+            return remLockErr;
+        }
+        remoteLock.arm();
+    }
+
+    const std::string baselinePath{joinLocal(".tfm-sync/sync.tfm_db")};
+    std::vector<SyncEntry> baseline{};
+    const SyncError loadErr{SyncStateDb::load(localFs_, baselinePath, baseline)};
+    if (loadErr != SyncError::Ok) {
+        return loadErr;
+    }
+
+    std::vector<SyncEntry> localEntries{};
+    const SyncError scanErr{scanLocal(localEntries)};
+    if (scanErr != SyncError::Ok) {
+        return scanErr;
+    }
+
+    std::vector<SyncEntry> remoteEntries{};
+    const SyncError fetchErr{channel_.fetchManifest(remoteEntries)};
+    if (fetchErr != SyncError::Ok) {
+        return fetchErr;
+    }
+
+    std::size_t filteredCount{0U};
+    const SyncPlan plan{SyncPlanner::planFiltered(
+        baseline, localEntries, remoteEntries, config_.variant, config_.mtimeToleranceMs,
+        config_.globalFilter, config_.pairFilter, config_.nowEpochMs, &filteredCount)};
+    outSummary.filteredOut = filteredCount;
+
+    return execActions(plan, outSummary);
 }
 
 } // namespace tfm::sync

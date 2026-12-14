@@ -79,6 +79,15 @@ enum class SyncActionKind : std::uint8_t {
     Conflict
 };
 
+/// @enum SyncActionOverride
+/// @brief Per-row user override applied to a previewed SyncAction before execution.
+enum class SyncActionOverride : std::uint8_t {
+    Default = 0U, ///< Keep the action computed by SyncPlanner.
+    Push,         ///< Force PushFile (requires localEntry).
+    Pull,         ///< Force PullFile (requires remoteEntry).
+    Skip          ///< Suppress execution (rewritten to SyncActionKind::NoOp).
+};
+
 /// @enum ConflictKind
 /// @brief Classification of a 3-way synchronization conflict.
 enum class ConflictKind : std::uint8_t {

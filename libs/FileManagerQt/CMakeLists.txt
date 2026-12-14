@@ -15,6 +15,8 @@ add_library(FileManagerQt STATIC
     MusicTableModel.cpp
     SyncConflictModel.h
     SyncConflictModel.cpp
+    SyncPlanModel.h
+    SyncPlanModel.cpp
     SubtitleTableModel.h
     SubtitleTableModel.cpp
     DataSourceModel.h
