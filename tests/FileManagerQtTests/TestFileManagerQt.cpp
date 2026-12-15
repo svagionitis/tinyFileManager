@@ -592,6 +592,60 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
                                     QStringLiteral("")));
 }
 
+TEST(TestFileManagerQt, ScanAllSourcesPopulatesAndRemoveClearsStorageMap) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/src_a/sub"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/src_b"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/src_a/a1.bin", std::vector<std::uint8_t>(100U, 0x11U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/src_a/sub/a2.bin", std::vector<std::uint8_t>(250U, 0x22U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/src_b/b1.bin", std::vector<std::uint8_t>(400U, 0x33U)),
+              tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/src_a"), tfm::media::DataSourceKind::GenericFiles));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/src_b"), tfm::media::DataSourceKind::GenericFiles));
+
+    QSignalSpy usageSpy{&ctrl, &FileManagerController::diskUsageUpdated};
+    QSignalSpy scanSpy{&ctrl, &FileManagerController::scanCompleted};
+
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &loop, [&scanSpy, &loop]() {
+        if (scanSpy.count() >= 2) {
+            loop.quit();
+        }
+    });
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+
+    ctrl.scanAllSources();
+    if (scanSpy.count() < 2) {
+        loop.exec();
+    }
+
+    ASSERT_EQ(scanSpy.count(), 2);
+    ASSERT_GE(usageSpy.count(), 2);
+    ASSERT_FALSE(ctrl.diskUsageTree().empty());
+    ASSERT_NE(ctrl.diskUsageTree().nodeAt(0U), nullptr);
+    EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->totalBytes, 750U);
+    EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->fileCount, 3U);
+
+    // Zoom into a child node, then remove source 0: zoom must reset to 0 and bytes drop to 400.
+    if (ctrl.diskUsageTree().nodeCount() > 1U) {
+        ctrl.zoomDiskUsage(1U);
+    }
+    ASSERT_TRUE(ctrl.removeDataSource(0));
+    EXPECT_EQ(ctrl.diskUsageRoot(), 0U);
+    ASSERT_FALSE(ctrl.diskUsageTree().empty());
+    ASSERT_NE(ctrl.diskUsageTree().nodeAt(0U), nullptr);
+    EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->totalBytes, 400U);
+
+    // Removing the last source clears diskUsageTree_ cleanly.
+    ASSERT_TRUE(ctrl.removeDataSource(0));
+    EXPECT_EQ(ctrl.diskUsageRoot(), 0U);
+    EXPECT_TRUE(ctrl.diskUsageTree().empty());
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

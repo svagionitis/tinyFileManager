@@ -92,6 +92,27 @@ void FileManagerController::rebuildMergedFiles()
         musicRows.insert(musicRows.end(), kv.second.begin(), kv.second.end());
     }
     musicModel_.setRows(std::move(musicRows));
+
+    // Rebuild hierarchical DiskUsageTree across all scanned data sources so Storage Map stays in sync.
+    std::vector<tfm::file::ScanRootResult> rootResults { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        const auto it { perSourceFiles_.find(src.source.id.value()) };
+        if (it == perSourceFiles_.end()) {
+            continue;
+        }
+        tfm::file::ScanRootResult rr { };
+        rr.rootDir = src.source.rootPath;
+        rr.error = tfm::file::FileError::Ok;
+        rr.entries = it->second;
+        rootResults.push_back(std::move(rr));
+    }
+    if (rootResults.empty()) {
+        diskUsageTree_ = tfm::file::DiskUsageTree { };
+    } else {
+        diskUsageTree_ = tfm::file::DiskUsageTree::build(rootResults);
+    }
+    diskUsageRoot_ = 0U;
+    emit diskUsageUpdated();
 }
 
 bool FileManagerController::addDataSource(const QString& rootDir, tfm::media::DataSourceKind kind)
