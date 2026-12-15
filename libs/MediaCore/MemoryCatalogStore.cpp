@@ -319,4 +319,29 @@ CatalogError MemoryCatalogStore::removeFingerprint(MediaId sourceId, std::string
     return removed ? CatalogError::Ok : CatalogError::NotFound;
 }
 
+CatalogError MemoryCatalogStore::replaceSourceScan(const SourceCatalogSnapshot& snap) {
+    if (!snap.sourceId.isValid()) {
+        return CatalogError::IoError;
+    }
+    sourceScans_[snap.sourceId.value()] = snap;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::loadSourceScan(MediaId sourceId,
+                                                SourceCatalogSnapshot& outSnap) const {
+    outSnap = SourceCatalogSnapshot{};
+    const auto it{sourceScans_.find(sourceId.value())};
+    if (it == sourceScans_.end()) {
+        return CatalogError::NotFound;
+    }
+    outSnap = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::removeSourceData(MediaId sourceId) {
+    sources_.erase(sourceId.value());
+    sourceScans_.erase(sourceId.value());
+    return CatalogError::Ok;
+}
+
 } // namespace tfm::media

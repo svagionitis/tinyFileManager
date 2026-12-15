@@ -21,7 +21,7 @@ namespace tfm::media {
 ///          WAL journaling, foreign-key enforcement, and FTS5 movie search.
 class SqliteCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion{3U};
+    static constexpr std::uint32_t kCurrentSchemaVersion { 4U };
 
     /// @brief Construct an unopened SqliteCatalogStore.
     SqliteCatalogStore() noexcept = default;
@@ -58,8 +58,7 @@ public:
     [[nodiscard]] CatalogError findMovie(MediaId id, Movie& outMovie) const override;
 
     /// @copydoc ICatalogStore::searchMovies
-    [[nodiscard]] CatalogError searchMovies(std::string_view query,
-                                            std::vector<Movie>& outMovies) const override;
+    [[nodiscard]] CatalogError searchMovies(std::string_view query, std::vector<Movie>& outMovies) const override;
 
     /// @copydoc ICatalogStore::removeMovie
     [[nodiscard]] CatalogError removeMovie(MediaId id) override;
@@ -74,15 +73,13 @@ public:
     [[nodiscard]] CatalogError upsertEpisode(Episode& episode) override;
 
     /// @copydoc ICatalogStore::listEpisodes
-    [[nodiscard]] CatalogError listEpisodes(MediaId showId,
-                                            std::vector<Episode>& outEpisodes) const override;
+    [[nodiscard]] CatalogError listEpisodes(MediaId showId, std::vector<Episode>& outEpisodes) const override;
 
     /// @copydoc ICatalogStore::upsertGeneric
     [[nodiscard]] CatalogError upsertGeneric(GenericFileEntry& entry) override;
 
     /// @copydoc ICatalogStore::findGeneric
-    [[nodiscard]] CatalogError findGeneric(MediaId id,
-                                           GenericFileEntry& outEntry) const override;
+    [[nodiscard]] CatalogError findGeneric(MediaId id, GenericFileEntry& outEntry) const override;
 
     /// @copydoc ICatalogStore::upsertArtist
     [[nodiscard]] CatalogError upsertArtist(Artist& artist) override;
@@ -103,12 +100,10 @@ public:
     [[nodiscard]] CatalogError findSong(MediaId id, Song& outSong) const override;
 
     /// @copydoc ICatalogStore::searchSongs
-    [[nodiscard]] CatalogError searchSongs(std::string_view query,
-                                           std::vector<Song>& outSongs) const override;
+    [[nodiscard]] CatalogError searchSongs(std::string_view query, std::vector<Song>& outSongs) const override;
 
     /// @copydoc ICatalogStore::listAlbumSongs
-    [[nodiscard]] CatalogError listAlbumSongs(MediaId albumId,
-                                              std::vector<Song>& outSongs) const override;
+    [[nodiscard]] CatalogError listAlbumSongs(MediaId albumId, std::vector<Song>& outSongs) const override;
 
     /// @copydoc ICatalogStore::removeSong
     [[nodiscard]] CatalogError removeSong(MediaId id) override;
@@ -117,21 +112,32 @@ public:
     [[nodiscard]] CatalogError upsertFingerprint(const CachedFingerprint& record) override;
 
     /// @copydoc ICatalogStore::findFingerprint
-    [[nodiscard]] CatalogError findFingerprint(MediaId sourceId,
-                                               std::string_view relPath,
-                                               std::uint8_t fpKind,
-                                               std::uint32_t algoVersion,
-                                               CachedFingerprint& outRecord) const override;
+    [[nodiscard]] CatalogError findFingerprint(MediaId sourceId, std::string_view relPath, std::uint8_t fpKind,
+        std::uint32_t algoVersion, CachedFingerprint& outRecord) const override;
 
     /// @copydoc ICatalogStore::removeFingerprint
-    [[nodiscard]] CatalogError removeFingerprint(MediaId sourceId,
-                                                 std::string_view relPath) override;
+    [[nodiscard]] CatalogError removeFingerprint(MediaId sourceId, std::string_view relPath) override;
+
+    /// @copydoc ICatalogStore::replaceSourceScan
+    [[nodiscard]] CatalogError replaceSourceScan(const SourceCatalogSnapshot& snap) override;
+
+    /// @copydoc ICatalogStore::loadSourceScan
+    [[nodiscard]] CatalogError loadSourceScan(MediaId sourceId, SourceCatalogSnapshot& outSnap) const override;
+
+    /// @copydoc ICatalogStore::removeSourceData
+    [[nodiscard]] CatalogError removeSourceData(MediaId sourceId) override;
+
+    /// @brief Query whether the underlying SQLite3 database handle is currently open.
+    [[nodiscard]] bool isOpen() const noexcept
+    {
+        return db_ != nullptr;
+    }
 
 private:
     [[nodiscard]] CatalogError applyMigrations();
 
-    sqlite3* db_{nullptr};
-    std::uint32_t schemaVersion_{0U};
+    sqlite3* db_ { nullptr };
+    std::uint32_t schemaVersion_ { 0U };
 };
 
 } // namespace tfm::media

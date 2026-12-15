@@ -7,6 +7,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
 #include <QVBoxLayout>
 
 namespace tfm::gui {
@@ -67,6 +68,13 @@ DataSourcesDialog::DataSourcesDialog(tfm::qt::FileManagerController& controller,
     auto scanOwner{std::make_unique<QPushButton>(QStringLiteral("Scan All Sources"), this)};
     scanAllBtn_ = scanOwner.release();
     footer->addWidget(scanAllBtn_);
+
+    auto dataLocOwner{std::make_unique<QLabel>(
+        QStringLiteral("Config: %1\nCatalog DB: %2")
+            .arg(controller_.configPath())
+            .arg(controller_.catalogDbPath()),
+        this)};
+    root->addWidget(dataLocOwner.release());
 
     connect(browseBtn_, &QPushButton::clicked, this, [this]() {
         const QString dir{QFileDialog::getExistingDirectory(

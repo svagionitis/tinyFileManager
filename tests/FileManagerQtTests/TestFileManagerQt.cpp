@@ -1,6 +1,7 @@
 /// @file TestFileManagerQt.cpp
 /// @brief Headless offscreen Qt6 tests for FileManagerQt models, controller, and MainWindow.
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "CatalogExportDialog.h"
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
+#include "LocalFileSystem.h"
 #include "MediaFilterProxyModel.h"
 #include "SyncFilterDialog.h"
 #include "MainWindow.h"
@@ -644,6 +646,121 @@ TEST(TestFileManagerQt, ScanAllSourcesPopulatesAndRemoveClearsStorageMap) {
     ASSERT_TRUE(ctrl.removeDataSource(0));
     EXPECT_EQ(ctrl.diskUsageRoot(), 0U);
     EXPECT_TRUE(ctrl.diskUsageTree().empty());
+}
+
+TEST(TestFileManagerQt, PersistsDataSourcesScanSnapshotsBulkEditsAndStorageMapAcrossRestarts) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib_movies"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/lib_files"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib_movies/Dune (2021).mkv", std::vector<std::uint8_t>(500U, 0xAAU)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib_files/notes.txt", std::vector<std::uint8_t>(120U, 0xBBU)),
+              tfm::file::FileError::Ok);
+
+    // Session 1: Add sources, scan, bulk-edit movie, and shut down controller.
+    {
+        FileManagerController ctrl1{fs};
+        ctrl1.setDataDir(QStringLiteral("/appdata/data"));
+        ASSERT_TRUE(ctrl1.addDataSource(QStringLiteral("/lib_movies"),
+                                        tfm::media::DataSourceKind::Movies));
+        ASSERT_TRUE(ctrl1.addDataSource(QStringLiteral("/lib_files"),
+                                        tfm::media::DataSourceKind::GenericFiles));
+
+        QSignalSpy scanSpy{&ctrl1, &FileManagerController::scanCompleted};
+        QEventLoop loop{};
+        QObject::connect(&ctrl1, &FileManagerController::scanCompleted, &loop, [&scanSpy, &loop]() {
+            if (scanSpy.count() >= 2) {
+                loop.quit();
+            }
+        });
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        ctrl1.scanAllSources();
+        if (scanSpy.count() < 2) {
+            loop.exec();
+        }
+        ASSERT_EQ(scanSpy.count(), 2);
+        ASSERT_EQ(ctrl1.movieModel()->rowCount(), 1);
+
+        tfm::media::BulkEditPatch patch{};
+        patch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
+        patch.tagsMode = tfm::media::ListEditMode::Add;
+        patch.tags = {"favorite"};
+        ASSERT_EQ(ctrl1.applyBulkMovieEdit({0}, patch), 1);
+    }
+
+    ASSERT_TRUE(fs.exists("/appdata/data/config.json"));
+    ASSERT_TRUE(fs.exists("/appdata/data/scans/source_1.tfmsnap"));
+    ASSERT_TRUE(fs.exists("/appdata/data/scans/source_2.tfmsnap"));
+    ASSERT_TRUE(fs.exists("/appdata/data/backup/config.json.bak.1"));
+
+    // Session 2: Fresh controller restores sources, files, bulk-edited movie, and Storage Map without rescanning.
+    {
+        FileManagerController ctrl2{fs};
+        ctrl2.setDataDir(QStringLiteral("/appdata/data"));
+
+        EXPECT_EQ(ctrl2.dataSourceModel()->rowCount(), 2);
+        EXPECT_EQ(ctrl2.fileModel()->rowCount(), 2);
+        ASSERT_EQ(ctrl2.movieModel()->rowCount(), 1);
+        ASSERT_NE(ctrl2.movieModel()->movieAt(0), nullptr);
+        EXPECT_TRUE(ctrl2.movieModel()->movieAt(0)->watched);
+        ASSERT_EQ(ctrl2.movieModel()->movieAt(0)->tags.size(), 1U);
+        EXPECT_EQ(ctrl2.movieModel()->movieAt(0)->tags[0], "favorite");
+
+        ASSERT_FALSE(ctrl2.diskUsageTree().empty());
+        ASSERT_NE(ctrl2.diskUsageTree().nodeAt(0U), nullptr);
+        EXPECT_EQ(ctrl2.diskUsageTree().nodeAt(0U)->totalBytes, 620U);
+
+        // Removing source 0 deletes its .tfmsnap file cleanly.
+        ASSERT_TRUE(ctrl2.removeDataSource(0));
+        EXPECT_FALSE(fs.exists("/appdata/data/scans/source_1.tfmsnap"));
+        EXPECT_TRUE(fs.exists("/appdata/data/scans/source_2.tfmsnap"));
+    }
+
+#if defined(TFM_HAS_SQLITE3)
+    // Real on-disk LocalFileSystem test: config.json + SQLite3 catalog.sqlite WAL persistence.
+    namespace stdfs = std::filesystem;
+    const stdfs::path tmpRoot{stdfs::temp_directory_path() / "tfm_qt_sqlite_persist_test"};
+    std::error_code rmEc{};
+    stdfs::remove_all(tmpRoot, rmEc);
+    const std::string dataRoot{(tmpRoot / "appdata").u8string()};
+    const std::string movRoot{(tmpRoot / "movies").u8string()};
+    tfm::file::LocalFileSystem lfs{};
+    ASSERT_EQ(lfs.createDirs(movRoot), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(movRoot + "/Arrival (2016).mkv", std::vector<std::uint8_t>(333U, 0x55U)),
+              tfm::file::FileError::Ok);
+
+    {
+        FileManagerController c1{lfs};
+        c1.setDataDir(QString::fromUtf8(dataRoot.c_str()));
+        ASSERT_TRUE(c1.addDataSource(QString::fromUtf8(movRoot.c_str()),
+                                     tfm::media::DataSourceKind::Movies));
+        QSignalSpy spy{&c1, &FileManagerController::scanCompleted};
+        QEventLoop loop{};
+        QObject::connect(&c1, &FileManagerController::scanCompleted, &loop, &QEventLoop::quit);
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        c1.scanAllSources();
+        if (spy.count() == 0) {
+            loop.exec();
+        }
+        ASSERT_GE(spy.count(), 1);
+    }
+
+    ASSERT_TRUE(lfs.exists(dataRoot + "/config.json"));
+    ASSERT_TRUE(lfs.exists(dataRoot + "/catalog.sqlite"));
+
+    {
+        FileManagerController c2{lfs};
+        c2.setDataDir(QString::fromUtf8(dataRoot.c_str()));
+        EXPECT_EQ(c2.dataSourceModel()->rowCount(), 1);
+        EXPECT_EQ(c2.fileModel()->rowCount(), 1);
+        EXPECT_EQ(c2.movieModel()->rowCount(), 1);
+        ASSERT_FALSE(c2.diskUsageTree().empty());
+        ASSERT_NE(c2.diskUsageTree().nodeAt(0U), nullptr);
+        EXPECT_EQ(c2.diskUsageTree().nodeAt(0U)->totalBytes, 333U);
+    }
+
+    stdfs::remove_all(tmpRoot, rmEc);
+#endif
 }
 
 } // namespace

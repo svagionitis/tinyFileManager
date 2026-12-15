@@ -109,9 +109,21 @@ CatalogError SqliteCatalogStore::applyMigrations() {
         "  algo_version INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, payload BLOB NOT NULL,"
         "  UNIQUE(source_id, rel_path, fp_kind, algo_version));"
         "CREATE INDEX IF NOT EXISTS idx_fp_source_path ON file_fingerprints(source_id, rel_path);"
+        "CREATE TABLE IF NOT EXISTS scanned_files ("
+        "  source_id INTEGER NOT NULL, rel_path TEXT NOT NULL,"
+        "  size_bytes INTEGER NOT NULL DEFAULT 0, mtime_ms INTEGER NOT NULL DEFAULT 0,"
+        "  is_dir INTEGER NOT NULL DEFAULT 0, device_id INTEGER NOT NULL DEFAULT 0,"
+        "  file_id INTEGER NOT NULL DEFAULT 0, media_kind INTEGER NOT NULL DEFAULT 0,"
+        "  PRIMARY KEY (source_id, rel_path),"
+        "  FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE);"
+        "CREATE TABLE IF NOT EXISTS source_snapshots ("
+        "  source_id INTEGER PRIMARY KEY, kind INTEGER NOT NULL DEFAULT 0,"
+        "  saved_epoch_ms INTEGER NOT NULL DEFAULT 0, payload_blob BLOB NOT NULL,"
+        "  FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);"
+        "INSERT OR IGNORE INTO schema_migrations(version) VALUES (4);"
     };
 
     if (sqlite3_exec(db_, ddl, nullptr, nullptr, nullptr) != SQLITE_OK) {
@@ -821,6 +833,170 @@ CatalogError SqliteCatalogStore::removeFingerprint(MediaId sourceId, std::string
     return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
 }
 
+CatalogError SqliteCatalogStore::replaceSourceScan(const SourceCatalogSnapshot& snap) {
+    if (db_ == nullptr || !snap.sourceId.isValid()) {
+        return CatalogError::IoError;
+    }
+
+    std::vector<std::uint8_t> blob{};
+    if (!CatalogSnapshotCodec::encode(snap, blob)) {
+        return CatalogError::IoError;
+    }
+
+    if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+
+    auto rollback = [this]() noexcept {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+    };
+
+    const sqlite3_int64 sid{static_cast<sqlite3_int64>(snap.sourceId.value())};
+
+    // Ensure parent data_sources row exists for FK integrity.
+    {
+        sqlite3_stmt* raw{nullptr};
+        if (sqlite3_prepare_v2(
+                db_,
+                "INSERT OR IGNORE INTO data_sources(id, name, root_path, kind) VALUES (?1, '', '', ?2);",
+                -1, &raw, nullptr) != SQLITE_OK) {
+            rollback();
+            return CatalogError::IoError;
+        }
+        const StmtGuard stmt{raw};
+        sqlite3_bind_int64(stmt.get(), 1, sid);
+        sqlite3_bind_int(stmt.get(), 2, static_cast<int>(snap.kind));
+        if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+            rollback();
+            return CatalogError::IoError;
+        }
+    }
+
+    // Replace relational scanned_files rows for this source.
+    {
+        sqlite3_stmt* raw{nullptr};
+        if (sqlite3_prepare_v2(db_, "DELETE FROM scanned_files WHERE source_id = ?1;",
+                               -1, &raw, nullptr) != SQLITE_OK) {
+            rollback();
+            return CatalogError::IoError;
+        }
+        const StmtGuard stmt{raw};
+        sqlite3_bind_int64(stmt.get(), 1, sid);
+        if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+            rollback();
+            return CatalogError::IoError;
+        }
+    }
+
+    if (!snap.files.empty()) {
+        sqlite3_stmt* raw{nullptr};
+        const char* const insSql{
+            "INSERT INTO scanned_files("
+            "source_id, rel_path, size_bytes, mtime_ms, is_dir, device_id, file_id, media_kind) "
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);"};
+        if (sqlite3_prepare_v2(db_, insSql, -1, &raw, nullptr) != SQLITE_OK) {
+            rollback();
+            return CatalogError::IoError;
+        }
+        const StmtGuard stmt{raw};
+        for (const tfm::file::ScannedEntry& e : snap.files) {
+            sqlite3_reset(stmt.get());
+            sqlite3_clear_bindings(stmt.get());
+            const std::string& rel{e.path.str()};
+            sqlite3_bind_int64(stmt.get(), 1, sid);
+            sqlite3_bind_text(stmt.get(), 2, rel.c_str(), static_cast<int>(rel.size()), SQLITE_TRANSIENT);
+            sqlite3_bind_int64(stmt.get(), 3, static_cast<sqlite3_int64>(e.stat.sizeBytes));
+            sqlite3_bind_int64(stmt.get(), 4, static_cast<sqlite3_int64>(e.stat.mtimeMs));
+            sqlite3_bind_int(stmt.get(), 5, e.stat.isDirectory ? 1 : 0);
+            sqlite3_bind_int64(stmt.get(), 6, static_cast<sqlite3_int64>(e.stat.deviceId));
+            sqlite3_bind_int64(stmt.get(), 7, static_cast<sqlite3_int64>(e.stat.fileId));
+            sqlite3_bind_int(stmt.get(), 8, static_cast<int>(e.kind));
+            if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+                rollback();
+                return CatalogError::IoError;
+            }
+        }
+    }
+
+    // Upsert full fidelity snapshot blob for movies, shows, songs, and TechInfo.
+    {
+        sqlite3_stmt* raw{nullptr};
+        const char* const snapSql{
+            "INSERT OR REPLACE INTO source_snapshots(source_id, kind, saved_epoch_ms, payload_blob) "
+            "VALUES (?1, ?2, ?3, ?4);"};
+        if (sqlite3_prepare_v2(db_, snapSql, -1, &raw, nullptr) != SQLITE_OK) {
+            rollback();
+            return CatalogError::IoError;
+        }
+        const StmtGuard stmt{raw};
+        sqlite3_bind_int64(stmt.get(), 1, sid);
+        sqlite3_bind_int(stmt.get(), 2, static_cast<int>(snap.kind));
+        sqlite3_bind_int64(stmt.get(), 3, static_cast<sqlite3_int64>(snap.savedEpochMs));
+        sqlite3_bind_blob(stmt.get(), 4, blob.data(), static_cast<int>(blob.size()), SQLITE_TRANSIENT);
+        if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+            rollback();
+            return CatalogError::IoError;
+        }
+    }
+
+    if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        rollback();
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::loadSourceScan(MediaId sourceId,
+                                                SourceCatalogSnapshot& outSnap) const {
+    outSnap = SourceCatalogSnapshot{};
+    if (db_ == nullptr || !sourceId.isValid()) {
+        return CatalogError::IoError;
+    }
+
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_, "SELECT payload_blob FROM source_snapshots WHERE source_id = ?1;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(sourceId.value()));
+
+    const int rc{sqlite3_step(stmt.get())};
+    if (rc == SQLITE_DONE) {
+        return CatalogError::NotFound;
+    }
+    if (rc != SQLITE_ROW) {
+        return CatalogError::IoError;
+    }
+
+    const int blobBytes{sqlite3_column_bytes(stmt.get(), 0)};
+    const void* const rawBlob{sqlite3_column_blob(stmt.get(), 0)};
+    if (blobBytes <= 0 || rawBlob == nullptr) {
+        return CatalogError::IoError;
+    }
+    const std::size_t count{static_cast<std::size_t>(blobBytes)};
+    std::vector<std::uint8_t> bytes(count);
+    std::memcpy(bytes.data(), rawBlob, count);
+    return CatalogSnapshotCodec::decode(bytes, outSnap) ? CatalogError::Ok : CatalogError::IoError;
+}
+
+CatalogError SqliteCatalogStore::removeSourceData(MediaId sourceId) {
+    if (db_ == nullptr || !sourceId.isValid()) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_, "DELETE FROM data_sources WHERE id = ?1;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(sourceId.value()));
+    if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
+}
+
 #else
 
 SqliteCatalogStore::~SqliteCatalogStore() = default;
@@ -852,6 +1028,9 @@ CatalogError SqliteCatalogStore::removeSong(MediaId) { return CatalogError::IoEr
 CatalogError SqliteCatalogStore::upsertFingerprint(const CachedFingerprint&) { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::findFingerprint(MediaId, std::string_view, std::uint8_t, std::uint32_t, CachedFingerprint&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::removeFingerprint(MediaId, std::string_view) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::replaceSourceScan(const SourceCatalogSnapshot&) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::loadSourceScan(MediaId, SourceCatalogSnapshot&) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::removeSourceData(MediaId) { return CatalogError::IoError; }
 
 #endif
 

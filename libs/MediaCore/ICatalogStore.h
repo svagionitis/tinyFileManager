@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "CatalogSnapshotCodec.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 
@@ -167,6 +168,33 @@ public:
     /// @return CatalogError::Ok if at least one row was deleted, or CatalogError::NotFound.
     [[nodiscard]] virtual CatalogError removeFingerprint(MediaId sourceId,
                                                          std::string_view relPath) = 0;
+
+    /// @brief Atomically replace all persisted scan results for snap.sourceId.
+    /// @param[in] snap Complete scan snapshot (files, movies, shows, songs) for one source.
+    /// @return CatalogError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual CatalogError replaceSourceScan(const SourceCatalogSnapshot& snap) {
+        (void)snap;
+        return CatalogError::IoError;
+    }
+
+    /// @brief Load persisted scan results for sourceId.
+    /// @param[in] sourceId Target DataSource identifier.
+    /// @param[out] outSnap Populated on CatalogError::Ok.
+    /// @return CatalogError::Ok, CatalogError::NotFound if absent, or CatalogError::IoError.
+    [[nodiscard]] virtual CatalogError loadSourceScan(MediaId sourceId,
+                                                      SourceCatalogSnapshot& outSnap) const {
+        (void)sourceId;
+        outSnap = SourceCatalogSnapshot{};
+        return CatalogError::NotFound;
+    }
+
+    /// @brief Delete a source and all of its cascaded scan records.
+    /// @param[in] sourceId DataSource identifier to purge.
+    /// @return CatalogError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual CatalogError removeSourceData(MediaId sourceId) {
+        (void)sourceId;
+        return CatalogError::Ok;
+    }
 };
 
 } // namespace tfm::media

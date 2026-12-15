@@ -11,8 +11,11 @@
 
 #include <QMetaObject>
 
+#include "AppConfig.h"
+#include "BackupRotator.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
+#include "CatalogSnapshotCodec.h"
 #include "CancelToken.h"
 #include "DisplayFormat.h"
 #include "ExactDuplicateFinder.h"
@@ -49,9 +52,16 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
         if (tfm::media::MediaScanSettings::load(fs_, mediaSettingsPath_, loadedMedia) == tfm::file::FileError::Ok) {
             mediaScanSettings_ = std::move(loadedMedia);
         }
+        dataDir_ = cfgDir + "/data";
+        sourcesPath_ = dataDir_ + "/sources.db";
+        configPath_ = cfgDir + "/config.json";
+        catalogDbPath_ = dataDir_ + "/catalog.sqlite";
     }
     taskTracker_.setObserver(
         [this]() { QMetaObject::invokeMethod(this, [this]() { refreshTaskModel(); }, Qt::QueuedConnection); });
+    if (!dataDir_.empty()) {
+        loadPersistedCatalog();
+    }
 }
 
 FileManagerController::~FileManagerController()
@@ -122,6 +132,16 @@ bool FileManagerController::addDataSource(const QString& rootDir, tfm::media::Da
         return false;
     }
     dataSourceModel_.setSources(sourceRegistry_.sources());
+    if (sqliteStore_.isOpen()) {
+        for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+            if (src.source.id == id) {
+                tfm::media::DataSource copy { src.source };
+                static_cast<void>(sqliteStore_.upsertSource(copy));
+                break;
+            }
+        }
+    }
+    saveSources();
     return true;
 }
 
@@ -135,9 +155,190 @@ bool FileManagerController::removeDataSource(int row)
     perSourceMovies_.erase(id.value());
     perSourceShows_.erase(id.value());
     perSourceMusic_.erase(id.value());
+    if (sqliteStore_.isOpen()) {
+        static_cast<void>(sqliteStore_.removeSourceData(id));
+    }
+    if (!dataDir_.empty()) {
+        const std::string snapPath { dataDir_ + "/scans/source_" + std::to_string(id.value()) + ".tfmsnap" };
+        static_cast<void>(fs_.removeFile(snapPath));
+    }
     dataSourceModel_.setSources(sourceRegistry_.sources());
     rebuildMergedFiles();
+    saveSources();
     return true;
+}
+
+void FileManagerController::setDataDir(const QString& dirPath)
+{
+    sqliteStore_.close();
+    dataDir_ = dirPath.trimmed().toUtf8().toStdString();
+    sourcesPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/sources.db");
+    configPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/config.json");
+    catalogDbPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/catalog.sqlite");
+    perSourceFiles_.clear();
+    perSourceMovies_.clear();
+    perSourceShows_.clear();
+    perSourceMusic_.clear();
+    sourceRegistry_ = tfm::media::DataSourceRegistry { };
+    loadPersistedCatalog();
+}
+
+QString FileManagerController::dataDir() const
+{
+    return QString::fromUtf8(dataDir_.c_str(), static_cast<qsizetype>(dataDir_.size()));
+}
+
+QString FileManagerController::configPath() const
+{
+    return QString::fromUtf8(configPath_.c_str(), static_cast<qsizetype>(configPath_.size()));
+}
+
+QString FileManagerController::catalogDbPath() const
+{
+    return QString::fromUtf8(catalogDbPath_.c_str(), static_cast<qsizetype>(catalogDbPath_.size()));
+}
+
+void FileManagerController::loadPersistedCatalog()
+{
+    sqliteStore_.close();
+    if (configPath_.empty()) {
+        dataSourceModel_.setSources(sourceRegistry_.sources());
+        rebuildMergedFiles();
+        return;
+    }
+
+    // Load config.json; if absent, migrate legacy sources.db once.
+    tfm::media::AppConfig appCfg { };
+    if (fs_.exists(configPath_)) {
+        if (tfm::media::AppConfig::load(fs_, configPath_, appCfg) == tfm::file::FileError::Ok) {
+            sourceRegistry_.setSources(std::move(appCfg.dataSources));
+        }
+    } else if (!sourcesPath_.empty() && fs_.exists(sourcesPath_)) {
+        static_cast<void>(sourceRegistry_.load(fs_, sourcesPath_));
+    }
+    dataSourceModel_.setSources(sourceRegistry_.sources());
+
+    // Open SQLite3 WAL database when parent directory exists on real OS storage.
+    if (!catalogDbPath_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(sqliteStore_.open(catalogDbPath_));
+    }
+
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        const std::uint64_t sid { src.source.id.value() };
+        tfm::media::SourceCatalogSnapshot snap { };
+        bool loaded { false };
+        if (sqliteStore_.isOpen()) {
+            loaded = (sqliteStore_.loadSourceScan(src.source.id, snap) == tfm::media::CatalogError::Ok);
+        }
+        if (!loaded) {
+            const std::string snapPath { dataDir_ + "/scans/source_" + std::to_string(sid) + ".tfmsnap" };
+            loaded = (tfm::media::CatalogSnapshotCodec::load(fs_, snapPath, snap) == tfm::file::FileError::Ok);
+        }
+        if (!loaded) {
+            continue;
+        }
+        perSourceFiles_[sid] = std::move(snap.files);
+        if (!snap.movies.empty()) {
+            perSourceMovies_[sid] = std::move(snap.movies);
+        }
+        if (!snap.shows.empty()) {
+            perSourceShows_[sid] = std::move(snap.shows);
+        }
+        if (!snap.songs.empty()) {
+            std::vector<MusicRow> mRows { };
+            mRows.reserve(snap.songs.size());
+            for (const tfm::media::Song& sg : snap.songs) {
+                MusicRow row { };
+                row.artist = sg.artistName;
+                row.album = sg.albumTitle;
+                row.title = sg.title;
+                row.trackNumber = sg.trackNumber.has_value() ? sg.trackNumber->value() : 0U;
+                row.durationSec = sg.durationSec;
+                row.genres = sg.genres;
+                row.tags = sg.tags;
+                row.rating = sg.rating;
+                mRows.push_back(std::move(row));
+            }
+            perSourceMusic_[sid] = std::move(mRows);
+        }
+    }
+    rebuildMergedFiles();
+    if (!sourceRegistry_.sources().empty()) {
+        emit statusChanged(QStringLiteral("Loaded %1 source(s), %2 item(s) from catalog")
+                .arg(static_cast<int>(sourceRegistry_.sources().size()))
+                .arg(fileModel_.rowCount()));
+    }
+}
+
+void FileManagerController::saveSources()
+{
+    if (configPath_.empty() || dataDir_.empty()) {
+        return;
+    }
+    static_cast<void>(fs_.createDirs(dataDir_));
+    static_cast<void>(tfm::media::BackupRotator::rotate(fs_, configPath_, dataDir_ + "/backup"));
+    tfm::media::AppConfig appCfg { };
+    appCfg.catalogDbPath = "data/catalog.sqlite";
+    appCfg.dataSources = sourceRegistry_.sources();
+    static_cast<void>(tfm::media::AppConfig::save(fs_, configPath_, appCfg));
+}
+
+void FileManagerController::saveSourceSnapshot(std::uint64_t srcId)
+{
+    if (dataDir_.empty()) {
+        return;
+    }
+    tfm::media::SourceCatalogSnapshot snap { };
+    snap.sourceId = tfm::media::MediaId { srcId };
+    tfm::media::DataSource srcRecord { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        if (src.source.id.value() == srcId) {
+            snap.kind = src.source.kind;
+            srcRecord = src.source;
+            break;
+        }
+    }
+    const auto fIt { perSourceFiles_.find(srcId) };
+    if (fIt != perSourceFiles_.end()) {
+        snap.files = fIt->second;
+    }
+    const auto mIt { perSourceMovies_.find(srcId) };
+    if (mIt != perSourceMovies_.end()) {
+        snap.movies = mIt->second;
+    }
+    const auto sIt { perSourceShows_.find(srcId) };
+    if (sIt != perSourceShows_.end()) {
+        snap.shows = sIt->second;
+    }
+    const auto muIt { perSourceMusic_.find(srcId) };
+    if (muIt != perSourceMusic_.end()) {
+        snap.songs.reserve(muIt->second.size());
+        for (const MusicRow& mr : muIt->second) {
+            tfm::media::Song sg { };
+            sg.sourceId = tfm::media::MediaId { srcId };
+            sg.artistName = mr.artist;
+            sg.albumTitle = mr.album;
+            sg.title = mr.title;
+            if (mr.trackNumber > 0U) {
+                sg.trackNumber = tfm::media::TrackNumber::create(mr.trackNumber);
+            }
+            sg.durationSec = mr.durationSec;
+            sg.genres = mr.genres;
+            sg.tags = mr.tags;
+            sg.rating = mr.rating;
+            snap.songs.push_back(std::move(sg));
+        }
+    }
+    if (sqliteStore_.isOpen()) {
+        if (srcRecord.id.isValid()) {
+            static_cast<void>(sqliteStore_.upsertSource(srcRecord));
+        }
+        static_cast<void>(sqliteStore_.replaceSourceScan(snap));
+    } else {
+        const std::string snapPath { dataDir_ + "/scans/source_" + std::to_string(srcId) + ".tfmsnap" };
+        static_cast<void>(tfm::media::CatalogSnapshotCodec::save(fs_, snapPath, snap));
+    }
 }
 
 void FileManagerController::updateScanSettings(const tfm::file::ScanSettings& settings)
@@ -321,6 +522,10 @@ void FileManagerController::scanAllSources()
                         dataSourceModel_.setSources(sourceRegistry_.sources());
                         perSourceFiles_[srcId] = std::move(entries);
                         if (srcKind == tfm::media::DataSourceKind::Movies) {
+                            const auto prevIt { perSourceMovies_.find(srcId) };
+                            if (prevIt != perSourceMovies_.end()) {
+                                tfm::media::CatalogSnapshotCodec::mergeMovies(prevIt->second, indexedMovies);
+                            }
                             perSourceMovies_[srcId] = std::move(indexedMovies);
                         } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
                             perSourceShows_[srcId] = std::move(indexedShows);
@@ -328,6 +533,8 @@ void FileManagerController::scanAllSources()
                             perSourceMusic_[srcId] = std::move(indexedMusic);
                         }
                         rebuildMergedFiles();
+                        saveSourceSnapshot(srcId);
+                        saveSources();
                         emit scanCompleted(fileModel_.rowCount());
                         emit statusChanged(QStringLiteral("Scan complete (%1 total items)").arg(fileModel_.rowCount()));
                     },
@@ -618,6 +825,16 @@ int FileManagerController::applyBulkMovieEdit(const QList<int>& rows,
     const tfm::media::BulkEditReport rep {
         tfm::media::BulkMetadataEditor::applyMovies(movies, indices, patch) };
     if (rep.itemsModified > 0U) {
+        if (!perSourceMovies_.empty()) {
+            std::map<std::uint64_t, std::vector<tfm::media::Movie>> regrouped { };
+            for (const tfm::media::Movie& m : movies) {
+                regrouped[m.sourceId.value()].push_back(m);
+            }
+            for (auto& kv : perSourceMovies_) {
+                kv.second = regrouped[kv.first];
+                saveSourceSnapshot(kv.first);
+            }
+        }
         movieModel_.setMovies(std::move(movies));
     }
     const int modified { static_cast<int>(rep.itemsModified) };

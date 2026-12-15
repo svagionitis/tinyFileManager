@@ -35,6 +35,7 @@
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
+#include "SqliteCatalogStore.h"
 #include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
 #include "SyncPlanModel.h"
@@ -175,6 +176,19 @@ public:
     /// @brief Configure the persistence file path for ScanSettings and load if present.
     /// @param[in] path Config file path.
     void setSettingsPath(const QString& path);
+
+    /// @brief Override the catalog persistence directory (sources.db + scans/*.tfmsnap) and reload.
+    /// @param[in] dirPath Directory path.
+    void setDataDir(const QString& dirPath);
+
+    /// @brief Return the active catalog persistence directory path.
+    [[nodiscard]] QString dataDir() const;
+
+    /// @brief Return the active JSON configuration file path (`config.json`).
+    [[nodiscard]] QString configPath() const;
+
+    /// @brief Return the active SQLite3 catalog database path (`catalog.sqlite`).
+    [[nodiscard]] QString catalogDbPath() const;
 
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
@@ -411,6 +425,9 @@ signals:
 private:
     void refreshTaskModel();
     void rebuildMergedFiles();
+    void loadPersistedCatalog();
+    void saveSources();
+    void saveSourceSnapshot(std::uint64_t srcId);
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
@@ -450,6 +467,11 @@ private:
     tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
     tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
     bool hasPendingSyncPlan_{false};
+    std::string dataDir_{};
+    std::string sourcesPath_{};
+    std::string configPath_{};
+    std::string catalogDbPath_{};
+    tfm::media::SqliteCatalogStore sqliteStore_{};
 };
 
 } // namespace tfm::qt

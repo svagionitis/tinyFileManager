@@ -80,7 +80,7 @@ void verifyCatalogContract(tfm::media::ICatalogStore& store) {
 }
 
 void verifyFpCacheContract(tfm::media::ICatalogStore& store) {
-    EXPECT_EQ(store.schemaVersion(), 3U);
+    EXPECT_GE(store.schemaVersion(), 3U);
 
     tfm::media::CachedFingerprint rec{};
     rec.sourceId = tfm::media::MediaId{7U};
@@ -179,7 +179,7 @@ TEST(CatalogStoreTests, SqliteCatalogStoreUpgradesSchemaV2ToV3Idempotently) {
     {
         tfm::media::SqliteCatalogStore store{};
         ASSERT_EQ(store.open(dbPath), tfm::media::CatalogError::Ok);
-        EXPECT_EQ(store.schemaVersion(), 3U);
+        EXPECT_EQ(store.schemaVersion(), tfm::media::SqliteCatalogStore::kCurrentSchemaVersion);
 
         tfm::media::Movie preserved{};
         ASSERT_EQ(store.findMovie(tfm::media::MediaId{1U}, preserved), tfm::media::CatalogError::Ok);

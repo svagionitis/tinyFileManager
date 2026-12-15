@@ -14,6 +14,8 @@ add_executable(TestMediaCore
     TestMediaFilter.cpp
     TestBulkEditorAndBatch.cpp
     TestCatalogExporter.cpp
+    TestCatalogSnapshot.cpp
+    TestAppConfigAndSqliteScan.cpp
     TestLiveSubtitles.cpp
 )
 
@@ -23,6 +25,10 @@ target_link_libraries(TestMediaCore PRIVATE
     TestSupport
     GTest::gtest_main
 )
+
+if(TFM_HAS_SQLITE3)
+    target_link_libraries(TestMediaCore PRIVATE tfm_sqlite3)
+endif()
 
 apply_compiler_flags(TestMediaCore)
 enforce_zero_qt(TestMediaCore)

@@ -119,6 +119,19 @@ void DataSourceRegistry::setLastCount(MediaId id, std::size_t count) {
     }
 }
 
+void DataSourceRegistry::setSources(std::vector<ManagedDataSource> sources) {
+    sources_ = std::move(sources);
+    std::uint64_t maxId{0U};
+    for (ManagedDataSource& item : sources_) {
+        if (!item.source.id.isValid()) {
+            item.source.id = MediaId{++maxId};
+        } else if (item.source.id.value() > maxId) {
+            maxId = item.source.id.value();
+        }
+    }
+    nextId_ = maxId + 1U;
+}
+
 std::vector<ManagedDataSource> DataSourceRegistry::enabledSources(
     std::optional<DataSourceKind> kindFilter) const {
     std::vector<ManagedDataSource> out{};

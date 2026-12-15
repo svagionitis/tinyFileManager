@@ -9,6 +9,12 @@ add_library(MediaCore STATIC
     BatchMediaRunner.cpp
     CatalogExporter.h
     CatalogExporter.cpp
+    BackupRotator.h
+    BackupRotator.cpp
+    AppConfig.h
+    AppConfig.cpp
+    CatalogSnapshotCodec.h
+    CatalogSnapshotCodec.cpp
     ExternalFfmpegDecoder.h
     ExternalFfmpegDecoder.cpp
     ExternalGStreamerDecoder.h

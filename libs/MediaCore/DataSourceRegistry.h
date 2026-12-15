@@ -58,6 +58,10 @@ public:
         return sources_;
     }
 
+    /// @brief Replace all configured sources (e.g. loaded from AppConfig config.json).
+    /// @param[in] sources Ordered list of ManagedDataSource records.
+    void setSources(std::vector<ManagedDataSource> sources);
+
     /// @brief Return enabled sources, optionally filtered by DataSourceKind.
     /// @param[in] kindFilter Optional kind filter (std::nullopt = all kinds).
     /// @return Filtered list of enabled ManagedDataSource copies.
