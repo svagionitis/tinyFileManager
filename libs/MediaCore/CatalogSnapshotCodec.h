@@ -74,6 +74,18 @@ public:
     /// @param[in] prior Previously persisted movies for the same source.
     /// @param[in,out] scanned Newly scanned movies updated in place.
     static void mergeMovies(const std::vector<Movie>& prior, std::vector<Movie>& scanned);
+
+    /// @brief Merge freshly scanned TV shows with a prior snapshot, preserving show tags,
+    ///        genres, ratings, and per-episode watched state and rating.
+    /// @param[in] prior Previously persisted TV shows for the same source.
+    /// @param[in,out] scanned Newly scanned TV shows updated in place.
+    static void mergeShows(const std::vector<TvShow>& prior, std::vector<TvShow>& scanned);
+
+    /// @brief Merge freshly scanned songs with a prior snapshot, preserving playCount,
+    ///        genres, tags, and rating.
+    /// @param[in] prior Previously persisted songs for the same source.
+    /// @param[in,out] scanned Newly scanned songs updated in place.
+    static void mergeSongs(const std::vector<Song>& prior, std::vector<Song>& scanned);
 };
 
 } // namespace tfm::media

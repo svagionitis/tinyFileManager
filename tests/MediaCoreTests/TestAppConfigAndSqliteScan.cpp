@@ -34,12 +34,16 @@ using tfm::media::AppConfig;
 using tfm::media::CatalogError;
 using tfm::media::DataSource;
 using tfm::media::DataSourceKind;
+using tfm::media::Episode;
 using tfm::media::ManagedDataSource;
 using tfm::media::MediaFile;
 using tfm::media::MediaId;
 using tfm::media::Movie;
+using tfm::media::Season;
+using tfm::media::Song;
 using tfm::media::SourceCatalogSnapshot;
 using tfm::media::SqliteCatalogStore;
+using tfm::media::TvShow;
 using tfm::test::MockFileSystem;
 
 TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuards) {
@@ -144,10 +148,32 @@ TEST(TestAppConfigAndSqliteScan, SqlitePersistsReopensCascadesAndResistsSqlInjec
         m.files.push_back(mf);
         snap.movies.push_back(m);
 
+        TvShow show{};
+        show.sourceId = MediaId{3U};
+        show.title = "Andor";
+        Season season{};
+        season.seasonNumber = 1U;
+        Episode ep{};
+        ep.seasonNumber = 1U;
+        ep.episodeNumber = 1U;
+        ep.title = "Kassa";
+        ep.watched = true;
+        season.episodes.push_back(ep);
+        show.seasons.push_back(season);
+        snap.shows.push_back(show);
+
+        Song song{};
+        song.sourceId = MediaId{3U};
+        song.artistName = "Hans Zimmer";
+        song.albumTitle = "Dune OST";
+        song.title = "Dream of Arrakis";
+        song.durationSec = 187U;
+        snap.songs.push_back(song);
+
         ASSERT_EQ(store.replaceSourceScan(snap), CatalogError::Ok);
     }
 
-    // Session 2: reopen SQLite DB and verify full restore + cascade delete.
+    // Session 2: reopen SQLite DB and verify full restore, relational FTS5 tables, and cascade delete.
     {
         SqliteCatalogStore store{};
         ASSERT_EQ(store.open(dbPath), CatalogError::Ok);
@@ -160,10 +186,29 @@ TEST(TestAppConfigAndSqliteScan, SqlitePersistsReopensCascadesAndResistsSqlInjec
         ASSERT_EQ(loaded.movies.size(), 1U);
         EXPECT_EQ(loaded.movies[0].title, "Dune");
         EXPECT_TRUE(loaded.movies[0].watched);
+        ASSERT_EQ(loaded.shows.size(), 1U);
+        ASSERT_EQ(loaded.songs.size(), 1U);
+
+        std::vector<Movie> movieHits{};
+        ASSERT_EQ(store.searchMovies("Dune", movieHits), CatalogError::Ok);
+        ASSERT_EQ(movieHits.size(), 1U);
+        EXPECT_EQ(movieHits[0].title, "Dune");
+
+        std::vector<Song> songHits{};
+        ASSERT_EQ(store.searchSongs("Arrakis", songHits), CatalogError::Ok);
+        ASSERT_EQ(songHits.size(), 1U);
+        EXPECT_EQ(songHits[0].title, "Dream of Arrakis");
 
         ASSERT_EQ(store.removeSourceData(MediaId{3U}), CatalogError::Ok);
         SourceCatalogSnapshot afterDel{};
         EXPECT_EQ(store.loadSourceScan(MediaId{3U}, afterDel), CatalogError::NotFound);
+
+        movieHits.clear();
+        ASSERT_EQ(store.searchMovies("Dune", movieHits), CatalogError::Ok);
+        EXPECT_TRUE(movieHits.empty());
+        songHits.clear();
+        ASSERT_EQ(store.searchSongs("Arrakis", songHits), CatalogError::Ok);
+        EXPECT_TRUE(songHits.empty());
     }
 
     (void)std::remove(dbPath.c_str());

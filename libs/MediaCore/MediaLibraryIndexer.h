@@ -21,6 +21,14 @@ struct MusicIndexResult final {
     std::vector<Song> songs{};     ///< Flattened ordered songs across all albums.
 };
 
+/// @struct AutoIndexResult
+/// @brief Mixed-content media catalog produced by MediaLibraryIndexer::indexAuto().
+struct AutoIndexResult final {
+    std::vector<Movie> movies{}; ///< Non-episode video files grouped as Movies.
+    std::vector<TvShow> shows{}; ///< Episode-tagged video files grouped as TV Shows.
+    std::vector<Song> songs{};   ///< Audio files grouped as Songs.
+};
+
 /// @class MediaLibraryIndexer
 /// @brief Groups flat ScannedEntry lists into structured Movie, TvShow, and Music entities.
 /// @details Handles single/multi-movie folders, BDMV/VIDEO_TS disc folders, CD/Part stacking,
@@ -64,6 +72,20 @@ public:
     /// @param[in] settings Music layout, sidecar, and NFO settings.
     /// @return MusicIndexResult containing artists, albums, and flattened songs.
     [[nodiscard]] static MusicIndexResult indexMusic(
+        const tfm::file::IFileSystem& fs,
+        MediaId sourceId,
+        std::string_view rootDir,
+        const std::vector<tfm::file::ScannedEntry>& entries,
+        const MediaScanSettings& settings);
+
+    /// @brief Automatically classify and index mixed GenericFiles folders into Movies, TV Shows, and Songs.
+    /// @param[in] fs Filesystem seam used for optional NFO/probe reading.
+    /// @param[in] sourceId Owning DataSource identifier.
+    /// @param[in] rootDir Absolute or mock root directory path.
+    /// @param[in] entries Flat scanned file entries under rootDir.
+    /// @param[in] settings Grouping, stacking, probe, and NFO settings.
+    /// @return AutoIndexResult containing extracted movies, TV shows, and songs.
+    [[nodiscard]] static AutoIndexResult indexAuto(
         const tfm::file::IFileSystem& fs,
         MediaId sourceId,
         std::string_view rootDir,

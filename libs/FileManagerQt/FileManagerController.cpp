@@ -36,6 +36,41 @@
 
 namespace tfm::qt {
 
+namespace {
+
+[[nodiscard]] MusicRow songToMusicRow(const tfm::media::Song& s)
+{
+    MusicRow row { };
+    row.artist = s.artistName;
+    row.album = s.albumTitle;
+    row.title = s.title;
+    row.trackNumber = s.trackNumber.has_value() ? s.trackNumber->value() : 0U;
+    row.durationSec = s.durationSec;
+    row.genres = s.genres;
+    row.tags = s.tags;
+    row.rating = s.rating;
+    return row;
+}
+
+[[nodiscard]] tfm::media::Song musicRowToSong(std::uint64_t srcId, const MusicRow& mr)
+{
+    tfm::media::Song sg { };
+    sg.sourceId = tfm::media::MediaId { srcId };
+    sg.artistName = mr.artist;
+    sg.albumTitle = mr.album;
+    sg.title = mr.title;
+    if (mr.trackNumber > 0U) {
+        sg.trackNumber = tfm::media::TrackNumber::create(mr.trackNumber);
+    }
+    sg.durationSec = mr.durationSec;
+    sg.genres = mr.genres;
+    sg.tags = mr.tags;
+    sg.rating = mr.rating;
+    return sg;
+}
+
+} // namespace
+
 FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject* parent)
     : QObject { parent }
     , fs_ { fs }
@@ -499,14 +534,18 @@ void FileManagerController::scanAllSources()
                 } else if (srcKind == tfm::media::DataSourceKind::Music) {
                     const tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
                         fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy) };
+                    indexedMusic.reserve(musicRes.songs.size());
                     for (const tfm::media::Song& s : musicRes.songs) {
-                        MusicRow row { };
-                        row.artist = s.artistName;
-                        row.album = s.albumTitle;
-                        row.title = s.title;
-                        row.trackNumber = s.trackNumber.has_value() ? s.trackNumber->value() : 0U;
-                        row.durationSec = s.durationSec;
-                        indexedMusic.push_back(std::move(row));
+                        indexedMusic.push_back(songToMusicRow(s));
+                    }
+                } else {
+                    tfm::media::AutoIndexResult autoRes { tfm::media::MediaLibraryIndexer::indexAuto(
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy) };
+                    indexedMovies = std::move(autoRes.movies);
+                    indexedShows = std::move(autoRes.shows);
+                    indexedMusic.reserve(autoRes.songs.size());
+                    for (const tfm::media::Song& s : autoRes.songs) {
+                        indexedMusic.push_back(songToMusicRow(s));
                     }
                 }
 
@@ -521,15 +560,46 @@ void FileManagerController::scanAllSources()
                         sourceRegistry_.setLastCount(tfm::media::MediaId { srcId }, entries.size());
                         dataSourceModel_.setSources(sourceRegistry_.sources());
                         perSourceFiles_[srcId] = std::move(entries);
-                        if (srcKind == tfm::media::DataSourceKind::Movies) {
+                        const bool wantMovies { (srcKind == tfm::media::DataSourceKind::Movies)
+                            || (srcKind == tfm::media::DataSourceKind::GenericFiles) };
+                        const bool wantShows { (srcKind == tfm::media::DataSourceKind::TvShows)
+                            || (srcKind == tfm::media::DataSourceKind::GenericFiles) };
+                        const bool wantMusic { (srcKind == tfm::media::DataSourceKind::Music)
+                            || (srcKind == tfm::media::DataSourceKind::GenericFiles) };
+                        if (wantMovies) {
                             const auto prevIt { perSourceMovies_.find(srcId) };
                             if (prevIt != perSourceMovies_.end()) {
                                 tfm::media::CatalogSnapshotCodec::mergeMovies(prevIt->second, indexedMovies);
                             }
                             perSourceMovies_[srcId] = std::move(indexedMovies);
-                        } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
+                        }
+                        if (wantShows) {
+                            const auto prevIt { perSourceShows_.find(srcId) };
+                            if (prevIt != perSourceShows_.end()) {
+                                tfm::media::CatalogSnapshotCodec::mergeShows(prevIt->second, indexedShows);
+                            }
                             perSourceShows_[srcId] = std::move(indexedShows);
-                        } else if (srcKind == tfm::media::DataSourceKind::Music) {
+                        }
+                        if (wantMusic) {
+                            const auto prevIt { perSourceMusic_.find(srcId) };
+                            if ((prevIt != perSourceMusic_.end()) && !prevIt->second.empty()
+                                && !indexedMusic.empty()) {
+                                std::vector<tfm::media::Song> priorSongs { };
+                                priorSongs.reserve(prevIt->second.size());
+                                for (const MusicRow& mr : prevIt->second) {
+                                    priorSongs.push_back(musicRowToSong(srcId, mr));
+                                }
+                                std::vector<tfm::media::Song> scannedSongs { };
+                                scannedSongs.reserve(indexedMusic.size());
+                                for (const MusicRow& mr : indexedMusic) {
+                                    scannedSongs.push_back(musicRowToSong(srcId, mr));
+                                }
+                                tfm::media::CatalogSnapshotCodec::mergeSongs(priorSongs, scannedSongs);
+                                indexedMusic.clear();
+                                for (const tfm::media::Song& sg : scannedSongs) {
+                                    indexedMusic.push_back(songToMusicRow(sg));
+                                }
+                            }
                             perSourceMusic_[srcId] = std::move(indexedMusic);
                         }
                         rebuildMergedFiles();
@@ -857,6 +927,16 @@ int FileManagerController::applyBulkShowEdit(const QList<int>& rows,
     const tfm::media::BulkEditReport rep {
         tfm::media::BulkMetadataEditor::applyShows(shows, indices, patch) };
     if (rep.itemsModified > 0U) {
+        if (!perSourceShows_.empty()) {
+            std::map<std::uint64_t, std::vector<tfm::media::TvShow>> regrouped { };
+            for (const tfm::media::TvShow& s : shows) {
+                regrouped[s.sourceId.value()].push_back(s);
+            }
+            for (auto& kv : perSourceShows_) {
+                kv.second = regrouped[kv.first];
+                saveSourceSnapshot(kv.first);
+            }
+        }
         tvShowModel_.setShows(std::move(shows));
     }
     const int modified { static_cast<int>(rep.itemsModified) };
@@ -895,6 +975,19 @@ int FileManagerController::applyBulkMusicEdit(const QList<int>& rows,
             musicRows[i].genres = std::move(songs[i].genres);
             musicRows[i].tags = std::move(songs[i].tags);
             musicRows[i].rating = songs[i].rating;
+        }
+        if (!perSourceMusic_.empty()) {
+            std::size_t offset { 0U };
+            for (auto& kv : perSourceMusic_) {
+                const std::size_t count { kv.second.size() };
+                if ((offset + count) <= musicRows.size()) {
+                    for (std::size_t j { 0U }; j < count; ++j) {
+                        kv.second[j] = musicRows[offset + j];
+                    }
+                    saveSourceSnapshot(kv.first);
+                }
+                offset += count;
+            }
         }
         musicModel_.setRows(std::move(musicRows));
     }

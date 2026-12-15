@@ -226,4 +226,64 @@ TEST(TestCatalogSnapshot, BackupRotatorRotatesUpToMaxAndMergePreservesUserEdits)
     EXPECT_EQ(scannedList[0].genres[0], "Sci-Fi");
 }
 
+TEST(TestCatalogSnapshot, MergeShowsAndSongsPreserveUserMetadata) {
+    TvShow priorShow{};
+    priorShow.title = "Andor";
+    priorShow.tags = {"must-watch"};
+    priorShow.genres = {"Sci-Fi"};
+    Season priorSeason{};
+    priorSeason.seasonNumber = 1U;
+    Episode priorEp{};
+    priorEp.seasonNumber = 1U;
+    priorEp.episodeNumber = 1U;
+    priorEp.watched = true;
+    priorEp.rating = RatingScore::create(9.0F);
+    priorSeason.episodes.push_back(priorEp);
+    priorShow.seasons.push_back(priorSeason);
+
+    TvShow scannedShow{};
+    scannedShow.title = "Andor";
+    Season scannedSeason{};
+    scannedSeason.seasonNumber = 1U;
+    Episode scannedEp{};
+    scannedEp.seasonNumber = 1U;
+    scannedEp.episodeNumber = 1U;
+    scannedSeason.episodes.push_back(scannedEp);
+    scannedShow.seasons.push_back(scannedSeason);
+
+    std::vector<TvShow> shows{scannedShow};
+    CatalogSnapshotCodec::mergeShows({priorShow}, shows);
+    ASSERT_EQ(shows[0].tags.size(), 1U);
+    EXPECT_EQ(shows[0].tags[0], "must-watch");
+    ASSERT_EQ(shows[0].genres.size(), 1U);
+    EXPECT_EQ(shows[0].genres[0], "Sci-Fi");
+    EXPECT_TRUE(shows[0].seasons[0].episodes[0].watched);
+    ASSERT_TRUE(shows[0].seasons[0].episodes[0].rating.has_value());
+    EXPECT_FLOAT_EQ(shows[0].seasons[0].episodes[0].rating->value(), 9.0F);
+
+    Song priorSong{};
+    priorSong.artistName = "Hans Zimmer";
+    priorSong.albumTitle = "Dune OST";
+    priorSong.title = "Dream of Arrakis";
+    priorSong.playCount = 4U;
+    priorSong.tags = {"ost"};
+    priorSong.genres = {"Soundtrack"};
+    priorSong.rating = RatingScore::create(9.5F);
+
+    Song scannedSong{};
+    scannedSong.artistName = "Hans Zimmer";
+    scannedSong.albumTitle = "Dune OST";
+    scannedSong.title = "Dream of Arrakis";
+
+    std::vector<Song> songs{scannedSong};
+    CatalogSnapshotCodec::mergeSongs({priorSong}, songs);
+    EXPECT_EQ(songs[0].playCount, 4U);
+    ASSERT_EQ(songs[0].tags.size(), 1U);
+    EXPECT_EQ(songs[0].tags[0], "ost");
+    ASSERT_EQ(songs[0].genres.size(), 1U);
+    EXPECT_EQ(songs[0].genres[0], "Soundtrack");
+    ASSERT_TRUE(songs[0].rating.has_value());
+    EXPECT_FLOAT_EQ(songs[0].rating->value(), 9.5F);
+}
+
 } // namespace

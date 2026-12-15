@@ -30,6 +30,7 @@
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
 #include "MusicTableModel.h"
+#include "SqliteCatalogStore.h"
 #include "SyncTypes.h"
 
 namespace {
@@ -757,6 +758,78 @@ TEST(TestFileManagerQt, PersistsDataSourcesScanSnapshotsBulkEditsAndStorageMapAc
         ASSERT_FALSE(c2.diskUsageTree().empty());
         ASSERT_NE(c2.diskUsageTree().nodeAt(0U), nullptr);
         EXPECT_EQ(c2.diskUsageTree().nodeAt(0U)->totalBytes, 333U);
+    }
+
+    stdfs::remove_all(tmpRoot, rmEc);
+#endif
+}
+
+TEST(FileManagerQtTests, GenericFilesAutoPopulatesAllMediaTabsAndSqlite) {
+#if defined(TFM_HAS_SQLITE3)
+    namespace stdfs = std::filesystem;
+    const stdfs::path tmpRoot{stdfs::temp_directory_path() / "tfm_qt_generic_auto_index_test"};
+    std::error_code rmEc{};
+    stdfs::remove_all(tmpRoot, rmEc);
+    const std::string dataRoot{(tmpRoot / "appdata").u8string()};
+    const std::string mediaRoot{(tmpRoot / "library").u8string()};
+
+    tfm::file::LocalFileSystem lfs{};
+    ASSERT_EQ(lfs.createDirs(mediaRoot + "/Andor/Season 01"), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.createDirs(mediaRoot + "/Hans Zimmer/Dune OST"), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(mediaRoot + "/Arrival (2016).mkv", std::vector<std::uint8_t>(200U, 0x11U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(mediaRoot + "/Andor/Season 01/Andor.S01E01.mkv", std::vector<std::uint8_t>(150U, 0x22U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(mediaRoot + "/Hans Zimmer/Dune OST/01 - Dream of Arrakis.mp3",
+                              std::vector<std::uint8_t>(100U, 0x33U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(mediaRoot + "/notes.txt", std::vector<std::uint8_t>(50U, 0x44U)),
+              tfm::file::FileError::Ok);
+
+    {
+        FileManagerController c1{lfs};
+        c1.setDataDir(QString::fromUtf8(dataRoot.c_str()));
+        ASSERT_TRUE(c1.addDataSource(QString::fromUtf8(mediaRoot.c_str()),
+                                     tfm::media::DataSourceKind::GenericFiles));
+
+        QSignalSpy spy{&c1, &FileManagerController::scanCompleted};
+        QEventLoop loop{};
+        QObject::connect(&c1, &FileManagerController::scanCompleted, &loop, &QEventLoop::quit);
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        c1.scanAllSources();
+        if (spy.count() == 0) {
+            loop.exec();
+        }
+        ASSERT_GE(spy.count(), 1);
+
+        EXPECT_EQ(c1.fileModel()->rowCount(), 4);
+        EXPECT_EQ(c1.movieModel()->rowCount(), 1);
+        EXPECT_EQ(c1.tvShowModel()->rowCount(), 1);
+        EXPECT_EQ(c1.musicModel()->rowCount(), 1);
+        ASSERT_FALSE(c1.diskUsageTree().empty());
+        EXPECT_EQ(c1.diskUsageTree().nodeAt(0U)->totalBytes, 500U);
+    }
+
+    // Verify relational tables and FTS5 in catalog.sqlite were populated directly during scan.
+    {
+        tfm::media::SqliteCatalogStore store{};
+        ASSERT_EQ(store.open(dataRoot + "/catalog.sqlite"), tfm::media::CatalogError::Ok);
+        std::vector<tfm::media::Movie> movies{};
+        ASSERT_EQ(store.searchMovies("Arrival", movies), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(movies.size(), 1U);
+        std::vector<tfm::media::Song> songs{};
+        ASSERT_EQ(store.searchSongs("Arrakis", songs), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(songs.size(), 1U);
+    }
+
+    // Reopen controller and confirm all tabs restore cleanly without rescanning.
+    {
+        FileManagerController c2{lfs};
+        c2.setDataDir(QString::fromUtf8(dataRoot.c_str()));
+        EXPECT_EQ(c2.fileModel()->rowCount(), 4);
+        EXPECT_EQ(c2.movieModel()->rowCount(), 1);
+        EXPECT_EQ(c2.tvShowModel()->rowCount(), 1);
+        EXPECT_EQ(c2.musicModel()->rowCount(), 1);
     }
 
     stdfs::remove_all(tmpRoot, rmEc);

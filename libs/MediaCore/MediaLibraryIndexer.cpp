@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -783,6 +784,76 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
         result.albums.push_back(std::move(kv.second));
     }
     return result;
+}
+
+AutoIndexResult MediaLibraryIndexer::indexAuto(
+    const tfm::file::IFileSystem& fs,
+    MediaId sourceId,
+    std::string_view rootDir,
+    const std::vector<tfm::file::ScannedEntry>& entries,
+    const MediaScanSettings& settings) {
+    AutoIndexResult out{};
+    if (entries.empty()) {
+        return out;
+    }
+
+    std::vector<tfm::file::ScannedEntry> movieEntries{};
+    std::vector<tfm::file::ScannedEntry> tvEntries{};
+    std::vector<tfm::file::ScannedEntry> musicEntries{};
+    std::set<std::string, std::less<>> movieDirs{};
+    std::set<std::string, std::less<>> tvDirs{};
+    std::set<std::string, std::less<>> musicDirs{};
+
+    // First pass: partition primary Video (TV episode vs Movie) and Audio files.
+    for (const tfm::file::ScannedEntry& e : entries) {
+        if (e.stat.isDirectory) {
+            continue;
+        }
+        const std::string parent{e.path.parentView()};
+        if (e.kind == tfm::file::MediaFileKind::Video) {
+            tfm::file::EpisodeTag tag{};
+            if (tfm::file::FileClassifier::parseEpisodeTag(e.path.fileName(), tag)) {
+                tvEntries.push_back(e);
+                tvDirs.insert(parent);
+            } else {
+                movieEntries.push_back(e);
+                movieDirs.insert(parent);
+            }
+        } else if (e.kind == tfm::file::MediaFileKind::Audio) {
+            musicEntries.push_back(e);
+            musicDirs.insert(parent);
+        }
+    }
+
+    // Second pass: attach sidecars (NFO, subtitles, artwork, trailers) to matching buckets.
+    for (const tfm::file::ScannedEntry& e : entries) {
+        if (e.stat.isDirectory || e.kind == tfm::file::MediaFileKind::Video ||
+            e.kind == tfm::file::MediaFileKind::Audio) {
+            continue;
+        }
+        const std::string parent{e.path.parentView()};
+        if (tvDirs.find(parent) != tvDirs.end()) {
+            tvEntries.push_back(e);
+        }
+        if (movieDirs.find(parent) != movieDirs.end()) {
+            movieEntries.push_back(e);
+        }
+        if (musicDirs.find(parent) != musicDirs.end()) {
+            musicEntries.push_back(e);
+        }
+    }
+
+    if (!movieEntries.empty()) {
+        out.movies = indexMovies(fs, sourceId, rootDir, movieEntries, settings);
+    }
+    if (!tvEntries.empty()) {
+        out.shows = indexTvShows(fs, sourceId, rootDir, tvEntries, settings);
+    }
+    if (!musicEntries.empty()) {
+        MusicIndexResult mRes{indexMusic(fs, sourceId, rootDir, musicEntries, settings)};
+        out.songs = std::move(mRes.songs);
+    }
+    return out;
 }
 
 } // namespace tfm::media

@@ -151,4 +151,47 @@ TEST(MediaLibraryIndexerTests, GroupsMusicArtistAlbumDiscTracksCoverAndLyrics) {
     EXPECT_FALSE(res.songs[0U].lyrics.empty());
 }
 
+TEST(MediaLibraryIndexerTests, AutoIndexPartitionsMixedGenericFilesAndSkipsNonMedia) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/mixed/Dune (2021)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/mixed/Andor/Season 01"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/mixed/Hans Zimmer/Dune OST"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/mixed/notes"), tfm::file::FileError::Ok);
+
+    ASSERT_EQ(fs.writeAtomic("/mixed/Dune (2021)/Dune (2021).mkv", toBytes("mv")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mixed/Dune (2021)/poster.jpg", toBytes("jpg")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mixed/Andor/Season 01/Andor.S01E01.mkv", toBytes("ep")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mixed/Hans Zimmer/Dune OST/01 - Dream of Arrakis.mp3", toBytes("mp3")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mixed/notes/readme.txt", toBytes("doc")), tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::ScannedEntry> entries{};
+    ASSERT_EQ(tfm::file::FileScanner::scan(fs, "/mixed", {}, {}, entries), tfm::file::FileError::Ok);
+
+    const tfm::media::AutoIndexResult res{
+        tfm::media::MediaLibraryIndexer::indexAuto(
+            fs, tfm::media::MediaId{4U}, "/mixed", entries, {})};
+    ASSERT_EQ(res.movies.size(), 1U);
+    EXPECT_EQ(res.movies[0U].title, "Dune");
+    EXPECT_EQ(res.movies[0U].artwork.size(), 1U);
+    ASSERT_EQ(res.shows.size(), 1U);
+    EXPECT_EQ(res.shows[0U].title, "Andor");
+    ASSERT_EQ(res.songs.size(), 1U);
+    EXPECT_EQ(res.songs[0U].artistName, "Hans Zimmer");
+    EXPECT_EQ(res.songs[0U].albumTitle, "Dune OST");
+    EXPECT_EQ(res.songs[0U].title, "Dream of Arrakis");
+
+    // Documents-only folder produces zero media items.
+    ASSERT_EQ(fs.createDirs("/docs"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/docs/readme.txt", toBytes("hello")), tfm::file::FileError::Ok);
+    std::vector<tfm::file::ScannedEntry> docEntries{};
+    ASSERT_EQ(tfm::file::FileScanner::scan(fs, "/docs", {}, {}, docEntries), tfm::file::FileError::Ok);
+    const tfm::media::AutoIndexResult docRes{
+        tfm::media::MediaLibraryIndexer::indexAuto(
+            fs, tfm::media::MediaId{5U}, "/docs", docEntries, {})};
+    EXPECT_TRUE(docRes.movies.empty());
+    EXPECT_TRUE(docRes.shows.empty());
+    EXPECT_TRUE(docRes.songs.empty());
+}
+
 } // namespace

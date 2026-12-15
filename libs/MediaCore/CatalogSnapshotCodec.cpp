@@ -679,4 +679,98 @@ void CatalogSnapshotCodec::mergeMovies(const std::vector<Movie>& prior,
     }
 }
 
+void CatalogSnapshotCodec::mergeShows(const std::vector<TvShow>& prior,
+                                      std::vector<TvShow>& scanned) {
+    if (prior.empty() || scanned.empty()) {
+        return;
+    }
+    std::map<std::string, const TvShow*, std::less<>> priorByTitle{};
+    for (const TvShow& ps : prior) {
+        if (!ps.title.empty()) {
+            priorByTitle[ps.title] = &ps;
+        }
+    }
+    for (TvShow& ss : scanned) {
+        const auto it{priorByTitle.find(ss.title)};
+        if (it == priorByTitle.end()) {
+            continue;
+        }
+        const TvShow& old{*it->second};
+        if (ss.tags.empty() && !old.tags.empty()) {
+            ss.tags = old.tags;
+        }
+        if (ss.genres.empty() && !old.genres.empty()) {
+            ss.genres = old.genres;
+        }
+        if (ss.ratings.empty() && !old.ratings.empty()) {
+            ss.ratings = old.ratings;
+        }
+        std::map<std::uint32_t, const Episode*> priorEps{};
+        for (const Season& pSea : old.seasons) {
+            for (const Episode& pEp : pSea.episodes) {
+                const std::uint32_t epKey{
+                    (static_cast<std::uint32_t>(pEp.seasonNumber) << 16U) |
+                    static_cast<std::uint32_t>(pEp.episodeNumber)};
+                priorEps[epKey] = &pEp;
+            }
+        }
+        for (Season& sSea : ss.seasons) {
+            for (Episode& sEp : sSea.episodes) {
+                const std::uint32_t epKey{
+                    (static_cast<std::uint32_t>(sEp.seasonNumber) << 16U) |
+                    static_cast<std::uint32_t>(sEp.episodeNumber)};
+                const auto epIt{priorEps.find(epKey)};
+                if (epIt == priorEps.end()) {
+                    continue;
+                }
+                if (epIt->second->watched && !sEp.watched) {
+                    sEp.watched = true;
+                }
+                if (!sEp.rating.has_value() && epIt->second->rating.has_value()) {
+                    sEp.rating = epIt->second->rating;
+                }
+            }
+        }
+    }
+}
+
+void CatalogSnapshotCodec::mergeSongs(const std::vector<Song>& prior,
+                                      std::vector<Song>& scanned) {
+    if (prior.empty() || scanned.empty()) {
+        return;
+    }
+    auto songKey = [](const Song& s) -> std::string {
+        if (!s.file.relativePath.empty()) {
+            return s.file.relativePath;
+        }
+        return s.artistName + "|" + s.albumTitle + "|" + s.title;
+    };
+    std::map<std::string, const Song*, std::less<>> priorByKey{};
+    for (const Song& ps : prior) {
+        const std::string key{songKey(ps)};
+        if (!key.empty()) {
+            priorByKey[key] = &ps;
+        }
+    }
+    for (Song& ss : scanned) {
+        const auto it{priorByKey.find(songKey(ss))};
+        if (it == priorByKey.end()) {
+            continue;
+        }
+        const Song& old{*it->second};
+        if (ss.playCount < old.playCount) {
+            ss.playCount = old.playCount;
+        }
+        if (ss.tags.empty() && !old.tags.empty()) {
+            ss.tags = old.tags;
+        }
+        if (ss.genres.empty() && !old.genres.empty()) {
+            ss.genres = old.genres;
+        }
+        if (!ss.rating.has_value() && old.rating.has_value()) {
+            ss.rating = old.rating;
+        }
+    }
+}
+
 } // namespace tfm::media

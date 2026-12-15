@@ -15,6 +15,7 @@ In addition to schema v1–v3 tables (`data_sources`, `movies`, `movies_fts`, `t
 
 - `scanned_files(source_id, rel_path, size_bytes, mtime_ms, is_dir, device_id, file_id, media_kind)` — `PRIMARY KEY (source_id, rel_path)`, `FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE`. Enables direct SQL queries and size aggregations over scanned files.
 - `source_snapshots(source_id, kind, saved_epoch_ms, payload_blob)` — `PRIMARY KEY (source_id)`, `FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE`. Stores SHA-256-verified `TFMSNAP1` payload for full-fidelity restoration of `Movies`, `TechInfo`, `TvShows`/`Seasons`/`Episodes`, and `Songs` within the same ACID transaction.
+- `replaceSourceScan()` atomically synchronizes `scanned_files`, `movies` (+ `movies_fts`), `tv_shows` + `episodes`, `songs` (+ `songs_fts`), and `source_snapshots` inside a single `BEGIN IMMEDIATE ... COMMIT` WAL transaction. `removeSourceData()` deletes all relational rows and snapshots for `source_id`.
 
 ## 3. `TFMSNAP1` Binary Payload Layout (`source_snapshots.payload_blob`)
 
