@@ -18,6 +18,7 @@
 #include "ArtworkChooserModel.h"
 #include "ArtworkDownloader.h"
 #include "BulkMetadataEditor.h"
+#include "CatalogExporter.h"
 #include "DataSourceModel.h"
 #include "DataSourceRegistry.h"
 #include "DiskUsageTree.h"
@@ -284,6 +285,28 @@ public:
                             const QList<int>& movieRows,
                             const QString& tmpl,
                             bool applyChanges);
+
+    /// @brief Render a bounded preview string of the selected catalog export.
+    /// @param[in] kind Catalog kind (Movies, TvShows, Music, Files).
+    /// @param[in] format Output format (Csv, Html, Markdown, Json, CustomTemplate).
+    /// @param[in] customRowTpl Optional custom `${token}` row template.
+    /// @param[in] maxRows Maximum rows included in the preview.
+    /// @return Rendered UTF-8 preview text.
+    [[nodiscard]] QString previewExport(tfm::media::ExportCatalogKind kind,
+                                        tfm::media::ExportFormat format,
+                                        const QString& customRowTpl = QString{},
+                                        int maxRows = 10) const;
+
+    /// @brief Export the selected catalog atomically to outPath.
+    /// @param[in] kind Catalog kind (Movies, TvShows, Music, Files).
+    /// @param[in] format Output format.
+    /// @param[in] outPath Destination file path.
+    /// @param[in] customRowTpl Optional custom `${token}` row template.
+    /// @return True on success.
+    [[nodiscard]] bool exportCatalog(tfm::media::ExportCatalogKind kind,
+                                     tfm::media::ExportFormat format,
+                                     const QString& outPath,
+                                     const QString& customRowTpl = QString{});
 
     /// @brief Run an exact byte-by-byte duplicate scan across all configured data sources.
     /// @param[in] strategy Byte-by-byte or hash-accelerated comparison strategy.

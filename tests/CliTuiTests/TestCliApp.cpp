@@ -318,6 +318,18 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_NE(out.str().find("\"modified\":1"), std::string::npos);
     EXPECT_NE(out.str().find("\"nfoWritten\":1"), std::string::npos);
     EXPECT_TRUE(fs.exists("/pdir/Demo [4K HEVC].nfo"));
+
+    // Catalog export to stdout (Markdown) and atomic file (CSV).
+    out.str("");
+    EXPECT_EQ(app.run({"export", "/pdir", "--kind", "movies", "--format", "md"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("| Demo"), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"export", "/pdir", "--kind", "movies", "--format", "csv",
+                       "--out", "/pdir/catalog.csv"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/pdir/catalog.csv"));
 }
 
 } // namespace

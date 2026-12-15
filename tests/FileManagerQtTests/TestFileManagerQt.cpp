@@ -16,6 +16,7 @@
 #include "ArtworkCache.h"
 #include "ArtworkChooserDialog.h"
 #include "BulkEditDialog.h"
+#include "CatalogExportDialog.h"
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
 #include "MediaFilterProxyModel.h"
@@ -573,6 +574,22 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     EXPECT_TRUE(tfm::media::BulkMetadataEditor::isNoOp(bulkDlg.buildPatch()));
     EXPECT_FALSE(bulkDlg.writeNfoRequested());
     EXPECT_FALSE(bulkDlg.renameRequested());
+
+    // Catalog Export Templates preview + atomic file export via Qt6 controller & dialog.
+    tfm::gui::CatalogExportDialog expDlg{ctrl, tfm::media::ExportCatalogKind::Movies};
+    EXPECT_TRUE(expDlg.previewText().contains(QStringLiteral("Dune")));
+    expDlg.setFormatAndTemplate(tfm::media::ExportFormat::CustomTemplate,
+                                QStringLiteral("* ${title} [${genres}]"));
+    EXPECT_TRUE(expDlg.previewText().contains(QStringLiteral("* Dune [Sci-Fi]")));
+
+    ASSERT_EQ(fs.createDirs("/qt_exports"), tfm::file::FileError::Ok);
+    EXPECT_TRUE(ctrl.exportCatalog(tfm::media::ExportCatalogKind::Movies,
+                                   tfm::media::ExportFormat::Html,
+                                   QStringLiteral("/qt_exports/movies.html")));
+    EXPECT_TRUE(fs.exists("/qt_exports/movies.html"));
+    EXPECT_FALSE(ctrl.exportCatalog(tfm::media::ExportCatalogKind::Movies,
+                                    tfm::media::ExportFormat::Csv,
+                                    QStringLiteral("")));
 }
 
 } // namespace

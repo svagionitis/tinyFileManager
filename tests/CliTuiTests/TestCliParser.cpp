@@ -253,6 +253,17 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(CliParser::parse({"batch", "/movies", "--rating", "11.5"}).code,
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"batch"}).code, CliExitCode::UsageError);
+
+    const CliParseResult exp{CliParser::parse(
+        {"export", "/movies", "--kind", "movies", "--format", "md",
+         "--template", "${title}", "--out", "/exports/out.md"})};
+    EXPECT_EQ(exp.code, CliExitCode::Ok);
+    EXPECT_EQ(exp.request.command, CliCommandKind::Export);
+    EXPECT_EQ(exp.request.exportFormat, tfm::media::ExportFormat::Markdown);
+    EXPECT_EQ(exp.request.exportOutPath, "/exports/out.md");
+    EXPECT_EQ(CliParser::parse({"export", "/movies", "--format", "bogus"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"export"}).code, CliExitCode::UsageError);
 }
 
 } // namespace

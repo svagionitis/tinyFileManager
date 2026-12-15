@@ -85,6 +85,9 @@ public:
     /// @brief Open the modal BulkEditDialog for the currently selected Movies, TV Shows, or Songs.
     void openBulkEditDialog();
 
+    /// @brief Open the modal CatalogExportDialog pre-selected to the active catalog page.
+    void openExportDialog();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 

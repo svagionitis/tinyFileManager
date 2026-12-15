@@ -226,6 +226,7 @@ std::string CliParser::usageText() {
         "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
         "  tfm-cli batch <dir> [--add-genre G] [--remove-genre G] [--add-tag T] [--remove-tag T]\n"
         "               [--mark-watched|--mark-unwatched] [--rating R] [--write-nfo] [--apply] [--json]\n"
+        "  tfm-cli export <dir> [--kind movies|tvshows|music|files] [--format csv|html|md|json|custom] [--template <tpl>] [--out <file>]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -276,6 +277,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Filter;
     } else if (cmd == "batch") {
         res.request.command = CliCommandKind::Batch;
+    } else if (cmd == "export") {
+        res.request.command = CliCommandKind::Export;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -500,6 +503,20 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.batchPatch.ratingScore = *score;
         } else if (tok == "--write-nfo") {
             res.request.batchWriteNfo = true;
+        } else if (tok == "--format") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::CatalogExporter::parseFormat(*v, res.request.exportFormat)) {
+                return usageErr("Invalid --format (expected csv|html|md|json|custom): " + *v);
+            }
+        } else if (tok == "--out") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.exportOutPath = *v;
         } else if (tok == "--kind") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -514,6 +531,10 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                     res.request.dupMediaFilter = tfm::media::MediaDupFilter::AudioOnly;
                 } else {
                     return usageErr("Invalid --kind (expected all|video|audio): " + *v);
+                }
+            } else if (res.request.command == CliCommandKind::Export) {
+                if (!parseLibraryKind(*v, res.request.libraryKind)) {
+                    return usageErr("Invalid --kind (expected files|movies|tvshows|music): " + *v);
                 }
             } else if (!parseNfoKind(*v, res.request.nfoKind)) {
                 return usageErr("Invalid --kind: " + *v);
@@ -1042,6 +1063,12 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         case CliCommandKind::Batch:
             if (positionals.size() != 1U) {
                 return usageErr("Expected `batch <dir>`");
+            }
+            res.request.targetDir = positionals[0U];
+            break;
+        case CliCommandKind::Export:
+            if (positionals.size() != 1U) {
+                return usageErr("Expected `export <dir>`");
             }
             res.request.targetDir = positionals[0U];
             break;

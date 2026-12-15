@@ -141,7 +141,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 - **Movie Sets (Collections) Management:** Group related movies from `<set>` NFO/TMDb metadata into `MovieSet` collections with dedicated view and shared collection artwork.
 - ~~**Bulk Editor & Batch Queue Actions:**~~ *Done* — Zero-Qt `BulkMetadataEditor` (ASCII deduplicated Add/Remove/Replace genres/tags, watched + episode cascade, validated ratings, zero-heap `isNoOp()`), cooperative `BatchMediaRunner` (atomic `.nfo` rewrite + `RenamerEngine` batch rename with `CancelToken`), `FileManagerController` bulk-edit & tracked `TaskScheduler` queue methods, Qt6 `BulkEditDialog` + `MainWindow` multi-select wiring, and `tfm-cli batch`. Detailed plan: [bulk_editor_and_batch_plan.md](bulk_editor_and_batch_plan.md).
 - **Missing Episodes Detection:** Diff local `Season`/`Episode` hierarchy against scraped TVDb/TMDb episode lists to highlight missing episodes.
-- **Catalog Export Templates:** Export filtered Movies, TV Shows, Music, or Files catalogs to CSV, HTML, Markdown, or JSON via customizable templates.
+- ~~**Catalog Export Templates:**~~ *Done* — Zero-Qt `CatalogExporter` with unified adapters (`Movies`/`TvShows`/`Music`/`Files`), RFC 4180 CSV + OWASP formula-injection guard, HTML XSS entity escaping, Markdown table escaping, RFC 8259 JSON escaping, bounded linear `${token}` custom templates (`<= 64 KiB`, zero regex), atomic `exportToFile()`, Qt6 `CatalogExportDialog` with live preview, and `tfm-cli export`. Detailed plan: [catalog_export_plan.md](catalog_export_plan.md).
 - **Trakt.tv & Kodi JSON-RPC Integration:** Sync watched states/ratings with Trakt.tv and trigger Kodi/Jellyfin library updates after scan or rename.
 
 ---

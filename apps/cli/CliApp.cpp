@@ -14,6 +14,7 @@
 #include "ArtworkDownloader.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
+#include "CatalogExporter.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaFilter.h"
 #include "CancelToken.h"
@@ -135,6 +136,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runFilter(parsed.request);
         case CliCommandKind::Batch:
             return runBatch(parsed.request);
+        case CliCommandKind::Export:
+            return runExport(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1146,6 +1149,71 @@ CliExitCode CliApp::runBatch(const CliRequest& req) {
              << " modified=" << editRep.itemsModified
              << " nfoWritten=" << nfoWritten << "\n";
     }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runExport(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for export root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::ExportOptions expOpts{};
+    expOpts.format = req.exportFormat;
+    if (expOpts.format == tfm::media::ExportFormat::CustomTemplate) {
+        expOpts.customTemplate.row = req.templateStr;
+        expOpts.customTemplate.escapeFormat = tfm::media::ExportFormat::Markdown;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = req.probeMedia;
+    std::vector<tfm::media::ExportRow> rows{};
+    if (req.libraryKind == LibraryKind::Files) {
+        expOpts.catalogKind = tfm::media::ExportCatalogKind::Files;
+        rows = tfm::media::CatalogExporter::fromFiles(entries);
+    } else if (req.libraryKind == LibraryKind::TvShows) {
+        expOpts.catalogKind = tfm::media::ExportCatalogKind::TvShows;
+        const auto shows{tfm::media::MediaLibraryIndexer::indexTvShows(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+        rows = tfm::media::CatalogExporter::fromShows(shows);
+    } else if (req.libraryKind == LibraryKind::Music) {
+        expOpts.catalogKind = tfm::media::ExportCatalogKind::Music;
+        const auto music{tfm::media::MediaLibraryIndexer::indexMusic(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+        rows = tfm::media::CatalogExporter::fromSongs(music.songs);
+    } else {
+        expOpts.catalogKind = tfm::media::ExportCatalogKind::Movies;
+        const auto movies{tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+        std::vector<tfm::media::Movie> filtered{};
+        for (const tfm::media::Movie& m : movies) {
+            if (tfm::media::MediaFilter::matchesMovie(m, req.filterCriteria)) {
+                filtered.push_back(m);
+            }
+        }
+        rows = tfm::media::CatalogExporter::fromMovies(filtered);
+    }
+
+    if (!req.exportOutPath.empty()) {
+        if (tfm::media::CatalogExporter::exportToFile(fs_, req.exportOutPath, rows, expOpts) !=
+            tfm::file::FileError::Ok) {
+            err_ << "Failed to write export file: " << req.exportOutPath << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        out_ << "Exported " << rows.size() << " row(s) -> " << req.exportOutPath << "\n";
+        return CliExitCode::Ok;
+    }
+
+    std::string rendered{};
+    if (!tfm::media::CatalogExporter::render(rows, expOpts, rendered)) {
+        err_ << "Failed to render catalog export (invalid custom template)\n";
+        return CliExitCode::RuntimeError;
+    }
+    out_ << rendered;
     return CliExitCode::Ok;
 }
 

@@ -13,6 +13,7 @@ add_executable(TestMediaCore
     TestMediaDuplicateFinder.cpp
     TestMediaFilter.cpp
     TestBulkEditorAndBatch.cpp
+    TestCatalogExporter.cpp
     TestLiveSubtitles.cpp
 )
 

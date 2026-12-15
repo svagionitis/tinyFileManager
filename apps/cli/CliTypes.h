@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "BulkMetadataEditor.h"
+#include "CatalogExporter.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
@@ -50,7 +51,8 @@ enum class CliCommandKind : std::uint8_t {
     Artwork,
     Trailer,
     Filter,
-    Batch
+    Batch,
+    Export
 };
 
 /// @enum ArtworkAction
@@ -164,6 +166,10 @@ struct CliRequest final {
     // Bulk metadata editor & batch actions (`tfm-cli batch`).
     tfm::media::BulkEditPatch batchPatch { };
     bool batchWriteNfo { false };
+
+    // Catalog export options (`tfm-cli export`).
+    tfm::media::ExportFormat exportFormat { tfm::media::ExportFormat::Csv };
+    std::string exportOutPath { };
 };
 
 /// @struct CliParseResult

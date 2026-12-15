@@ -41,6 +41,11 @@ public:
     /// @return Pointer to entry or nullptr if out of range.
     [[nodiscard]] const tfm::file::ScannedEntry* entryAt(int row) const noexcept;
 
+    /// @brief Access the full list of scanned entries stored in the model.
+    [[nodiscard]] const std::vector<tfm::file::ScannedEntry>& entries() const noexcept {
+        return entries_;
+    }
+
     /// @copydoc QAbstractTableModel::rowCount
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex{}) const override;
 

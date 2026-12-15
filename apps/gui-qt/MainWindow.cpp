@@ -22,6 +22,7 @@
 #include "ArtworkChooserDialog.h"
 #include "BadgeDelegate.h"
 #include "BulkEditDialog.h"
+#include "CatalogExportDialog.h"
 #include "SyncFilterDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -300,6 +301,7 @@ void MainWindow::setupUi() {
     QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
+    QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
@@ -307,6 +309,7 @@ void MainWindow::setupUi() {
     connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
+    connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -453,6 +456,20 @@ void MainWindow::openBulkEditDialog() {
     } else if (page == 3) {
         static_cast<void>(controller_.applyBulkMusicEdit(sourceRows, patch));
     }
+}
+
+void MainWindow::openExportDialog() {
+    tfm::media::ExportCatalogKind kind{tfm::media::ExportCatalogKind::Movies};
+    const int page{currentPage()};
+    if (page == 0) {
+        kind = tfm::media::ExportCatalogKind::Files;
+    } else if (page == 2) {
+        kind = tfm::media::ExportCatalogKind::TvShows;
+    } else if (page == 3) {
+        kind = tfm::media::ExportCatalogKind::Music;
+    }
+    CatalogExportDialog dlg{controller_, kind, this};
+    dlg.exec();
 }
 
 } // namespace tfm::gui

@@ -7,6 +7,8 @@ add_library(MediaCore STATIC
     BulkMetadataEditor.cpp
     BatchMediaRunner.h
     BatchMediaRunner.cpp
+    CatalogExporter.h
+    CatalogExporter.cpp
     ExternalFfmpegDecoder.h
     ExternalFfmpegDecoder.cpp
     ExternalGStreamerDecoder.h

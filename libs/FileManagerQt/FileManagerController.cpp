@@ -772,6 +772,100 @@ void FileManagerController::enqueueBatchRename(const QString& rootDir,
     refreshTaskModel();
 }
 
+namespace {
+
+std::vector<tfm::media::ExportRow> collectExportRows(
+    tfm::media::ExportCatalogKind kind,
+    const MovieTableModel& movies,
+    const TvShowTableModel& shows,
+    const MusicTableModel& music,
+    const FileTableModel& files)
+{
+    if (kind == tfm::media::ExportCatalogKind::Movies) {
+        return tfm::media::CatalogExporter::fromMovies(movies.movies());
+    }
+    if (kind == tfm::media::ExportCatalogKind::TvShows) {
+        return tfm::media::CatalogExporter::fromShows(shows.shows());
+    }
+    if (kind == tfm::media::ExportCatalogKind::Music) {
+        std::vector<tfm::media::Song> songs { };
+        const auto& rows { music.rows() };
+        songs.reserve(rows.size());
+        for (const MusicRow& mr : rows) {
+            tfm::media::Song s { };
+            s.artistName = mr.artist;
+            s.albumTitle = mr.album;
+            s.title = mr.title;
+            s.durationSec = mr.durationSec;
+            s.genres = mr.genres;
+            s.tags = mr.tags;
+            s.rating = mr.rating;
+            songs.push_back(std::move(s));
+        }
+        return tfm::media::CatalogExporter::fromSongs(songs);
+    }
+    return tfm::media::CatalogExporter::fromFiles(files.entries());
+}
+
+} // namespace
+
+QString FileManagerController::previewExport(tfm::media::ExportCatalogKind kind,
+    tfm::media::ExportFormat format, const QString& customRowTpl, int maxRows) const
+{
+    std::vector<tfm::media::ExportRow> rows {
+        collectExportRows(kind, movieModel_, tvShowModel_, musicModel_, fileModel_) };
+    if (maxRows > 0 && rows.size() > static_cast<std::size_t>(maxRows)) {
+        rows.resize(static_cast<std::size_t>(maxRows));
+    }
+
+    tfm::media::ExportOptions opts { };
+    opts.format = format;
+    opts.catalogKind = kind;
+    if (format == tfm::media::ExportFormat::CustomTemplate) {
+        opts.customTemplate.row = customRowTpl.toUtf8().toStdString();
+        opts.customTemplate.escapeFormat = tfm::media::ExportFormat::Markdown;
+    }
+
+    std::string rendered { };
+    if (!tfm::media::CatalogExporter::render(rows, opts, rendered)) {
+        return QStringLiteral("Invalid or empty custom template");
+    }
+    return QString::fromUtf8(rendered.c_str(), static_cast<qsizetype>(rendered.size()));
+}
+
+bool FileManagerController::exportCatalog(tfm::media::ExportCatalogKind kind,
+    tfm::media::ExportFormat format, const QString& outPath, const QString& customRowTpl)
+{
+    const std::string pathStd { outPath.trimmed().toUtf8().toStdString() };
+    if (pathStd.empty()) {
+        emit statusChanged(QStringLiteral("Export aborted: output file path is empty"));
+        return false;
+    }
+
+    const std::vector<tfm::media::ExportRow> rows {
+        collectExportRows(kind, movieModel_, tvShowModel_, musicModel_, fileModel_) };
+
+    tfm::media::ExportOptions opts { };
+    opts.format = format;
+    opts.catalogKind = kind;
+    if (format == tfm::media::ExportFormat::CustomTemplate) {
+        opts.customTemplate.row = customRowTpl.toUtf8().toStdString();
+        opts.customTemplate.escapeFormat = tfm::media::ExportFormat::Markdown;
+    }
+
+    const tfm::file::FileError err {
+        tfm::media::CatalogExporter::exportToFile(fs_, pathStd, rows, opts) };
+    if (err != tfm::file::FileError::Ok) {
+        emit statusChanged(QStringLiteral("Catalog export failed"));
+        return false;
+    }
+
+    emit statusChanged(QStringLiteral("Exported %1 item(s) to %2")
+            .arg(static_cast<int>(rows.size()))
+            .arg(outPath.trimmed()));
+    return true;
+}
+
 void FileManagerController::startExactDupScan(tfm::file::ExactCompareStrategy strategy)
 {
     std::vector<std::string> roots { };
