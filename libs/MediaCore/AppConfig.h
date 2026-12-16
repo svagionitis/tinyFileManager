@@ -1,5 +1,5 @@
 /// @file AppConfig.h
-/// @brief Unified JSON configuration (`config.json`) for tinyFileManager Data Sources & catalog DB.
+/// @brief Global JSON application configuration (`config.json`) for tinyFileManager.
 #pragma once
 
 #include <cstddef>
@@ -7,23 +7,25 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
 
-#include "DataSourceRegistry.h"
 #include "FileTypes.h"
 #include "IFileSystem.h"
 
 namespace tfm::media {
 
 /// @struct AppConfig
-/// @brief Persistent application configuration stored as UTF-8 JSON (`config.json`).
+/// @brief Global persistent application configuration stored as UTF-8 JSON (`config.json`).
 struct AppConfig final {
     static constexpr std::uint32_t kCurrentVersion{1U};
     static constexpr std::size_t kMaxConfigBytes{1024U * 1024U};
 
     std::uint32_t version{kCurrentVersion};
     std::string catalogDbPath{"data/catalog.sqlite"};
-    std::vector<ManagedDataSource> dataSources{};
+    std::string language{"en"};
+    std::string uiTheme{"system"};
+    std::string ffmpegPath{};
+    std::string gstreamerPath{};
+    std::string whisperPath{};
 
     /// @brief Serialize AppConfig into formatted RFC 8259 UTF-8 JSON.
     /// @param[in] config Configuration to serialize.

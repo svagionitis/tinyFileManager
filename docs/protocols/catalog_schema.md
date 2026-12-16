@@ -1,13 +1,25 @@
-# Application Configuration (`config.json`) & SQLite3 Catalog Schema (v4)
+# Modular JSON Configuration & SQLite3 Catalog Schema (v4)
 
-> Implementation plan: [catalog_persistence_plan.md](../catalog_persistence_plan.md)
+> Implementation plans: [catalog_persistence_plan.md](../catalog_persistence_plan.md), [module_json_configs_plan.md](../module_json_configs_plan.md)
 
 ## 1. On-Disk Layout
 
 Stored under `PlatformPaths::configDir()` (`%APPDATA%/tfm/` on Windows; `$XDG_CONFIG_HOME/tfm/` or `~/.config/tfm/` on Linux):
 
-- `config.json` — Unified UTF-8 JSON configuration (`AppConfig`) containing `version`, `catalogDbPath`, and `dataSources[]` (`id`, `name`, `rootPath`, `kind`, `enabled`, `lastItemCount`). Persisted atomically via `IFileSystem::writeAtomic()` with rolling backups in `data/backup/config.json.bak.1..5`.
+- `config.json` — Global UTF-8 JSON configuration (`AppConfig`: `version`, `catalogDbPath`, `language`, `uiTheme`, `ffmpegPath`, `gstreamerPath`, `whisperPath`).
+- `files.json` — Files module configuration (`FilesConfig`: `GenericFiles` `dataSources[]`, `autoIndexMedia`, `renamerTemplate`, and embedded `ScanSettings`).
+- `movies.json` — Movies module configuration (`MoviesConfig`: `Movies` `dataSources[]`, scraper chain, NFO format/filename, renamer patterns, artwork/trailer/subtitle templates, stacking/disc/cleaning rules).
+- `tvShows.json` — TV Shows module configuration (`TvShowsConfig`: `TvShows` `dataSources[]`, scraper chain, show/episode NFO naming, show/season/episode renamer patterns, specials folder, artwork/subtitle/cleaning rules).
+- `music.json` — Music module configuration (`MusicConfig`: `Music` `dataSources[]`, scraper chain, `musicLayout`, artist/album/track renamer patterns, cover/sidecar rules).
+- `data/backup/<name>.json.bak.1..5` — Rolling backups rotated before every atomic write and whenever a corrupt JSON file is recovered to defaults.
 - `data/catalog.sqlite` — SQLite3 WAL database (`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;`) storing all scan results.
+
+### Corrupt JSON Resilience
+
+`ModuleConfigStore::loadAll()` loads each of the five JSON files independently. If any file is malformed, truncated, exceeds `1 MiB`, or exceeds JSON nesting depth `16`:
+1. The corrupt file is rotated into `data/backup/<name>.json.bak.1` via `BackupRotator::rotate()`.
+2. That module resets cleanly to compile-time defaults.
+3. Its filename is recorded in `ModuleLoadReport::recoveredFiles` so callers emit a status warning without blocking startup or affecting healthy sibling configs.
 
 ## 2. SQLite3 Schema v4 Tables
 

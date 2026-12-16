@@ -16,6 +16,7 @@ add_executable(TestMediaCore
     TestCatalogExporter.cpp
     TestCatalogSnapshot.cpp
     TestAppConfigAndSqliteScan.cpp
+    TestModuleConfigs.cpp
     TestLiveSubtitles.cpp
 )
 

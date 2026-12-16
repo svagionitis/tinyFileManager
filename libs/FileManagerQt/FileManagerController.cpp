@@ -77,24 +77,14 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
 {
     const std::string cfgDir { tfm::file::PlatformPaths::configDir() };
     if (!cfgDir.empty()) {
-        settingsPath_ = cfgDir + "/scan_settings.cfg";
-        tfm::file::ScanSettings loaded { };
-        if (tfm::file::ScanSettings::load(fs_, settingsPath_, loaded) == tfm::file::FileError::Ok) {
-            scanSettings_ = std::move(loaded);
-        }
-        mediaSettingsPath_ = cfgDir + "/media_scan_settings.cfg";
-        tfm::media::MediaScanSettings loadedMedia { };
-        if (tfm::media::MediaScanSettings::load(fs_, mediaSettingsPath_, loadedMedia) == tfm::file::FileError::Ok) {
-            mediaScanSettings_ = std::move(loadedMedia);
-        }
+        configDir_ = cfgDir;
         dataDir_ = cfgDir + "/data";
-        sourcesPath_ = dataDir_ + "/sources.db";
         configPath_ = cfgDir + "/config.json";
         catalogDbPath_ = dataDir_ + "/catalog.sqlite";
     }
     taskTracker_.setObserver(
         [this]() { QMetaObject::invokeMethod(this, [this]() { refreshTaskModel(); }, Qt::QueuedConnection); });
-    if (!dataDir_.empty()) {
+    if (!configDir_.empty()) {
         loadPersistedCatalog();
     }
 }
@@ -206,15 +196,17 @@ bool FileManagerController::removeDataSource(int row)
 void FileManagerController::setDataDir(const QString& dirPath)
 {
     sqliteStore_.close();
-    dataDir_ = dirPath.trimmed().toUtf8().toStdString();
-    sourcesPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/sources.db");
-    configPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/config.json");
-    catalogDbPath_ = dataDir_.empty() ? std::string { } : (dataDir_ + "/catalog.sqlite");
+    const std::string dirStd { dirPath.trimmed().toUtf8().toStdString() };
+    configDir_ = dirStd;
+    dataDir_ = dirStd;
+    configPath_ = dirStd.empty() ? std::string { } : (dirStd + "/config.json");
+    catalogDbPath_ = dirStd.empty() ? std::string { } : (dirStd + "/catalog.sqlite");
     perSourceFiles_.clear();
     perSourceMovies_.clear();
     perSourceShows_.clear();
     perSourceMusic_.clear();
     sourceRegistry_ = tfm::media::DataSourceRegistry { };
+    moduleConfigs_ = tfm::media::ModuleConfigBundle { };
     loadPersistedCatalog();
 }
 
@@ -236,21 +228,21 @@ QString FileManagerController::catalogDbPath() const
 void FileManagerController::loadPersistedCatalog()
 {
     sqliteStore_.close();
-    if (configPath_.empty()) {
+    if (configDir_.empty()) {
         dataSourceModel_.setSources(sourceRegistry_.sources());
         rebuildMergedFiles();
         return;
     }
 
-    // Load config.json; if absent, migrate legacy sources.db once.
-    tfm::media::AppConfig appCfg { };
-    if (fs_.exists(configPath_)) {
-        if (tfm::media::AppConfig::load(fs_, configPath_, appCfg) == tfm::file::FileError::Ok) {
-            sourceRegistry_.setSources(std::move(appCfg.dataSources));
-        }
-    } else if (!sourcesPath_.empty() && fs_.exists(sourcesPath_)) {
-        static_cast<void>(sourceRegistry_.load(fs_, sourcesPath_));
-    }
+    const std::string backupDir { dataDir_.empty() ? std::string { } : (dataDir_ + "/backup") };
+    tfm::media::ModuleLoadReport report { };
+    tfm::media::ModuleConfigStore::loadAll(fs_, configDir_, backupDir, moduleConfigs_, report);
+    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    scanSettings_ = moduleConfigs_.files.scan;
+    mediaScanSettings_ = moduleConfigs_.movies.toMediaScanSettings();
+    mediaScanSettings_.musicLayout = moduleConfigs_.music.musicLayout;
+    mediaScanSettings_.minAudioSizeBytes = moduleConfigs_.music.minAudioSizeBytes;
+    mediaScanSettings_.attachMusicSidecars = moduleConfigs_.music.attachMusicSidecars;
     dataSourceModel_.setSources(sourceRegistry_.sources());
 
     // Open SQLite3 WAL database when parent directory exists on real OS storage.
@@ -284,22 +276,22 @@ void FileManagerController::loadPersistedCatalog()
             std::vector<MusicRow> mRows { };
             mRows.reserve(snap.songs.size());
             for (const tfm::media::Song& sg : snap.songs) {
-                MusicRow row { };
-                row.artist = sg.artistName;
-                row.album = sg.albumTitle;
-                row.title = sg.title;
-                row.trackNumber = sg.trackNumber.has_value() ? sg.trackNumber->value() : 0U;
-                row.durationSec = sg.durationSec;
-                row.genres = sg.genres;
-                row.tags = sg.tags;
-                row.rating = sg.rating;
-                mRows.push_back(std::move(row));
+                mRows.push_back(songToMusicRow(sg));
             }
             perSourceMusic_[sid] = std::move(mRows);
         }
     }
     rebuildMergedFiles();
-    if (!sourceRegistry_.sources().empty()) {
+    if (!report.recoveredFiles.empty()) {
+        QString joined { };
+        for (std::size_t i { 0U }; i < report.recoveredFiles.size(); ++i) {
+            if (i > 0U) {
+                joined.append(QStringLiteral(", "));
+            }
+            joined.append(QString::fromUtf8(report.recoveredFiles[i].c_str()));
+        }
+        emit statusChanged(QStringLiteral("Recovered corrupt config(s) to defaults: %1").arg(joined));
+    } else if (!sourceRegistry_.sources().empty()) {
         emit statusChanged(QStringLiteral("Loaded %1 source(s), %2 item(s) from catalog")
                 .arg(static_cast<int>(sourceRegistry_.sources().size()))
                 .arg(fileModel_.rowCount()));
@@ -308,15 +300,14 @@ void FileManagerController::loadPersistedCatalog()
 
 void FileManagerController::saveSources()
 {
-    if (configPath_.empty() || dataDir_.empty()) {
+    if (configDir_.empty() || dataDir_.empty()) {
         return;
     }
     static_cast<void>(fs_.createDirs(dataDir_));
-    static_cast<void>(tfm::media::BackupRotator::rotate(fs_, configPath_, dataDir_ + "/backup"));
-    tfm::media::AppConfig appCfg { };
-    appCfg.catalogDbPath = "data/catalog.sqlite";
-    appCfg.dataSources = sourceRegistry_.sources();
-    static_cast<void>(tfm::media::AppConfig::save(fs_, configPath_, appCfg));
+    moduleConfigs_.files.scan = scanSettings_;
+    tfm::media::ModuleConfigStore::syncFromRegistry(sourceRegistry_, moduleConfigs_);
+    static_cast<void>(
+        tfm::media::ModuleConfigStore::saveAll(fs_, configDir_, dataDir_ + "/backup", moduleConfigs_));
 }
 
 void FileManagerController::saveSourceSnapshot(std::uint64_t srcId)
@@ -379,6 +370,11 @@ void FileManagerController::saveSourceSnapshot(std::uint64_t srcId)
 void FileManagerController::updateScanSettings(const tfm::file::ScanSettings& settings)
 {
     scanSettings_ = settings;
+    moduleConfigs_.files.scan = settings;
+    if (!configDir_.empty()) {
+        static_cast<void>(tfm::media::ModuleConfigStore::saveFiles(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.files));
+    }
     if (!settingsPath_.empty()) {
         const std::size_t slash { settingsPath_.rfind('/') };
         if (slash != std::string::npos && slash > 0U) {
@@ -392,12 +388,74 @@ void FileManagerController::updateScanSettings(const tfm::file::ScanSettings& se
 void FileManagerController::updateMediaScanSettings(const tfm::media::MediaScanSettings& settings)
 {
     mediaScanSettings_ = settings;
+    moduleConfigs_.movies.applyMediaScanSettings(settings);
+    moduleConfigs_.tvShows.applyMediaScanSettings(settings);
+    moduleConfigs_.music.applyMediaScanSettings(settings);
+    if (!configDir_.empty()) {
+        const std::string bdir { dataDir_ + "/backup" };
+        static_cast<void>(tfm::media::ModuleConfigStore::saveMovies(fs_, configDir_, bdir, moduleConfigs_.movies));
+        static_cast<void>(tfm::media::ModuleConfigStore::saveTvShows(fs_, configDir_, bdir, moduleConfigs_.tvShows));
+        static_cast<void>(tfm::media::ModuleConfigStore::saveMusic(fs_, configDir_, bdir, moduleConfigs_.music));
+    }
     if (!mediaSettingsPath_.empty()) {
         const std::size_t slash { mediaSettingsPath_.rfind('/') };
         if (slash != std::string::npos && slash > 0U) {
             (void)fs_.createDirs(mediaSettingsPath_.substr(0U, slash));
         }
         (void)tfm::media::MediaScanSettings::save(fs_, mediaSettingsPath_, mediaScanSettings_);
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::updateFilesConfig(const tfm::media::FilesConfig& cfg)
+{
+    moduleConfigs_.files = cfg;
+    scanSettings_ = cfg.scan;
+    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    dataSourceModel_.setSources(sourceRegistry_.sources());
+    if (!configDir_.empty()) {
+        static_cast<void>(tfm::media::ModuleConfigStore::saveFiles(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.files));
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::updateMoviesConfig(const tfm::media::MoviesConfig& cfg)
+{
+    moduleConfigs_.movies = cfg;
+    mediaScanSettings_ = cfg.toMediaScanSettings();
+    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    dataSourceModel_.setSources(sourceRegistry_.sources());
+    if (!configDir_.empty()) {
+        static_cast<void>(tfm::media::ModuleConfigStore::saveMovies(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.movies));
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::updateTvShowsConfig(const tfm::media::TvShowsConfig& cfg)
+{
+    moduleConfigs_.tvShows = cfg;
+    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    dataSourceModel_.setSources(sourceRegistry_.sources());
+    if (!configDir_.empty()) {
+        static_cast<void>(tfm::media::ModuleConfigStore::saveTvShows(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.tvShows));
+    }
+    emit scanSettingsChanged();
+}
+
+void FileManagerController::updateMusicConfig(const tfm::media::MusicConfig& cfg)
+{
+    moduleConfigs_.music = cfg;
+    mediaScanSettings_.musicLayout = cfg.musicLayout;
+    mediaScanSettings_.minAudioSizeBytes = cfg.minAudioSizeBytes;
+    mediaScanSettings_.attachMusicSidecars = cfg.attachMusicSidecars;
+    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    dataSourceModel_.setSources(sourceRegistry_.sources());
+    if (!configDir_.empty()) {
+        static_cast<void>(tfm::media::ModuleConfigStore::saveMusic(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.music));
     }
     emit scanSettingsChanged();
 }
@@ -478,7 +536,11 @@ void FileManagerController::scanAllSources()
     }
 
     const tfm::file::ScanSettings settingsCopy { scanSettings_ };
-    const tfm::media::MediaScanSettings mediaSettingsCopy { mediaScanSettings_ };
+    const tfm::media::MediaScanSettings moviesSettingsCopy { moduleConfigs_.movies.toMediaScanSettings() };
+    const tfm::media::MediaScanSettings tvSettingsCopy { moduleConfigs_.tvShows.toMediaScanSettings() };
+    const tfm::media::MediaScanSettings musicSettingsCopy { moduleConfigs_.music.toMediaScanSettings() };
+    const tfm::media::MediaScanSettings autoSettingsCopy { mediaScanSettings_ };
+    const bool autoIndexMedia { moduleConfigs_.files.autoIndexMedia };
     emit statusChanged(QStringLiteral("Scanning %1 source(s)...").arg(enabled.size()));
     for (const tfm::media::ManagedDataSource& src : enabled) {
         const std::uint64_t srcId { src.source.id.value() };
@@ -489,7 +551,8 @@ void FileManagerController::scanAllSources()
             "Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U) };
 
         const auto status { scheduler_.submit(
-            [this, srcId, srcKind, rootStd, estFiles, settingsCopy, mediaSettingsCopy, jobId = job.id](
+            [this, srcId, srcKind, rootStd, estFiles, settingsCopy, moviesSettingsCopy, tvSettingsCopy,
+                musicSettingsCopy, autoSettingsCopy, autoIndexMedia, jobId = job.id](
                 const tfm::file::CancelToken& cancel) {
                 taskTracker_.markRunning(jobId);
                 taskTracker_.updateProgress(jobId, 0U, (estFiles > 0U) ? estFiles : 1U, rootStd);
@@ -527,20 +590,20 @@ void FileManagerController::scanAllSources()
                 std::vector<MusicRow> indexedMusic { };
                 if (srcKind == tfm::media::DataSourceKind::Movies) {
                     indexedMovies = tfm::media::MediaLibraryIndexer::indexMovies(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy);
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, moviesSettingsCopy);
                 } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
                     indexedShows = tfm::media::MediaLibraryIndexer::indexTvShows(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy);
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, tvSettingsCopy);
                 } else if (srcKind == tfm::media::DataSourceKind::Music) {
                     const tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy) };
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, musicSettingsCopy) };
                     indexedMusic.reserve(musicRes.songs.size());
                     for (const tfm::media::Song& s : musicRes.songs) {
                         indexedMusic.push_back(songToMusicRow(s));
                     }
-                } else {
+                } else if (autoIndexMedia) {
                     tfm::media::AutoIndexResult autoRes { tfm::media::MediaLibraryIndexer::indexAuto(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, mediaSettingsCopy) };
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, autoSettingsCopy) };
                     indexedMovies = std::move(autoRes.movies);
                     indexedShows = std::move(autoRes.shows);
                     indexedMusic.reserve(autoRes.songs.size());

@@ -13,6 +13,10 @@ add_library(MediaCore STATIC
     BackupRotator.cpp
     AppConfig.h
     AppConfig.cpp
+    ConfigJson.h
+    ConfigJson.cpp
+    ModuleConfigs.h
+    ModuleConfigs.cpp
     CatalogSnapshotCodec.h
     CatalogSnapshotCodec.cpp
     ExternalFfmpegDecoder.h

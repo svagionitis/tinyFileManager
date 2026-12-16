@@ -31,6 +31,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
 #include "MediaScanSettings.h"
+#include "ModuleConfigs.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
@@ -164,6 +165,30 @@ public:
     /// @brief Apply and persist updated MediaScanSettings.
     /// @param[in] settings New media grouping and sidecar settings.
     void updateMediaScanSettings(const tfm::media::MediaScanSettings& settings);
+
+    /// @brief Access current Files module JSON configuration (`files.json`).
+    [[nodiscard]] const tfm::media::FilesConfig& filesConfig() const noexcept { return moduleConfigs_.files; }
+
+    /// @brief Access current Movies module JSON configuration (`movies.json`).
+    [[nodiscard]] const tfm::media::MoviesConfig& moviesConfig() const noexcept { return moduleConfigs_.movies; }
+
+    /// @brief Access current TV Shows module JSON configuration (`tvShows.json`).
+    [[nodiscard]] const tfm::media::TvShowsConfig& tvShowsConfig() const noexcept { return moduleConfigs_.tvShows; }
+
+    /// @brief Access current Music module JSON configuration (`music.json`).
+    [[nodiscard]] const tfm::media::MusicConfig& musicConfig() const noexcept { return moduleConfigs_.music; }
+
+    /// @brief Update and persist `files.json`.
+    void updateFilesConfig(const tfm::media::FilesConfig& cfg);
+
+    /// @brief Update and persist `movies.json`.
+    void updateMoviesConfig(const tfm::media::MoviesConfig& cfg);
+
+    /// @brief Update and persist `tvShows.json`.
+    void updateTvShowsConfig(const tfm::media::TvShowsConfig& cfg);
+
+    /// @brief Update and persist `music.json`.
+    void updateMusicConfig(const tfm::media::MusicConfig& cfg);
 
     /// @brief Populate MediaFilesModel with attached files for the selected Movie row.
     /// @param[in] row Zero-based row in MovieTableModel.
@@ -467,10 +492,11 @@ private:
     tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
     tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
     bool hasPendingSyncPlan_{false};
+    std::string configDir_{};
     std::string dataDir_{};
-    std::string sourcesPath_{};
     std::string configPath_{};
     std::string catalogDbPath_{};
+    tfm::media::ModuleConfigBundle moduleConfigs_{};
     tfm::media::SqliteCatalogStore sqliteStore_{};
 };
 

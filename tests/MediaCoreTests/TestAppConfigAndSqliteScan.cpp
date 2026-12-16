@@ -49,21 +49,11 @@ using tfm::test::MockFileSystem;
 TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuards) {
     AppConfig cfg{};
     cfg.catalogDbPath = "data/catalog.sqlite";
-    ManagedDataSource s1{};
-    s1.source.id = MediaId{1U};
-    s1.source.name = "Movies \"HD\"";
-    s1.source.rootPath = "D:/Media/Movies";
-    s1.source.kind = DataSourceKind::Movies;
-    s1.enabled = true;
-    s1.lastItemCount = 42U;
-    ManagedDataSource s2{};
-    s2.source.id = MediaId{2U};
-    s2.source.name = "Docs";
-    s2.source.rootPath = "D:/Docs";
-    s2.source.kind = DataSourceKind::GenericFiles;
-    s2.enabled = false;
-    s2.lastItemCount = 7U;
-    cfg.dataSources = {s1, s2};
+    cfg.language = "el";
+    cfg.uiTheme = "dark";
+    cfg.ffmpegPath = "C:/bin/ffmpeg.exe";
+    cfg.gstreamerPath = "C:/bin/gst-launch.exe";
+    cfg.whisperPath = "C:/bin/whisper.exe";
 
     MockFileSystem fs{};
     ASSERT_EQ(AppConfig::save(fs, "/cfg/config.json", cfg), FileError::Ok);
@@ -72,20 +62,18 @@ TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuar
     ASSERT_EQ(AppConfig::load(fs, "/cfg/config.json", loaded), FileError::Ok);
     EXPECT_EQ(loaded.version, AppConfig::kCurrentVersion);
     EXPECT_EQ(loaded.catalogDbPath, "data/catalog.sqlite");
-    ASSERT_EQ(loaded.dataSources.size(), 2U);
-    EXPECT_EQ(loaded.dataSources[0].source.id.value(), 1U);
-    EXPECT_EQ(loaded.dataSources[0].source.name, "Movies \"HD\"");
-    EXPECT_EQ(loaded.dataSources[0].source.rootPath, "D:/Media/Movies");
-    EXPECT_EQ(loaded.dataSources[0].source.kind, DataSourceKind::Movies);
-    EXPECT_TRUE(loaded.dataSources[0].enabled);
-    EXPECT_EQ(loaded.dataSources[0].lastItemCount, 42U);
-    EXPECT_FALSE(loaded.dataSources[1].enabled);
+    EXPECT_EQ(loaded.language, "el");
+    EXPECT_EQ(loaded.uiTheme, "dark");
+    EXPECT_EQ(loaded.ffmpegPath, "C:/bin/ffmpeg.exe");
+    EXPECT_EQ(loaded.gstreamerPath, "C:/bin/gst-launch.exe");
+    EXPECT_EQ(loaded.whisperPath, "C:/bin/whisper.exe");
 
     // Forward-compatibility: unknown keys are safely skipped.
     AppConfig fwd{};
     EXPECT_TRUE(AppConfig::fromJson(
-        "{\"version\":1,\"futureKey\":{\"nested\":[1,true,null]},\"dataSources\":[]}", fwd));
+        "{\"version\":1,\"futureKey\":{\"nested\":[1,true,null]},\"language\":\"de\"}", fwd));
     EXPECT_EQ(fwd.version, 1U);
+    EXPECT_EQ(fwd.language, "de");
 
     // Malformed & oversized JSON rejected cleanly.
     AppConfig bad{};
@@ -97,7 +85,7 @@ TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuar
     // Missing config file returns default Ok.
     AppConfig missing{};
     EXPECT_EQ(AppConfig::load(fs, "/cfg/missing.json", missing), FileError::Ok);
-    EXPECT_TRUE(missing.dataSources.empty());
+    EXPECT_EQ(missing.language, "en");
 }
 
 #if defined(TFM_HAS_SQLITE3)

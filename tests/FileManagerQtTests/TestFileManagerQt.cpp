@@ -747,6 +747,10 @@ TEST(TestFileManagerQt, PersistsDataSourcesScanSnapshotsBulkEditsAndStorageMapAc
     }
 
     ASSERT_TRUE(lfs.exists(dataRoot + "/config.json"));
+    ASSERT_TRUE(lfs.exists(dataRoot + "/files.json"));
+    ASSERT_TRUE(lfs.exists(dataRoot + "/movies.json"));
+    ASSERT_TRUE(lfs.exists(dataRoot + "/tvShows.json"));
+    ASSERT_TRUE(lfs.exists(dataRoot + "/music.json"));
     ASSERT_TRUE(lfs.exists(dataRoot + "/catalog.sqlite"));
 
     {
@@ -830,6 +834,36 @@ TEST(FileManagerQtTests, GenericFilesAutoPopulatesAllMediaTabsAndSqlite) {
         EXPECT_EQ(c2.movieModel()->rowCount(), 1);
         EXPECT_EQ(c2.tvShowModel()->rowCount(), 1);
         EXPECT_EQ(c2.musicModel()->rowCount(), 1);
+    }
+
+    // Corrupt movies.json recovers to defaults and emits a warning without losing files.json sources.
+    ASSERT_EQ(lfs.writeAtomic(dataRoot + "/movies.json", toBytes("{corrupt")), tfm::file::FileError::Ok);
+    {
+        FileManagerController c3{lfs};
+        QSignalSpy statusSpy{&c3, &FileManagerController::statusChanged};
+        c3.setDataDir(QString::fromUtf8(dataRoot.c_str()));
+        EXPECT_EQ(c3.dataSourceModel()->rowCount(), 1);
+        EXPECT_EQ(c3.moviesConfig().preferredScraper, "tmdb");
+        EXPECT_TRUE(lfs.exists(dataRoot + "/backup/movies.json.bak.1"));
+        EXPECT_GE(statusSpy.count(), 1);
+
+        // Disabling files.autoIndexMedia skips auto-indexing on GenericFiles rescan.
+        tfm::media::FilesConfig fc{c3.filesConfig()};
+        fc.autoIndexMedia = false;
+        c3.updateFilesConfig(fc);
+        QSignalSpy scanSpy{&c3, &FileManagerController::scanCompleted};
+        QEventLoop loop{};
+        QObject::connect(&c3, &FileManagerController::scanCompleted, &loop, &QEventLoop::quit);
+        QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+        c3.scanAllSources();
+        if (scanSpy.count() == 0) {
+            loop.exec();
+        }
+        ASSERT_GE(scanSpy.count(), 1);
+        EXPECT_EQ(c3.fileModel()->rowCount(), 4);
+        EXPECT_EQ(c3.movieModel()->rowCount(), 0);
+        EXPECT_EQ(c3.tvShowModel()->rowCount(), 0);
+        EXPECT_EQ(c3.musicModel()->rowCount(), 0);
     }
 
     stdfs::remove_all(tmpRoot, rmEc);
