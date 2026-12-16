@@ -90,13 +90,16 @@ struct WeightedItem final {
     return std::max(r1, r2);
 }
 
-[[nodiscard]] double avgAspect(const std::vector<WeightedItem>& row, double side) noexcept {
-    if (row.empty() || side <= 1e-9) {
+[[nodiscard]] double stripAspectSum(const WeightedItem* items,
+                                    std::size_t start,
+                                    std::size_t count,
+                                    double side) noexcept {
+    if (items == nullptr || count == 0U || side <= 1e-9) {
         return 1e30;
     }
     double sum{0.0};
-    for (const WeightedItem& it : row) {
-        sum += it.area;
+    for (std::size_t i{0U}; i < count; ++i) {
+        sum += items[start + i].area;
     }
     if (sum <= 1e-12) {
         return 1e30;
@@ -106,23 +109,77 @@ struct WeightedItem final {
         return 1e30;
     }
     double totalAspect{0.0};
-    for (const WeightedItem& it : row) {
-        const double len{it.area / thickness};
+    for (std::size_t i{0U}; i < count; ++i) {
+        const double len{items[start + i].area / thickness};
         if (len <= 1e-9) {
             return 1e30;
         }
         totalAspect += std::max(len / thickness, thickness / len);
     }
-    return totalAspect / static_cast<double>(row.size());
+    return totalAspect;
 }
 
-void layoutRowRects(const std::vector<WeightedItem>& row,
+[[nodiscard]] std::size_t greedyStripLen(const WeightedItem* items,
+                                         std::size_t total,
+                                         std::size_t start,
+                                         double side) noexcept {
+    if (items == nullptr || start >= total) {
+        return 0U;
+    }
+    std::size_t len{1U};
+    double bestAvg{stripAspectSum(items, start, 1U, side)};
+    while ((start + len) < total) {
+        const std::size_t candLen{len + 1U};
+        const double candSum{stripAspectSum(items, start, candLen, side)};
+        const double candAvg{candSum / static_cast<double>(candLen)};
+        if (candAvg > bestAvg) {
+            break;
+        }
+        len = candLen;
+        bestAvg = candAvg;
+    }
+    return len;
+}
+
+[[nodiscard]] double evalTwoStrips(const WeightedItem* items,
+                                   std::size_t total,
+                                   std::size_t start,
+                                   std::size_t len1,
+                                   double side) noexcept {
+    if (items == nullptr || len1 == 0U || (start + len1) > total) {
+        return 1e30;
+    }
+    const double sum1{stripAspectSum(items, start, len1, side)};
+    if (sum1 >= 1e29) {
+        return 1e30;
+    }
+    const std::size_t nextStart{start + len1};
+    if (nextStart >= total) {
+        return sum1 / static_cast<double>(len1);
+    }
+    const std::size_t len2{greedyStripLen(items, total, nextStart, side)};
+    if (len2 == 0U) {
+        return sum1 / static_cast<double>(len1);
+    }
+    const double sum2{stripAspectSum(items, nextStart, len2, side)};
+    if (sum2 >= 1e29) {
+        return 1e30;
+    }
+    return (sum1 + sum2) / static_cast<double>(len1 + len2);
+}
+
+void layoutRowRange(const WeightedItem* items,
+                    std::size_t start,
+                    std::size_t count,
                     RectF& rem,
                     bool horizontalStrip,
                     std::vector<std::pair<std::uint32_t, RectF>>& outPlaced) {
+    if (items == nullptr || count == 0U) {
+        return;
+    }
     double sum{0.0};
-    for (const WeightedItem& it : row) {
-        sum += it.area;
+    for (std::size_t i{0U}; i < count; ++i) {
+        sum += items[start + i].area;
     }
     if (sum <= 1e-12) {
         return;
@@ -132,11 +189,12 @@ void layoutRowRects(const std::vector<WeightedItem>& row,
         // Lay items left-to-right across rem.w, consuming height = sum / rem.w.
         const double stripH{std::min(rem.h, sum / rem.w)};
         double cursorX{rem.x};
-        for (std::size_t i{0U}; i < row.size(); ++i) {
-            const double w{(i + 1U == row.size())
+        for (std::size_t i{0U}; i < count; ++i) {
+            const WeightedItem& item{items[start + i]};
+            const double w{(i + 1U == count)
                                ? std::max(0.0, (rem.x + rem.w) - cursorX)
-                               : (row[i].area / std::max(stripH, 1e-9))};
-            outPlaced.emplace_back(row[i].nodeIdx, RectF{cursorX, rem.y, w, stripH});
+                               : (item.area / std::max(stripH, 1e-9))};
+            outPlaced.emplace_back(item.nodeIdx, RectF{cursorX, rem.y, w, stripH});
             cursorX += w;
         }
         rem.y += stripH;
@@ -145,16 +203,24 @@ void layoutRowRects(const std::vector<WeightedItem>& row,
         // Lay items top-to-bottom along rem.h, consuming width = sum / rem.h.
         const double stripW{std::min(rem.w, sum / rem.h)};
         double cursorY{rem.y};
-        for (std::size_t i{0U}; i < row.size(); ++i) {
-            const double h{(i + 1U == row.size())
+        for (std::size_t i{0U}; i < count; ++i) {
+            const WeightedItem& item{items[start + i]};
+            const double h{(i + 1U == count)
                                ? std::max(0.0, (rem.y + rem.h) - cursorY)
-                               : (row[i].area / std::max(stripW, 1e-9))};
-            outPlaced.emplace_back(row[i].nodeIdx, RectF{rem.x, cursorY, stripW, h});
+                               : (item.area / std::max(stripW, 1e-9))};
+            outPlaced.emplace_back(item.nodeIdx, RectF{rem.x, cursorY, stripW, h});
             cursorY += h;
         }
         rem.x += stripW;
         rem.w = std::max(0.0, rem.w - stripW);
     }
+}
+
+void layoutRowRects(const std::vector<WeightedItem>& row,
+                    RectF& rem,
+                    bool horizontalStrip,
+                    std::vector<std::pair<std::uint32_t, RectF>>& outPlaced) {
+    layoutRowRange(row.data(), 0U, row.size(), rem, horizontalStrip, outPlaced);
 }
 
 void subdivideSquarified(const std::vector<WeightedItem>& items,
@@ -191,28 +257,49 @@ void subdivideSquarified(const std::vector<WeightedItem>& items,
 void subdivideStrip(const std::vector<WeightedItem>& items,
                     RectF rem,
                     std::vector<std::pair<std::uint32_t, RectF>>& outPlaced) {
-    std::vector<WeightedItem> row{};
-    for (const WeightedItem& item : items) {
-        if (rem.w <= 1e-9 || rem.h <= 1e-9) {
+    if (items.empty() || rem.w <= 1e-9 || rem.h <= 1e-9) {
+        return;
+    }
+
+    // Select one strip orientation per container to preserve sequential reading order
+    // while maintaining rotational symmetry between landscape and portrait viewports.
+    const bool horiz{rem.w >= rem.h};
+    const double side{horiz ? rem.w : rem.h};
+    const WeightedItem* const data{items.data()};
+    const std::size_t total{items.size()};
+    std::size_t idx{0U};
+
+    while (idx < total && rem.w > 1e-9 && rem.h > 1e-9) {
+        std::size_t n1{greedyStripLen(data, total, idx, side)};
+        if (n1 == 0U) {
             break;
         }
-        if (row.empty()) {
-            row.push_back(item);
-            continue;
+
+        // Bederson/Shneiderman 1-strip lookahead: test shifting 1 item across the
+        // strip1/strip2 boundary to prevent high-aspect trailing slivers.
+        if ((idx + n1) < total) {
+            std::size_t bestLen{n1};
+            double bestScore{evalTwoStrips(data, total, idx, n1, side)};
+
+            const double scorePlus{evalTwoStrips(data, total, idx, n1 + 1U, side)};
+            if (scorePlus < bestScore) {
+                bestScore = scorePlus;
+                bestLen = n1 + 1U;
+            }
+
+            if (n1 > 1U) {
+                const double scoreMinus{evalTwoStrips(data, total, idx, n1 - 1U, side)};
+                if (scoreMinus < bestScore) {
+                    bestScore = scoreMinus;
+                    bestLen = n1 - 1U;
+                }
+            }
+
+            n1 = bestLen;
         }
-        const double curAvg{avgAspect(row, rem.w)};
-        row.push_back(item);
-        const double nextAvg{avgAspect(row, rem.w)};
-        if (nextAvg <= curAvg) {
-            continue;
-        }
-        row.pop_back();
-        layoutRowRects(row, rem, true, outPlaced);
-        row.clear();
-        row.push_back(item);
-    }
-    if (!row.empty() && rem.w > 1e-9 && rem.h > 1e-9) {
-        layoutRowRects(row, rem, true, outPlaced);
+
+        layoutRowRange(data, idx, n1, rem, horiz, outPlaced);
+        idx += n1;
     }
 }
 

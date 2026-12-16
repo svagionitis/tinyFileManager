@@ -217,4 +217,202 @@ TEST(TreemapLayoutTests, HitTestCushionShadeAndParserAreZeroHeapAndMcdc) {
     EXPECT_EQ(tfm::file::TreemapLayout::algoName(tfm::file::LayoutAlgorithm::Sunburst), "sunburst");
 }
 
+TEST(TreemapLayoutTests, StripAdaptiveOrientationMaintainsRotationalSymmetry) {
+    const std::vector<tfm::file::ScannedEntry> entries{
+        makeEntry("a.mkv", 8000U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 1000U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.mkv", 1000U, tfm::file::MediaFileKind::Video),
+        makeEntry("d.flac", 500U, tfm::file::MediaFileKind::Audio),
+        makeEntry("e.flac", 500U, tfm::file::MediaFileKind::Audio),
+        makeEntry("f.txt", 250U, tfm::file::MediaFileKind::Document),
+        makeEntry("g.txt", 250U, tfm::file::MediaFileKind::Document)};
+
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", entries)};
+    tfm::file::LayoutOptions opts{};
+    opts.algorithm = tfm::file::LayoutAlgorithm::Strip;
+    opts.paddingPx = 0.0;
+    opts.minPixelArea = 0.0;
+    opts.maxVisibleDepth = 2U;
+
+    const auto measure{[&tree, &opts](const tfm::file::RectF& vp,
+                                      std::vector<tfm::file::LayoutRect>& outRects) -> double {
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, outRects);
+        double areaSum{0.0};
+        double aspectSum{0.0};
+        std::size_t leaves{0U};
+        for (const tfm::file::LayoutRect& r : outRects) {
+            EXPECT_GE(r.bounds.x, vp.x - 1e-6);
+            EXPECT_GE(r.bounds.y, vp.y - 1e-6);
+            EXPECT_LE(r.bounds.x + r.bounds.w, vp.x + vp.w + 1e-6);
+            EXPECT_LE(r.bounds.y + r.bounds.h, vp.y + vp.h + 1e-6);
+            EXPECT_GT(r.bounds.w, 0.0);
+            EXPECT_GT(r.bounds.h, 0.0);
+            if (!r.isDirectory) {
+                areaSum += r.bounds.w * r.bounds.h;
+                aspectSum += std::max(r.bounds.w / r.bounds.h, r.bounds.h / r.bounds.w);
+                ++leaves;
+            }
+        }
+        EXPECT_EQ(leaves, 7U);
+        EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+        return (leaves > 0U) ? (aspectSum / static_cast<double>(leaves)) : 1e30;
+    }};
+
+    std::vector<tfm::file::LayoutRect> landscapeRects{};
+    std::vector<tfm::file::LayoutRect> portraitRects{};
+    const double landscapeMean{measure(tfm::file::RectF{0.0, 0.0, 600.0, 200.0}, landscapeRects)};
+    const double portraitMean{measure(tfm::file::RectF{0.0, 0.0, 200.0, 600.0}, portraitRects)};
+
+    // Adaptive orientation must be rotationally symmetric between W x H and H x W.
+    EXPECT_NEAR(landscapeMean, portraitMean, 1e-6);
+
+    // Verify alphabetical order is preserved along strip progression in both orientations.
+    std::vector<const tfm::file::LayoutRect*> landscapeLeaves{};
+    std::vector<const tfm::file::LayoutRect*> portraitLeaves{};
+    for (const tfm::file::LayoutRect& r : landscapeRects) {
+        if (!r.isDirectory) {
+            landscapeLeaves.push_back(&r);
+        }
+    }
+    for (const tfm::file::LayoutRect& r : portraitRects) {
+        if (!r.isDirectory) {
+            portraitLeaves.push_back(&r);
+        }
+    }
+    ASSERT_EQ(landscapeLeaves.size(), 7U);
+    ASSERT_EQ(portraitLeaves.size(), 7U);
+    for (std::size_t i{1U}; i < landscapeLeaves.size(); ++i) {
+        const auto* prevL{tree.nodeAt(landscapeLeaves[i - 1U]->nodeIdx)};
+        const auto* curL{tree.nodeAt(landscapeLeaves[i]->nodeIdx)};
+        ASSERT_NE(prevL, nullptr);
+        ASSERT_NE(curL, nullptr);
+        EXPECT_LT(prevL->name, curL->name);
+        EXPECT_GE(landscapeLeaves[i]->bounds.y, landscapeLeaves[i - 1U]->bounds.y - 1e-6);
+
+        const auto* prevP{tree.nodeAt(portraitLeaves[i - 1U]->nodeIdx)};
+        const auto* curP{tree.nodeAt(portraitLeaves[i]->nodeIdx)};
+        ASSERT_NE(prevP, nullptr);
+        ASSERT_NE(curP, nullptr);
+        EXPECT_LT(prevP->name, curP->name);
+        EXPECT_GE(portraitLeaves[i]->bounds.x, portraitLeaves[i - 1U]->bounds.x - 1e-6);
+    }
+}
+
+TEST(TreemapLayoutTests, StripLookaheadAvoidsTrailingSliverOnSkewedTree) {
+    // Without 1-strip lookahead, greedy packs [a, b] in strip 1 and traps c in a ~9.8px sliver
+    // (mean aspect ratio ~21.37). Lookahead shifts b into strip 2 with c (mean aspect ratio ~4.35).
+    const std::vector<tfm::file::ScannedEntry> entries{
+        makeEntry("a.mkv", 1000U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 1000U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.txt", 50U, tfm::file::MediaFileKind::Document)};
+
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", entries)};
+    tfm::file::LayoutOptions opts{};
+    opts.algorithm = tfm::file::LayoutAlgorithm::Strip;
+    opts.paddingPx = 0.0;
+    opts.minPixelArea = 0.0;
+    opts.maxVisibleDepth = 2U;
+
+    const tfm::file::RectF vp{0.0, 0.0, 600.0, 400.0};
+    std::vector<tfm::file::LayoutRect> rects{};
+    tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, rects);
+    ASSERT_EQ(rects.size(), 4U); // root + 3 leaves
+
+    double areaSum{0.0};
+    double aspectSum{0.0};
+    std::size_t leaves{0U};
+    for (const tfm::file::LayoutRect& r : rects) {
+        if (!r.isDirectory) {
+            areaSum += r.bounds.w * r.bounds.h;
+            aspectSum += std::max(r.bounds.w / r.bounds.h, r.bounds.h / r.bounds.w);
+            ++leaves;
+        }
+    }
+    ASSERT_EQ(leaves, 3U);
+    EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+    const double meanAspect{aspectSum / static_cast<double>(leaves)};
+    EXPECT_LT(meanAspect, 6.0);
+}
+
+TEST(TreemapLayoutTests, StripHandlesEdgeCasesAndDegenerateInputs) {
+    tfm::file::LayoutOptions opts{};
+    opts.algorithm = tfm::file::LayoutAlgorithm::Strip;
+    opts.paddingPx = 0.0;
+    opts.minPixelArea = 0.0;
+    opts.maxVisibleDepth = 2U;
+
+    // 1. Single leaf fills the entire viewport.
+    {
+        const std::vector<tfm::file::ScannedEntry> one{
+            makeEntry("solo.mkv", 4096U, tfm::file::MediaFileKind::Video)};
+        const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", one)};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, tfm::file::RectF{10.0, 20.0, 300.0, 150.0},
+                                               opts, rects);
+        ASSERT_EQ(rects.size(), 2U);
+        EXPECT_NEAR(rects[1U].bounds.x, 10.0, 1e-6);
+        EXPECT_NEAR(rects[1U].bounds.y, 20.0, 1e-6);
+        EXPECT_NEAR(rects[1U].bounds.w, 300.0, 1e-6);
+        EXPECT_NEAR(rects[1U].bounds.h, 150.0, 1e-6);
+    }
+
+    // 2. Square viewport (w == h boundary) + zero-byte sibling filtering.
+    {
+        const std::vector<tfm::file::ScannedEntry> squareEntries{
+            makeEntry("a.bin", 100U, tfm::file::MediaFileKind::Other),
+            makeEntry("b.bin", 0U, tfm::file::MediaFileKind::Other),
+            makeEntry("c.bin", 100U, tfm::file::MediaFileKind::Other)};
+        const tfm::file::DiskUsageTree tree{
+            tfm::file::DiskUsageTree::buildSingle("/root", squareEntries)};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, tfm::file::RectF{0.0, 0.0, 200.0, 200.0},
+                                               opts, rects);
+        ASSERT_EQ(rects.size(), 3U); // root + 2 non-zero leaves
+        EXPECT_NEAR((rects[1U].bounds.w * rects[1U].bounds.h) +
+                        (rects[2U].bounds.w * rects[2U].bounds.h),
+                    40000.0, 1e-3);
+    }
+
+    // 3. Extreme weight skew (1e9 : 1) produces finite, in-bounds rectangles with conserved area.
+    {
+        const std::vector<tfm::file::ScannedEntry> extreme{
+            makeEntry("huge.mkv", 1000000000U, tfm::file::MediaFileKind::Video),
+            makeEntry("tiny.txt", 1U, tfm::file::MediaFileKind::Document)};
+        const tfm::file::DiskUsageTree tree{
+            tfm::file::DiskUsageTree::buildSingle("/root", extreme)};
+        const tfm::file::RectF vp{0.0, 0.0, 800.0, 600.0};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, rects);
+        ASSERT_EQ(rects.size(), 3U);
+        double areaSum{0.0};
+        for (const tfm::file::LayoutRect& r : rects) {
+            EXPECT_TRUE(std::isfinite(r.bounds.x));
+            EXPECT_TRUE(std::isfinite(r.bounds.y));
+            EXPECT_TRUE(std::isfinite(r.bounds.w));
+            EXPECT_TRUE(std::isfinite(r.bounds.h));
+            EXPECT_GE(r.bounds.w, 0.0);
+            EXPECT_GE(r.bounds.h, 0.0);
+            if (!r.isDirectory) {
+                areaSum += r.bounds.w * r.bounds.h;
+            }
+        }
+        EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+    }
+
+    // 4. Degenerate viewports emit zero rectangles.
+    {
+        const std::vector<tfm::file::ScannedEntry> one{
+            makeEntry("solo.mkv", 100U, tfm::file::MediaFileKind::Video)};
+        const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", one)};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, tfm::file::RectF{0.0, 0.0, 0.0, 100.0},
+                                               opts, rects);
+        EXPECT_TRUE(rects.empty());
+        tfm::file::TreemapLayout::computeRects(
+            tree, 0U, tfm::file::RectF{0.0, 0.0, 100.0, std::numeric_limits<double>::quiet_NaN()},
+            opts, rects);
+        EXPECT_TRUE(rects.empty());
+    }
+}
+
 } // namespace
