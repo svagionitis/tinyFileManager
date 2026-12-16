@@ -20,7 +20,8 @@ enum class LayoutAlgorithm : std::uint8_t {
     SliceAndDice,    ///< Classic Shneiderman 1991 alternating slice-and-dice treemap.
     Strip,           ///< Bederson/Shneiderman 2002 ordered strip treemap.
     Icicle,          ///< Horizontal depth-band partition (icicle plot).
-    Sunburst         ///< Concentric radial ring chart (Baobab/Filelight style).
+    Sunburst,        ///< Concentric radial ring chart (Baobab/Filelight style).
+    PivotBySplitSize ///< Shneiderman/Wattenberg 2001 ordered area-balanced pivot treemap.
 };
 
 /// @enum CushionMode
@@ -150,7 +151,7 @@ public:
 
     /// @brief Convert LayoutAlgorithm enum to its canonical CLI/config ASCII slug.
     /// @param[in] algo Algorithm enumerator.
-    /// @return Static ASCII view ("squarified", "slice", "strip", "icicle", "sunburst").
+    /// @return Static ASCII view ("squarified", "slice", "strip", "pivot", "icicle", "sunburst").
     /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
     [[nodiscard]] static std::string_view algoName(LayoutAlgorithm algo) noexcept;
 

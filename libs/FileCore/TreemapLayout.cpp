@@ -311,6 +311,205 @@ void subdivideSlice(const std::vector<WeightedItem>& items,
     layoutRowRects(items, rem, horizontal, outPlaced);
 }
 
+[[nodiscard]] std::size_t findSplitPivot(const WeightedItem* items,
+                                         std::size_t start,
+                                         std::size_t count) noexcept {
+    if (items == nullptr || count == 0U) {
+        return start;
+    }
+    double totalArea{0.0};
+    for (std::size_t i{0U}; i < count; ++i) {
+        totalArea += items[start + i].area;
+    }
+    std::size_t bestIdx{start};
+    double bestDiff{1e30};
+    double leftArea{0.0};
+    for (std::size_t i{0U}; i < count; ++i) {
+        const double itemArea{items[start + i].area};
+        const double rightArea{totalArea - leftArea - itemArea};
+        const double diff{std::abs(leftArea - rightArea)};
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = start + i;
+        }
+        leftArea += itemArea;
+    }
+    return bestIdx;
+}
+
+[[nodiscard]] std::size_t chooseL2Count(const WeightedItem* items,
+                                        std::size_t pivotIdx,
+                                        std::size_t afterCount,
+                                        double remArea,
+                                        double remMain,
+                                        double remCross) noexcept {
+    if (items == nullptr || remArea <= 1e-12 || remMain <= 1e-9 || remCross <= 1e-9) {
+        return 0U;
+    }
+    const double pivotArea{items[pivotIdx].area};
+    double bandArea{pivotArea};
+    std::size_t bestK2{0U};
+    double bestAspect{1e30};
+
+    for (std::size_t k2{0U}; k2 <= afterCount; ++k2) {
+        if (k2 > 0U) {
+            bandArea += items[pivotIdx + k2].area;
+        }
+        if (bandArea <= 1e-12) {
+            continue;
+        }
+        const double bandMain{(bandArea / remArea) * remMain};
+        const double pivotCross{(pivotArea / bandArea) * remCross};
+        if (bandMain <= 1e-9 || pivotCross <= 1e-9) {
+            continue;
+        }
+        const double aspect{std::max(bandMain / pivotCross, pivotCross / bandMain)};
+        if (aspect < bestAspect) {
+            bestAspect = aspect;
+            bestK2 = k2;
+        }
+    }
+    return bestK2;
+}
+
+void subdividePivot(const std::vector<WeightedItem>& items,
+                    const RectF& rect,
+                    std::vector<std::pair<std::uint32_t, RectF>>& outPlaced) {
+    if (items.empty() || rect.w <= 1e-9 || rect.h <= 1e-9) {
+        return;
+    }
+
+    struct PivotFrame final {
+        std::size_t start{0U};
+        std::size_t count{0U};
+        RectF bounds{};
+    };
+
+    const WeightedItem* const data{items.data()};
+    std::vector<PivotFrame> stack{};
+    stack.push_back(PivotFrame{0U, items.size(), rect});
+
+    while (!stack.empty()) {
+        const PivotFrame cur{stack.back()};
+        stack.pop_back();
+        if (cur.count == 0U || cur.bounds.w <= 1e-9 || cur.bounds.h <= 1e-9) {
+            continue;
+        }
+        if (cur.count == 1U) {
+            outPlaced.emplace_back(data[cur.start].nodeIdx, cur.bounds);
+            continue;
+        }
+        if (cur.count == 2U) {
+            RectF rem{cur.bounds};
+            layoutRowRange(data, cur.start, 2U, rem, cur.bounds.w >= cur.bounds.h, outPlaced);
+            continue;
+        }
+
+        double totalArea{0.0};
+        for (std::size_t i{0U}; i < cur.count; ++i) {
+            totalArea += data[cur.start + i].area;
+        }
+        if (totalArea <= 1e-12) {
+            continue;
+        }
+
+        const std::size_t pivotIdx{findSplitPivot(data, cur.start, cur.count)};
+        const std::size_t l1Count{pivotIdx - cur.start};
+        const std::size_t afterCount{(cur.start + cur.count) - (pivotIdx + 1U)};
+
+        double s1{0.0};
+        for (std::size_t i{0U}; i < l1Count; ++i) {
+            s1 += data[cur.start + i].area;
+        }
+        const double remArea{std::max(0.0, totalArea - s1)};
+        const double pivotArea{data[pivotIdx].area};
+        const bool horiz{cur.bounds.w >= cur.bounds.h};
+
+        RectF r1{};
+        RectF rP{};
+        RectF r2{};
+        RectF r3{};
+        std::size_t l2Count{0U};
+        std::size_t l3Count{0U};
+
+        if (horiz) {
+            const double w1{(l1Count > 0U) ? std::min(cur.bounds.w, (s1 / totalArea) * cur.bounds.w)
+                                           : 0.0};
+            r1 = RectF{cur.bounds.x, cur.bounds.y, w1, cur.bounds.h};
+            const double remX{cur.bounds.x + w1};
+            const double remW{std::max(0.0, cur.bounds.w - w1)};
+
+            l2Count = chooseL2Count(data, pivotIdx, afterCount, remArea, remW, cur.bounds.h);
+            l3Count = afterCount - l2Count;
+
+            double s2{0.0};
+            for (std::size_t i{0U}; i < l2Count; ++i) {
+                s2 += data[pivotIdx + 1U + i].area;
+            }
+            const double bandArea{pivotArea + s2};
+            const double wP2{(l3Count == 0U)
+                                 ? remW
+                                 : ((remArea > 1e-12)
+                                        ? std::min(remW, (bandArea / remArea) * remW)
+                                        : 0.0)};
+            const double w3{std::max(0.0, remW - wP2)};
+            const double hP{(l2Count == 0U)
+                                ? cur.bounds.h
+                                : ((bandArea > 1e-12)
+                                       ? std::min(cur.bounds.h, (pivotArea / bandArea) * cur.bounds.h)
+                                       : 0.0)};
+            const double h2{std::max(0.0, cur.bounds.h - hP)};
+
+            rP = RectF{remX, cur.bounds.y, wP2, hP};
+            r2 = RectF{remX, cur.bounds.y + hP, wP2, h2};
+            r3 = RectF{remX + wP2, cur.bounds.y, w3, cur.bounds.h};
+        } else {
+            const double h1{(l1Count > 0U) ? std::min(cur.bounds.h, (s1 / totalArea) * cur.bounds.h)
+                                           : 0.0};
+            r1 = RectF{cur.bounds.x, cur.bounds.y, cur.bounds.w, h1};
+            const double remY{cur.bounds.y + h1};
+            const double remH{std::max(0.0, cur.bounds.h - h1)};
+
+            l2Count = chooseL2Count(data, pivotIdx, afterCount, remArea, remH, cur.bounds.w);
+            l3Count = afterCount - l2Count;
+
+            double s2{0.0};
+            for (std::size_t i{0U}; i < l2Count; ++i) {
+                s2 += data[pivotIdx + 1U + i].area;
+            }
+            const double bandArea{pivotArea + s2};
+            const double hP2{(l3Count == 0U)
+                                 ? remH
+                                 : ((remArea > 1e-12)
+                                        ? std::min(remH, (bandArea / remArea) * remH)
+                                        : 0.0)};
+            const double h3{std::max(0.0, remH - hP2)};
+            const double wP{(l2Count == 0U)
+                                ? cur.bounds.w
+                                : ((bandArea > 1e-12)
+                                       ? std::min(cur.bounds.w, (pivotArea / bandArea) * cur.bounds.w)
+                                       : 0.0)};
+            const double w2{std::max(0.0, cur.bounds.w - wP)};
+
+            rP = RectF{cur.bounds.x, remY, wP, hP2};
+            r2 = RectF{cur.bounds.x + wP, remY, w2, hP2};
+            r3 = RectF{cur.bounds.x, remY + hP2, cur.bounds.w, h3};
+        }
+
+        // Push in reverse order so LIFO emits strictly L1 -> P -> L2 -> L3.
+        if (l3Count > 0U) {
+            stack.push_back(PivotFrame{pivotIdx + 1U + l2Count, l3Count, r3});
+        }
+        if (l2Count > 0U) {
+            stack.push_back(PivotFrame{pivotIdx + 1U, l2Count, r2});
+        }
+        stack.push_back(PivotFrame{pivotIdx, 1U, rP});
+        if (l1Count > 0U) {
+            stack.push_back(PivotFrame{cur.start, l1Count, r1});
+        }
+    }
+}
+
 } // namespace
 
 void TreemapLayout::computeRects(const DiskUsageTree& tree,
@@ -431,7 +630,8 @@ void TreemapLayout::computeRects(const DiskUsageTree& tree,
 
         std::vector<std::uint32_t> children{tree.childrenOf(cur.nodeIdx)};
         if (opts.algorithm == LayoutAlgorithm::SliceAndDice ||
-            opts.algorithm == LayoutAlgorithm::Strip) {
+            opts.algorithm == LayoutAlgorithm::Strip ||
+            opts.algorithm == LayoutAlgorithm::PivotBySplitSize) {
             // Order-preserving HCIL algorithms sort siblings alphabetically by name.
             std::sort(children.begin(), children.end(), [&tree](std::uint32_t a, std::uint32_t b) {
                 const DiskNode* const na{tree.nodeAt(a)};
@@ -469,6 +669,8 @@ void TreemapLayout::computeRects(const DiskUsageTree& tree,
             subdivideSlice(weighted, inner, (cur.relDepth % 2U) == 0U, placed);
         } else if (opts.algorithm == LayoutAlgorithm::Strip) {
             subdivideStrip(weighted, inner, placed);
+        } else if (opts.algorithm == LayoutAlgorithm::PivotBySplitSize) {
+            subdividePivot(weighted, inner, placed);
         } else {
             subdivideSquarified(weighted, inner, placed);
         }
@@ -642,6 +844,8 @@ std::string_view TreemapLayout::algoName(LayoutAlgorithm algo) noexcept {
             return "icicle";
         case LayoutAlgorithm::Sunburst:
             return "sunburst";
+        case LayoutAlgorithm::PivotBySplitSize:
+            return "pivot";
     }
     return "squarified";
 }
@@ -657,6 +861,11 @@ bool TreemapLayout::parseAlgo(std::string_view text, LayoutAlgorithm& outAlgo) n
     }
     if (equalsIgnoreCase(text, "strip")) {
         outAlgo = LayoutAlgorithm::Strip;
+        return true;
+    }
+    if (equalsIgnoreCase(text, "pivot") || equalsIgnoreCase(text, "pivot-split") ||
+        equalsIgnoreCase(text, "pivot-by-split-size")) {
+        outAlgo = LayoutAlgorithm::PivotBySplitSize;
         return true;
     }
     if (equalsIgnoreCase(text, "icicle")) {

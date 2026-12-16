@@ -215,7 +215,7 @@ std::string CliParser::usageText() {
         "  tfm-cli dup files <dir...> [--verify byte|hash] [--min-size N] [--include-empty] [--include-hardlinks] [--json]\n"
         "  tfm-cli dup media <dir...> [--kind all|video|audio] [--threshold 0.1..1.0]\n"
         "               [--decoder auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli|none] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
-        "  tfm-cli usage <dir...> [--layout squarified|slice|strip|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
+        "  tfm-cli usage <dir...> [--layout squarified|slice|strip|pivot|icicle|sunburst] [--depth 1..16] [--top N] [--json]\n"
         "  tfm-cli subs <hash|search|download|generate> <video> [--lang en] [--mode auto|hash|name]\n"
         "               [--model <ggml.bin>] [--translate] [--backend auto|whisper|whisper-cli] [--chunk-sec N] [--json]\n"
         "  tfm-cli doctor [--json]\n"

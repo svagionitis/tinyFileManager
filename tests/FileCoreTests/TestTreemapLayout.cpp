@@ -415,4 +415,237 @@ TEST(TreemapLayoutTests, StripHandlesEdgeCasesAndDegenerateInputs) {
     }
 }
 
+TEST(TreemapLayoutTests, PivotBySplitSizeConservesAreaOrderAndRotationalSymmetry) {
+    const std::vector<tfm::file::ScannedEntry> entries{
+        makeEntry("a.mkv", 5000U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 2500U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.mkv", 1500U, tfm::file::MediaFileKind::Video),
+        makeEntry("d.flac", 1200U, tfm::file::MediaFileKind::Audio),
+        makeEntry("e.flac", 900U, tfm::file::MediaFileKind::Audio),
+        makeEntry("f.mp3", 600U, tfm::file::MediaFileKind::Audio),
+        makeEntry("g.jpg", 400U, tfm::file::MediaFileKind::Artwork),
+        makeEntry("h.srt", 250U, tfm::file::MediaFileKind::Subtitle),
+        makeEntry("i.txt", 150U, tfm::file::MediaFileKind::Document)};
+
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", entries)};
+
+    const auto runLayout{[&tree](tfm::file::LayoutAlgorithm algo,
+                                 const tfm::file::RectF& vp,
+                                 std::vector<tfm::file::LayoutRect>& outRects) -> double {
+        tfm::file::LayoutOptions opts{};
+        opts.algorithm = algo;
+        opts.paddingPx = 0.0;
+        opts.minPixelArea = 0.0;
+        opts.maxVisibleDepth = 2U;
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, outRects);
+
+        double areaSum{0.0};
+        double aspectSum{0.0};
+        std::vector<const tfm::file::LayoutRect*> leaves{};
+        for (const tfm::file::LayoutRect& r : outRects) {
+            EXPECT_GE(r.bounds.x, vp.x - 1e-6);
+            EXPECT_GE(r.bounds.y, vp.y - 1e-6);
+            EXPECT_LE(r.bounds.x + r.bounds.w, vp.x + vp.w + 1e-6);
+            EXPECT_LE(r.bounds.y + r.bounds.h, vp.y + vp.h + 1e-6);
+            EXPECT_GT(r.bounds.w, 0.0);
+            EXPECT_GT(r.bounds.h, 0.0);
+            if (!r.isDirectory) {
+                areaSum += r.bounds.w * r.bounds.h;
+                aspectSum += std::max(r.bounds.w / r.bounds.h, r.bounds.h / r.bounds.w);
+                leaves.push_back(&r);
+            }
+        }
+        EXPECT_EQ(leaves.size(), 9U);
+        EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+
+        // Verify strict alphabetical emission order and zero pairwise overlap.
+        for (std::size_t i{0U}; i < leaves.size(); ++i) {
+            if (i > 0U) {
+                const auto* prev{tree.nodeAt(leaves[i - 1U]->nodeIdx)};
+                const auto* cur{tree.nodeAt(leaves[i]->nodeIdx)};
+                EXPECT_NE(prev, nullptr);
+                EXPECT_NE(cur, nullptr);
+                if (prev != nullptr && cur != nullptr) {
+                    EXPECT_LT(prev->name, cur->name);
+                }
+            }
+            for (std::size_t j{i + 1U}; j < leaves.size(); ++j) {
+                const tfm::file::RectF& a{leaves[i]->bounds};
+                const tfm::file::RectF& b{leaves[j]->bounds};
+                const double ox{std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x)};
+                const double oy{std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y)};
+                EXPECT_LE(std::max(0.0, ox) * std::max(0.0, oy), 1e-4);
+            }
+        }
+        return aspectSum / static_cast<double>(leaves.size());
+    }};
+
+    std::vector<tfm::file::LayoutRect> pivotLand{};
+    std::vector<tfm::file::LayoutRect> pivotPort{};
+    std::vector<tfm::file::LayoutRect> sliceLand{};
+    const double landMean{
+        runLayout(tfm::file::LayoutAlgorithm::PivotBySplitSize,
+                  tfm::file::RectF{0.0, 0.0, 600.0, 200.0}, pivotLand)};
+    const double portMean{
+        runLayout(tfm::file::LayoutAlgorithm::PivotBySplitSize,
+                  tfm::file::RectF{0.0, 0.0, 200.0, 600.0}, pivotPort)};
+    const double sliceMean{
+        runLayout(tfm::file::LayoutAlgorithm::SliceAndDice,
+                  tfm::file::RectF{0.0, 0.0, 600.0, 200.0}, sliceLand)};
+
+    EXPECT_NEAR(landMean, portMean, 1e-6);
+    EXPECT_LT(landMean, sliceMean);
+}
+
+TEST(TreemapLayoutTests, PivotBySplitSizeHasLowerPerturbationJitterThanSquarified) {
+    // Simulate a live scan where item "f.mkv" grows slightly, crossing size rank of siblings.
+    const std::vector<tfm::file::ScannedEntry> beforeEntries{
+        makeEntry("a.mkv", 1050U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 1040U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.mkv", 1030U, tfm::file::MediaFileKind::Video),
+        makeEntry("d.mkv", 1020U, tfm::file::MediaFileKind::Video),
+        makeEntry("e.mkv", 1010U, tfm::file::MediaFileKind::Video),
+        makeEntry("f.mkv", 1000U, tfm::file::MediaFileKind::Video)};
+    const std::vector<tfm::file::ScannedEntry> afterEntries{
+        makeEntry("a.mkv", 1050U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 1040U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.mkv", 1030U, tfm::file::MediaFileKind::Video),
+        makeEntry("d.mkv", 1020U, tfm::file::MediaFileKind::Video),
+        makeEntry("e.mkv", 1010U, tfm::file::MediaFileKind::Video),
+        makeEntry("f.mkv", 1100U, tfm::file::MediaFileKind::Video)};
+
+    const tfm::file::DiskUsageTree beforeTree{
+        tfm::file::DiskUsageTree::buildSingle("/root", beforeEntries)};
+    const tfm::file::DiskUsageTree afterTree{
+        tfm::file::DiskUsageTree::buildSingle("/root", afterEntries)};
+    const tfm::file::RectF vp{0.0, 0.0, 600.0, 400.0};
+
+    const auto measureDrift{[&](tfm::file::LayoutAlgorithm algo) -> double {
+        tfm::file::LayoutOptions opts{};
+        opts.algorithm = algo;
+        opts.paddingPx = 0.0;
+        opts.minPixelArea = 0.0;
+        opts.maxVisibleDepth = 2U;
+
+        std::vector<tfm::file::LayoutRect> r1{};
+        std::vector<tfm::file::LayoutRect> r2{};
+        tfm::file::TreemapLayout::computeRects(beforeTree, 0U, vp, opts, r1);
+        tfm::file::TreemapLayout::computeRects(afterTree, 0U, vp, opts, r2);
+
+        double totalDrift{0.0};
+        for (const tfm::file::LayoutRect& a : r1) {
+            if (a.isDirectory) {
+                continue;
+            }
+            const auto* na{beforeTree.nodeAt(a.nodeIdx)};
+            if (na == nullptr) {
+                continue;
+            }
+            for (const tfm::file::LayoutRect& b : r2) {
+                if (b.isDirectory) {
+                    continue;
+                }
+                const auto* nb{afterTree.nodeAt(b.nodeIdx)};
+                if (nb != nullptr && na->name == nb->name) {
+                    const double dx{a.bounds.x - b.bounds.x};
+                    const double dy{a.bounds.y - b.bounds.y};
+                    totalDrift += std::sqrt((dx * dx) + (dy * dy));
+                    break;
+                }
+            }
+        }
+        return totalDrift;
+    }};
+
+    const double pivotDrift{measureDrift(tfm::file::LayoutAlgorithm::PivotBySplitSize)};
+    const double squarifiedDrift{measureDrift(tfm::file::LayoutAlgorithm::Squarified)};
+    EXPECT_LT(pivotDrift, squarifiedDrift);
+}
+
+TEST(TreemapLayoutTests, PivotBySplitSizeEdgeCasesAndZeroHeapParser) {
+    tfm::file::LayoutOptions opts{};
+    opts.algorithm = tfm::file::LayoutAlgorithm::PivotBySplitSize;
+    opts.paddingPx = 0.0;
+    opts.minPixelArea = 0.0;
+    opts.maxVisibleDepth = 2U;
+
+    // 1. Verify exact area conservation for counts 1, 2, 3, 4, 5, and 50.
+    for (const std::size_t count : {std::size_t{1U}, std::size_t{2U}, std::size_t{3U},
+                                    std::size_t{4U}, std::size_t{5U}, std::size_t{50U}}) {
+        std::vector<tfm::file::ScannedEntry> entries{};
+        entries.reserve(count);
+        for (std::size_t i{0U}; i < count; ++i) {
+            const std::string name{"f" + std::to_string(100U + i) + ".bin"};
+            entries.push_back(makeEntry(name.c_str(), static_cast<std::uint64_t>((i + 1U) * 100U),
+                                        tfm::file::MediaFileKind::Other));
+        }
+        const tfm::file::DiskUsageTree tree{
+            tfm::file::DiskUsageTree::buildSingle("/root", entries)};
+        const tfm::file::RectF vp{0.0, 0.0, 500.0, 300.0};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, rects);
+        ASSERT_EQ(rects.size(), count + 1U);
+        double areaSum{0.0};
+        for (const tfm::file::LayoutRect& r : rects) {
+            EXPECT_TRUE(std::isfinite(r.bounds.x));
+            EXPECT_TRUE(std::isfinite(r.bounds.y));
+            EXPECT_TRUE(std::isfinite(r.bounds.w));
+            EXPECT_TRUE(std::isfinite(r.bounds.h));
+            if (!r.isDirectory) {
+                areaSum += r.bounds.w * r.bounds.h;
+            }
+        }
+        EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+    }
+
+    // 2. Extreme skew (1e9 : 1) + zero-byte sibling + degenerate viewport.
+    {
+        const std::vector<tfm::file::ScannedEntry> extreme{
+            makeEntry("a_huge.mkv", 1000000000U, tfm::file::MediaFileKind::Video),
+            makeEntry("b_zero.txt", 0U, tfm::file::MediaFileKind::Document),
+            makeEntry("c_tiny.txt", 1U, tfm::file::MediaFileKind::Document),
+            makeEntry("d_tiny.txt", 1U, tfm::file::MediaFileKind::Document)};
+        const tfm::file::DiskUsageTree tree{
+            tfm::file::DiskUsageTree::buildSingle("/root", extreme)};
+        const tfm::file::RectF vp{0.0, 0.0, 800.0, 600.0};
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, rects);
+        ASSERT_EQ(rects.size(), 4U); // root + 3 non-zero leaves
+        double areaSum{0.0};
+        for (const tfm::file::LayoutRect& r : rects) {
+            if (!r.isDirectory) {
+                areaSum += r.bounds.w * r.bounds.h;
+            }
+        }
+        EXPECT_NEAR(areaSum, vp.w * vp.h, 1.0);
+
+        tfm::file::TreemapLayout::computeRects(tree, 0U, tfm::file::RectF{0.0, 0.0, 0.0, 100.0},
+                                               opts, rects);
+        EXPECT_TRUE(rects.empty());
+    }
+
+    // 3. Zero-heap parsing & slug round-trip for PivotBySplitSize.
+    tfm::file::LayoutAlgorithm a1{tfm::file::LayoutAlgorithm::Squarified};
+    tfm::file::LayoutAlgorithm a2{tfm::file::LayoutAlgorithm::Squarified};
+    tfm::file::LayoutAlgorithm a3{tfm::file::LayoutAlgorithm::Squarified};
+    bool ok1{false};
+    bool ok2{false};
+    bool ok3{false};
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        ok1 = tfm::file::TreemapLayout::parseAlgo("pivot", a1);
+        ok2 = tfm::file::TreemapLayout::parseAlgo("pivot-split", a2);
+        ok3 = tfm::file::TreemapLayout::parseAlgo("pivot-by-split-size", a3);
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+    EXPECT_TRUE(ok1);
+    EXPECT_TRUE(ok2);
+    EXPECT_TRUE(ok3);
+    EXPECT_EQ(a1, tfm::file::LayoutAlgorithm::PivotBySplitSize);
+    EXPECT_EQ(a2, tfm::file::LayoutAlgorithm::PivotBySplitSize);
+    EXPECT_EQ(a3, tfm::file::LayoutAlgorithm::PivotBySplitSize);
+    EXPECT_EQ(tfm::file::TreemapLayout::algoName(tfm::file::LayoutAlgorithm::PivotBySplitSize),
+              "pivot");
+}
+
 } // namespace

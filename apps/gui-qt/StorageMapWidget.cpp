@@ -73,6 +73,8 @@ StorageMapWidget::StorageMapWidget(tfm::qt::FileManagerController& controller, Q
                         static_cast<int>(tfm::file::LayoutAlgorithm::Squarified));
     algoCombo_->addItem(QStringLiteral("Strip Treemap"),
                         static_cast<int>(tfm::file::LayoutAlgorithm::Strip));
+    algoCombo_->addItem(QStringLiteral("Pivot Treemap (Ordered)"),
+                        static_cast<int>(tfm::file::LayoutAlgorithm::PivotBySplitSize));
     algoCombo_->addItem(QStringLiteral("Slice-and-Dice Treemap"),
                         static_cast<int>(tfm::file::LayoutAlgorithm::SliceAndDice));
     algoCombo_->addItem(QStringLiteral("Sunburst (Radial)"),

@@ -1,6 +1,6 @@
 # Treemap Implementation Investigation
 
-> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
+> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [pivot_treemap_plan.md](pivot_treemap_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
 >
 > References:
 > - Wikipedia — Treemapping: https://en.wikipedia.org/wiki/Treemapping
@@ -174,7 +174,7 @@ Current implementation resides in:
 | **Execution model** | Recursive `TreeModel` + `MapLayout` | Iterative explicit work stack (`WorkItem`) | Stronger stack safety; depth capped at `kMaxDepth = 16`. |
 | **Squarified** | Explicitly sorts `Mappable[]` descending inside `SquarifiedLayout` | Relies on `DiskUsageTree::childrenOf()` pre-sorting by `(totalBytes desc, name asc)` ([TreemapLayout.cpp](../libs/FileCore/TreemapLayout.cpp)) | Implicit coupling: if `childrenOf()` ordering changes, `subdivideSquarified` degrades silently. |
 | **Strip layout** | Supports **lookahead** across adjacent strips + adaptive orientation | Adaptive container orientation (`rem.w >= rem.h`) + Bederson/Shneiderman 1-strip lookahead (`n1`, `n1 + 1`, `n1 - 1`) via zero-alloc slice helpers | Implemented ([strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md)); matches HCIL rotational symmetry and avoids trailing slivers. |
-| **Ordered Pivot layouts** | `PivotByMiddle`, `PivotBySize`, `PivotBySplitSize` | Not implemented | Missing the best ordered/stable family from HCIL 2001–2002. |
+| **Ordered Pivot layouts** | `PivotByMiddle`, `PivotBySize`, `PivotBySplitSize` | Iterative `PivotBySplitSize` (`LayoutAlgorithm::PivotBySplitSize`, slug `"pivot"`) | Implemented ([pivot_treemap_plan.md](pivot_treemap_plan.md)); ordered, rotationally symmetric, low perturbation jitter. |
 | **Slice-and-Dice** | `HORIZONTAL`, `VERTICAL`, `BEST`, `ALTERNATE` | `ALTERNATE` (`cur.relDepth % 2 == 0`) | Matches classic Shneiderman 1991. |
 | **Cushion shading** | Not in base HCIL Java demo (from van Wijk 1999) | Full van Wijk quadratic ridge accumulation + directional lighting | Exact van Wijk math; `noexcept` zero-heap evaluation. |
 | **Hit-testing** | Linear scan over `Mappable` tree | `noexcept` zero-heap linear scan picking deepest matching rect | Compliant with CERT ERR55-CPP. |
@@ -185,6 +185,6 @@ Current implementation resides in:
 ## 6. Concrete Improvement Opportunities
 
 1. ~~**Strip orientation & lookahead:**~~ *Implemented* — adaptive container orientation (`rem.w >= rem.h`) and 1-strip lookahead in `subdivideStrip()` ([strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md)).
-2. **Add `PivotBySplitSize` (Ordered):** Provides ordered, low-jitter layouts when directory weights update during live scans.
+2. ~~**Add `PivotBySplitSize` (Ordered):**~~ *Implemented* — iterative `PivotBySplitSize` with `findSplitPivot()` and `chooseL2Count()` ([pivot_treemap_plan.md](pivot_treemap_plan.md)).
 3. **Explicit sort guard in `subdivideSquarified`:** Enforce or verify descending area order inside `subdivideSquarified` so it does not rely implicitly on `DiskUsageTree::childrenOf()`.
 4. **Layout quality metrics:** Add `noexcept` `meanAspectRatio` and `maxAspectRatio` helpers to lock aspect-ratio regression bounds in [TestTreemapLayout.cpp](../tests/FileCoreTests/TestTreemapLayout.cpp).

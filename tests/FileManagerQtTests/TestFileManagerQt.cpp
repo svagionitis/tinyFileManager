@@ -327,10 +327,11 @@ TEST(TestFileManagerQt, StorageMapWidgetRendersAllLayoutsAndZooms) {
     ASSERT_FALSE(ctrl.diskUsageTree().empty());
     EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->totalBytes, 5120U);
 
-    // Render all 5 layout algorithms offscreen without error.
+    // Render all 6 layout algorithms offscreen without error.
     win.storageMap()->resize(400, 300);
     for (const tfm::file::LayoutAlgorithm algo : {tfm::file::LayoutAlgorithm::Squarified,
                                                   tfm::file::LayoutAlgorithm::Strip,
+                                                  tfm::file::LayoutAlgorithm::PivotBySplitSize,
                                                   tfm::file::LayoutAlgorithm::SliceAndDice,
                                                   tfm::file::LayoutAlgorithm::Sunburst,
                                                   tfm::file::LayoutAlgorithm::Icicle}) {
