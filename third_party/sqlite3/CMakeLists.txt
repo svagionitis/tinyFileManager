@@ -37,7 +37,7 @@ if(_tfm_sqlite_src_dir)
         "${_tfm_sqlite_src_dir}/sqlite3.h"
     )
 
-    target_include_directories(tfm_sqlite3 PUBLIC
+    target_include_directories(tfm_sqlite3 SYSTEM PUBLIC
         "${_tfm_sqlite_src_dir}"
     )
 
