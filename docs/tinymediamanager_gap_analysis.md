@@ -1,0 +1,191 @@
+# tinyMediaManager vs. tinyFileManager — Detailed Feature Gap Analysis
+
+> Related roadmap: [future_features.md](future_features.md) | [implementation_plan.md](implementation_plan.md)
+
+Comparison between **tinyMediaManager v5** (`gitlab.com/tinyMediaManager/tinyMediaManager`, `org.tinymediamanager.*`) and the current **tinyFileManager** C++17 codebase (`libs/*`, `apps/*`).
+
+---
+
+## 1. Architecture & Parity Overview
+
+```
++---------------------------------------------------------------------------------+
+|                   FEATURE PARITY SNAPSHOT (tMM v5 vs. tfm)                      |
+|                                                                                 |
+|  [Strong / Parity+]                                                             |
+|   - Core Scanning, Stacking, Disc Folders, .tmmignore  (MediaLibraryIndexer)    |
+|   - Pluggable Scraper SPI & 15 Built-in Providers      (ScraperCore)            |
+|   - Artwork & Trailer Chooser / Downloader             (ArtworkDownloader)      |
+|   - Faceted & Missing-Metadata Filtering               (MediaFilter)            |
+|   - Bulk Metadata Editor & Catalog Export Templates    (BulkMetadataEditor)     |
+|   - Modular JSON Configs & SQLite WAL Catalog          (ModuleConfigs / SQLite) |
+|   - Beyond tMM: SyncCore, Music, Perceptual Dedup, Treemap, Whisper ASR, TUI    |
+|                                                                                 |
+|  [Partial / Core-Only Gaps]                                                     |
+|   - TV Shows (no missing episodes, episode groups, tree view, or MetaScraper)   |
+|   - NFO Codec (Kodi-only; missing Plex/Jellyfin/MediaPortal & several fields)   |
+|   - Renamer (15 flat tokens; no JMTE conditionals, presets, or config alignment)|
+|   - Probing (MKV/MP4 only; no AVI/TS/BDMV, MediaInfo/ffprobe, or cropdetect)    |
+|   - Qt6 GUI (no single-item editor, scrape match dialog, or Subtitle wiring)    |
+|                                                                                 |
+|  [Missing vs. tMM v5]                                                           |
+|   - Movie Sets (Collections) management, scraping, artwork & view               |
+|   - Trakt.tv bi-directional sync & Kodi/Jellyfin/Plex library RPC/refresh       |
+|   - Built-in HTTP REST API server & custom Post-Processing scripts              |
+|   - FFmpeg frame-grabber, aspect-ratio detection, yt-dlp trailer downloads      |
++---------------------------------------------------------------------------------+
+```
+
+```mermaid
+flowchart LR
+    subgraph Parity["At Parity or Beyond tMM"]
+        P1["Scanner &amp; Media Grouping"]
+        P2["Scraper SPI (15 Providers)"]
+        P3["Artwork/Trailer Chooser"]
+        P4["Faceted Filter &amp; Export"]
+        P5["Sync / Music / Dedup / TUI"]
+    end
+
+    subgraph Partial["Partial Implementation"]
+        G1["TV Shows &amp; Episodes"]
+        G2["NFO Formats &amp; Fields"]
+        G3["Renamer &amp; JMTE Tokens"]
+        G4["Media Probing"]
+        G5["Qt6 GUI Workflows"]
+    end
+
+    subgraph Missing["Missing vs. tMM v5"]
+        M1["Movie Sets / Collections"]
+        M2["Trakt Sync &amp; Kodi/Jellyfin RPC"]
+        M3["HTTP REST API &amp; Post-Processing"]
+        M4["Aspect Ratio &amp; Frame Grabber"]
+    end
+```
+
+---
+
+## 2. Detailed Module-by-Module Gap Analysis
+
+### 2.1 Movie Sets (Collections) — *Missing*
+
+| tinyMediaManager (`core.movie.entities.MovieSet`, `ui.moviesets`) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| Dedicated Movie Sets module & tree view (`Set -> Movies`) | `MovieSet` struct exists in [MediaEntities.h](../libs/MediaCore/MediaEntities.h#L105-L111) and `Movie::setName` is parsed in `NfoCodec` | No `MovieSet` CRUD in [SqliteCatalogStore.h](../libs/MediaCore/SqliteCatalogStore.h), no indexer grouping, no Qt model or GUI page, no `tfm-cli` commands |
+| TMDb Collection scraping (`collection/{id}` overview, artwork, movie list) | Not implemented in [IScraper.h](../libs/ScraperCore/IScraper.h) or `TmdbScraper` | Missing `fetchMovieSet()` SPI & TMDb collection endpoint |
+| Shared Movie Set artwork folder (Kodi/Emby/Jellyfin `movieset-artwork` + optional TMDb ID folder naming) | Not implemented | Missing collection artwork management and folder conventions |
+| Missing movies in set detection & lock/unlock inside set view | Not implemented | Missing set-completeness diffing and per-movie lock flag |
+
+---
+
+### 2.2 TV Show & Episode Management — *Partial*
+
+| tinyMediaManager (`core.tvshow.*`, `ui.tvshows.*`) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **Missing Episodes Detection** (diff local files against scraped TVDb/TMDb episode list, toggle specials/unaired) | Not implemented | Missing episode-list diff engine, `missing` episode markers, and UI toggle |
+| **Episode Groups / Ordering** (Aired, DVD, Absolute, Streaming/Digital orders + v5 Compare dialog) | `Episode` only has single `seasonNumber`/`episodeNumber` in [MediaEntities.h](../libs/MediaCore/MediaEntities.h#L141-L153) | Missing episode-group model, scraper fetch of alternate orders, and re-mapping |
+| **Hierarchical Tree View** (`Show -> Season -> Episode`) | Flat `QTableView` (`tvShowView_`) in [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp#L131) | Cannot expand seasons/episodes or inspect/edit individual episodes in GUI |
+| **Multi-Episode Files** (`S01E01E02` -> multiple `<episodedetails>` blocks in one NFO) | `NfoCodec::parseEpisodeNfo` / `writeEpisodeNfo` handle single root `<episodedetails>` | Missing multi-episode filename parsing and multi-block NFO serialization |
+| **Universal MetaScraper for TV Shows** | [MetaScraper.h](../libs/ScraperCore/MetaScraper.h#L39-L60) implements `fetchMovie`, `fetchAlbum`, `fetchArtist`, `fetchSong` | Missing `MetaScraper::fetchTvShow()` and `fetchEpisode()` |
+| **Batch NFO/Rename for TV Shows & Episodes** | [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp#L408-L458) sets `allowBatch = true` only for Movies (`page == 1`) | Missing batch NFO rewrite and batch rename wiring for TV Shows/Episodes |
+
+---
+
+### 2.3 Metadata Schema & NFO Compatibility — *Partial*
+
+| tinyMediaManager (`core.movie.connector.*`, `core.tvshow.connector.*`) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **Multiple NFO Dialects** (Kodi v17+, Kodi v16 legacy, Jellyfin/Emby, Plex, MediaPortal) | [NfoCodec.h](../libs/MediaCore/NfoCodec.h) writes Kodi format only; `MoviesConfig::nfoFormat` in [ModuleConfigs.h](../libs/MediaCore/ModuleConfigs.h#L64) is stored but unused by `NfoCodec` | Missing dialect-specific serializers (e.g., Jellyfin `<lockdata>`/`<tmdbid>`/`<collectionnumber>`, Plex, MediaPortal) |
+| **Configurable NFO Filenames & Disc Placement** (`<stem>.nfo`, `movie.nfo`, `VIDEO_TS.nfo`, `index.nfo`) | `MoviesConfig::nfoFilename` stored, but `BatchMediaRunner` / `NfoCodec` do not honor multi-filename or disc-folder NFO rules | Missing configurable NFO naming policy enforcement |
+| **Rich Entity Fields** | [MediaEntities.h](../libs/MediaCore/MediaEntities.h) covers title, original/sort title, tagline, plot, year, runtime, ratings, externalIds, genres, tags, directors, cast, artwork, files, playCount, watched | Missing: **Certification/MPAA**, **Studios/Networks**, **Countries**, **Spoken Languages**, **Premiered/Release Date**, **Date Added**, **Edition** (`Director's Cut`, `Extended`, `IMAX`), **Media Source** (`Blu-ray`, `WEB-DL`, `DVD`), **Writers/Credits**, **Producers**, **Trailer URL**, **Top 250**, **Lock flag (`<lockdata>`)**, **3D flag**, **Personal Note**, **Offline/Disc-stub movies (`*.disc`)** |
+| **Artwork Categories** | `ArtworkKind` in [MediaValueObjects.h](../libs/MediaCore/MediaValueObjects.h#L27-L34) has 6 kinds (`Poster`, `Fanart`, `Banner`, `ClearLogo`, `Thumb`, `DiscArt`) | Missing `ClearArt`, `KeyArt`, `CharacterArt`, `ExtraFanart`, `ExtraThumbs`, and Season-level artwork types |
+
+---
+
+### 2.4 Scrapers & Third-Party Ecosystem Integrations — *Partial*
+
+| tinyMediaManager (`scraper.*`, `thirdparty.*`) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **Trakt.tv Bi-Directional Sync** (OAuth device flow, sync collection, watched status, personal ratings) | [TraktScraper.h](../libs/ScraperCore/TraktScraper.h) is read-only metadata scraping | Missing OAuth auth flow and push/pull sync of watched state, collection, and ratings |
+| **Kodi JSON-RPC Integration** (`kodi-json-rpc`: trigger video/audio scan, clean library, sync watched state) | Not implemented | Missing Kodi JSON-RPC client |
+| **Jellyfin / Emby / Plex Server Refresh** | Not implemented | Missing library refresh webhook/API triggers after scan or rename |
+| **Subtitle Providers** (OpenSubtitles, Subdl, YIFY Subtitles) | `OpenSubtitlesScraper` only | Missing secondary subtitle providers (`Subdl`, `YIFY`) |
+| **Trailer Providers & Direct Download** (TMDb, HD-Trailers.net, `yt-dlp` download) | TMDb `/videos` + `.strm` link / direct HTTP download in `ArtworkDownloader` | Missing `yt-dlp` integration for downloading YouTube/Vimeo trailers and `HD-Trailers.net` scraper |
+| **Additional Metadata Scrapers** (OFDb, AniDB, MyAnimeList, MdbList, MPDB.tv) | 15 built-in scrapers (TMDb, TVDb, OMDb, IMDb, RT, Trakt, NextEpisode, Wikipedia, Wikidata, Fanart, MusicBrainz, Discogs, Last.fm, TheAudioDB, OpenSubtitles) | Missing anime-specific (`AniDB`/`MAL`), German (`OFDb`), and aggregated rating (`MdbList`) scrapers |
+| **Local `.actors/` Headshot Caching** | `Person::thumbUrl` stored in NFO | Missing local `.actors/` image downloader for Kodi/Jellyfin |
+
+---
+
+### 2.5 Renamer Engine & Template System — *Partial*
+
+| tinyMediaManager (`MovieRenamer`, `TvShowRenamer`, JMTE) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **JMTE Conditional & Renderer Syntax** (`${if ...}`, case/ASCII/space-replacement/first-letter/strip-article renderers) | [RenamerEngine.cpp](../libs/FileCore/RenamerEngine.cpp#L169-L203) supports 15 flat tokens (`title`, `year`, `season`, `season:02`, `episode`, `episode:02`, `resolution`, `codec`, `hdr`, `bitdepth`, `audiocodec`, `audiochannels`, `audiolangs`, `sublangs`, `ext`) | Missing conditional blocks, renderers (e.g., ASCII transliteration, space-to-dot/underscore, sortable title without `The`/`A`), and rich tokens (`originalTitle`, `sortTitle`, `movieSet`, `edition`, `mediaSource`, `imdb`, `tmdb`, `certification`, `rating`, `showTitle`, `episodeTitle`, `artist`, `album`, `track`) |
+| **Config-to-Engine Token Alignment** | [ModuleConfigs.h](../libs/MediaCore/ModuleConfigs.h#L136-L138) defaults to `${showTitle}`, `${season02}`, `${episode02}`, `${episodeTitle}`, `${artist}`, `${album}`, `${track02}` | **Mismatch gap:** `RenamerEngine::renderTemplate()` rejects those token names with `InvalidTemplate` (it expects `${title}`, `${season:02}`, `${episode:02}`) |
+| **Empty Directory Cleanup & Presets** | `RenamerEngine::applyPlan()` moves files and rolls back on failure | Missing automatic pruning of empty source folders after move and saved named renamer presets |
+| **Interactive Renamer Preview Dialog** | Only CLI `--dry-run` (default without `--apply`) and `BulkEditDialog` checkbox | Missing side-by-side old-vs-new path diff preview dialog in `tfm-gui` |
+
+---
+
+### 2.6 Media Probing, FFmpeg & Post-Processing — *Partial*
+
+| tinyMediaManager (`thirdparty.MediaInfo`, `FFmpeg`, `PostProcess`) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **Full Container & Disc Probing** (MediaInfo: AVI, TS/M2TS, WMV, FLV, ISO/BDMV/VIDEO_TS, FPS, overall bitrate, aspect ratio, 3D) | `BuiltinMediaProbe` covers MKV/WebM (EBML) and MP4/MOV (ISO BMFF) | Missing `ffprobe`/`MediaInfo` backend seam for non-MKV/MP4 containers, disc structures, framerate, aspect ratio, and audio tag probing (ID3/FLAC/Vorbis) |
+| **Visual Aspect Ratio Detection** (FFmpeg `cropdetect` black-bar scan) | Not implemented | Missing FFmpeg frame-sampling aspect-ratio detector |
+| **FFmpeg Still / Thumb Frame-Grabber** | Not implemented | Missing video frame extraction for local thumbs/fanart |
+| **Custom Post-Processing Scripts** (external command or inline shell/PowerShell with template args) | Not implemented | Missing post-process action runner (manual & post-scrape/rename hooks) |
+
+---
+
+### 2.7 Headless HTTP API & Automation — *Missing*
+
+| tinyMediaManager (`core.http.*`, CLI) | tinyFileManager Current State | Gap |
+| :--- | :--- | :--- |
+| **Built-in Authenticated HTTP REST API** (`api-key` header, remote queue triggers for scan/scrape/rename/subs/export/post-process) | Full headless CLI ([CliTypes.h](../apps/cli/CliTypes.h#L37-L56)) | No embedded HTTP API server for remote automation / Docker / *arr stack integration |
+| **OS Folder Watcher / Auto-Scan** | Manual scan triggers only | No `inotify` / `ReadDirectoryChangesW` folder watcher (also tracked in [future_features.md](future_features.md#L152)) |
+
+---
+
+### 2.8 Qt6 Desktop UI Workflows (`apps/gui-qt`) — *Partial*
+
+| tinyMediaManager Swing UI (`org.tinymediamanager.ui.*`) | tinyFileManager Qt6 GUI ([MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)) | Gap |
+| :--- | :--- | :--- |
+| **Single-Entity Metadata Editor** (full tabbed editor for Movie/Show/Episode: details, cast, artwork, trailers, media files, tags, lock) | Only `BulkEditDialog` (batch genres/tags/watched/rating) | Missing single-item Metadata Editor dialog |
+| **Interactive Scrape & Match Dialog** (search -> pick candidate with poster/year/plot -> choose fields to overwrite) | CLI `tfm-cli scrape` only | Missing interactive GUI Scrape & Match dialog |
+| **Subtitle Search Dialog Wiring** | `SubtitleSearchDialog.{h,cpp}` exists in `apps/gui-qt/` | Not wired into `MainWindow` toolbar or context menu |
+| **Rich Visual Inspector Panel** | Plain text `QPlainTextEdit` (`detailsText_`) + `MediaFilesModel` + `Raw NFO` | Missing poster/fanart image preview, clickable external ID links, cast thumbnails, and "Play Media" OS launcher |
+| **Right-Click Context Menus & Column Customization** | Top toolbar actions only; fixed table columns | Missing table context menus, column show/hide/reorder persistence, and saved filter presets |
+| **Extended Facet Filters** | `FacetFilterBar` covers text, missing NFO/artwork/subtitles, watched, year, res, HDR, codec, duplicates | Missing filter facets for **Genre**, **Tag**, **Certification**, **Studio**, **Media Source**, **Data Source**, **Missing Trailer**, and **Movie Set** |
+| **OS Recycle Bin / Safe Delete** | Permanent deletion only (`QMessageBox` confirmation) | Missing OS Trash/Recycle Bin integration |
+| **UI Localization (i18n)** | English only | Missing Qt Linguist (`.ts`/`.qm`) translations |
+
+---
+
+## 3. Capabilities tinyFileManager Already Has *Beyond* tinyMediaManager
+
+For architectural context, `tinyFileManager` already includes major subsystems that tinyMediaManager does not have:
+- **Multi-Node File & Library Sync (`libs/SyncCore`):** Local, DirectTCP, HTTP, and MQTT v3.1.1 transports, 3-way planner, conflict resolution, pre-sync comparison grid, streaming resume, bandwidth throttling, directory lockfiles, and free-space checks.
+- **Full Music Library Management:** `Artist`/`Album`/`Song` entities, NFOs, and 5 music scrapers (`MusicBrainz`, `Discogs`, `Last.fm`, `TheAudioDB`, `Wikidata`).
+- **Exact & Perceptual Deduplication:** 4-stage byte-by-byte exact dedup + DCT pHash/dHash/FFT audio perceptual dedup (`FileCore` + `MediaCore`).
+- **Disk-Usage Treemap Visualizer:** Cushion Squarified Treemap, Sunburst, and Icicle views (`StorageMapWidget` + CLI/TUI).
+- **Local Speech-to-Text Subtitles:** `whisper.cpp` integration (`ExternalWhisperGenerator` + `NativeWhisperGenerator`) with live caption streaming.
+- **TrueColor Terminal UI (`apps/tui`):** Zero-dependency interactive TUI alongside Qt6 GUI and CLI.
+
+---
+
+## 4. Recommended Implementation Priority
+
+1. **Fix Immediate Token Mismatch & Wire Existing UI Pieces (Quick Wins):**
+   - Align `RenamerEngine` tokens with `ModuleConfigs` defaults (`${showTitle}`, `${season02}`, `${episode02}`, `${episodeTitle}`, `${artist}`, `${album}`, `${track02}`, `${movieSet}`, `${edition}`, `${originalTitle}`) + add empty-folder cleanup.
+   - Wire existing `SubtitleSearchDialog` into `MainWindow` toolbar/context menu.
+   - Add `MetaScraper::fetchTvShow()`.
+2. **Core Media Parity (High User Impact):**
+   - **Movie Sets (Collections):** SQLite persistence, indexer grouping, TMDb collection scraper, collection artwork, and `MainWindow` Movie Sets page.
+   - **TV Show Tree & Missing Episodes:** Hierarchical `Show -> Season -> Episode` view, missing-episode diffing, episode groups (Aired/DVD/Absolute), and multi-episode NFO support.
+   - **GUI Metadata Editor & Scrape Match Dialog:** Interactive single-entity editor, scraper search/match picker, and rich visual inspector (poster/fanart + Play button).
+3. **Ecosystem & NFO Depth:**
+   - **Extended Entity Fields & NFO Dialects:** Certification, studio, country, edition, media source, writers, premiered, `<lockdata>`, plus Jellyfin/Plex/Emby NFO formats.
+   - **Trakt.tv Sync & Kodi/Jellyfin RPC:** OAuth watched/collection sync and media-server library refresh triggers.
+4. **Power-User Automation & Media Tools:**
+   - **Extended Probing (`ffprobe` seam), Aspect-Ratio Detection (`cropdetect`), & Frame-Grabber.**
+   - **Post-Processing Script Runner & Authenticated HTTP REST API.**
