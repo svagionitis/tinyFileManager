@@ -18,6 +18,9 @@ namespace tfm::gui {
 
 namespace {
 
+constexpr std::uint64_t kBytesPerKib{1024U};
+constexpr std::uint64_t kBytesPerMib{kBytesPerKib * kBytesPerKib};
+
 std::vector<std::string> splitNonEmptyLines(const QString& text) {
     std::vector<std::string> out{};
     const QStringList lines{text.split(QChar{'\n'})};
@@ -181,10 +184,10 @@ tfm::sync::SyncFilterSet SyncFilterDialog::buildFilterSet() const {
         f.excludePatterns = splitNonEmptyLines(excludeEdit_->toPlainText());
     }
     if (minKbSpin_ != nullptr && minKbSpin_->value() > 0) {
-        f.minSizeBytes = static_cast<std::uint64_t>(minKbSpin_->value()) * 1024ULL;
+        f.minSizeBytes = static_cast<std::uint64_t>(minKbSpin_->value()) * kBytesPerKib;
     }
     if (maxKbSpin_ != nullptr && maxKbSpin_->value() > 0) {
-        f.maxSizeBytes = static_cast<std::uint64_t>(maxKbSpin_->value()) * 1024ULL;
+        f.maxSizeBytes = static_cast<std::uint64_t>(maxKbSpin_->value()) * kBytesPerKib;
     }
     if (spanUnitCombo_ != nullptr && spanUnitCombo_->currentIndex() > 0) {
         f.timeSpanUnit = static_cast<tfm::sync::TimeSpanUnit>(spanUnitCombo_->currentIndex());
@@ -218,8 +221,8 @@ void SyncFilterDialog::onApplyClicked() {
     controller_.setSyncFilter(buildFilterSet());
     const std::uint64_t bps{
         (bandwidthMbpsSpin_ != nullptr && bandwidthMbpsSpin_->value() > 0)
-            ? (static_cast<std::uint64_t>(bandwidthMbpsSpin_->value()) * 1024ULL * 1024ULL)
-            : 0ULL};
+            ? (static_cast<std::uint64_t>(bandwidthMbpsSpin_->value()) * kBytesPerMib)
+            : std::uint64_t{0U}};
     const bool enResume{(resumeCheck_ == nullptr) || resumeCheck_->isChecked()};
     controller_.setSyncTransferOpts(bps, enResume);
     const bool enLock{(lockfileCheck_ == nullptr) || lockfileCheck_->isChecked()};
