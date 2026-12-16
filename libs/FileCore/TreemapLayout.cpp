@@ -223,9 +223,30 @@ void layoutRowRects(const std::vector<WeightedItem>& row,
     layoutRowRange(row.data(), 0U, row.size(), rem, horizontalStrip, outPlaced);
 }
 
-void subdivideSquarified(const std::vector<WeightedItem>& items,
+[[nodiscard]] bool isDescendingArea(const std::vector<WeightedItem>& items) noexcept {
+    for (std::size_t i{1U}; i < items.size(); ++i) {
+        if (items[i - 1U].area < items[i].area) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void subdivideSquarified(std::vector<WeightedItem>& items,
                          RectF rem,
                          std::vector<std::pair<std::uint32_t, RectF>>& outPlaced) {
+    if (items.empty() || rem.w <= 1e-9 || rem.h <= 1e-9) {
+        return;
+    }
+    // Enforce Bruls/Huizing/van Wijk descending area precondition explicitly rather than
+    // relying on DiskUsageTree::childrenOf(). O(n) fast path avoids sorting when ordered;
+    // stable_sort preserves deterministic tie-breaking for equal-weight items.
+    if (!isDescendingArea(items)) {
+        std::stable_sort(items.begin(), items.end(),
+                         [](const WeightedItem& a, const WeightedItem& b) noexcept {
+                             return a.area > b.area;
+                         });
+    }
     std::vector<WeightedItem> row{};
     for (const WeightedItem& item : items) {
         if (rem.w <= 1e-9 || rem.h <= 1e-9) {
@@ -830,6 +851,50 @@ float TreemapLayout::cushionShade(const CushionRidge& ridge, double px, double p
         return 1.0F;
     }
     return static_cast<float>(intensity);
+}
+
+void TreemapLayout::squarifyWeights(const double* weights,
+                                    std::size_t count,
+                                    const RectF& viewport,
+                                    std::vector<WeightedRect>& outRects) {
+    outRects.clear();
+    if (weights == nullptr || count == 0U ||
+        count >= static_cast<std::size_t>(kInvalidDiskNode) || !isValidViewport(viewport)) {
+        return;
+    }
+
+    double totalWeight{0.0};
+    std::size_t positiveCount{0U};
+    for (std::size_t i{0U}; i < count; ++i) {
+        const double w{weights[i]};
+        if (std::isfinite(w) && w > 0.0) {
+            totalWeight += w;
+            ++positiveCount;
+        }
+    }
+    if (positiveCount == 0U || !std::isfinite(totalWeight) || totalWeight <= 0.0) {
+        return;
+    }
+
+    const double vpArea{viewport.w * viewport.h};
+    std::vector<WeightedItem> items{};
+    items.reserve(positiveCount);
+    for (std::size_t i{0U}; i < count; ++i) {
+        const double w{weights[i]};
+        if (!std::isfinite(w) || w <= 0.0) {
+            continue;
+        }
+        items.push_back(WeightedItem{static_cast<std::uint32_t>(i), (w / totalWeight) * vpArea});
+    }
+
+    std::vector<std::pair<std::uint32_t, RectF>> placed{};
+    placed.reserve(items.size());
+    subdivideSquarified(items, viewport, placed);
+
+    outRects.reserve(placed.size());
+    for (const auto& kv : placed) {
+        outRects.push_back(WeightedRect{static_cast<std::size_t>(kv.first), kv.second});
+    }
 }
 
 std::string_view TreemapLayout::algoName(LayoutAlgorithm algo) noexcept {

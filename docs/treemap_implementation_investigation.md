@@ -1,6 +1,6 @@
 # Treemap Implementation Investigation
 
-> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [pivot_treemap_plan.md](pivot_treemap_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
+> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [pivot_treemap_plan.md](pivot_treemap_plan.md) | [squarified_sort_guard_plan.md](squarified_sort_guard_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
 >
 > References:
 > - Wikipedia — Treemapping: https://en.wikipedia.org/wiki/Treemapping
@@ -172,7 +172,7 @@ Current implementation resides in:
 | Aspect | HCIL Java Reference | `tinyFileManager` (`TreemapLayout.cpp`) | Gap / Observation |
 | :--- | :--- | :--- | :--- |
 | **Execution model** | Recursive `TreeModel` + `MapLayout` | Iterative explicit work stack (`WorkItem`) | Stronger stack safety; depth capped at `kMaxDepth = 16`. |
-| **Squarified** | Explicitly sorts `Mappable[]` descending inside `SquarifiedLayout` | Relies on `DiskUsageTree::childrenOf()` pre-sorting by `(totalBytes desc, name asc)` ([TreemapLayout.cpp](../libs/FileCore/TreemapLayout.cpp)) | Implicit coupling: if `childrenOf()` ordering changes, `subdivideSquarified` degrades silently. |
+| **Squarified** | Explicitly sorts `Mappable[]` descending inside `SquarifiedLayout` | Explicit $O(n)$ `isDescendingArea()` check + `std::stable_sort` inside `subdivideSquarified()`, plus public `squarifyWeights()` ([TreemapLayout.cpp](../libs/FileCore/TreemapLayout.cpp)) | Implemented ([squarified_sort_guard_plan.md](squarified_sort_guard_plan.md)); decoupled from `DiskUsageTree::childrenOf()` with zero overhead when pre-sorted. |
 | **Strip layout** | Supports **lookahead** across adjacent strips + adaptive orientation | Adaptive container orientation (`rem.w >= rem.h`) + Bederson/Shneiderman 1-strip lookahead (`n1`, `n1 + 1`, `n1 - 1`) via zero-alloc slice helpers | Implemented ([strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md)); matches HCIL rotational symmetry and avoids trailing slivers. |
 | **Ordered Pivot layouts** | `PivotByMiddle`, `PivotBySize`, `PivotBySplitSize` | Iterative `PivotBySplitSize` (`LayoutAlgorithm::PivotBySplitSize`, slug `"pivot"`) | Implemented ([pivot_treemap_plan.md](pivot_treemap_plan.md)); ordered, rotationally symmetric, low perturbation jitter. |
 | **Slice-and-Dice** | `HORIZONTAL`, `VERTICAL`, `BEST`, `ALTERNATE` | `ALTERNATE` (`cur.relDepth % 2 == 0`) | Matches classic Shneiderman 1991. |
@@ -186,5 +186,5 @@ Current implementation resides in:
 
 1. ~~**Strip orientation & lookahead:**~~ *Implemented* — adaptive container orientation (`rem.w >= rem.h`) and 1-strip lookahead in `subdivideStrip()` ([strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md)).
 2. ~~**Add `PivotBySplitSize` (Ordered):**~~ *Implemented* — iterative `PivotBySplitSize` with `findSplitPivot()` and `chooseL2Count()` ([pivot_treemap_plan.md](pivot_treemap_plan.md)).
-3. **Explicit sort guard in `subdivideSquarified`:** Enforce or verify descending area order inside `subdivideSquarified` so it does not rely implicitly on `DiskUsageTree::childrenOf()`.
+3. ~~**Explicit sort guard in `subdivideSquarified`:**~~ *Implemented* — $O(n)$ `isDescendingArea()` check + `std::stable_sort` in `subdivideSquarified()` and `TreemapLayout::squarifyWeights()` ([squarified_sort_guard_plan.md](squarified_sort_guard_plan.md)).
 4. **Layout quality metrics:** Add `noexcept` `meanAspectRatio` and `maxAspectRatio` helpers to lock aspect-ratio regression bounds in [TestTreemapLayout.cpp](../tests/FileCoreTests/TestTreemapLayout.cpp).

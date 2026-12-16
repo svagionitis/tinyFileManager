@@ -12,6 +12,11 @@
 
 namespace tfm::log {
 
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4324) // Intentional cache-line alignment padding via alignas(64).
+#endif
+
 /// @class LogRingBuffer
 /// @brief Bounded power-of-two Multi-Producer Single-Consumer ring buffer for LogRecord.
 /// @details Uses per-slot atomic sequence counters (Vyukov bounded queue) so producer
@@ -66,5 +71,9 @@ private:
     alignas(64) std::atomic<std::uint64_t> enqueuePos_{0U};
     alignas(64) std::atomic<std::uint64_t> dequeuePos_{0U};
 };
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 } // namespace tfm::log

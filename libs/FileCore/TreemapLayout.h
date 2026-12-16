@@ -73,6 +73,13 @@ struct LayoutArc final {
     bool isDirectory{false};
 };
 
+/// @struct WeightedRect
+/// @brief Positioned rectangle produced by TreemapLayout::squarifyWeights().
+struct WeightedRect final {
+    std::size_t inputIndex{0U}; ///< Zero-based index in the caller's weights array.
+    RectF bounds{};             ///< Positioned 2D rectangle in viewport coordinates.
+};
+
 /// @struct LayoutOptions
 /// @brief Bounded configuration parameters for TreemapLayout computations.
 struct LayoutOptions final {
@@ -114,6 +121,18 @@ public:
                                 std::uint32_t rootIdx,
                                 const LayoutOptions& opts,
                                 std::vector<LayoutArc>& outArcs);
+
+    /// @brief Subdivide a viewport into squarified rectangles for arbitrary weights.
+    /// @details Explicitly enforces descending area order via an O(n) check and stable_sort
+    ///          so callers need not pre-sort weights. Non-finite and non-positive weights are skipped.
+    /// @param[in] weights Pointer to input weight array.
+    /// @param[in] count Number of entries in weights.
+    /// @param[in] viewport Target 2D viewport bounds (w > 0, h > 0).
+    /// @param[out] outRects Cleared and populated with positioned WeightedRect entries.
+    static void squarifyWeights(const double* weights,
+                                std::size_t count,
+                                const RectF& viewport,
+                                std::vector<WeightedRect>& outRects);
 
     /// @brief Find the deepest rectangle containing point (px, py).
     /// @param[in] rects Pointer to LayoutRect array.

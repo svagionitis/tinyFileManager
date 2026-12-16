@@ -648,4 +648,81 @@ TEST(TreemapLayoutTests, PivotBySplitSizeEdgeCasesAndZeroHeapParser) {
               "pivot");
 }
 
+TEST(TreemapLayoutTests, SquarifiedSortGuardEnforcesOrderInvarianceStabilityAndBounds) {
+    const tfm::file::RectF vp{0.0, 0.0, 600.0, 400.0};
+    const double vpArea{vp.w * vp.h};
+
+    // 1. Order-invariance: descending, ascending, and shuffled inputs yield identical geometry.
+    const std::vector<double> descW{6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0};
+    const std::vector<double> ascW{1.0, 2.0, 2.0, 3.0, 4.0, 6.0, 6.0};
+    const std::vector<double> shufW{1.0, 6.0, 2.0, 6.0, 3.0, 4.0, 2.0};
+
+    std::vector<tfm::file::WeightedRect> rDesc{};
+    std::vector<tfm::file::WeightedRect> rAsc{};
+    std::vector<tfm::file::WeightedRect> rShuf{};
+    tfm::file::TreemapLayout::squarifyWeights(descW.data(), descW.size(), vp, rDesc);
+    tfm::file::TreemapLayout::squarifyWeights(ascW.data(), ascW.size(), vp, rAsc);
+    tfm::file::TreemapLayout::squarifyWeights(shufW.data(), shufW.size(), vp, rShuf);
+
+    ASSERT_EQ(rDesc.size(), 7U);
+    ASSERT_EQ(rAsc.size(), 7U);
+    ASSERT_EQ(rShuf.size(), 7U);
+
+    double areaSumAsc{0.0};
+    double aspectSumAsc{0.0};
+    for (std::size_t i{0U}; i < 7U; ++i) {
+        EXPECT_NEAR(rAsc[i].bounds.x, rDesc[i].bounds.x, 1e-6);
+        EXPECT_NEAR(rAsc[i].bounds.y, rDesc[i].bounds.y, 1e-6);
+        EXPECT_NEAR(rAsc[i].bounds.w, rDesc[i].bounds.w, 1e-6);
+        EXPECT_NEAR(rAsc[i].bounds.h, rDesc[i].bounds.h, 1e-6);
+        EXPECT_NEAR(rShuf[i].bounds.x, rDesc[i].bounds.x, 1e-6);
+        EXPECT_NEAR(rShuf[i].bounds.y, rDesc[i].bounds.y, 1e-6);
+        EXPECT_NEAR(rShuf[i].bounds.w, rDesc[i].bounds.w, 1e-6);
+        EXPECT_NEAR(rShuf[i].bounds.h, rDesc[i].bounds.h, 1e-6);
+        areaSumAsc += rAsc[i].bounds.w * rAsc[i].bounds.h;
+        aspectSumAsc += std::max(rAsc[i].bounds.w / rAsc[i].bounds.h,
+                                 rAsc[i].bounds.h / rAsc[i].bounds.w);
+    }
+    EXPECT_NEAR(areaSumAsc, vpArea, 1.0);
+    EXPECT_LT(aspectSumAsc / 7.0, 1.8);
+
+    // 2. Tie-break stability: equal weights preserve relative inputIndex order.
+    const std::vector<double> tiedW{1.0, 5.0, 5.0, 2.0, 5.0};
+    std::vector<tfm::file::WeightedRect> rTied{};
+    tfm::file::TreemapLayout::squarifyWeights(tiedW.data(), tiedW.size(), vp, rTied);
+    ASSERT_EQ(rTied.size(), 5U);
+    EXPECT_EQ(rTied[0U].inputIndex, 1U);
+    EXPECT_EQ(rTied[1U].inputIndex, 2U);
+    EXPECT_EQ(rTied[2U].inputIndex, 4U);
+    EXPECT_EQ(rTied[3U].inputIndex, 3U);
+    EXPECT_EQ(rTied[4U].inputIndex, 0U);
+
+    // 3. MC/DC boundary & fault vectors: nullptr, empty, invalid viewport, non-finite/non-positive.
+    std::vector<tfm::file::WeightedRect> rEdge{};
+    tfm::file::TreemapLayout::squarifyWeights(nullptr, 3U, vp, rEdge);
+    EXPECT_TRUE(rEdge.empty());
+
+    tfm::file::TreemapLayout::squarifyWeights(descW.data(), 0U, vp, rEdge);
+    EXPECT_TRUE(rEdge.empty());
+
+    tfm::file::TreemapLayout::squarifyWeights(descW.data(), descW.size(),
+                                              tfm::file::RectF{0.0, 0.0, 0.0, 100.0}, rEdge);
+    EXPECT_TRUE(rEdge.empty());
+
+    const double nanVal{std::numeric_limits<double>::quiet_NaN()};
+    const double infVal{std::numeric_limits<double>::infinity()};
+    const std::vector<double> badOnly{0.0, -5.0, nanVal, infVal};
+    tfm::file::TreemapLayout::squarifyWeights(badOnly.data(), badOnly.size(), vp, rEdge);
+    EXPECT_TRUE(rEdge.empty());
+
+    const std::vector<double> mixedW{nanVal, 10.0, -2.0, 30.0, infVal, 0.0};
+    tfm::file::TreemapLayout::squarifyWeights(mixedW.data(), mixedW.size(), vp, rEdge);
+    ASSERT_EQ(rEdge.size(), 2U);
+    EXPECT_EQ(rEdge[0U].inputIndex, 3U);
+    EXPECT_EQ(rEdge[1U].inputIndex, 1U);
+    const double mixedArea{(rEdge[0U].bounds.w * rEdge[0U].bounds.h) +
+                           (rEdge[1U].bounds.w * rEdge[1U].bounds.h)};
+    EXPECT_NEAR(mixedArea, vpArea, 1.0);
+}
+
 } // namespace
