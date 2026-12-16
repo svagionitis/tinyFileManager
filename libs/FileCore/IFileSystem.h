@@ -117,6 +117,31 @@ public:
         return writeAtomic(path, buf);
     }
 
+    /// @brief Append bytes sequentially to the end of a file (creating it if absent).
+    /// @details Defaults to stat() + writeRange() at EOF so existing mocks remain valid.
+    /// @param[in] path Destination file path.
+    /// @param[in] data Byte buffer to append.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual FileError appendBytes(std::string_view path,
+                                                const std::vector<std::uint8_t>& data) {
+        if (path.empty()) {
+            return FileError::InvalidPath;
+        }
+        std::uint64_t offset{0U};
+        if (exists(path)) {
+            FileStat st{};
+            const FileError stErr{stat(path, st)};
+            if (stErr != FileError::Ok) {
+                return stErr;
+            }
+            if (st.isDirectory) {
+                return FileError::InvalidPath;
+            }
+            offset = st.sizeBytes;
+        }
+        return writeRange(path, offset, data, false);
+    }
+
     /// @brief Rename or move a file atomically within the filesystem.
     /// @param[in] fromPath Existing source path.
     /// @param[in] toPath Destination path.

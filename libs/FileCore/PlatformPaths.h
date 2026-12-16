@@ -21,6 +21,12 @@ public:
     ///          %LOCALAPPDATA%/tfm on Windows.
     /// @return UTF-8 normalized POSIX-separator path (may be empty if env is unset).
     [[nodiscard]] static std::string cacheDir();
+
+    /// @brief Return the platform-specific log directory for tinyFileManager.
+    /// @details Resolves $XDG_STATE_HOME/tfm/logs (or $HOME/.local/state/tfm/logs) on Linux
+    ///          and %LOCALAPPDATA%/tfm/logs on Windows.
+    /// @return UTF-8 normalized POSIX-separator path (may be empty if env is unset).
+    [[nodiscard]] static std::string logDir();
 };
 
 } // namespace tfm::file

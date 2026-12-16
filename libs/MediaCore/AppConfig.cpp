@@ -30,6 +30,16 @@ std::string AppConfig::toJson(const AppConfig& config) {
     out.append(CatalogExporter::escapeJson(config.gstreamerPath));
     out.append("\",\n  \"whisperPath\": \"");
     out.append(CatalogExporter::escapeJson(config.whisperPath));
+    out.append("\",\n  \"logLevel\": \"");
+    out.append(CatalogExporter::escapeJson(config.logLevel));
+    out.append("\",\n  \"logFileEnabled\": ");
+    out.append(config.logFileEnabled ? "true" : "false");
+    out.append(",\n  \"logMaxFileMb\": ");
+    out.append(std::to_string(config.logMaxFileMb));
+    out.append(",\n  \"logMaxRotatedFiles\": ");
+    out.append(std::to_string(config.logMaxRotatedFiles));
+    out.append(",\n  \"logOverflowPolicy\": \"");
+    out.append(CatalogExporter::escapeJson(config.logOverflowPolicy));
     out.append("\"\n}\n");
     return out;
 }
@@ -79,6 +89,26 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
             }
         } else if (key == "whisperPath") {
             if (!p.parseString(outConfig.whisperPath)) {
+                return false;
+            }
+        } else if (key == "logLevel") {
+            if (!p.parseString(outConfig.logLevel)) {
+                return false;
+            }
+        } else if (key == "logFileEnabled") {
+            if (!p.parseBool(outConfig.logFileEnabled)) {
+                return false;
+            }
+        } else if (key == "logMaxFileMb") {
+            if (!p.parseUint32(outConfig.logMaxFileMb)) {
+                return false;
+            }
+        } else if (key == "logMaxRotatedFiles") {
+            if (!p.parseUint32(outConfig.logMaxRotatedFiles)) {
+                return false;
+            }
+        } else if (key == "logOverflowPolicy") {
+            if (!p.parseString(outConfig.logOverflowPolicy)) {
                 return false;
             }
         } else {

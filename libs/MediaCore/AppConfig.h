@@ -26,6 +26,11 @@ struct AppConfig final {
     std::string ffmpegPath{};
     std::string gstreamerPath{};
     std::string whisperPath{};
+    std::string logLevel{"info"};
+    bool logFileEnabled{true};
+    std::uint32_t logMaxFileMb{5U};
+    std::uint32_t logMaxRotatedFiles{5U};
+    std::string logOverflowPolicy{"preserve_critical"};
 
     /// @brief Serialize AppConfig into formatted RFC 8259 UTF-8 JSON.
     /// @param[in] config Configuration to serialize.

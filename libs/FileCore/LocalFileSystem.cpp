@@ -585,6 +585,70 @@ FileError LocalFileSystem::writeRange(std::string_view path,
     return FileError::Ok;
 }
 
+FileError LocalFileSystem::appendBytes(std::string_view path,
+                                       const std::vector<std::uint8_t>& data) {
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+
+    const fs::path fpath{toFsPath(path)};
+    const fs::path parent{fpath.parent_path()};
+    if (!parent.empty()) {
+        std::error_code ec{};
+        if (!fs::exists(parent, ec) || ec) {
+            return FileError::NotFound;
+        }
+    }
+
+#if defined(_WIN32)
+    const WinHandleGuard hFile{::CreateFileW(
+        fpath.c_str(),
+        FILE_APPEND_DATA,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr)};
+    if (hFile.get() == INVALID_HANDLE_VALUE) {
+        return mapWin32Error(::GetLastError());
+    }
+
+    std::size_t totalWritten{0U};
+    while (totalWritten < data.size()) {
+        const std::size_t remain{data.size() - totalWritten};
+        constexpr std::size_t kMaxWinChunk{16U * 1024U * 1024U};
+        const DWORD chunk{static_cast<DWORD>((remain < kMaxWinChunk) ? remain : kMaxWinChunk)};
+        DWORD wrote{0U};
+        if (::WriteFile(hFile.get(), data.data() + totalWritten, chunk, &wrote, nullptr) == 0) {
+            return mapWin32Error(::GetLastError());
+        }
+        totalWritten += static_cast<std::size_t>(wrote);
+    }
+#else
+    const int flags{O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC};
+    const PosixFdGuard fdGuard{::open(fpath.c_str(), flags, 0644)};
+    if (fdGuard.get() < 0) {
+        return mapErrno(errno);
+    }
+
+    std::size_t totalWritten{0U};
+    while (totalWritten < data.size()) {
+        const ssize_t wrote{::write(
+            fdGuard.get(),
+            data.data() + totalWritten,
+            data.size() - totalWritten)};
+        if (wrote < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return mapErrno(errno);
+        }
+        totalWritten += static_cast<std::size_t>(wrote);
+    }
+#endif
+    return FileError::Ok;
+}
+
 FileError LocalFileSystem::writeAtomic(std::string_view path,
                                        const std::vector<std::uint8_t>& data) {
     if (!hasValidRawPath(path)) {

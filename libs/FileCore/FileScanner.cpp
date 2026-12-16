@@ -26,6 +26,7 @@
 #include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "IFileSystem.h"
+#include "LogEngine.h"
 #include "ScanSettings.h"
 
 namespace tfm::file {
@@ -246,7 +247,9 @@ void scanDeviceGroup(const IFileSystem& fs,
                      const ScanSettings& settings,
                      const CancelToken& cancel,
                      std::vector<ScanRootResult>& outResults,
-                     ProgressState& progress) {
+                     ProgressState& progress,
+                     tfm::log::LogEngine* logger) {
+    const tfm::log::ScanActivityGuard activityGuard{logger, device.deviceId};
     const std::size_t rootCount{globalIndices.size()};
     const std::size_t maxDepth{ScanSettings::clampMaxDepth(settings.maxDepth)};
     std::deque<DirWorkItem> initialQueue{};
@@ -261,10 +264,24 @@ void scanDeviceGroup(const IFileSystem& fs,
         const FileError rootErr{fs.stat(res.rootDir, rootStat)};
         if (rootErr != FileError::Ok) {
             res.error = rootErr;
+            if (logger != nullptr) {
+                (void)logger->logDevice(
+                    tfm::log::LogLevel::Warn,
+                    tfm::log::LogCategory::Scanner,
+                    device,
+                    "Scan root stat failed: " + std::string{fileErrorName(rootErr)});
+            }
             continue;
         }
         if (!rootStat.isDirectory) {
             res.error = FileError::InvalidPath;
+            if (logger != nullptr) {
+                (void)logger->logDevice(
+                    tfm::log::LogLevel::Warn,
+                    tfm::log::LogCategory::Scanner,
+                    device,
+                    "Scan root is not a directory");
+            }
             continue;
         }
         res.error = FileError::Ok;
@@ -277,6 +294,14 @@ void scanDeviceGroup(const IFileSystem& fs,
     progress.addDiscoveredDirs(static_cast<std::uint64_t>(initialQueue.size()));
 
     const std::uint32_t workerCount{settings.resolveOpsForDevice(device)};
+    if (logger != nullptr) {
+        (void)logger->logDevice(
+            tfm::log::LogLevel::Info,
+            tfm::log::LogCategory::Scanner,
+            device,
+            "Scan started: roots=" + std::to_string(initialQueue.size()) +
+                " workers=" + std::to_string(workerCount));
+    }
     if (workerCount <= 1U) {
         std::vector<DirWorkItem> subdirs{};
         while (!initialQueue.empty()) {
@@ -302,6 +327,17 @@ void scanDeviceGroup(const IFileSystem& fs,
                       [](const ScannedEntry& a, const ScannedEntry& b) {
                           return a.path < b.path;
                       });
+        }
+        if (logger != nullptr) {
+            std::size_t totalFound{0U};
+            for (std::size_t gIdx : globalIndices) {
+                totalFound += outResults[gIdx].entries.size();
+            }
+            (void)logger->logDevice(
+                tfm::log::LogLevel::Info,
+                tfm::log::LogCategory::Scanner,
+                device,
+                "Scan finished: files=" + std::to_string(totalFound));
         }
         return;
     }
@@ -429,6 +465,17 @@ void scanDeviceGroup(const IFileSystem& fs,
                   [](const ScannedEntry& a, const ScannedEntry& b) {
                       return a.path < b.path;
                   });
+    }
+    if (logger != nullptr) {
+        std::size_t totalFound{0U};
+        for (std::size_t gIdx : globalIndices) {
+            totalFound += outResults[gIdx].entries.size();
+        }
+        (void)logger->logDevice(
+            tfm::log::LogLevel::Info,
+            tfm::log::LogCategory::Scanner,
+            device,
+            "Scan finished: files=" + std::to_string(totalFound));
     }
 }
 
@@ -573,11 +620,13 @@ FileError FileScanner::scanWithSettings(const IFileSystem& fs,
                                         const ScanSettings& settings,
                                         const CancelToken& cancel,
                                         std::vector<ScannedEntry>& outEntries,
-                                        ScanProgressFn progressFn) {
+                                        ScanProgressFn progressFn,
+                                        tfm::log::LogEngine* logger) {
     outEntries.clear();
     const std::vector<std::string> roots{std::string{rootDir}};
     std::vector<ScanRootResult> results{};
-    const FileError multiErr{scanMulti(fs, roots, settings, cancel, results, std::move(progressFn))};
+    const FileError multiErr{
+        scanMulti(fs, roots, settings, cancel, results, std::move(progressFn), logger)};
     if (multiErr != FileError::Ok) {
         return multiErr;
     }
@@ -596,7 +645,8 @@ FileError FileScanner::scanMulti(const IFileSystem& fs,
                                  const ScanSettings& settings,
                                  const CancelToken& cancel,
                                  std::vector<ScanRootResult>& outResults,
-                                 ScanProgressFn progressFn) {
+                                 ScanProgressFn progressFn,
+                                 tfm::log::LogEngine* logger) {
     outResults.clear();
     if (cancel.isCanceled()) {
         return FileError::IoError;
@@ -639,14 +689,15 @@ FileError FileScanner::scanMulti(const IFileSystem& fs,
 
     if (groups.size() == 1U) {
         scanDeviceGroup(fs, groups[0U].rootIndices, groups[0U].device,
-                        settings, cancel, outResults, progress);
+                        settings, cancel, outResults, progress, logger);
     } else {
         std::vector<std::thread> groupThreads{};
         groupThreads.reserve(groups.size());
         for (const DeviceGroup& grp : groups) {
-            groupThreads.emplace_back([&fs, &grp, &settings, &cancel, &outResults, &progress]() {
+            groupThreads.emplace_back([&fs, &grp, &settings, &cancel, &outResults, &progress,
+                                       logger]() {
                 scanDeviceGroup(fs, grp.rootIndices, grp.device,
-                                settings, cancel, outResults, progress);
+                                settings, cancel, outResults, progress, logger);
             });
         }
         for (std::thread& t : groupThreads) {

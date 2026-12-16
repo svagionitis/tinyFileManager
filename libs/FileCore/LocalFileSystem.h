@@ -52,6 +52,10 @@ public:
                                        const std::vector<std::uint8_t>& data,
                                        bool truncate = false) override;
 
+    /// @copydoc IFileSystem::appendBytes
+    [[nodiscard]] FileError appendBytes(std::string_view path,
+                                        const std::vector<std::uint8_t>& data) override;
+
     /// @copydoc IFileSystem::renameFile
     [[nodiscard]] FileError renameFile(std::string_view fromPath,
                                        std::string_view toPath) override;

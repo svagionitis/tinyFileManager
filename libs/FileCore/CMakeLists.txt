@@ -24,8 +24,25 @@ add_library(FileCore STATIC
     FileValueObjects.h
     FileValueObjects.cpp
     IFileSystem.h
+    ILogSink.h
     LocalFileSystem.h
     LocalFileSystem.cpp
+    LogEngine.h
+    LogEngine.cpp
+    LogExporter.h
+    LogExporter.cpp
+    LogRedactor.h
+    LogRedactor.cpp
+    LogRingBuffer.h
+    LogRingBuffer.cpp
+    LogTypes.h
+    LogTypes.cpp
+    MemoryRingSink.h
+    MemoryRingSink.cpp
+    ConsoleSink.h
+    ConsoleSink.cpp
+    RotatingFileSink.h
+    RotatingFileSink.cpp
     PlatformPaths.h
     PlatformPaths.cpp
     RenamerEngine.h

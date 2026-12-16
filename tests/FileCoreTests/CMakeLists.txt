@@ -13,6 +13,9 @@ add_executable(TestFileCore
     TestScanSettings.cpp
     TestStreamingCopier.cpp
     TestTaskTracker.cpp
+    TestLoggingFramework.cpp
+    TestLogZeroHeap.cpp
+    TestLogConcurrency.cpp
 )
 
 target_link_libraries(TestFileCore PRIVATE

@@ -15,6 +15,10 @@
 #include "FileValueObjects.h"
 #include "ScanSettings.h"
 
+namespace tfm::log {
+class LogEngine;
+} // namespace tfm::log
+
 namespace tfm::file {
 
 class IFileSystem;
@@ -128,13 +132,15 @@ public:
     /// @param[in] cancel Cooperative cancellation token.
     /// @param[out] outEntries Cleared and populated with deterministic sorted entries.
     /// @param[in] progressFn Optional throttled progress callback.
+    /// @param[in] logger Optional LogEngine for storage-aware scan activity and diagnostics.
     /// @return FileError::Ok on success, or an error code on root failure/cancellation.
     [[nodiscard]] static FileError scanWithSettings(const IFileSystem& fs,
                                                     std::string_view rootDir,
                                                     const ScanSettings& settings,
                                                     const CancelToken& cancel,
                                                     std::vector<ScannedEntry>& outEntries,
-                                                    ScanProgressFn progressFn = {});
+                                                    ScanProgressFn progressFn = {},
+                                                    tfm::log::LogEngine* logger = nullptr);
 
     /// @brief Scan multiple roots grouped by physical device with per-device concurrency caps.
     /// @param[in] fs Filesystem seam.
@@ -143,13 +149,15 @@ public:
     /// @param[in] cancel Cooperative cancellation token.
     /// @param[out] outResults Cleared and populated in rootDirs order with per-root results.
     /// @param[in] progressFn Optional throttled progress callback.
+    /// @param[in] logger Optional LogEngine for storage-aware scan activity and diagnostics.
     /// @return FileError::Ok if completed (inspect per-root errors), or IoError if canceled.
     [[nodiscard]] static FileError scanMulti(const IFileSystem& fs,
                                              const std::vector<std::string>& rootDirs,
                                              const ScanSettings& settings,
                                              const CancelToken& cancel,
                                              std::vector<ScanRootResult>& outResults,
-                                             ScanProgressFn progressFn = {});
+                                             ScanProgressFn progressFn = {},
+                                             tfm::log::LogEngine* logger = nullptr);
 
     /// @brief Group primary Video entries with co-located sidecars (NFO, Subtitle, Artwork, Trailer).
     /// @param[in] entries Sorted or unsorted scanned entries.

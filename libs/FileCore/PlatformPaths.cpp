@@ -81,4 +81,24 @@ std::string PlatformPaths::cacheDir() {
 #endif
 }
 
+std::string PlatformPaths::logDir() {
+#if defined(_WIN32)
+    const std::string localAppData{getEnvVar("LOCALAPPDATA")};
+    if (!localAppData.empty()) {
+        return normalizeSeps(localAppData) + "/tfm/logs";
+    }
+    return std::string{};
+#else
+    const std::string xdg{getEnvVar("XDG_STATE_HOME")};
+    if (!xdg.empty()) {
+        return normalizeSeps(xdg) + "/tfm/logs";
+    }
+    const std::string home{getEnvVar("HOME")};
+    if (!home.empty()) {
+        return normalizeSeps(home) + "/.local/state/tfm/logs";
+    }
+    return std::string{};
+#endif
+}
+
 } // namespace tfm::file
