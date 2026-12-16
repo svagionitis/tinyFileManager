@@ -130,7 +130,7 @@ flowchart LR
 
 | tinyMediaManager (`thirdparty.MediaInfo`, `FFmpeg`, `PostProcess`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
-| **Full Container & Disc Probing** (MediaInfo: AVI, TS/M2TS, WMV, FLV, ISO/BDMV/VIDEO_TS, FPS, overall bitrate, aspect ratio, 3D) | `BuiltinMediaProbe` covers MKV/WebM (EBML) and MP4/MOV (ISO BMFF) | Missing `ffprobe`/`MediaInfo` backend seam for non-MKV/MP4 containers, disc structures, framerate, aspect ratio, and audio tag probing (ID3/FLAC/Vorbis) |
+| **Full Container & Disc Probing** (MediaInfo: AVI, TS/M2TS, WMV, FLV, ISO/BDMV/VIDEO_TS, FPS, overall bitrate, aspect ratio, 3D) | *Implemented* ([full_container_disc_probing_plan.md](full_container_disc_probing_plan.md)): `CompositeMediaProbe` (programmatic `NativeFfmpegProbe`/`NativeGStreamerProbe` + CLI `ExternalFfmpegProbe`/`ExternalGStreamerProbe` + extended `BuiltinMediaProbe` for MP4/MKV/AVI/FLV/WMV/TS/M2TS/ISO) + `DiscProbeHelper` (`BDMV`/`VIDEO_TS`/SSIF MVC 3D) | Audio tag probing (ID3/Vorbis comments) |
 | **Visual Aspect Ratio Detection** (FFmpeg `cropdetect` black-bar scan) | Not implemented | Missing FFmpeg frame-sampling aspect-ratio detector |
 | **FFmpeg Still / Thumb Frame-Grabber** | Not implemented | Missing video frame extraction for local thumbs/fanart |
 | **Custom Post-Processing Scripts** (external command or inline shell/PowerShell with template args) | Not implemented | Missing post-process action runner (manual & post-scrape/rename hooks) |

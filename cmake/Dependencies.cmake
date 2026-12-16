@@ -93,6 +93,7 @@ if(TFM_ENABLE_GSTREAMER)
         pkg_check_modules(TFM_GSTREAMER QUIET IMPORTED_TARGET
             gstreamer-1.0
             gstreamer-app-1.0
+            gstreamer-pbutils-1.0
         )
     endif()
 
@@ -126,17 +127,18 @@ if(TFM_ENABLE_GSTREAMER)
         )
         find_library(TFM_GST_LIB NAMES gstreamer-1.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
         find_library(TFM_GSTAPP_LIB NAMES gstapp-1.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
+        find_library(TFM_GSTPBUTILS_LIB NAMES gstpbutils-1.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
         find_library(TFM_GOBJECT_LIB NAMES gobject-2.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
         find_library(TFM_GLIB_LIB NAMES glib-2.0 HINTS ${_gst_hints} PATH_SUFFIXES lib)
 
         if(TFM_GST_INCLUDE_DIR AND TFM_GLIB_INCLUDE_DIR AND TFM_GLIBCONFIG_INCLUDE_DIR AND
-           TFM_GST_LIB AND TFM_GSTAPP_LIB AND TFM_GOBJECT_LIB AND TFM_GLIB_LIB)
+           TFM_GST_LIB AND TFM_GSTAPP_LIB AND TFM_GSTPBUTILS_LIB AND TFM_GOBJECT_LIB AND TFM_GLIB_LIB)
             set(_gst_incs "${TFM_GST_INCLUDE_DIR};${TFM_GLIB_INCLUDE_DIR};${TFM_GLIBCONFIG_INCLUDE_DIR}")
             add_library(TFM::GStreamer INTERFACE IMPORTED)
             set_target_properties(TFM::GStreamer PROPERTIES
                 INTERFACE_INCLUDE_DIRECTORIES "${_gst_incs}"
                 INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_gst_incs}"
-                INTERFACE_LINK_LIBRARIES "${TFM_GST_LIB};${TFM_GSTAPP_LIB};${TFM_GOBJECT_LIB};${TFM_GLIB_LIB}"
+                INTERFACE_LINK_LIBRARIES "${TFM_GST_LIB};${TFM_GSTAPP_LIB};${TFM_GSTPBUTILS_LIB};${TFM_GOBJECT_LIB};${TFM_GLIB_LIB}"
             )
         else()
             message(FATAL_ERROR

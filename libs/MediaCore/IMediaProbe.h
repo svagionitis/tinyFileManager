@@ -14,6 +14,17 @@ class IFileSystem;
 
 namespace tfm::media {
 
+/// @enum MediaProbeBackend
+/// @brief Selectable probing backend policy (programmatic native libs, CLI subprocesses, or builtin).
+enum class MediaProbeBackend : std::uint8_t {
+    Auto = 0U,         ///< NativeFfmpeg -> NativeGStreamer -> ExternalFfmpeg -> ExternalGStreamer -> Builtin.
+    NativeFfmpeg,      ///< Programmatic in-process libavformat/libavcodec (TFM_HAS_FFMPEG).
+    NativeGStreamer,   ///< Programmatic in-process GstDiscoverer (TFM_HAS_GSTREAMER).
+    ExternalFfmpeg,    ///< Subprocess ffprobe JSON via ProcessPipe.
+    ExternalGStreamer, ///< Subprocess gst-discoverer-1.0 via ProcessPipe.
+    BuiltinOnly        ///< Zero-dependency in-process binary header parser only.
+};
+
 /// @enum ProbeError
 /// @brief Result status codes returned by IMediaProbe::probe().
 enum class ProbeError : std::uint8_t {

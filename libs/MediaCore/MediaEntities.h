@@ -52,6 +52,12 @@ struct TechInfo final {
     std::uint8_t audioChannels{0U};                   ///< Primary audio channel count.
     std::uint8_t videoBitDepth{0U};                   ///< Video bit depth (8, 10, 12; 0 if unknown).
     HdrFormat hdrFormat{HdrFormat::Sdr};              ///< Video dynamic range / HDR classification.
+    double frameRateFps{0.0};                         ///< Video frame rate in FPS (0.0 if unknown).
+    std::uint32_t overallBitrateKbps{0U};             ///< Overall container bitrate in kbps (0 if unknown).
+    double aspectRatio{0.0};                          ///< Display aspect ratio DAR (0.0 if unknown).
+    Stereo3DFormat stereo3D{Stereo3DFormat::None};    ///< Stereoscopic 3D format classification.
+    DiscFormat discFormat{DiscFormat::None};          ///< Optical disc format (BDMV/VIDEO_TS/ISO).
+    std::string discMainStream{};                     ///< Resolved main stream path for disc folders.
     std::vector<AudioStreamInfo> audioStreams{};      ///< Embedded audio tracks in container order.
     std::vector<SubtitleStreamInfo> subtitleStreams{}; ///< Embedded subtitle tracks in container order.
 };

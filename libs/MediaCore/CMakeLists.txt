@@ -1,6 +1,18 @@
 add_library(MediaCore STATIC
     BuiltinMediaProbe.h
     BuiltinMediaProbe.cpp
+    DiscProbeHelper.h
+    DiscProbeHelper.cpp
+    NativeFfmpegProbe.h
+    NativeFfmpegProbe.cpp
+    ExternalFfmpegProbe.h
+    ExternalFfmpegProbe.cpp
+    NativeGStreamerProbe.h
+    NativeGStreamerProbe.cpp
+    ExternalGStreamerProbe.h
+    ExternalGStreamerProbe.cpp
+    CompositeMediaProbe.h
+    CompositeMediaProbe.cpp
     BuiltinWavDecoder.h
     BuiltinWavDecoder.cpp
     BulkMetadataEditor.h

@@ -49,6 +49,16 @@ public:
     /// @return Static badge view ("DV", "HDR10+", "HDR10", "HLG", or "" for SDR).
     [[nodiscard]] static std::string_view hdrLabel(HdrFormat fmt) noexcept;
 
+    /// @brief Map Stereo3DFormat to its display badge label (zero-heap).
+    /// @param[in] fmt Stereoscopic 3D classification.
+    /// @return Static badge view ("3D MVC", "3D SBS", "3D TAB", "3D", or "" for 2D).
+    [[nodiscard]] static std::string_view stereo3DLabel(Stereo3DFormat fmt) noexcept;
+
+    /// @brief Map DiscFormat to its display badge label (zero-heap).
+    /// @param[in] fmt Optical disc classification.
+    /// @return Static badge view ("BDMV", "DVD", "ISO", or "" for standalone files).
+    [[nodiscard]] static std::string_view discLabel(DiscFormat fmt) noexcept;
+
     /// @brief Map an audio channel count to canonical layout notation (zero-heap).
     /// @param[in] channels Number of channels.
     /// @return Static layout view ("7.1", "5.1", "2.1", "2.0", "1.0", or "").

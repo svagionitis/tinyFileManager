@@ -43,6 +43,26 @@ enum class HdrFormat : std::uint8_t {
     DolbyVision  ///< Dolby Vision (dvcC / dvvC / Matroska BlockAdditionMapping).
 };
 
+/// @enum Stereo3DFormat
+/// @brief Stereoscopic 3D video layout classification.
+enum class Stereo3DFormat : std::uint8_t {
+    None = 0U,       ///< Standard 2D video.
+    Sbs,             ///< Side-by-Side (half or full SBS).
+    Tab,             ///< Top-and-Bottom / Over-Under (TAB/OU).
+    FrameSequential, ///< Frame-packed / alternating left-right frames.
+    Anaglyph,        ///< Color-filtered anaglyph 3D.
+    Mvc              ///< Blu-ray 3D H.264 Multiview Video Coding (MVC / SSIF).
+};
+
+/// @enum DiscFormat
+/// @brief Optical disc directory or image container classification.
+enum class DiscFormat : std::uint8_t {
+    None = 0U, ///< Single standalone media file.
+    Bdmv,      ///< Blu-ray Disc directory structure (BDMV/STREAM).
+    VideoTs,   ///< DVD-Video directory structure (VIDEO_TS).
+    IsoImage   ///< Optical disc image file (ISO 9660 / UDF).
+};
+
 /// @enum DataSourceKind
 /// @brief Media library type assigned to a configured root data source.
 enum class DataSourceKind : std::uint8_t {

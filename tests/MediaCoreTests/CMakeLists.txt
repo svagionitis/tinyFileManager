@@ -2,6 +2,7 @@ add_executable(TestMediaCore
     TestMediaValueObjects.cpp
     TestNfoCodec.cpp
     TestBuiltinMediaProbe.cpp
+    TestFullMediaProbing.cpp
     TestMediaBadgeFormatter.cpp
     TestCatalogStore.cpp
     TestMusicAndSongs.cpp

@@ -123,6 +123,37 @@ std::string_view MediaBadgeFormatter::hdrLabel(HdrFormat fmt) noexcept {
     return {};
 }
 
+std::string_view MediaBadgeFormatter::stereo3DLabel(Stereo3DFormat fmt) noexcept {
+    switch (fmt) {
+        case Stereo3DFormat::None:
+            return {};
+        case Stereo3DFormat::Sbs:
+            return "3D SBS";
+        case Stereo3DFormat::Tab:
+            return "3D TAB";
+        case Stereo3DFormat::Mvc:
+            return "3D MVC";
+        case Stereo3DFormat::FrameSequential:
+        case Stereo3DFormat::Anaglyph:
+            return "3D";
+    }
+    return {};
+}
+
+std::string_view MediaBadgeFormatter::discLabel(DiscFormat fmt) noexcept {
+    switch (fmt) {
+        case DiscFormat::None:
+            return {};
+        case DiscFormat::Bdmv:
+            return "BDMV";
+        case DiscFormat::VideoTs:
+            return "DVD";
+        case DiscFormat::IsoImage:
+            return "ISO";
+    }
+    return {};
+}
+
 std::string_view MediaBadgeFormatter::channelLayoutLabel(std::uint8_t channels) noexcept {
     switch (channels) {
         case 1U:
@@ -330,6 +361,16 @@ std::vector<MediaBadge> MediaBadgeFormatter::buildBadges(const TechInfo& info) {
                 BadgeCategory::SubtitleCount,
                 "SUB:" + std::to_string(info.subtitleStreams.size())});
         }
+    }
+
+    const std::string_view s3d{stereo3DLabel(info.stereo3D)};
+    if (!s3d.empty()) {
+        badges.push_back(MediaBadge{BadgeCategory::DynamicRange, std::string{s3d}});
+    }
+
+    const std::string_view disc{discLabel(info.discFormat)};
+    if (!disc.empty()) {
+        badges.push_back(MediaBadge{BadgeCategory::VideoCodec, std::string{disc}});
     }
 
     return badges;
