@@ -725,4 +725,122 @@ TEST(TreemapLayoutTests, SquarifiedSortGuardEnforcesOrderInvarianceStabilityAndB
     EXPECT_NEAR(mixedArea, vpArea, 1.0);
 }
 
+TEST(TreemapLayoutTests, QualityMetricsZeroHeapMcdcAndAlgorithmRegressionBounds) {
+    // 1. Exact arithmetic & MetricScope filtering (LeavesOnly vs AllRects).
+    std::vector<tfm::file::LayoutRect> synthetic{};
+    tfm::file::LayoutRect dirRect{};
+    dirRect.bounds = tfm::file::RectF{0.0, 0.0, 200.0, 20.0}; // ar = 10.0
+    dirRect.isDirectory = true;
+    tfm::file::LayoutRect leaf1{};
+    leaf1.bounds = tfm::file::RectF{0.0, 0.0, 100.0, 50.0}; // ar = 2.0
+    leaf1.isDirectory = false;
+    tfm::file::LayoutRect leaf2{};
+    leaf2.bounds = tfm::file::RectF{0.0, 0.0, 40.0, 160.0}; // ar = 4.0
+    leaf2.isDirectory = false;
+    synthetic = {dirRect, leaf1, leaf2};
+
+    double meanLeaves{0.0};
+    double maxLeaves{0.0};
+    double meanAll{0.0};
+    double maxAll{0.0};
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        meanLeaves = tfm::file::TreemapLayout::meanAspectRatio(
+            synthetic.data(), synthetic.size(), tfm::file::MetricScope::LeavesOnly);
+        maxLeaves = tfm::file::TreemapLayout::maxAspectRatio(
+            synthetic.data(), synthetic.size(), tfm::file::MetricScope::LeavesOnly);
+        meanAll = tfm::file::TreemapLayout::meanAspectRatio(
+            synthetic.data(), synthetic.size(), tfm::file::MetricScope::AllRects);
+        maxAll = tfm::file::TreemapLayout::maxAspectRatio(
+            synthetic.data(), synthetic.size(), tfm::file::MetricScope::AllRects);
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+    EXPECT_NEAR(meanLeaves, 3.0, 1e-9);
+    EXPECT_NEAR(maxLeaves, 4.0, 1e-9);
+    EXPECT_NEAR(meanAll, 16.0 / 3.0, 1e-9);
+    EXPECT_NEAR(maxAll, 10.0, 1e-9);
+
+    // 2. MC/DC boundary & fault vectors: nullptr, empty, dir-only, degenerate & non-finite rects.
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::meanAspectRatio(nullptr, 3U), 0.0);
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::maxAspectRatio(nullptr, 3U), 0.0);
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::meanAspectRatio(synthetic.data(), 0U), 0.0);
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::maxAspectRatio(synthetic.data(), 0U), 0.0);
+
+    const std::vector<tfm::file::LayoutRect> dirOnly{dirRect};
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::meanAspectRatio(
+                         dirOnly.data(), dirOnly.size(), tfm::file::MetricScope::LeavesOnly),
+                     0.0);
+    EXPECT_DOUBLE_EQ(tfm::file::TreemapLayout::maxAspectRatio(
+                         dirOnly.data(), dirOnly.size(), tfm::file::MetricScope::LeavesOnly),
+                     0.0);
+
+    const double nanVal{std::numeric_limits<double>::quiet_NaN()};
+    const double infVal{std::numeric_limits<double>::infinity()};
+    tfm::file::LayoutRect badZero{};
+    badZero.bounds = tfm::file::RectF{0.0, 0.0, 0.0, 50.0};
+    tfm::file::LayoutRect badNeg{};
+    badNeg.bounds = tfm::file::RectF{0.0, 0.0, 50.0, -10.0};
+    tfm::file::LayoutRect badNan{};
+    badNan.bounds = tfm::file::RectF{0.0, 0.0, nanVal, 50.0};
+    tfm::file::LayoutRect badInf{};
+    badInf.bounds = tfm::file::RectF{0.0, 0.0, 50.0, infVal};
+    const std::vector<tfm::file::LayoutRect> badAndGood{badZero, badNeg, badNan, badInf, leaf1};
+    EXPECT_NEAR(tfm::file::TreemapLayout::meanAspectRatio(badAndGood.data(), badAndGood.size()),
+                2.0, 1e-9);
+    EXPECT_NEAR(tfm::file::TreemapLayout::maxAspectRatio(badAndGood.data(), badAndGood.size()),
+                2.0, 1e-9);
+
+    // 3. Locked aspect-ratio regression bounds on canonical 7-item 600x400 benchmark.
+    const std::vector<tfm::file::ScannedEntry> entries{
+        makeEntry("a.mkv", 6000U, tfm::file::MediaFileKind::Video),
+        makeEntry("b.mkv", 6000U, tfm::file::MediaFileKind::Video),
+        makeEntry("c.mkv", 4000U, tfm::file::MediaFileKind::Video),
+        makeEntry("d.flac", 3000U, tfm::file::MediaFileKind::Audio),
+        makeEntry("e.flac", 2000U, tfm::file::MediaFileKind::Audio),
+        makeEntry("f.mp3", 2000U, tfm::file::MediaFileKind::Audio),
+        makeEntry("g.txt", 1000U, tfm::file::MediaFileKind::Document)};
+    const tfm::file::DiskUsageTree tree{tfm::file::DiskUsageTree::buildSingle("/root", entries)};
+    const tfm::file::RectF vp{0.0, 0.0, 600.0, 400.0};
+
+    auto measureAlgo = [&](tfm::file::LayoutAlgorithm algo, double& outMean, double& outMax) {
+        tfm::file::LayoutOptions opts{};
+        opts.algorithm = algo;
+        opts.paddingPx = 0.0;
+        opts.minPixelArea = 0.0;
+        opts.maxVisibleDepth = 2U;
+        std::vector<tfm::file::LayoutRect> rects{};
+        tfm::file::TreemapLayout::computeRects(tree, 0U, vp, opts, rects);
+        outMean = tfm::file::TreemapLayout::meanAspectRatio(rects.data(), rects.size());
+        outMax = tfm::file::TreemapLayout::maxAspectRatio(rects.data(), rects.size());
+    };
+
+    double sqMean{0.0};
+    double sqMax{0.0};
+    double stMean{0.0};
+    double stMax{0.0};
+    double pvMean{0.0};
+    double pvMax{0.0};
+    double slMean{0.0};
+    double slMax{0.0};
+    measureAlgo(tfm::file::LayoutAlgorithm::Squarified, sqMean, sqMax);
+    measureAlgo(tfm::file::LayoutAlgorithm::Strip, stMean, stMax);
+    measureAlgo(tfm::file::LayoutAlgorithm::PivotBySplitSize, pvMean, pvMax);
+    measureAlgo(tfm::file::LayoutAlgorithm::SliceAndDice, slMean, slMax);
+
+    EXPECT_GE(sqMean, 1.0);
+    EXPECT_LE(sqMean, 1.75);
+    EXPECT_LE(sqMax, 3.0);
+
+    EXPECT_GE(stMean, 1.0);
+    EXPECT_LE(stMean, 2.2);
+    EXPECT_LE(stMax, 3.5);
+
+    EXPECT_GE(pvMean, 1.0);
+    EXPECT_LE(pvMean, 2.5);
+    EXPECT_LE(pvMax, 4.5);
+
+    EXPECT_LT(sqMean, slMean);
+    EXPECT_GT(slMax, 1.0);
+}
+
 } // namespace

@@ -31,6 +31,13 @@ enum class CushionMode : std::uint8_t {
     Flat          ///< Flat colored cells with borders.
 };
 
+/// @enum MetricScope
+/// @brief Selects which LayoutRect entries are included in aspect-ratio quality metrics.
+enum class MetricScope : std::uint8_t {
+    LeavesOnly = 0U, ///< Evaluate non-directory leaf rectangles only (HCIL default).
+    AllRects         ///< Evaluate both directory containers and leaf rectangles.
+};
+
 /// @struct RectF
 /// @brief Axis-aligned 2D rectangle in double-precision pixel coordinates.
 struct RectF final {
@@ -167,6 +174,26 @@ public:
     [[nodiscard]] static float cushionShade(const CushionRidge& ridge,
                                             double px,
                                             double py) noexcept;
+
+    /// @brief Compute mean aspect ratio max(w/h, h/w) across valid LayoutRect entries.
+    /// @param[in] rects Pointer to LayoutRect array.
+    /// @param[in] count Number of elements in rects.
+    /// @param[in] scope Include non-directory leaves only or all rectangles.
+    /// @return Mean aspect ratio (>= 1.0), or 0.0 when no valid rectangles match.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static double meanAspectRatio(const LayoutRect* rects,
+                                                std::size_t count,
+                                                MetricScope scope = MetricScope::LeavesOnly) noexcept;
+
+    /// @brief Compute maximum (worst-case) aspect ratio max(w/h, h/w) across valid LayoutRect entries.
+    /// @param[in] rects Pointer to LayoutRect array.
+    /// @param[in] count Number of elements in rects.
+    /// @param[in] scope Include non-directory leaves only or all rectangles.
+    /// @return Maximum aspect ratio (>= 1.0), or 0.0 when no valid rectangles match.
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static double maxAspectRatio(const LayoutRect* rects,
+                                               std::size_t count,
+                                               MetricScope scope = MetricScope::LeavesOnly) noexcept;
 
     /// @brief Convert LayoutAlgorithm enum to its canonical CLI/config ASCII slug.
     /// @param[in] algo Algorithm enumerator.

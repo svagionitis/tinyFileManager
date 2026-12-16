@@ -1,6 +1,6 @@
 # Treemap Implementation Investigation
 
-> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [pivot_treemap_plan.md](pivot_treemap_plan.md) | [squarified_sort_guard_plan.md](squarified_sort_guard_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
+> Related docs: [treemap_visualization_plan.md](treemap_visualization_plan.md) | [strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md) | [pivot_treemap_plan.md](pivot_treemap_plan.md) | [squarified_sort_guard_plan.md](squarified_sort_guard_plan.md) | [treemap_quality_metrics_plan.md](treemap_quality_metrics_plan.md) | [storage_map_scan_sources_bugfix_plan.md](storage_map_scan_sources_bugfix_plan.md)
 >
 > References:
 > - Wikipedia — Treemapping: https://en.wikipedia.org/wiki/Treemapping
@@ -178,7 +178,7 @@ Current implementation resides in:
 | **Slice-and-Dice** | `HORIZONTAL`, `VERTICAL`, `BEST`, `ALTERNATE` | `ALTERNATE` (`cur.relDepth % 2 == 0`) | Matches classic Shneiderman 1991. |
 | **Cushion shading** | Not in base HCIL Java demo (from van Wijk 1999) | Full van Wijk quadratic ridge accumulation + directional lighting | Exact van Wijk math; `noexcept` zero-heap evaluation. |
 | **Hit-testing** | Linear scan over `Mappable` tree | `noexcept` zero-heap linear scan picking deepest matching rect | Compliant with CERT ERR55-CPP. |
-| **Quality metrics** | `averageAspectRatio`, `distanceChange`, `readability` | Not exposed as public metrics | Useful as test/diagnostic helpers for benchmarking and tuning. |
+| **Quality metrics** | `averageAspectRatio`, `distanceChange`, `readability` | `noexcept` zero-heap `meanAspectRatio()` & `maxAspectRatio()` with `MetricScope` ([TreemapLayout.h](../libs/FileCore/TreemapLayout.h)) | Implemented ([treemap_quality_metrics_plan.md](treemap_quality_metrics_plan.md)); locks aspect-ratio regression bounds in [TestTreemapLayout.cpp](../tests/FileCoreTests/TestTreemapLayout.cpp). |
 
 ---
 
@@ -187,4 +187,4 @@ Current implementation resides in:
 1. ~~**Strip orientation & lookahead:**~~ *Implemented* — adaptive container orientation (`rem.w >= rem.h`) and 1-strip lookahead in `subdivideStrip()` ([strip_treemap_lookahead_plan.md](strip_treemap_lookahead_plan.md)).
 2. ~~**Add `PivotBySplitSize` (Ordered):**~~ *Implemented* — iterative `PivotBySplitSize` with `findSplitPivot()` and `chooseL2Count()` ([pivot_treemap_plan.md](pivot_treemap_plan.md)).
 3. ~~**Explicit sort guard in `subdivideSquarified`:**~~ *Implemented* — $O(n)$ `isDescendingArea()` check + `std::stable_sort` in `subdivideSquarified()` and `TreemapLayout::squarifyWeights()` ([squarified_sort_guard_plan.md](squarified_sort_guard_plan.md)).
-4. **Layout quality metrics:** Add `noexcept` `meanAspectRatio` and `maxAspectRatio` helpers to lock aspect-ratio regression bounds in [TestTreemapLayout.cpp](../tests/FileCoreTests/TestTreemapLayout.cpp).
+4. ~~**Layout quality metrics:**~~ *Implemented* — `noexcept` zero-heap `meanAspectRatio()` and `maxAspectRatio()` with `MetricScope` and locked regression bounds in [TestTreemapLayout.cpp](../tests/FileCoreTests/TestTreemapLayout.cpp) ([treemap_quality_metrics_plan.md](treemap_quality_metrics_plan.md)).

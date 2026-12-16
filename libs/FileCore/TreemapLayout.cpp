@@ -33,6 +33,19 @@ namespace {
            std::isfinite(vp.h) && vp.w > 0.0 && vp.h > 0.0;
 }
 
+[[nodiscard]] bool rectAspectRatio(const RectF& bounds, double& outAr) noexcept {
+    if (!std::isfinite(bounds.w) || !std::isfinite(bounds.h) ||
+        bounds.w <= 1e-12 || bounds.h <= 1e-12) {
+        return false;
+    }
+    const double ar{std::max(bounds.w / bounds.h, bounds.h / bounds.w)};
+    if (!std::isfinite(ar)) {
+        return false;
+    }
+    outAr = ar;
+    return true;
+}
+
 void addRidgeAxis(double x0, double x1, double h, double& a, double& b) noexcept {
     const double span{x1 - x0};
     if (span <= 1e-6 || h <= 0.0) {
@@ -895,6 +908,54 @@ void TreemapLayout::squarifyWeights(const double* weights,
     for (const auto& kv : placed) {
         outRects.push_back(WeightedRect{static_cast<std::size_t>(kv.first), kv.second});
     }
+}
+
+double TreemapLayout::meanAspectRatio(const LayoutRect* rects,
+                                      std::size_t count,
+                                      MetricScope scope) noexcept {
+    if (rects == nullptr || count == 0U) {
+        return 0.0;
+    }
+    double sum{0.0};
+    std::size_t validCount{0U};
+    for (std::size_t i{0U}; i < count; ++i) {
+        const LayoutRect& r{rects[i]};
+        if (scope == MetricScope::LeavesOnly && r.isDirectory) {
+            continue;
+        }
+        double ar{0.0};
+        if (!rectAspectRatio(r.bounds, ar)) {
+            continue;
+        }
+        sum += ar;
+        ++validCount;
+    }
+    return (validCount > 0U) ? (sum / static_cast<double>(validCount)) : 0.0;
+}
+
+double TreemapLayout::maxAspectRatio(const LayoutRect* rects,
+                                     std::size_t count,
+                                     MetricScope scope) noexcept {
+    if (rects == nullptr || count == 0U) {
+        return 0.0;
+    }
+    double worst{0.0};
+    std::size_t validCount{0U};
+    for (std::size_t i{0U}; i < count; ++i) {
+        const LayoutRect& r{rects[i]};
+        if (scope == MetricScope::LeavesOnly && r.isDirectory) {
+            continue;
+        }
+        double ar{0.0};
+        if (!rectAspectRatio(r.bounds, ar)) {
+            continue;
+        }
+        if (ar > worst) {
+            worst = ar;
+        }
+        ++validCount;
+    }
+    return (validCount > 0U) ? worst : 0.0;
 }
 
 std::string_view TreemapLayout::algoName(LayoutAlgorithm algo) noexcept {
