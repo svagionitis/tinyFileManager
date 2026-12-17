@@ -12,6 +12,10 @@
 
 namespace tfm::scraper {
 
+class IHttpClient;
+class RateLimiter;
+class ResponseCache;
+
 /// @class ScraperRegistry
 /// @brief Owns and indexes registered IScraperProvider instances by ScraperId.
 class ScraperRegistry final {
@@ -28,6 +32,14 @@ public:
 
     /// @brief Return all registered providers sorted by ScraperId.
     [[nodiscard]] std::vector<std::shared_ptr<IScraperProvider>> listAll() const;
+
+    /// @brief Register all 24 built-in ScraperCore providers bound to http, limiter, and cache.
+    /// @param[in,out] http HTTP client seam.
+    /// @param[in,out] limiter Optional shared RateLimiter.
+    /// @param[in,out] cache Optional shared ResponseCache.
+    void registerBuiltins(IHttpClient& http,
+                          RateLimiter* limiter = nullptr,
+                          ResponseCache* cache = nullptr);
 
 private:
     std::map<std::string, std::shared_ptr<IScraperProvider>, std::less<>> providers_{};

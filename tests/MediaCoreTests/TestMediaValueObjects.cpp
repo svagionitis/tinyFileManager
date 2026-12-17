@@ -6,10 +6,12 @@
 
 #include <limits>
 #include <optional>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
 #include "MediaValueObjects.h"
+#include "ZeroHeapGuard.h"
 
 namespace {
 
@@ -39,6 +41,31 @@ TEST(MediaValueObjects, ParsesProviderSlugsCaseInsensitively) {
     EXPECT_EQ(tfm::media::parseProvider("trakt"), tfm::media::ExternalProvider::Trakt);
     EXPECT_EQ(tfm::media::parseProvider("unknown"), tfm::media::ExternalProvider::Custom);
     EXPECT_EQ(tfm::media::providerSlug(tfm::media::ExternalProvider::Tmdb), "tmdb");
+
+    const tfm::media::ExternalProvider allProviders[]{
+        tfm::media::ExternalProvider::Tmdb,
+        tfm::media::ExternalProvider::Imdb,
+        tfm::media::ExternalProvider::Tvdb,
+        tfm::media::ExternalProvider::Trakt,
+        tfm::media::ExternalProvider::MusicBrainz,
+        tfm::media::ExternalProvider::Discogs,
+        tfm::media::ExternalProvider::Custom,
+        tfm::media::ExternalProvider::Ofdb,
+        tfm::media::ExternalProvider::AniDb,
+        tfm::media::ExternalProvider::Mal,
+        tfm::media::ExternalProvider::MdbList,
+        tfm::media::ExternalProvider::Mpdb,
+        tfm::media::ExternalProvider::TvMaze,
+        tfm::media::ExternalProvider::AniList,
+        tfm::media::ExternalProvider::Itunes,
+        tfm::media::ExternalProvider::Deezer};
+    tfm::test::ZeroHeapGuard guard{};
+    for (const tfm::media::ExternalProvider p : allProviders) {
+        const std::string_view slug{tfm::media::providerSlug(p)};
+        EXPECT_FALSE(slug.empty());
+        EXPECT_EQ(tfm::media::parseProvider(slug), p);
+    }
+    EXPECT_EQ(tfm::media::parseProvider("MyAnimeList"), tfm::media::ExternalProvider::Mal);
 }
 
 } // namespace

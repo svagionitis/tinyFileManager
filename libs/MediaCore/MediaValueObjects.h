@@ -19,7 +19,16 @@ enum class ExternalProvider : std::uint8_t {
     Trakt,       ///< Trakt.tv.
     MusicBrainz, ///< MusicBrainz open music encyclopedia.
     Discogs,     ///< Discogs music database.
-    Custom       ///< User or third-party scraper provider.
+    Custom,      ///< User or third-party scraper provider.
+    Ofdb,        ///< Online-Filmdatenbank (OFDb, German movies).
+    AniDb,       ///< AniDB anime database.
+    Mal,         ///< MyAnimeList (MAL / Jikan).
+    MdbList,     ///< MdbList multi-source rating aggregator.
+    Mpdb,        ///< MPDB.tv French/European movie database.
+    TvMaze,      ///< TVMaze keyless TV show database.
+    AniList,     ///< AniList GraphQL anime database.
+    Itunes,      ///< Apple iTunes Search API (Movies/TV/Music).
+    Deezer       ///< Deezer keyless music database.
 };
 
 /// @enum ArtworkKind

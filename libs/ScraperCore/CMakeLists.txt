@@ -1,6 +1,12 @@
 add_library(ScraperCore STATIC
+    AniDbScraper.h
+    AniDbScraper.cpp
+    AniListScraper.h
+    AniListScraper.cpp
     ArtworkDownloader.h
     ArtworkDownloader.cpp
+    DeezerScraper.h
+    DeezerScraper.cpp
     DiscogsScraper.h
     DiscogsScraper.cpp
     FanartScraper.h
@@ -9,16 +15,26 @@ add_library(ScraperCore STATIC
     ImdbScraper.h
     ImdbScraper.cpp
     IScraper.h
+    ItunesScraper.h
+    ItunesScraper.cpp
     JsonLite.h
     JsonLite.cpp
     LastFmScraper.h
     LastFmScraper.cpp
+    MalScraper.h
+    MalScraper.cpp
+    MdbListScraper.h
+    MdbListScraper.cpp
     MetaScraper.h
     MetaScraper.cpp
+    MpdbScraper.h
+    MpdbScraper.cpp
     MusicBrainzScraper.h
     MusicBrainzScraper.cpp
     NextEpisodeScraper.h
     NextEpisodeScraper.cpp
+    OfdbScraper.h
+    OfdbScraper.cpp
     OmdbScraper.h
     OmdbScraper.cpp
     OpenSubtitlesHash.h
@@ -48,6 +64,8 @@ add_library(ScraperCore STATIC
     TraktScraper.cpp
     TvdbScraper.h
     TvdbScraper.cpp
+    TvMazeScraper.h
+    TvMazeScraper.cpp
     WikidataScraper.h
     WikidataScraper.cpp
     WikipediaScraper.h

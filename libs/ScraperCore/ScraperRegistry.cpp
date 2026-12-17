@@ -8,7 +8,32 @@
 #include <utility>
 #include <vector>
 
+#include "AniDbScraper.h"
+#include "AniListScraper.h"
+#include "DeezerScraper.h"
+#include "DiscogsScraper.h"
+#include "FanartScraper.h"
+#include "IHttpClient.h"
 #include "IScraper.h"
+#include "ImdbScraper.h"
+#include "ItunesScraper.h"
+#include "LastFmScraper.h"
+#include "MalScraper.h"
+#include "MdbListScraper.h"
+#include "MpdbScraper.h"
+#include "MusicBrainzScraper.h"
+#include "NextEpisodeScraper.h"
+#include "OfdbScraper.h"
+#include "OmdbScraper.h"
+#include "OpenSubtitlesScraper.h"
+#include "RottenTomatoesScraper.h"
+#include "TheAudioDbScraper.h"
+#include "TmdbScraper.h"
+#include "TraktScraper.h"
+#include "TvMazeScraper.h"
+#include "TvdbScraper.h"
+#include "WikidataScraper.h"
+#include "WikipediaScraper.h"
 
 namespace tfm::scraper {
 
@@ -36,6 +61,35 @@ std::vector<std::shared_ptr<IScraperProvider>> ScraperRegistry::listAll() const 
         out.push_back(kv.second);
     }
     return out;
+}
+
+void ScraperRegistry::registerBuiltins(IHttpClient& http,
+                                       RateLimiter* limiter,
+                                       ResponseCache* cache) {
+    (void)registerProvider(std::make_shared<TmdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<TvdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<OmdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<ImdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<RottenTomatoesScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<TraktScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<NextEpisodeScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<WikipediaScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<WikidataScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<FanartScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<MusicBrainzScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<DiscogsScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<LastFmScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<TheAudioDbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<OpenSubtitlesScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<OfdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<AniDbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<MalScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<MdbListScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<MpdbScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<TvMazeScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<AniListScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<ItunesScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<DeezerScraper>(http, limiter, cache));
 }
 
 } // namespace tfm::scraper

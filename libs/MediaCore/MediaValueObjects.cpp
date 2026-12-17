@@ -66,6 +66,24 @@ std::string_view providerSlug(ExternalProvider provider) noexcept {
             return "discogs";
         case ExternalProvider::Custom:
             return "custom";
+        case ExternalProvider::Ofdb:
+            return "ofdb";
+        case ExternalProvider::AniDb:
+            return "anidb";
+        case ExternalProvider::Mal:
+            return "mal";
+        case ExternalProvider::MdbList:
+            return "mdblist";
+        case ExternalProvider::Mpdb:
+            return "mpdb";
+        case ExternalProvider::TvMaze:
+            return "tvmaze";
+        case ExternalProvider::AniList:
+            return "anilist";
+        case ExternalProvider::Itunes:
+            return "itunes";
+        case ExternalProvider::Deezer:
+            return "deezer";
     }
     return "custom";
 }
@@ -88,6 +106,34 @@ ExternalProvider parseProvider(std::string_view slug) noexcept {
     }
     if (tfm::file::equalsIgnoreCase(slug, "discogs")) {
         return ExternalProvider::Discogs;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "ofdb")) {
+        return ExternalProvider::Ofdb;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "anidb")) {
+        return ExternalProvider::AniDb;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "mal") ||
+        tfm::file::equalsIgnoreCase(slug, "myanimelist")) {
+        return ExternalProvider::Mal;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "mdblist")) {
+        return ExternalProvider::MdbList;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "mpdb")) {
+        return ExternalProvider::Mpdb;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "tvmaze")) {
+        return ExternalProvider::TvMaze;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "anilist")) {
+        return ExternalProvider::AniList;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "itunes")) {
+        return ExternalProvider::Itunes;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "deezer")) {
+        return ExternalProvider::Deezer;
     }
     return ExternalProvider::Custom;
 }

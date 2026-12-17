@@ -110,7 +110,7 @@ flowchart LR
 | **Jellyfin / Emby / Plex Server Refresh** | Not implemented | Missing library refresh webhook/API triggers after scan or rename |
 | **Subtitle Providers** (OpenSubtitles, Subdl, YIFY Subtitles) | `OpenSubtitlesScraper` only | Missing secondary subtitle providers (`Subdl`, `YIFY`) |
 | **Trailer Providers & Direct Download** (TMDb, HD-Trailers.net, `yt-dlp` download) | TMDb `/videos` + `.strm` link / direct HTTP download in `ArtworkDownloader` | Missing `yt-dlp` integration for downloading YouTube/Vimeo trailers and `HD-Trailers.net` scraper |
-| **Additional Metadata Scrapers** (OFDb, AniDB, MyAnimeList, MdbList, MPDB.tv) | 15 built-in scrapers (TMDb, TVDb, OMDb, IMDb, RT, Trakt, NextEpisode, Wikipedia, Wikidata, Fanart, MusicBrainz, Discogs, Last.fm, TheAudioDB, OpenSubtitles) | Missing anime-specific (`AniDB`/`MAL`), German (`OFDb`), and aggregated rating (`MdbList`) scrapers |
+| **Additional Metadata Scrapers** (OFDb, AniDB, MyAnimeList, MdbList, MPDB.tv + beyond tMM: TVMaze, AniList, Apple iTunes, Deezer) | *Implemented* ([additional_metadata_scrapers_plan.md](additional_metadata_scrapers_plan.md)): 24 built-in scrapers registered via `ScraperRegistry::registerBuiltins()` (including `ofdb`, `anidb`, `mal` with keyless Jikan v4 fallback, `mdblist`, `mpdb`, and keyless `tvmaze`, `anilist`, `itunes`, `deezer`) | None |
 | **Local `.actors/` Headshot Caching** | `Person::thumbUrl` stored in NFO | Missing local `.actors/` image downloader for Kodi/Jellyfin |
 
 ---
