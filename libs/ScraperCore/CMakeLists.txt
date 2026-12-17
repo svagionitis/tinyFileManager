@@ -11,6 +11,8 @@ add_library(ScraperCore STATIC
     DiscogsScraper.cpp
     FanartScraper.h
     FanartScraper.cpp
+    HdTrailersScraper.h
+    HdTrailersScraper.cpp
     IHttpClient.h
     ImdbScraper.h
     ImdbScraper.cpp

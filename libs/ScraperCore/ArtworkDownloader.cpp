@@ -18,8 +18,10 @@
 #include "FileValueObjects.h"
 #include "IFileSystem.h"
 #include "IHttpClient.h"
+#include "IMediaDecoder.h"
 #include "IScraper.h"
 #include "MediaValueObjects.h"
+#include "ProcessPipe.h"
 #include "RenamerEngine.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
@@ -564,6 +566,151 @@ ArtworkError ArtworkDownloader::downloadTrailerDirect(IHttpClient& http,
     if (fs.writeAtomic(destPath, bytes) != tfm::file::FileError::Ok) {
         return ArtworkError::IoError;
     }
+    outSavedPath = std::move(destPath);
+    return ArtworkError::Ok;
+}
+
+ScraperError ArtworkDownloader::aggregateTrailers(
+    const std::vector<ITrailerScraper*>& providers,
+    const tfm::media::ExternalId& extId,
+    ScraperMediaKind kind,
+    LanguageCode lang,
+    std::vector<TrailerResult>& outTrailers) {
+    outTrailers.clear();
+    std::set<std::string> seenUrls{};
+    ScraperError lastErr{ScraperError::NotFound};
+    bool anyOk{false};
+
+    for (ITrailerScraper* prov : providers) {
+        if (prov == nullptr) {
+            continue;
+        }
+        std::vector<TrailerResult> batch{};
+        const ScraperError err{prov->fetchTrailersForKind(extId, kind, lang, batch)};
+        if (err != ScraperError::Ok) {
+            lastErr = err;
+            continue;
+        }
+        anyOk = true;
+        for (TrailerResult& tr : batch) {
+            if (!isSafeHttpUrl(tr.url)) {
+                continue;
+            }
+            if (seenUrls.insert(tr.url).second) {
+                outTrailers.push_back(std::move(tr));
+            }
+        }
+    }
+
+    if (!anyOk) {
+        return lastErr;
+    }
+    rankTrailers(outTrailers, lang);
+    return ScraperError::Ok;
+}
+
+std::vector<std::string> ArtworkDownloader::buildYtDlpArgv(std::string_view exePath,
+                                                           std::string_view url,
+                                                           std::string_view outTmpPath,
+                                                           const YtDlpOptions& opts) {
+    std::uint32_t maxH{opts.maxHeight};
+    if (maxH < 240U) {
+        maxH = 240U;
+    } else if (maxH > 2160U) {
+        maxH = 2160U;
+    }
+    const std::string hStr{std::to_string(maxH)};
+    const std::string fmtExpr{
+        "bestvideo[height<=" + hStr + "][ext=mp4]+bestaudio[ext=m4a]/"
+        "best[height<=" + hStr + "][ext=mp4]/best[ext=mp4]/best"};
+
+    return {
+        std::string{exePath},
+        "--no-playlist",
+        "--no-exec",
+        "--no-warnings",
+        "--restrict-filenames",
+        "-f",
+        fmtExpr,
+        "--merge-output-format",
+        "mp4",
+        "-o",
+        std::string{outTmpPath},
+        "--",
+        std::string{url}
+    };
+}
+
+ArtworkError ArtworkDownloader::downloadTrailerYtDlp(tfm::file::IFileSystem& fs,
+                                                     std::string_view targetDir,
+                                                     std::string_view stem,
+                                                     const TrailerResult& trailer,
+                                                     const ArtworkNamingConfig& cfg,
+                                                     ArtworkCollisionPolicy policy,
+                                                     const YtDlpOptions& ytOpts,
+                                                     const tfm::file::CancelToken& cancel,
+                                                     std::string& outSavedPath) {
+    outSavedPath.clear();
+    if (!isSafeHttpUrl(trailer.url)) {
+        return ArtworkError::InvalidUrl;
+    }
+    if (cancel.isCanceled()) {
+        return ArtworkError::Canceled;
+    }
+
+    std::string destPath{};
+    const ArtworkError pErr{resolveTargetPath(
+        fs, targetDir, cfg.trailerTemplate, stem, tfm::media::ArtworkKind::Thumb,
+        trailer.language, "mp4", policy, destPath)};
+    if (pErr != ArtworkError::Ok) {
+        return pErr;
+    }
+
+    std::string exePath{};
+    const std::string_view candidateBin{
+        ytOpts.binaryPath.empty() ? std::string_view{"yt-dlp"} : std::string_view{ytOpts.binaryPath}};
+    if (!tfm::media::findExecutableInPath(candidateBin, exePath)) {
+        return ArtworkError::ToolUnavailable;
+    }
+
+    const std::string parent{parentDirOf(destPath)};
+    if (!parent.empty() && !fs.exists(parent)) {
+        if (fs.createDirs(parent) != tfm::file::FileError::Ok) {
+            return ArtworkError::IoError;
+        }
+    }
+
+    const std::string tmpPath{destPath + ".tfm.part.mp4"};
+    const std::vector<std::string> argv{buildYtDlpArgv(exePath, trailer.url, tmpPath, ytOpts)};
+    tfm::media::ProcessPipeOpts pipeOpts{};
+    pipeOpts.timeoutMs = ytOpts.timeoutMs;
+    pipeOpts.maxStdoutBytes = 1024U * 1024U;
+    pipeOpts.mergeStderr = true;
+
+    std::vector<std::uint8_t> captured{};
+    const tfm::media::DecodeError dErr{
+        tfm::media::runProcessPipe(argv, pipeOpts, cancel, captured)};
+    if (dErr == tfm::media::DecodeError::Canceled) {
+        (void)fs.removeFile(tmpPath);
+        return ArtworkError::Canceled;
+    }
+    if (dErr != tfm::media::DecodeError::Ok) {
+        (void)fs.removeFile(tmpPath);
+        return ArtworkError::NetworkError;
+    }
+
+    tfm::file::FileStat st{};
+    if ((fs.stat(tmpPath, st) != tfm::file::FileError::Ok) || (st.sizeBytes == 0U) ||
+        (st.sizeBytes > ytOpts.maxFileBytes)) {
+        (void)fs.removeFile(tmpPath);
+        return ArtworkError::IoError;
+    }
+
+    if (fs.renameFile(tmpPath, destPath) != tfm::file::FileError::Ok) {
+        (void)fs.removeFile(tmpPath);
+        return ArtworkError::IoError;
+    }
+
     outSavedPath = std::move(destPath);
     return ArtworkError::Ok;
 }

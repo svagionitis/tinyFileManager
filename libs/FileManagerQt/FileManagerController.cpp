@@ -1967,4 +1967,34 @@ QString FileManagerController::saveTrailerStrm(const QString& targetDir, const Q
     return outQt;
 }
 
+QString FileManagerController::downloadTrailerYtDlp(const QString& targetDir, const QString& stem,
+    const tfm::scraper::TrailerResult& trailer, const QString& tmpl, bool overwrite,
+    std::uint32_t maxHeight)
+{
+    tfm::scraper::ArtworkNamingConfig cfg { };
+    if (!tmpl.trimmed().isEmpty()) {
+        cfg.trailerTemplate = tmpl.trimmed().toUtf8().toStdString();
+    }
+    const tfm::scraper::ArtworkCollisionPolicy policy {
+        overwrite ? tfm::scraper::ArtworkCollisionPolicy::Overwrite : tfm::scraper::ArtworkCollisionPolicy::SkipExisting
+    };
+    tfm::scraper::YtDlpOptions ytOpts { };
+    ytOpts.binaryPath = moduleConfigs_.app.ytDlpPath;
+    ytOpts.maxHeight = maxHeight;
+    tfm::file::CancelToken cancel { };
+    std::string saved { };
+    const tfm::scraper::ArtworkError err { tfm::scraper::ArtworkDownloader::downloadTrailerYtDlp(
+        fs_, targetDir.toUtf8().toStdString(), stem.toUtf8().toStdString(), trailer, cfg, policy,
+        ytOpts, cancel, saved) };
+    if (err != tfm::scraper::ArtworkError::Ok) {
+        emit statusChanged(err == tfm::scraper::ArtworkError::ToolUnavailable
+                ? QStringLiteral("yt-dlp not found; configure ytDlpPath or install yt-dlp")
+                : QStringLiteral("Failed to download trailer via yt-dlp"));
+        return { };
+    }
+    const QString outQt { QString::fromUtf8(saved.c_str(), static_cast<qsizetype>(saved.size())) };
+    emit statusChanged(QStringLiteral("Downloaded trailer -> %1").arg(outQt));
+    return outQt;
+}
+
 } // namespace tfm::qt

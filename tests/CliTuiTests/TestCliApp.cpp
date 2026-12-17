@@ -397,6 +397,17 @@ TEST(TestCliApp, AspectAndStillRuntimeEdgeCases) {
               CliExitCode::Ok);
     EXPECT_NE(out.str().find("<sets>"), std::string::npos);
     EXPECT_NE(out.str().find("<imdb>tt1160419</imdb>"), std::string::npos);
+
+    // Doctor reports yt-dlp CLI availability; trailer --mode yt-dlp fails cleanly on missing binary.
+    out.str("");
+    EXPECT_EQ(app.run({"doctor", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"yt-dlp\":"), std::string::npos);
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"trailer", "save", "/out", "--url", "https://www.youtube.com/watch?v=abc",
+                       "--mode", "yt-dlp", "--yt-dlp", "tfm_missing_ytdlp_bin", "--stem", "Dune"}),
+              CliExitCode::RuntimeError);
 }
 
 } // namespace

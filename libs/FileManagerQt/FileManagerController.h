@@ -117,6 +117,21 @@ public:
                                           const QString& tmpl = QString{},
                                           bool overwrite = false);
 
+    /// @brief Download a selected trailer URL as MP4 via external `yt-dlp`.
+    /// @param[in] targetDir Destination folder path.
+    /// @param[in] stem Media filename stem.
+    /// @param[in] trailer Selected trailer candidate.
+    /// @param[in] tmpl Configurable naming template (empty = default).
+    /// @param[in] overwrite Overwrite existing file if true; otherwise skip.
+    /// @param[in] maxHeight Preferred max video height (default 1080).
+    /// @return Saved `.mp4` path on success, or empty QString on error.
+    [[nodiscard]] QString downloadTrailerYtDlp(const QString& targetDir,
+                                               const QString& stem,
+                                               const tfm::scraper::TrailerResult& trailer,
+                                               const QString& tmpl = QString{},
+                                               bool overwrite = false,
+                                               std::uint32_t maxHeight = 1080U);
+
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
 

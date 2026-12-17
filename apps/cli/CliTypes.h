@@ -154,6 +154,7 @@ struct CliRequest final {
     std::string artworkUrl { };
     std::string artworkStem { };
     tfm::scraper::TrailerSaveMode trailerMode { tfm::scraper::TrailerSaveMode::StrmLink };
+    std::string ytDlpPath { };
 
     // Faceted filtering options (`tfm-cli filter`).
     tfm::media::MediaFilterCriteria filterCriteria { };

@@ -342,6 +342,18 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
         {"batch", "/m", "--write-nfo", "--dialect", "mp", "--apply"})};
     EXPECT_EQ(batMp.code, CliExitCode::Ok);
     EXPECT_EQ(batMp.request.nfoDialect, tfm::media::NfoDialect::MediaPortal);
+
+    // Trailer yt-dlp mode & binary override parsing.
+    const CliParseResult trYt{CliParser::parse(
+        {"trailer", "save", "/m", "--url", "https://www.youtube.com/watch?v=abc",
+         "--mode", "yt-dlp", "--yt-dlp", "/bin/yt-dlp", "--stem", "Dune"})};
+    EXPECT_EQ(trYt.code, CliExitCode::Ok);
+    EXPECT_EQ(trYt.request.trailerMode, tfm::scraper::TrailerSaveMode::ExternalYtDlp);
+    EXPECT_EQ(trYt.request.ytDlpPath, "/bin/yt-dlp");
+    EXPECT_EQ(CliParser::parse(
+                  {"trailer", "save", "/m", "--url", "https://example.com/a", "--mode", "bogus"})
+                  .code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

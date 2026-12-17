@@ -9,7 +9,9 @@
 #include <gtest/gtest.h>
 
 #include "ArtworkDownloader.h"
+#include "CancelToken.h"
 #include "FanartScraper.h"
+#include "HdTrailersScraper.h"
 #include "IHttpClient.h"
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
@@ -297,6 +299,96 @@ TEST(TestArtworkDownloader, DownloadsAtomicallyHandlesCollisionsAndRejectsFaults
                   http, fs, "/movies/Dune", "Dune", poster, ScraperMediaKind::Movie,
                   cfg, ArtworkCollisionPolicy::Overwrite, saved),
               ArtworkError::IoError);
+}
+
+TEST(TestArtworkDownloader, HdTrailersAggregationAndYtDlpSafetyGuards) {
+    EXPECT_EQ(tfm::scraper::HdTrailersScraper::toMovieSlug("The Matrix (1999)"),
+              "the-matrix-1999");
+    EXPECT_EQ(tfm::scraper::HdTrailersScraper::toMovieSlug("  Dune: Part Two!  "),
+              "dune-part-two");
+
+    StubHttpClient http{};
+    http.stub("https://www.hd-trailers.net/movie/dune/", 200U,
+              "<html><body><table>"
+              "<tr><td><a href=\"https://movietrailers.apple.com/dune-tlr1_h1080p.mov\" "
+              "title=\"Official Trailer 1\">1080p</a></td></tr>"
+              "<tr><td><a href=\"https://movietrailers.apple.com/dune-tlr1_h720p.mov\" "
+              "title=\"Official Trailer 1\">720p</a></td></tr>"
+              "<tr><td><a href=\"javascript:alert(1)\">Bad</a></td></tr>"
+              "</table></body></html>");
+    http.stub("https://api.themoviedb.org/3/movie/438631/videos?api_key=k&language=en", 200U,
+              "{\"results\":[{\"name\":\"Official Trailer\",\"site\":\"YouTube\","
+              "\"key\":\"8g18jFHCLXk\",\"size\":1080,\"official\":true,\"iso_639_1\":\"en\"}]}");
+
+    tfm::scraper::HdTrailersScraper hd{http};
+    std::vector<TrailerResult> hdList{};
+    ASSERT_EQ(hd.fetchTrailers(ExternalId{"Dune", ExternalProvider::Custom, true},
+                               LanguageCode::english(), hdList),
+              ScraperError::Ok);
+    ASSERT_EQ(hdList.size(), 2U);
+    EXPECT_EQ(hdList[0].quality, "1080p");
+    EXPECT_EQ(hdList[0].site, "HD-Trailers");
+    EXPECT_TRUE(hdList[0].official);
+
+    // Aggregate across multiple ITrailerScraper providers and deduplicate.
+    std::vector<TrailerResult> merged{};
+    ASSERT_EQ(ArtworkDownloader::aggregateTrailers(
+                  {&hd, &hd}, ExternalId{"Dune", ExternalProvider::Custom, true},
+                  ScraperMediaKind::Movie, LanguageCode::english(), merged),
+              ScraperError::Ok);
+    EXPECT_EQ(merged.size(), 2U);
+
+    // Verify shell-free yt-dlp argv includes --no-playlist, --no-exec, height cap, and `--`.
+    tfm::scraper::YtDlpOptions ytOpts{};
+    ytOpts.binaryPath = "tfm_missing_ytdlp_bin";
+    ytOpts.maxHeight = 720U;
+    const std::vector<std::string> argv{ArtworkDownloader::buildYtDlpArgv(
+        "/usr/bin/yt-dlp", "https://www.youtube.com/watch?v=8g18jFHCLXk",
+        "/movies/Dune/Dune-trailer.mp4.tfm.part.mp4", ytOpts)};
+    ASSERT_GE(argv.size(), 12U);
+    EXPECT_EQ(argv[0], "/usr/bin/yt-dlp");
+    EXPECT_EQ(argv[1], "--no-playlist");
+    EXPECT_EQ(argv[2], "--no-exec");
+    EXPECT_EQ(argv[argv.size() - 2U], "--");
+    EXPECT_EQ(argv.back(), "https://www.youtube.com/watch?v=8g18jFHCLXk");
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/movies/Dune"), tfm::file::FileError::Ok);
+    ArtworkNamingConfig cfg{};
+    tfm::file::CancelToken cancel{};
+    std::string saved{};
+
+    // Unsafe URL -> InvalidUrl.
+    TrailerResult badTr{};
+    badTr.url = "-evil-flag";
+    EXPECT_EQ(ArtworkDownloader::downloadTrailerYtDlp(
+                  fs, "/movies/Dune", "Dune", badTr, cfg,
+                  ArtworkCollisionPolicy::SkipExisting, ytOpts, cancel, saved),
+              ArtworkError::InvalidUrl);
+
+    // Pre-canceled token -> Canceled.
+    tfm::file::CancelSource cSrc{};
+    cSrc.cancel();
+    TrailerResult okTr{};
+    okTr.url = "https://www.youtube.com/watch?v=8g18jFHCLXk";
+    EXPECT_EQ(ArtworkDownloader::downloadTrailerYtDlp(
+                  fs, "/movies/Dune", "Dune", okTr, cfg,
+                  ArtworkCollisionPolicy::SkipExisting, ytOpts, cSrc.token(), saved),
+              ArtworkError::Canceled);
+
+    // Missing explicit binary -> ToolUnavailable.
+    EXPECT_EQ(ArtworkDownloader::downloadTrailerYtDlp(
+                  fs, "/movies/Dune", "Dune", okTr, cfg,
+                  ArtworkCollisionPolicy::SkipExisting, ytOpts, cancel, saved),
+              ArtworkError::ToolUnavailable);
+
+    // SkipExisting short-circuits with AlreadyExists before invoking yt-dlp.
+    ASSERT_EQ(fs.writeAtomic("/movies/Dune/Dune-trailer.mp4", {0x00U, 0x00U}),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(ArtworkDownloader::downloadTrailerYtDlp(
+                  fs, "/movies/Dune", "Dune", okTr, cfg,
+                  ArtworkCollisionPolicy::SkipExisting, ytOpts, cancel, saved),
+              ArtworkError::AlreadyExists);
 }
 
 } // namespace

@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "CancelToken.h"
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "IScraper.h"
@@ -27,7 +28,18 @@ enum class ArtworkError : std::uint8_t {
     InvalidImage,    ///< Payload failed JPEG/PNG/WebP magic-byte check or exceeded size cap.
     NetworkError,    ///< HTTP GET failed or returned non-2xx status.
     AlreadyExists,   ///< Target exists and collision policy is SkipExisting.
-    IoError          ///< Atomic filesystem write failed.
+    IoError,         ///< Atomic filesystem write failed.
+    ToolUnavailable, ///< Required external binary (e.g. yt-dlp) not found.
+    Canceled         ///< Cooperative cancellation requested.
+};
+
+/// @struct YtDlpOptions
+/// @brief Execution bounds and binary selection for external `yt-dlp` trailer download.
+struct YtDlpOptions final {
+    std::string binaryPath{};                               ///< Optional explicit yt-dlp(.exe) path.
+    std::uint32_t maxHeight{1080U};                         ///< Preferred max video height [240..2160].
+    std::uint32_t timeoutMs{180000U};                       ///< Hard wall-clock timeout in milliseconds.
+    std::uint64_t maxFileBytes{256ULL * 1024ULL * 1024ULL}; ///< Max downloaded file size cap.
 };
 
 /// @struct ArtworkNamingConfig
@@ -186,6 +198,54 @@ public:
         const TrailerResult& trailer,
         const ArtworkNamingConfig& cfg,
         ArtworkCollisionPolicy policy,
+        std::string& outSavedPath);
+
+    /// @brief Aggregate, deduplicate, and rank trailer candidates across multiple ITrailerScraper providers.
+    /// @param[in] providers Non-owning provider pointers (e.g. TMDb + HD-Trailers.net).
+    /// @param[in] extId External provider ID (or title slug for HD-Trailers).
+    /// @param[in] kind Target media kind (Movie or TvShow).
+    /// @param[in] lang Preferred language.
+    /// @param[out] outTrailers Deduplicated, ranked trailer list.
+    /// @return ScraperError::Ok if at least one provider succeeded.
+    [[nodiscard]] static ScraperError aggregateTrailers(
+        const std::vector<ITrailerScraper*>& providers,
+        const tfm::media::ExternalId& extId,
+        ScraperMediaKind kind,
+        LanguageCode lang,
+        std::vector<TrailerResult>& outTrailers);
+
+    /// @brief Build a shell-free argv vector for `yt-dlp` with `--` URL delimiter.
+    /// @param[in] exePath Resolved yt-dlp binary path.
+    /// @param[in] url Validated HTTP(S) trailer URL.
+    /// @param[in] outTmpPath Temporary destination path for yt-dlp `-o`.
+    /// @param[in] opts Quality cap and execution options.
+    /// @return Explicit argv vector suitable for ProcessPipe::runProcessPipe().
+    [[nodiscard]] static std::vector<std::string> buildYtDlpArgv(
+        std::string_view exePath,
+        std::string_view url,
+        std::string_view outTmpPath,
+        const YtDlpOptions& opts);
+
+    /// @brief Download a YouTube/Vimeo/direct trailer via external `yt-dlp` (zero shell invocation).
+    /// @param[in,out] fs Filesystem seam for collision check, stat verification, and atomic rename.
+    /// @param[in] targetDir Destination directory path.
+    /// @param[in] stem Primary media filename stem.
+    /// @param[in] trailer Selected trailer candidate.
+    /// @param[in] cfg Configurable naming templates.
+    /// @param[in] policy Collision handling policy.
+    /// @param[in] ytOpts yt-dlp binary path, resolution cap, timeout, and size cap.
+    /// @param[in] cancel Cooperative cancellation token.
+    /// @param[out] outSavedPath Full saved `.mp4` path on ArtworkError::Ok.
+    /// @return ArtworkError::Ok on success, or deterministic error code.
+    [[nodiscard]] static ArtworkError downloadTrailerYtDlp(
+        tfm::file::IFileSystem& fs,
+        std::string_view targetDir,
+        std::string_view stem,
+        const TrailerResult& trailer,
+        const ArtworkNamingConfig& cfg,
+        ArtworkCollisionPolicy policy,
+        const YtDlpOptions& ytOpts,
+        const tfm::file::CancelToken& cancel,
         std::string& outSavedPath);
 };
 

@@ -26,6 +26,7 @@ struct AppConfig final {
     std::string ffmpegPath{};
     std::string gstreamerPath{};
     std::string whisperPath{};
+    std::string ytDlpPath{};
     std::string probeBackend{"auto"};
     std::string logLevel{"info"};
     bool logFileEnabled{true};

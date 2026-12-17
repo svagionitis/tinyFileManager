@@ -941,9 +941,11 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
     std::string ffmpegBin{};
     std::string gstBin{};
     std::string whisperBin{};
+    std::string ytDlpBin{};
     const bool hasFfmpegCli{tfm::media::findExecutableInPath("ffmpeg", ffmpegBin)};
     const bool hasGstCli{tfm::media::findExecutableInPath("gst-launch-1.0", gstBin)};
     const bool hasWhisperCli{tfm::media::findExecutableInPath("whisper-cli", whisperBin)};
+    const bool hasYtDlpCli{tfm::media::findExecutableInPath("yt-dlp", ytDlpBin)};
 
     if (req.jsonOutput) {
         out_ << "{\"native\":{\"sqlite3\":" << (hasSqlite ? "true" : "false")
@@ -952,7 +954,8 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
              << ",\"whisper\":" << (hasWhisperNative ? "true" : "false")
              << "},\"cli\":{\"ffmpeg\":" << (hasFfmpegCli ? "true" : "false")
              << ",\"gstreamer\":" << (hasGstCli ? "true" : "false")
-             << ",\"whisper\":" << (hasWhisperCli ? "true" : "false") << "}}\n";
+             << ",\"whisper\":" << (hasWhisperCli ? "true" : "false")
+             << ",\"yt-dlp\":" << (hasYtDlpCli ? "true" : "false") << "}}\n";
         return CliExitCode::Ok;
     }
 
@@ -963,7 +966,8 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
          << "  Native Whisper   : " << (hasWhisperNative ? "enabled" : "disabled") << "\n"
          << "  CLI ffmpeg       : " << (hasFfmpegCli ? ffmpegBin : "not found") << "\n"
          << "  CLI gst-launch   : " << (hasGstCli ? gstBin : "not found") << "\n"
-         << "  CLI whisper-cli  : " << (hasWhisperCli ? whisperBin : "not found") << "\n";
+         << "  CLI whisper-cli  : " << (hasWhisperCli ? whisperBin : "not found") << "\n"
+         << "  CLI yt-dlp       : " << (hasYtDlpCli ? ytDlpBin : "not found") << "\n";
     return CliExitCode::Ok;
 }
 
@@ -1095,10 +1099,22 @@ CliExitCode CliApp::runTrailer(const CliRequest& req) {
     const tfm::scraper::ArtworkCollisionPolicy pol{
         req.subsOverwrite ? tfm::scraper::ArtworkCollisionPolicy::Overwrite
                           : tfm::scraper::ArtworkCollisionPolicy::SkipExisting};
-    const tfm::scraper::ArtworkError err{tfm::scraper::ArtworkDownloader::saveTrailerStrm(
-        fs_, req.targetDir, req.artworkStem, tr, cfg, pol, savedPath)};
+    tfm::scraper::ArtworkError err{tfm::scraper::ArtworkError::Ok};
+    if (req.trailerMode == tfm::scraper::TrailerSaveMode::ExternalYtDlp) {
+        tfm::scraper::YtDlpOptions ytOpts{};
+        ytOpts.binaryPath = req.ytDlpPath;
+        if (req.stillMaxHeight >= 240U) {
+            ytOpts.maxHeight = req.stillMaxHeight;
+        }
+        tfm::file::CancelToken cancel{};
+        err = tfm::scraper::ArtworkDownloader::downloadTrailerYtDlp(
+            fs_, req.targetDir, req.artworkStem, tr, cfg, pol, ytOpts, cancel, savedPath);
+    } else {
+        err = tfm::scraper::ArtworkDownloader::saveTrailerStrm(
+            fs_, req.targetDir, req.artworkStem, tr, cfg, pol, savedPath);
+    }
     if (err != tfm::scraper::ArtworkError::Ok) {
-        err_ << "Failed to save trailer pointer\n";
+        err_ << "Failed to save trailer\n";
         return CliExitCode::RuntimeError;
     }
     if (req.jsonOutput) {

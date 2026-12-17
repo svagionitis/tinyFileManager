@@ -30,6 +30,8 @@ std::string AppConfig::toJson(const AppConfig& config) {
     out.append(CatalogExporter::escapeJson(config.gstreamerPath));
     out.append("\",\n  \"whisperPath\": \"");
     out.append(CatalogExporter::escapeJson(config.whisperPath));
+    out.append("\",\n  \"ytDlpPath\": \"");
+    out.append(CatalogExporter::escapeJson(config.ytDlpPath));
     out.append("\",\n  \"probeBackend\": \"");
     out.append(CatalogExporter::escapeJson(config.probeBackend));
     out.append("\",\n  \"logLevel\": \"");
@@ -91,6 +93,10 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
             }
         } else if (key == "whisperPath") {
             if (!p.parseString(outConfig.whisperPath)) {
+                return false;
+            }
+        } else if (key == "ytDlpPath") {
+            if (!p.parseString(outConfig.ytDlpPath)) {
                 return false;
             }
         } else if (key == "probeBackend") {

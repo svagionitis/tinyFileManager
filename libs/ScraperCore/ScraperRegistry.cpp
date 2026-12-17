@@ -13,6 +13,7 @@
 #include "DeezerScraper.h"
 #include "DiscogsScraper.h"
 #include "FanartScraper.h"
+#include "HdTrailersScraper.h"
 #include "IHttpClient.h"
 #include "IScraper.h"
 #include "ImdbScraper.h"
@@ -90,6 +91,7 @@ void ScraperRegistry::registerBuiltins(IHttpClient& http,
     (void)registerProvider(std::make_shared<AniListScraper>(http, limiter, cache));
     (void)registerProvider(std::make_shared<ItunesScraper>(http, limiter, cache));
     (void)registerProvider(std::make_shared<DeezerScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<HdTrailersScraper>(http, limiter, cache));
 }
 
 } // namespace tfm::scraper

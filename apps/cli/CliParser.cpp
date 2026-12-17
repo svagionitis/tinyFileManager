@@ -225,7 +225,7 @@ std::string CliParser::usageText() {
         "  tfm-cli doctor [--json]\n"
         "  tfm-cli probe <file> [--json]\n"
         "  tfm-cli artwork <search|save> <dir> [--art-kind poster|fanart|clearlogo|banner|thumb|discart] [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
-        "  tfm-cli trailer <search|save> <dir> [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
+        "  tfm-cli trailer <search|save> <dir> [--url <url>] [--mode strm|direct|yt-dlp] [--yt-dlp <p>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli filter <dir> [--missing nfo|artwork|subs] [--watched yes|no] [--year-min Y] [--year-max Y]\n"
         "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
         "  tfm-cli batch <dir> [--add-genre G] [--remove-genre G] [--add-tag T] [--remove-tag T]\n"
@@ -645,6 +645,17 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 } else {
                     return usageErr("Invalid --mode for aspect (expected fast|balanced|thorough): " + *v);
                 }
+            } else if (res.request.command == CliCommandKind::Trailer) {
+                if (tfm::file::equalsIgnoreCase(*v, "strm")) {
+                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::StrmLink;
+                } else if (tfm::file::equalsIgnoreCase(*v, "direct")) {
+                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::DirectDownload;
+                } else if (tfm::file::equalsIgnoreCase(*v, "yt-dlp") ||
+                           tfm::file::equalsIgnoreCase(*v, "ytdlp")) {
+                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::ExternalYtDlp;
+                } else {
+                    return usageErr("Invalid --mode for trailer (expected strm|direct|yt-dlp): " + *v);
+                }
             } else if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, res.request.subsMode)) {
                 return usageErr("Invalid --mode (expected auto|hash|name): " + *v);
             }
@@ -1021,6 +1032,12 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!tfm::media::NfoCodec::parseDialect(*v, res.request.nfoDialect)) {
                 return usageErr("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
             }
+        } else if (tok == "--yt-dlp") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.ytDlpPath = *v;
         } else if (tok == "--lock-data") {
             res.request.nfoLockData = true;
         } else if (tok == "--quality") {

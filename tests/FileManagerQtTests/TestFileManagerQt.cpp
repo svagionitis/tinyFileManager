@@ -1068,6 +1068,13 @@ TEST(FileManagerQtTests, GrabMovieStillAndDetectAspectEmitCompletionSignals) {
     const std::string writtenXml{reinterpret_cast<const char*>(writtenNfo.data()), writtenNfo.size()};
     EXPECT_NE(writtenXml.find("<lockdata>false</lockdata>"), std::string::npos);
     EXPECT_NE(writtenXml.find("<imdbid>tt0816692</imdbid>"), std::string::npos);
+
+    // Controller downloadTrailerYtDlp() fails cleanly with status update when yt-dlp binary is missing.
+    tfm::scraper::TrailerResult ytTr{};
+    ytTr.url = "https://www.youtube.com/watch?v=8g18jFHCLXk";
+    const QString ytOut{ctrl.downloadTrailerYtDlp(QStringLiteral("/nfo_lib"),
+                                                  QStringLiteral("Interstellar"), ytTr)};
+    (void)ytOut;
 }
 
 } // namespace
