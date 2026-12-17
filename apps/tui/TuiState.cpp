@@ -203,6 +203,14 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.modalLines = {
             "[HASH] [en] 4200 dl | Exact Hash Match (.srt)",
             "[NAME] [en] [HI] 850 dl | Title + S/E Fallback (.srt)"};
+    } else if ((ev.ch == 'A') &&
+               ((state.activeTab == TuiTab::Movies) || (state.activeTab == TuiTab::TvShows))) {
+        state.pendingAction = TuiPendingAction::DetectAspect;
+        state.statusText = "Detecting visual aspect ratio...";
+    } else if ((low == 'g') &&
+               ((state.activeTab == TuiTab::Movies) || (state.activeTab == TuiTab::TvShows))) {
+        state.pendingAction = TuiPendingAction::GrabStill;
+        state.statusText = "Grabbing video still...";
     } else if (low == 'a') {
         state.modal = TuiModalKind::ArtworkPicker;
         state.modalIdx = 0U;

@@ -33,6 +33,7 @@
 #include "MediaScanSettings.h"
 #include "ModuleConfigs.h"
 #include "MovieTableModel.h"
+#include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
@@ -216,6 +217,14 @@ public:
     /// @brief Run visual aspect-ratio detection asynchronously for selected Movie rows.
     /// @param[in] rows Zero-based source row indices in MovieTableModel.
     Q_INVOKABLE void detectMovieAspect(const QList<int>& rows);
+
+    /// @brief Extract still/thumb image(s) asynchronously for selected Movie rows.
+    /// @param[in] rows Zero-based source row indices in MovieTableModel.
+    /// @param[in] count Number of stills per movie (1 = thumb, >1 = fanart1..N).
+    /// @param[in] format Output image format (Jpeg or Png).
+    Q_INVOKABLE void grabMovieStill(const QList<int>& rows,
+                                    std::size_t count = 1U,
+                                    tfm::media::StillImageFormat format = tfm::media::StillImageFormat::Jpeg);
 
     /// @brief Configure the persistence file path for ScanSettings and load if present.
     /// @param[in] path Config file path.
@@ -438,6 +447,9 @@ public:
 signals:
     /// @brief Emitted on the GUI thread when a directory scan finishes.
     void scanCompleted(int itemCount);
+
+    /// @brief Emitted on the GUI thread when a background still-frame grab finishes.
+    void stillGrabCompleted(int grabbedCount);
 
     /// @brief Emitted on the GUI thread when a sync cycle completes.
     void syncCompleted(int pushed, int pulled, int conflicts);

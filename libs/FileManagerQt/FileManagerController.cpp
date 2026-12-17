@@ -15,6 +15,7 @@
 
 #include "AppConfig.h"
 #include "AspectRatioDetector.h"
+#include "StillFrameGrabber.h"
 #include "BackupRotator.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
@@ -672,14 +673,18 @@ void FileManagerController::detectMovieAspect(const QList<int>& rows)
     if (targets.empty()) {
         return;
     }
+    const std::string ffmpegBin { moduleConfigs_.app.ffmpegPath };
+    const std::string gstBin { moduleConfigs_.app.gstreamerPath };
     const auto job { taskTracker_.createTask(
         "Detect Aspect Ratio", static_cast<std::uint64_t>(targets.size())) };
     const auto status { scheduler_.submit(
         [this, movies = std::move(movies), targets = std::move(targets),
-            sourceRoots = std::move(sourceRoots), jobId = job.id](
+            sourceRoots = std::move(sourceRoots), ffmpegBin, gstBin, jobId = job.id](
             const tfm::file::CancelToken& cancel) mutable {
             taskTracker_.markRunning(jobId);
-            const tfm::media::AspectDetectOpts opts { };
+            tfm::media::AspectDetectOpts opts { };
+            opts.ffmpegBinary = ffmpegBin;
+            opts.gstLaunchBinary = gstBin;
             std::uint64_t done { 0U };
             std::uint64_t detectedCount { 0U };
             for (const std::size_t idx : targets) {
@@ -727,6 +732,102 @@ void FileManagerController::detectMovieAspect(const QList<int>& rows)
                         selectMovie(selectedRow_);
                     }
                     emit statusChanged(QStringLiteral("Detected aspect ratio for %1 movie(s)").arg(detectedCount));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+}
+
+void FileManagerController::grabMovieStill(
+    const QList<int>& rows, std::size_t count, tfm::media::StillImageFormat format)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    std::vector<std::size_t> targets { };
+    for (const int r : rows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < movies.size()) {
+            targets.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+
+    std::map<std::uint64_t, std::string> sourceRoots { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        sourceRoots[src.source.id.value()] = src.source.rootPath;
+    }
+    const std::string ffmpegBin { moduleConfigs_.app.ffmpegPath };
+    const std::string gstBin { moduleConfigs_.app.gstreamerPath };
+    const auto job { taskTracker_.createTask(
+        "Grab Still / Thumb", static_cast<std::uint64_t>(targets.size())) };
+    const auto status { scheduler_.submit(
+        [this, movies = std::move(movies), targets = std::move(targets),
+            sourceRoots = std::move(sourceRoots), count, format, ffmpegBin, gstBin, jobId = job.id](
+            const tfm::file::CancelToken& cancel) mutable {
+            taskTracker_.markRunning(jobId);
+            tfm::media::StillGrabOpts opts { };
+            opts.format = format;
+            opts.collision = tfm::media::StillCollisionPolicy::Overwrite;
+            opts.ffmpegBinary = ffmpegBin;
+            opts.gstLaunchBinary = gstBin;
+
+            std::uint64_t done { 0U };
+            int grabbedCount { 0 };
+            for (const std::size_t idx : targets) {
+                if (cancel.isCanceled()) {
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                    return;
+                }
+                tfm::media::Movie& m { movies[idx] };
+                const auto rootIt { sourceRoots.find(m.sourceId.value()) };
+                const std::string root { (rootIt != sourceRoots.end()) ? rootIt->second : std::string { } };
+                for (const tfm::media::MediaFile& mf : m.files) {
+                    if (mf.kind != tfm::file::MediaFileKind::Video) {
+                        continue;
+                    }
+                    const std::string fullPath { joinRootRel(root, mf.relativePath) };
+                    const std::size_t slash { fullPath.find_last_of("/\\") };
+                    const std::string outDir { (slash == std::string::npos) ? std::string { "." } : fullPath.substr(0U, slash) };
+                    const std::string base { (slash == std::string::npos) ? fullPath : fullPath.substr(slash + 1U) };
+                    const std::size_t dot { base.rfind('.') };
+                    const std::string stem { (dot == std::string::npos || dot == 0U) ? base : base.substr(0U, dot) };
+                    std::vector<tfm::media::StillGrabResult> saved { };
+                    if (tfm::media::StillFrameGrabber::grabBatch(
+                            fs_, fullPath, mf.tech.durationMs, count, outDir, stem, opts, cancel, saved) ==
+                        tfm::media::StillGrabError::Ok) {
+                        for (const tfm::media::StillGrabResult& sr : saved) {
+                            tfm::media::ArtworkRef art { };
+                            art.urlOrPath = sr.savedPath;
+                            art.kind = (count <= 1U) ? tfm::media::ArtworkKind::Thumb : tfm::media::ArtworkKind::Fanart;
+                            m.artwork.push_back(std::move(art));
+                            ++grabbedCount;
+                        }
+                    }
+                    break;
+                }
+                ++done;
+                taskTracker_.updateProgress(jobId, done, static_cast<std::uint64_t>(targets.size()), "Grabbing still");
+            }
+            taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            QMetaObject::invokeMethod(
+                this,
+                [this, movies = std::move(movies), grabbedCount]() mutable {
+                    if (grabbedCount > 0 && !perSourceMovies_.empty()) {
+                        std::map<std::uint64_t, std::vector<tfm::media::Movie>> regrouped { };
+                        for (const tfm::media::Movie& m : movies) {
+                            regrouped[m.sourceId.value()].push_back(m);
+                        }
+                        for (auto& kv : perSourceMovies_) {
+                            kv.second = regrouped[kv.first];
+                            saveSourceSnapshot(kv.first);
+                        }
+                        movieModel_.setMovies(std::move(movies));
+                    }
+                    emit stillGrabCompleted(grabbedCount);
+                    emit statusChanged(QStringLiteral("Grabbed %1 still(s)").arg(grabbedCount));
                 },
                 Qt::QueuedConnection);
         },

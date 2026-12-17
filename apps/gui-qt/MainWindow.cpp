@@ -314,6 +314,7 @@ void MainWindow::setupUi() {
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
     QAction* reprobeAct{toolbar->addAction(QStringLiteral("Re-probe Media"))};
     QAction* aspectAct{toolbar->addAction(QStringLiteral("Detect Aspect"))};
+    QAction* stillAct{toolbar->addAction(QStringLiteral("Grab Still"))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
@@ -324,6 +325,7 @@ void MainWindow::setupUi() {
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     connect(reprobeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
     connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
+    connect(stillAct, &QAction::triggered, this, &MainWindow::grabSelectedStill);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -512,6 +514,17 @@ void MainWindow::detectSelectedAspect() {
         rows.append(movieProxy_.mapToSource(idx).row());
     }
     controller_.detectMovieAspect(rows);
+}
+
+void MainWindow::grabSelectedStill() {
+    if (currentPage() != 1 || movieView_ == nullptr || movieView_->selectionModel() == nullptr) {
+        return;
+    }
+    QList<int> rows{};
+    for (const QModelIndex& idx : movieView_->selectionModel()->selectedRows()) {
+        rows.append(movieProxy_.mapToSource(idx).row());
+    }
+    controller_.grabMovieStill(rows, 1U, tfm::media::StillImageFormat::Jpeg);
 }
 
 } // namespace tfm::gui

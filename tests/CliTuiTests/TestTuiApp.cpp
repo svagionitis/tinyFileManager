@@ -16,6 +16,7 @@
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
 #include "TuiApp.h"
+#include "TuiState.h"
 #include "TuiTypes.h"
 
 namespace {
@@ -24,8 +25,10 @@ using tfm::tui::ITerminal;
 using tfm::tui::KeyEvent;
 using tfm::tui::KeyKind;
 using tfm::tui::TuiApp;
+using tfm::tui::TuiController;
 using tfm::tui::TuiItem;
 using tfm::tui::TuiModalKind;
+using tfm::tui::TuiPendingAction;
 using tfm::tui::TuiState;
 using tfm::tui::TuiTab;
 
@@ -235,6 +238,65 @@ TEST(TestTuiApp, RendersMovieAndSongProbeDetailsAndClipsNarrowTerminal) {
     }
     EXPECT_NE(songScreen.find("FLAC"), std::string::npos);
     EXPECT_NE(songScreen.find("Container: flac"), std::string::npos);
+}
+
+TEST(TestTuiApp, HandlesAspectAndStillHotkeysOnMoviesTab) {
+    tfm::media::Movie m{};
+    m.title = "Blade Runner";
+    m.year = tfm::media::ReleaseYear::create(1982U);
+    tfm::media::MediaFile mf{};
+    mf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(mf);
+
+    // 1. Movies tab with empty filePath: 'A' and 'G' report deterministic status without modal.
+    {
+        MockTerminal term{};
+        term.cols = 120U;
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'A'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+        TuiApp app{term, TuiState{}};
+        app.loadMovies({m});
+        EXPECT_EQ(app.run(16U), 0);
+        EXPECT_EQ(app.state().modal, TuiModalKind::None);
+        EXPECT_EQ(app.state().statusText, "Aspect: no media path selected");
+        EXPECT_NE(app.screen().rowText(static_cast<std::uint16_t>(app.screen().rows() - 1U))
+                      .find("A:Aspect G:Still"),
+                  std::string::npos);
+    }
+
+    {
+        MockTerminal term{};
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'G'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+        TuiApp app{term, TuiState{}};
+        app.loadMovies({m});
+        EXPECT_EQ(app.run(16U), 0);
+        EXPECT_EQ(app.state().statusText, "Still: no media path selected");
+    }
+
+    // 2. Regression: lowercase 'a' still opens ArtworkPicker modal on Movies tab.
+    {
+        TuiState st{};
+        st.activeTab = TuiTab::Movies;
+        TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'a'});
+        EXPECT_EQ(st.modal, TuiModalKind::ArtworkPicker);
+        EXPECT_EQ(st.pendingAction, TuiPendingAction::None);
+    }
+
+    // 3. Nonexistent relativePath runs AspectRatioDetector cleanly and reports error in statusText.
+    {
+        m.files[0].relativePath = "/nonexistent/tfm_tui_aspect_test.mkv";
+        MockTerminal term{};
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'A'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+        TuiApp app{term, TuiState{}};
+        app.loadMovies({m});
+        EXPECT_EQ(app.run(16U), 0);
+        EXPECT_EQ(app.state().statusText.rfind("Aspect:", 0U), 0U);
+    }
 }
 
 } // namespace

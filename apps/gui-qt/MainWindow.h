@@ -94,6 +94,9 @@ public:
     /// @brief Run visual aspect-ratio detection for currently selected Movies.
     void detectSelectedAspect();
 
+    /// @brief Grab thumbnail still(s) for currently selected Movies.
+    void grabSelectedStill();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 

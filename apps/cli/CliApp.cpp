@@ -42,6 +42,9 @@
 #include "OpenSubtitlesHash.h"
 #include "ProcessPipe.h"
 #include "RenamerEngine.h"
+#include "AspectRatioDetector.h"
+#include "CompositeMediaProbe.h"
+#include "StillFrameGrabber.h"
 #include "SubtitleDownloader.h"
 #include "SyncEngine.h"
 #include "SyncTypes.h"
@@ -138,6 +141,10 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runBatch(parsed.request);
         case CliCommandKind::Export:
             return runExport(parsed.request);
+        case CliCommandKind::Aspect:
+            return runAspect(parsed.request);
+        case CliCommandKind::Still:
+            return runStill(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1214,6 +1221,121 @@ CliExitCode CliApp::runExport(const CliRequest& req) {
         return CliExitCode::RuntimeError;
     }
     out_ << rendered;
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runAspect(const CliRequest& req) {
+    tfm::media::CompositeMediaProbe probe{};
+    tfm::media::TechInfo tech{};
+    (void)probe.probe(fs_, req.filePath, tech);
+
+    tfm::media::AspectDetectOpts opts{};
+    opts.backend = req.aspectBackend;
+    opts.mode = req.aspectMode;
+    opts.lumaLimit = req.aspectLumaLimit;
+    opts.ffmpegBinary = req.ffmpegPath;
+    opts.gstLaunchBinary = req.gstLaunchPath;
+
+    tfm::file::CancelToken cancel{};
+    tfm::media::AspectRatioResult res{};
+    const tfm::media::AspectDetectError err{
+        tfm::media::AspectRatioDetector::detect(fs_, req.filePath, tech, opts, cancel, res)};
+    if (err != tfm::media::AspectDetectError::Ok) {
+        err_ << "Aspect ratio detection failed for: " << req.filePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"rawAspectRatio\":" << res.rawAspectRatio
+             << ",\"snappedAspectRatio\":" << res.snappedAspectRatio
+             << ",\"label\":\"" << CliOutput::escapeJson(res.aspectLabel)
+             << "\",\"cropWidth\":" << res.activeCrop.width
+             << ",\"cropHeight\":" << res.activeCrop.height
+             << ",\"cropX\":" << res.activeCrop.x
+             << ",\"cropY\":" << res.activeCrop.y
+             << ",\"hasLetterbox\":" << (res.hasLetterbox ? "true" : "false")
+             << ",\"hasPillarbox\":" << (res.hasPillarbox ? "true" : "false")
+             << ",\"isVariableAspect\":" << (res.isVariableAspect ? "true" : "false")
+             << ",\"backend\":\"" << CliOutput::escapeJson(res.backendUsed) << "\"}\n";
+    } else {
+        out_ << "Aspect: " << (res.aspectLabel.empty() ? std::to_string(res.rawAspectRatio) : res.aspectLabel)
+             << " (crop=" << res.activeCrop.width << "x" << res.activeCrop.height
+             << "+" << res.activeCrop.x << "+" << res.activeCrop.y
+             << ", letterbox=" << (res.hasLetterbox ? "yes" : "no")
+             << ", pillarbox=" << (res.hasPillarbox ? "yes" : "no")
+             << ", variable=" << (res.isVariableAspect ? "yes" : "no")
+             << ", backend=" << res.backendUsed << ")\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runStill(const CliRequest& req) {
+    tfm::media::CompositeMediaProbe probe{};
+    tfm::media::TechInfo tech{};
+    (void)probe.probe(fs_, req.filePath, tech);
+
+    tfm::media::StillGrabOpts opts{};
+    opts.backend = req.stillBackend;
+    opts.format = req.stillFormat;
+    opts.collision = req.subsOverwrite ? tfm::media::StillCollisionPolicy::Overwrite
+                                       : tfm::media::StillCollisionPolicy::SkipExisting;
+    opts.maxWidth = req.stillMaxWidth;
+    opts.maxHeight = req.stillMaxHeight;
+    opts.jpegQuality = req.stillQuality;
+    opts.ffmpegBinary = req.ffmpegPath;
+    opts.gstLaunchBinary = req.gstLaunchPath;
+
+    tfm::file::CancelToken cancel{};
+    if (req.stillCount > 1U) {
+        std::string stem{req.artworkStem};
+        if (stem.empty()) {
+            const std::size_t slash{req.filePath.find_last_of("/\\")};
+            const std::string base{(slash == std::string::npos) ? req.filePath : req.filePath.substr(slash + 1U)};
+            const std::size_t dot{base.rfind('.')};
+            stem = (dot == std::string::npos || dot == 0U) ? base : base.substr(0U, dot);
+        }
+        std::vector<tfm::media::StillGrabResult> results{};
+        const tfm::media::StillGrabError err{tfm::media::StillFrameGrabber::grabBatch(
+            fs_, req.filePath, tech.durationMs, req.stillCount, req.exportOutPath, stem, opts, cancel, results)};
+        if (err != tfm::media::StillGrabError::Ok) {
+            err_ << "Batch still grab failed for: " << req.filePath << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"saved\":[";
+            for (std::size_t i{0U}; i < results.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"path\":\"" << CliOutput::escapeJson(results[i].savedPath)
+                     << "\",\"bytes\":" << results[i].bytesWritten << "}";
+            }
+            out_ << "]}\n";
+        } else {
+            out_ << "Grabbed " << results.size() << " still(s) into " << req.exportOutPath << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    const std::uint64_t tsMs{req.stillHasAtMs ? req.stillAtMs : (tech.durationMs / 2ULL)};
+    tfm::media::StillGrabResult one{};
+    const tfm::media::StillGrabError err{tfm::media::StillFrameGrabber::grabStill(
+        fs_, req.filePath, tsMs, req.exportOutPath, opts, cancel, one)};
+    if (err != tfm::media::StillGrabError::Ok && err != tfm::media::StillGrabError::SkippedExisting) {
+        err_ << "Still frame grab failed for: " << req.filePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+    if (req.jsonOutput) {
+        out_ << "{\"savedPath\":\"" << CliOutput::escapeJson(one.savedPath)
+             << "\",\"bytes\":" << one.bytesWritten
+             << ",\"skipped\":" << ((err == tfm::media::StillGrabError::SkippedExisting) ? "true" : "false")
+             << ",\"backend\":\"" << CliOutput::escapeJson(one.backendUsed) << "\"}\n";
+    } else if (err == tfm::media::StillGrabError::SkippedExisting) {
+        out_ << "Skipped existing still: " << req.exportOutPath << "\n";
+    } else {
+        out_ << "Saved still -> " << one.savedPath << " (" << one.bytesWritten
+             << " bytes, backend=" << one.backendUsed << ")\n";
+    }
     return CliExitCode::Ok;
 }
 

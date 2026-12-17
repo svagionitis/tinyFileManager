@@ -994,6 +994,41 @@ TEST(FileManagerQtTests, AutoProbesMusicOnScanAndUpdatesTaskBar) {
     EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("44.1 kHz")));
 }
 
+TEST(FileManagerQtTests, GrabMovieStillAndDetectAspectEmitCompletionSignals) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    tfm::media::Movie m{};
+    m.title = "Arrival";
+    tfm::media::MediaFile vf{};
+    vf.relativePath = "/no/such/Arrival.mkv";
+    vf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(vf);
+    ctrl.movieModel()->setMovies({m});
+
+    // Empty row list is a clean no-op.
+    ctrl.grabMovieStill({}, 1U, tfm::media::StillImageFormat::Jpeg);
+
+    QSignalSpy stillSpy{&ctrl, &FileManagerController::stillGrabCompleted};
+    QSignalSpy statusSpy{&ctrl, &FileManagerController::statusChanged};
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::stillGrabCompleted, &loop, &QEventLoop::quit);
+    QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+    ctrl.grabMovieStill({0}, 1U, tfm::media::StillImageFormat::Jpeg);
+    if (stillSpy.count() == 0) {
+        loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    ASSERT_EQ(stillSpy.count(), 1);
+    EXPECT_EQ(stillSpy.takeFirst().at(0).toInt(), 0);
+    EXPECT_GE(statusSpy.count(), 1);
+
+    // MainWindow::grabSelectedStill() with no selection does not crash.
+    tfm::gui::MainWindow win{ctrl};
+    win.grabSelectedStill();
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

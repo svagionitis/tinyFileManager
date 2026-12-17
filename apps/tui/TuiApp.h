@@ -61,6 +61,8 @@ public:
     void loadSongs(const std::vector<tfm::media::Song>& songs);
 
 private:
+    void executePendingAction();
+
     ITerminal& terminal_;
     TuiState state_{};
     VirtualScreen screen_{80U, 24U};

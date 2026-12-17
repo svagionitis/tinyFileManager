@@ -170,9 +170,12 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     }
 
     // Bottom status bar.
+    const bool isVideoTab{
+        (state.activeTab == TuiTab::Movies) || (state.activeTab == TuiTab::TvShows)};
+    const std::string mediaHints{isVideoTab ? " A:Aspect G:Still" : ""};
     const std::string footer{
         " [" + state.syncStatus + "] " + state.statusText +
-        " | Tab:View /:Filter s:Scrape r:Rename y:Sync q:Quit"};
+        " | Tab:View /:Filter s:Scrape r:Rename y:Sync" + mediaHints + " q:Quit"};
     screen.drawText(0U, static_cast<std::uint16_t>(rows - 1U), footer);
 }
 

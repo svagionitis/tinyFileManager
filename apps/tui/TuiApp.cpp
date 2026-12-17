@@ -10,12 +10,16 @@
 #include <utility>
 #include <vector>
 
+#include "AspectRatioDetector.h"
+#include "CancelToken.h"
 #include "DisplayFormat.h"
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "LocalFileSystem.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaInfoFormatter.h"
+#include "StillFrameGrabber.h"
 #include "TuiRenderer.h"
 #include "TuiState.h"
 
@@ -56,11 +60,93 @@ int TuiApp::run(std::size_t maxIterations) {
         }
         if (ev.kind != KeyKind::None) {
             TuiController::handleKey(state_, ev);
+            if (state_.pendingAction != TuiPendingAction::None) {
+                executePendingAction();
+            }
         }
     }
 
     terminal_.leaveRawMode();
     return 0;
+}
+
+void TuiApp::executePendingAction() {
+    const TuiPendingAction action{state_.pendingAction};
+    state_.pendingAction = TuiPendingAction::None;
+
+    const std::vector<std::size_t> visible{TuiController::visibleIndices(state_)};
+    if (visible.empty() || (state_.selectedIdx >= visible.size())) {
+        state_.statusText = (action == TuiPendingAction::DetectAspect)
+                                ? "Aspect: no item selected"
+                                : "Still: no item selected";
+        return;
+    }
+
+    TuiItem& sel{state_.items[visible[state_.selectedIdx]]};
+    if (sel.filePath.empty()) {
+        state_.statusText = (action == TuiPendingAction::DetectAspect)
+                                ? "Aspect: no media path selected"
+                                : "Still: no media path selected";
+        return;
+    }
+
+    if (action == TuiPendingAction::DetectAspect) {
+        tfm::file::LocalFileSystem fs{};
+        tfm::file::CancelToken cancel{};
+        tfm::media::TechInfo probeInfo{};
+        probeInfo.durationMs = sel.durationMs;
+        tfm::media::AspectDetectOpts opts{};
+        tfm::media::AspectRatioResult res{};
+        const tfm::media::AspectDetectError err{
+            tfm::media::AspectRatioDetector::detect(fs, sel.filePath, probeInfo, opts, cancel, res)};
+        if (err == tfm::media::AspectDetectError::Ok) {
+            const std::string line{"Visual Aspect: " + std::to_string(res.activeCrop.width) + "x" +
+                                   std::to_string(res.activeCrop.height) + " (" + res.aspectLabel +
+                                   ")"};
+            state_.statusText = line;
+            sel.techLines.push_back(line);
+        } else {
+            state_.statusText =
+                "Aspect: error " + std::to_string(static_cast<std::uint32_t>(err));
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::GrabStill) {
+        std::string dir{};
+        std::string stem{"still"};
+        const std::size_t slash{sel.filePath.find_last_of("/\\")};
+        const std::string base{
+            (slash == std::string::npos) ? sel.filePath : sel.filePath.substr(slash + 1U)};
+        if (slash != std::string::npos) {
+            dir = sel.filePath.substr(0U, slash);
+        }
+        const std::size_t dot{base.find_last_of('.')};
+        if ((dot != std::string::npos) && (dot > 0U)) {
+            stem = base.substr(0U, dot);
+        } else if (!base.empty()) {
+            stem = base;
+        }
+        const std::string outPath{
+            dir.empty() ? (stem + "-thumb.jpg") : (dir + "/" + stem + "-thumb.jpg")};
+
+        tfm::file::LocalFileSystem fs{};
+        tfm::file::CancelToken cancel{};
+        tfm::media::StillGrabOpts opts{};
+        opts.format = tfm::media::StillImageFormat::Jpeg;
+        const std::vector<std::uint64_t> tsList{
+            tfm::media::StillFrameGrabber::planStillTimestamps(sel.durationMs, 1U)};
+        const std::uint64_t tsMs{tsList.empty() ? 5000U : tsList[0U]};
+        tfm::media::StillGrabResult res{};
+        const tfm::media::StillGrabError err{
+            tfm::media::StillFrameGrabber::grabStill(fs, sel.filePath, tsMs, outPath, opts, cancel, res)};
+        if (err == tfm::media::StillGrabError::Ok) {
+            state_.statusText = "Still saved: " + res.savedPath;
+        } else {
+            state_.statusText =
+                "Still: error " + std::to_string(static_cast<std::uint32_t>(err));
+        }
+    }
 }
 
 void TuiApp::loadExactDuplicates(const tfm::file::ExactDupReport& report) {
@@ -172,10 +258,14 @@ void TuiApp::loadMovies(const std::vector<tfm::media::Movie>& movies) {
         }
         std::string badges{};
         std::vector<std::string> techLines{};
+        std::string videoPath{};
+        std::uint64_t durationMs{0U};
         for (const tfm::media::MediaFile& mf : m.files) {
             if (mf.kind == tfm::file::MediaFileKind::Video) {
                 badges = tfm::media::MediaBadgeFormatter::formatBadgeSummary(mf.tech);
                 techLines = tfm::media::MediaInfoFormatter::formatTechInfo(mf.tech);
+                videoPath = mf.relativePath;
+                durationMs = mf.tech.durationMs;
                 break;
             }
         }
@@ -185,6 +275,8 @@ void TuiApp::loadMovies(const std::vector<tfm::media::Movie>& movies) {
         item.tab = TuiTab::Movies;
         item.badges = std::move(badges);
         item.techLines = std::move(techLines);
+        item.filePath = std::move(videoPath);
+        item.durationMs = durationMs;
         state_.items.push_back(std::move(item));
     }
     state_.selectedIdx = 0U;

@@ -264,6 +264,68 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
     EXPECT_EQ(CliParser::parse({"export", "/movies", "--format", "bogus"}).code,
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"export"}).code, CliExitCode::UsageError);
+
+    // Visual aspect ratio detection (`aspect`).
+    const CliParseResult asp{CliParser::parse(
+        {"aspect", "/v/film.mkv", "--backend", "ffmpeg-cli", "--mode", "thorough",
+         "--luma-limit", "32", "--ffmpeg", "/bin/ffmpeg", "--gst-launch", "/bin/gst", "--json"})};
+    EXPECT_EQ(asp.code, CliExitCode::Ok);
+    EXPECT_EQ(asp.request.command, CliCommandKind::Aspect);
+    EXPECT_EQ(asp.request.filePath, "/v/film.mkv");
+    EXPECT_EQ(asp.request.aspectBackend, tfm::media::AspectDetectBackend::ExternalFfmpeg);
+    EXPECT_EQ(asp.request.aspectMode, tfm::media::AspectDetectMode::Thorough);
+    EXPECT_EQ(asp.request.aspectLumaLimit, 32U);
+    EXPECT_EQ(asp.request.ffmpegPath, "/bin/ffmpeg");
+    EXPECT_EQ(asp.request.gstLaunchPath, "/bin/gst");
+    EXPECT_TRUE(asp.request.jsonOutput);
+    EXPECT_EQ(CliParser::parse({"aspect"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"aspect", "/v/a.mkv", "--backend", "bogus"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"aspect", "/v/a.mkv", "--mode", "bogus"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"aspect", "/v/a.mkv", "--luma-limit", "256"}).code,
+              CliExitCode::UsageError);
+
+    // Still / thumbnail frame grabber (`still`).
+    const CliParseResult stl{CliParser::parse(
+        {"still", "/v/film.mkv", "--out", "/thumbs/shot.png", "--at-ms", "15000",
+         "--format", "png", "--max-width", "640", "--max-height", "360",
+         "--quality", "90", "--backend", "gstreamer-cli", "--overwrite", "--json"})};
+    EXPECT_EQ(stl.code, CliExitCode::Ok);
+    EXPECT_EQ(stl.request.command, CliCommandKind::Still);
+    EXPECT_EQ(stl.request.filePath, "/v/film.mkv");
+    EXPECT_EQ(stl.request.exportOutPath, "/thumbs/shot.png");
+    EXPECT_TRUE(stl.request.stillHasAtMs);
+    EXPECT_EQ(stl.request.stillAtMs, 15000U);
+    EXPECT_EQ(stl.request.stillFormat, tfm::media::StillImageFormat::Png);
+    EXPECT_EQ(stl.request.stillMaxWidth, 640U);
+    EXPECT_EQ(stl.request.stillMaxHeight, 360U);
+    EXPECT_EQ(stl.request.stillQuality, 90U);
+    EXPECT_EQ(stl.request.stillBackend, tfm::media::StillGrabBackend::ExternalGStreamer);
+    EXPECT_TRUE(stl.request.subsOverwrite);
+    EXPECT_TRUE(stl.request.jsonOutput);
+
+    const CliParseResult stlBatch{CliParser::parse(
+        {"still", "/v/film.mkv", "--out", "/thumbs", "--count", "4", "--stem", "film"})};
+    EXPECT_EQ(stlBatch.code, CliExitCode::Ok);
+    EXPECT_EQ(stlBatch.request.stillCount, 4U);
+    EXPECT_EQ(stlBatch.request.artworkStem, "film");
+
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/thumbs/../evil.jpg"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t.jpg", "--quality", "0"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t.jpg", "--quality", "101"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t", "--count", "0"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t", "--count", "21"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t.bmp", "--format", "bmp"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t.jpg", "--backend", "bad"}).code,
+              CliExitCode::UsageError);
 }
 
 } // namespace

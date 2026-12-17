@@ -29,6 +29,10 @@ enum class TuiModalKind : std::uint8_t {
     ArtworkPicker
 };
 
+/// @enum TuiPendingAction
+/// @brief Side-effecting action requested by TuiController for TuiApp to run.
+enum class TuiPendingAction : std::uint8_t { None = 0U, DetectAspect, GrabStill };
+
 /// @struct TuiItem
 /// @brief Display row for the left list pane and right inspector pane.
 struct TuiItem final {
@@ -37,6 +41,8 @@ struct TuiItem final {
     TuiTab tab { TuiTab::Files };
     std::string badges { };
     std::vector<std::string> techLines { };
+    std::string filePath { };
+    std::uint64_t durationMs { 0U };
 };
 
 /// @struct TuiState
@@ -54,6 +60,7 @@ struct TuiState final {
     std::size_t selectedIdx { 0U };
     std::size_t modalIdx { 0U };
     tfm::file::ScanSettings scanSettings { };
+    TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };
 };
 

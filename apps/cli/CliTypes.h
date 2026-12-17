@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "AspectRatioDetector.h"
 #include "BulkMetadataEditor.h"
 #include "CatalogExporter.h"
 #include "ExactDuplicateFinder.h"
@@ -17,6 +18,7 @@
 #include "MediaValueObjects.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
+#include "StillFrameGrabber.h"
 #include "SyncFilter.h"
 #include "SyncTypes.h"
 #include "TreemapLayout.h"
@@ -52,7 +54,9 @@ enum class CliCommandKind : std::uint8_t {
     Trailer,
     Filter,
     Batch,
-    Export
+    Export,
+    Aspect,
+    Still
 };
 
 /// @enum ArtworkAction
@@ -170,6 +174,21 @@ struct CliRequest final {
     // Catalog export options (`tfm-cli export`).
     tfm::media::ExportFormat exportFormat { tfm::media::ExportFormat::Csv };
     std::string exportOutPath { };
+
+    // Visual aspect-ratio detection options (`tfm-cli aspect`).
+    tfm::media::AspectDetectBackend aspectBackend { tfm::media::AspectDetectBackend::Auto };
+    tfm::media::AspectDetectMode aspectMode { tfm::media::AspectDetectMode::Balanced };
+    std::uint8_t aspectLumaLimit { 24U };
+
+    // Still / thumb frame-grabber options (`tfm-cli still`).
+    tfm::media::StillGrabBackend stillBackend { tfm::media::StillGrabBackend::Auto };
+    tfm::media::StillImageFormat stillFormat { tfm::media::StillImageFormat::Jpeg };
+    std::uint64_t stillAtMs { 0U };
+    bool stillHasAtMs { false };
+    std::size_t stillCount { 1U };
+    std::uint32_t stillMaxWidth { 1280U };
+    std::uint32_t stillMaxHeight { 720U };
+    std::uint8_t stillQuality { 90U };
 };
 
 /// @struct CliParseResult

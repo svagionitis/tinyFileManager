@@ -332,4 +332,42 @@ TEST(TestCliApp, DupFilesAndDupMediaProduceDeterministicTableAndJson) {
     EXPECT_TRUE(fs.exists("/pdir/catalog.csv"));
 }
 
+TEST(TestCliApp, AspectAndStillRuntimeEdgeCases) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Missing video + unavailable explicit FFmpeg binary returns RuntimeError with stderr diagnostics.
+    EXPECT_EQ(app.run({"aspect", "/no/such/video.mkv", "--backend", "ffmpeg-cli",
+                       "--ffmpeg", "tfm_missing_ffmpeg_bin", "--json"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(err.str().find("Aspect ratio detection failed"), std::string::npos);
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"still", "/no/such/video.mkv", "--out", "/no/such/out.jpg",
+                       "--backend", "ffmpeg-cli", "--ffmpeg", "tfm_missing_ffmpeg_bin", "--json"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(err.str().find("Still frame grab failed"), std::string::npos);
+
+    // Existing source & output in MockFileSystem without --overwrite short-circuits with SkippedExisting.
+    ASSERT_EQ(fs.createDirs("/v"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/out"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/v/demo.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/out/existing.jpg", {0xFFU, 0xD8U, 0xFFU, 0xD9U}),
+              tfm::file::FileError::Ok);
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"still", "/v/demo.mkv", "--out", "/out/existing.jpg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"skipped\":true"), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"still", "/v/demo.mkv", "--out", "/out/existing.jpg"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Skipped existing still:"), std::string::npos);
+}
+
 } // namespace

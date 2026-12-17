@@ -13,11 +13,13 @@
 
 #include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
+#include "AspectRatioDetector.h"
 #include "MediaFilter.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
+#include "StillFrameGrabber.h"
 #include "SubtitleDownloader.h"
 #include "SyncTypes.h"
 #include "TreemapLayout.h"
@@ -227,6 +229,11 @@ std::string CliParser::usageText() {
         "  tfm-cli batch <dir> [--add-genre G] [--remove-genre G] [--add-tag T] [--remove-tag T]\n"
         "               [--mark-watched|--mark-unwatched] [--rating R] [--write-nfo] [--apply] [--json]\n"
         "  tfm-cli export <dir> [--kind movies|tvshows|music|files] [--format csv|html|md|json|custom] [--template <tpl>] [--out <file>]\n"
+        "  tfm-cli aspect <video> [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli]\n"
+        "                 [--mode fast|balanced|thorough] [--luma-limit 0..255] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
+        "  tfm-cli still <video> --out <file-or-dir> [--at-ms N | --count 1..20] [--stem <name>]\n"
+        "                [--format jpg|png] [--max-width N] [--max-height N] [--quality 1..100]\n"
+        "                [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli] [--overwrite] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -279,6 +286,10 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Batch;
     } else if (cmd == "export") {
         res.request.command = CliCommandKind::Export;
+    } else if (cmd == "aspect") {
+        res.request.command = CliCommandKind::Aspect;
+    } else if (cmd == "still") {
+        res.request.command = CliCommandKind::Still;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -508,7 +519,15 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (v == nullptr) {
                 return res;
             }
-            if (!tfm::media::CatalogExporter::parseFormat(*v, res.request.exportFormat)) {
+            if (res.request.command == CliCommandKind::Still) {
+                if (tfm::file::equalsIgnoreCase(*v, "jpg") || tfm::file::equalsIgnoreCase(*v, "jpeg")) {
+                    res.request.stillFormat = tfm::media::StillImageFormat::Jpeg;
+                } else if (tfm::file::equalsIgnoreCase(*v, "png")) {
+                    res.request.stillFormat = tfm::media::StillImageFormat::Png;
+                } else {
+                    return usageErr("Invalid --format for still (expected jpg|png): " + *v);
+                }
+            } else if (!tfm::media::CatalogExporter::parseFormat(*v, res.request.exportFormat)) {
                 return usageErr("Invalid --format (expected csv|html|md|json|custom): " + *v);
             }
         } else if (tok == "--out") {
@@ -614,7 +633,17 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (v == nullptr) {
                 return res;
             }
-            if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, res.request.subsMode)) {
+            if (res.request.command == CliCommandKind::Aspect) {
+                if (tfm::file::equalsIgnoreCase(*v, "fast")) {
+                    res.request.aspectMode = tfm::media::AspectDetectMode::Fast;
+                } else if (tfm::file::equalsIgnoreCase(*v, "balanced")) {
+                    res.request.aspectMode = tfm::media::AspectDetectMode::Balanced;
+                } else if (tfm::file::equalsIgnoreCase(*v, "thorough")) {
+                    res.request.aspectMode = tfm::media::AspectDetectMode::Thorough;
+                } else {
+                    return usageErr("Invalid --mode for aspect (expected fast|balanced|thorough): " + *v);
+                }
+            } else if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, res.request.subsMode)) {
                 return usageErr("Invalid --mode (expected auto|hash|name): " + *v);
             }
         } else if (tok == "--hi") {
@@ -670,7 +699,15 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (v == nullptr) {
                 return res;
             }
-            if (!tfm::media::parseAsrBackend(*v, res.request.asrBackend)) {
+            if (res.request.command == CliCommandKind::Aspect) {
+                if (!tfm::media::AspectRatioDetector::parseAspectBackend(*v, res.request.aspectBackend)) {
+                    return usageErr("Invalid --backend for aspect: " + *v);
+                }
+            } else if (res.request.command == CliCommandKind::Still) {
+                if (!tfm::media::StillFrameGrabber::parseStillBackend(*v, res.request.stillBackend)) {
+                    return usageErr("Invalid --backend for still: " + *v);
+                }
+            } else if (!tfm::media::parseAsrBackend(*v, res.request.asrBackend)) {
                 return usageErr("Invalid --backend (expected auto|whisper|whisper-cli|none): " +
                                 *v);
             }
@@ -927,6 +964,63 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             tfm::media::MediaFilter::parseQueryExpr(*v, res.request.filterCriteria);
+        } else if (tok == "--luma-limit") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t lim{0U};
+            if (!parseBoundedU32(*v, 0U, 255U, lim)) {
+                return usageErr("Invalid --luma-limit (expected 0..255): " + *v);
+            }
+            res.request.aspectLumaLimit = static_cast<std::uint8_t>(lim);
+        } else if (tok == "--at-ms") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t ms{0U};
+            if (!parseBoundedU32(*v, 0U, 86400000U, ms)) {
+                return usageErr("Invalid --at-ms: " + *v);
+            }
+            res.request.stillAtMs = static_cast<std::uint64_t>(ms);
+            res.request.stillHasAtMs = true;
+        } else if (tok == "--count") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t cnt{0U};
+            if (!parseBoundedU32(*v, 1U, 20U, cnt)) {
+                return usageErr("Invalid --count (expected 1..20): " + *v);
+            }
+            res.request.stillCount = static_cast<std::size_t>(cnt);
+        } else if (tok == "--max-width") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 0U, 15360U, res.request.stillMaxWidth)) {
+                return usageErr("Invalid --max-width: " + *v);
+            }
+        } else if (tok == "--max-height") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 0U, 8640U, res.request.stillMaxHeight)) {
+                return usageErr("Invalid --max-height: " + *v);
+            }
+        } else if (tok == "--quality") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t q{0U};
+            if (!parseBoundedU32(*v, 1U, 100U, q)) {
+                return usageErr("Invalid --quality (expected 1..100): " + *v);
+            }
+            res.request.stillQuality = static_cast<std::uint8_t>(q);
         } else if (!tok.empty() && (tok[0U] == '-')) {
             return usageErr("Unknown flag: " + std::string{tok});
         } else {
@@ -1071,6 +1165,24 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Expected `export <dir>`");
             }
             res.request.targetDir = positionals[0U];
+            break;
+        case CliCommandKind::Aspect:
+            if (positionals.size() != 1U) {
+                return usageErr("Expected `aspect <video>`");
+            }
+            res.request.filePath = positionals[0U];
+            break;
+        case CliCommandKind::Still:
+            if (positionals.size() != 1U) {
+                return usageErr("Expected `still <video> --out <path>`");
+            }
+            if (res.request.exportOutPath.empty()) {
+                return usageErr("Missing required --out <path-or-dir> for `still`");
+            }
+            if (!tfm::media::StillFrameGrabber::isSafeOutputPath(res.request.exportOutPath)) {
+                return usageErr("Unsafe --out path (traversal or NUL rejected)");
+            }
+            res.request.filePath = positionals[0U];
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:
