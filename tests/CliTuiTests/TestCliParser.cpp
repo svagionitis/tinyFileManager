@@ -326,6 +326,22 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
               CliExitCode::UsageError);
     EXPECT_EQ(CliParser::parse({"still", "/v/a.mkv", "--out", "/t.jpg", "--backend", "bad"}).code,
               CliExitCode::UsageError);
+
+    // Multi-dialect NFO convert & batch --dialect parsing.
+    const CliParseResult nfoConv{CliParser::parse(
+        {"nfo", "convert", "/m/a.nfo", "--dialect", "emby", "--lock-data", "--out", "/m/out.nfo"})};
+    EXPECT_EQ(nfoConv.code, CliExitCode::Ok);
+    EXPECT_EQ(nfoConv.request.command, CliCommandKind::Nfo);
+    EXPECT_EQ(nfoConv.request.nfoAction, tfm::cli::NfoAction::Convert);
+    EXPECT_EQ(nfoConv.request.nfoDialect, tfm::media::NfoDialect::Jellyfin);
+    EXPECT_TRUE(nfoConv.request.nfoLockData);
+    EXPECT_EQ(nfoConv.request.exportOutPath, "/m/out.nfo");
+    EXPECT_EQ(CliParser::parse({"nfo", "convert", "/m/a.nfo", "--dialect", "bogus"}).code,
+              CliExitCode::UsageError);
+    const CliParseResult batMp{CliParser::parse(
+        {"batch", "/m", "--write-nfo", "--dialect", "mp", "--apply"})};
+    EXPECT_EQ(batMp.code, CliExitCode::Ok);
+    EXPECT_EQ(batMp.request.nfoDialect, tfm::media::NfoDialect::MediaPortal);
 }
 
 } // namespace

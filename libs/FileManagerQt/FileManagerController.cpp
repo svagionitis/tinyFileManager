@@ -30,6 +30,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFingerprinter.h"
 #include "MediaInfoFormatter.h"
+#include "NfoCodec.h"
 #include "MediaLibraryIndexer.h"
 #include "OpenSubtitlesHash.h"
 #include "PlatformPaths.h"
@@ -1441,13 +1442,17 @@ void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const Q
         return;
     }
 
+    tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
+    (void)tfm::media::NfoCodec::parseDialect(moduleConfigs_.movies.nfoFormat, nfoDialect);
+    const tfm::media::NfoWriteOpts nfoOpts { nfoDialect, false, true };
+
     const std::string rootStd { rootDir.toUtf8().constData() };
     const std::uint64_t total { static_cast<std::uint64_t>(selected.size()) };
     const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Write NFO", total) };
     emit statusChanged(QStringLiteral("Queued batch NFO write for %1 movie(s)").arg(static_cast<int>(total)));
 
     const auto status { scheduler_.submit(
-        [this, rootStd, selected = std::move(selected), jobId = job.id, total](
+        [this, rootStd, selected = std::move(selected), nfoOpts, jobId = job.id, total](
             const tfm::file::CancelToken& cancel) {
             taskTracker_.markRunning(jobId);
             const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::writeMovieNfos(
@@ -1455,7 +1460,8 @@ void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const Q
                 [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
                     taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
                         std::string { label });
-                }) };
+                },
+                nfoOpts) };
             if (res.canceled) {
                 taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
             } else if (res.failed > 0U && res.succeeded == 0U) {

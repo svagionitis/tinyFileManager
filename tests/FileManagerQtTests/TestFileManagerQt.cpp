@@ -1027,6 +1027,47 @@ TEST(FileManagerQtTests, GrabMovieStillAndDetectAspectEmitCompletionSignals) {
     // MainWindow::grabSelectedStill() with no selection does not crash.
     tfm::gui::MainWindow win{ctrl};
     win.grabSelectedStill();
+
+    // ScanSettingsDialog NFO dialect round-trip & controller batch NFO dialect wiring.
+    tfm::gui::ScanSettingsDialog sDlg{ctrl};
+    EXPECT_EQ(sDlg.currentNfoDialect(), tfm::media::NfoDialect::Kodi);
+    sDlg.loadNfoDialect(tfm::media::NfoDialect::Jellyfin);
+    EXPECT_EQ(sDlg.currentNfoDialect(), tfm::media::NfoDialect::Jellyfin);
+    sDlg.resetDefaults();
+    EXPECT_EQ(sDlg.currentNfoDialect(), tfm::media::NfoDialect::Kodi);
+
+    ASSERT_EQ(fs.createDirs("/nfo_lib"), tfm::file::FileError::Ok);
+    tfm::media::MoviesConfig mc{ctrl.moviesConfig()};
+    mc.nfoFormat = "jellyfin";
+    ctrl.updateMoviesConfig(mc);
+    tfm::media::Movie nfoMov{};
+    nfoMov.title = "Interstellar";
+    nfoMov.externalIds = {{"tt0816692", tfm::media::ExternalProvider::Imdb, true}};
+    tfm::media::MediaFile nfoVf{};
+    nfoVf.relativePath = "Interstellar.mkv";
+    nfoVf.kind = tfm::file::MediaFileKind::Video;
+    nfoMov.files.push_back(nfoVf);
+    ctrl.movieModel()->setMovies({nfoMov});
+
+    QSignalSpy nfoStatusSpy{&ctrl, &FileManagerController::statusChanged};
+    QEventLoop nfoLoop{};
+    QObject::connect(&ctrl, &FileManagerController::statusChanged, &nfoLoop,
+                     [&nfoLoop](const QString& msg) {
+                         if (msg.startsWith(QStringLiteral("Batch NFO complete"))) {
+                             nfoLoop.quit();
+                         }
+                     });
+    QTimer::singleShot(4000, &nfoLoop, &QEventLoop::quit);
+    ctrl.enqueueBatchNfoWrite(QStringLiteral("/nfo_lib"), {0});
+    nfoLoop.exec();
+    QCoreApplication::processEvents();
+
+    ASSERT_TRUE(fs.exists("/nfo_lib/Interstellar.nfo"));
+    std::vector<std::uint8_t> writtenNfo{};
+    ASSERT_EQ(fs.readBytes("/nfo_lib/Interstellar.nfo", writtenNfo), tfm::file::FileError::Ok);
+    const std::string writtenXml{reinterpret_cast<const char*>(writtenNfo.data()), writtenNfo.size()};
+    EXPECT_NE(writtenXml.find("<lockdata>false</lockdata>"), std::string::npos);
+    EXPECT_NE(writtenXml.find("<imdbid>tt0816692</imdbid>"), std::string::npos);
 }
 
 } // namespace

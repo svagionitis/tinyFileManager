@@ -89,6 +89,21 @@ void addTextIfNotEmpty(XmlNode& parent, const char* tag, const std::string& valu
     }
 }
 
+void addExternalIdUnique(std::vector<ExternalId>& outIds, ExternalId ext) {
+    if (ext.id.empty()) {
+        return;
+    }
+    for (ExternalId& existing : outIds) {
+        if ((existing.provider == ext.provider) && (existing.id == ext.id)) {
+            if (ext.isDefault) {
+                existing.isDefault = true;
+            }
+            return;
+        }
+    }
+    outIds.push_back(std::move(ext));
+}
+
 void parseUniqueId(const XmlNode& child, std::vector<ExternalId>& outIds) {
     const std::string_view idView{trimWs(child.text)};
     if (idView.empty()) {
@@ -98,7 +113,57 @@ void parseUniqueId(const XmlNode& child, std::vector<ExternalId>& outIds) {
     ext.provider = parseProvider(child.attr("type"));
     ext.id = std::string{idView};
     ext.isDefault = tfm::file::equalsIgnoreCase(child.attr("default"), "true");
-    outIds.push_back(std::move(ext));
+    addExternalIdUnique(outIds, std::move(ext));
+}
+
+void parseLegacyId(std::string_view raw, bool isTv, std::vector<ExternalId>& outIds) {
+    const std::string_view idView{trimWs(raw)};
+    if (idView.empty()) {
+        return;
+    }
+    ExternalProvider prov{isTv ? ExternalProvider::Tvdb : ExternalProvider::Tmdb};
+    if ((idView.size() >= 2U) &&
+        (tfm::file::toLowerAscii(idView[0U]) == 't') &&
+        (tfm::file::toLowerAscii(idView[1U]) == 't')) {
+        prov = ExternalProvider::Imdb;
+    }
+    addExternalIdUnique(outIds, ExternalId{std::string{idView}, prov, true});
+}
+
+void parseNamedId(std::string_view raw,
+                  ExternalProvider prov,
+                  bool isDefault,
+                  std::vector<ExternalId>& outIds) {
+    const std::string_view idView{trimWs(raw)};
+    if (idView.empty()) {
+        return;
+    }
+    addExternalIdUnique(outIds, ExternalId{std::string{idView}, prov, isDefault});
+}
+
+std::string findIdByProvider(const std::vector<ExternalId>& ids, ExternalProvider prov) {
+    for (const ExternalId& ext : ids) {
+        if ((ext.provider == prov) && !ext.id.empty()) {
+            return ext.id;
+        }
+    }
+    return std::string{};
+}
+
+const RatingEntry* findPrimaryRating(const std::vector<RatingEntry>& ratings) noexcept {
+    const RatingEntry* first{nullptr};
+    for (const RatingEntry& r : ratings) {
+        if (!r.score.has_value()) {
+            continue;
+        }
+        if (r.isDefault) {
+            return &r;
+        }
+        if (first == nullptr) {
+            first = &r;
+        }
+    }
+    return first;
 }
 
 void parseActor(const XmlNode& child, std::vector<Person>& outCast) {
@@ -196,7 +261,9 @@ void parseFileInfo(const XmlNode& fileInfoNode, std::vector<MediaFile>& outFiles
     }
 }
 
-void writeFileInfo(XmlNode& root, const std::vector<MediaFile>& files) {
+void writeFileInfo(XmlNode& root,
+                   const std::vector<MediaFile>& files,
+                   NfoDialect dialect) {
     const TechInfo* tech{nullptr};
     for (const MediaFile& mf : files) {
         if (mf.tech.width > 0U || !mf.tech.videoCodec.empty() ||
@@ -208,6 +275,9 @@ void writeFileInfo(XmlNode& root, const std::vector<MediaFile>& files) {
     if (tech == nullptr) {
         return;
     }
+
+    const bool modernVideoTags{
+        (dialect != NfoDialect::KodiLegacy) && (dialect != NfoDialect::MediaPortal)};
 
     XmlNode sd{};
     sd.tag = "streamdetails";
@@ -226,11 +296,11 @@ void writeFileInfo(XmlNode& root, const std::vector<MediaFile>& files) {
             v.children.push_back(
                 makeTextNode("durationinseconds", std::to_string(tech->durationMs / 1000ULL)));
         }
-        if (tech->hdrFormat != HdrFormat::Sdr) {
+        if (modernVideoTags && (tech->hdrFormat != HdrFormat::Sdr)) {
             v.children.push_back(
                 makeTextNode("hdrtype", std::string{hdrFormatSlug(tech->hdrFormat)}));
         }
-        if (tech->videoBitDepth > 0U) {
+        if (modernVideoTags && (tech->videoBitDepth > 0U)) {
             v.children.push_back(
                 makeTextNode("bitdepth", std::to_string(static_cast<unsigned>(tech->videoBitDepth))));
         }
@@ -276,6 +346,119 @@ void writeUniqueIds(XmlNode& root, const std::vector<ExternalId>& ids) {
     }
 }
 
+void writeExternalIds(XmlNode& root,
+                      const std::vector<ExternalId>& ids,
+                      NfoDialect dialect,
+                      bool isTv) {
+    const std::string imdb{findIdByProvider(ids, ExternalProvider::Imdb)};
+    const std::string tmdb{findIdByProvider(ids, ExternalProvider::Tmdb)};
+    const std::string tvdb{findIdByProvider(ids, ExternalProvider::Tvdb)};
+    const std::string primaryLegacy{isTv ? (!tvdb.empty() ? tvdb : imdb) : (!imdb.empty() ? imdb : tmdb)};
+
+    if (dialect == NfoDialect::Kodi) {
+        writeUniqueIds(root, ids);
+        return;
+    }
+    if (dialect == NfoDialect::KodiLegacy) {
+        addTextIfNotEmpty(root, "id", primaryLegacy);
+        if (!tmdb.empty() && (tmdb != primaryLegacy)) {
+            addTextIfNotEmpty(root, "tmdbid", tmdb);
+        }
+        return;
+    }
+    if (dialect == NfoDialect::Jellyfin) {
+        writeUniqueIds(root, ids);
+        addTextIfNotEmpty(root, "imdbid", imdb);
+        addTextIfNotEmpty(root, "tmdbid", tmdb);
+        addTextIfNotEmpty(root, "tvdbid", tvdb);
+        return;
+    }
+    if (dialect == NfoDialect::Plex) {
+        addTextIfNotEmpty(root, "id", primaryLegacy);
+        addTextIfNotEmpty(root, "tmdbid", tmdb);
+        writeUniqueIds(root, ids);
+        return;
+    }
+    // MediaPortal MyVideos / MovingPictures.
+    addTextIfNotEmpty(root, "id", primaryLegacy);
+    addTextIfNotEmpty(root, "imdb", imdb);
+    addTextIfNotEmpty(root, "tmdbid", tmdb);
+}
+
+void writeRatingsBlock(XmlNode& root,
+                       const std::vector<RatingEntry>& ratings,
+                       NfoDialect dialect) {
+    if (ratings.empty()) {
+        return;
+    }
+    const bool writeNested{(dialect == NfoDialect::Kodi) || (dialect == NfoDialect::Jellyfin) ||
+                           (dialect == NfoDialect::Plex)};
+    const bool writeFlat{(dialect == NfoDialect::KodiLegacy) || (dialect == NfoDialect::Jellyfin) ||
+                         (dialect == NfoDialect::Plex) || (dialect == NfoDialect::MediaPortal)};
+
+    if (writeNested) {
+        XmlNode ratingsNode{};
+        ratingsNode.tag = "ratings";
+        for (const RatingEntry& r : ratings) {
+            if (!r.score.has_value()) {
+                continue;
+            }
+            XmlNode rNode{};
+            rNode.tag = "rating";
+            rNode.attrs.emplace_back("name", r.source.empty() ? "default" : r.source);
+            if (r.isDefault) {
+                rNode.attrs.emplace_back("default", "true");
+            }
+            rNode.children.push_back(makeTextNode("value", formatFloat1(r.score->value())));
+            if (r.votes > 0U) {
+                rNode.children.push_back(makeTextNode("votes", std::to_string(r.votes)));
+            }
+            ratingsNode.children.push_back(std::move(rNode));
+        }
+        if (!ratingsNode.children.empty()) {
+            root.children.push_back(std::move(ratingsNode));
+        }
+    }
+
+    if (writeFlat) {
+        const RatingEntry* primary{findPrimaryRating(ratings)};
+        if (primary != nullptr && primary->score.has_value()) {
+            root.children.push_back(makeTextNode("rating", formatFloat1(primary->score->value())));
+            if (primary->votes > 0U) {
+                root.children.push_back(makeTextNode("votes", std::to_string(primary->votes)));
+            }
+        }
+    }
+}
+
+void writeMovieSet(XmlNode& root, const std::string& setName, NfoDialect dialect) {
+    if (setName.empty()) {
+        return;
+    }
+    if ((dialect == NfoDialect::Kodi) || (dialect == NfoDialect::Jellyfin)) {
+        XmlNode setNode{};
+        setNode.tag = "set";
+        setNode.children.push_back(makeTextNode("name", setName));
+        root.children.push_back(std::move(setNode));
+        return;
+    }
+    if (dialect == NfoDialect::MediaPortal) {
+        XmlNode setsNode{};
+        setsNode.tag = "sets";
+        setsNode.children.push_back(makeTextNode("set", setName));
+        root.children.push_back(std::move(setsNode));
+        return;
+    }
+    // KodiLegacy and Plex use flat <set>Collection Name</set>.
+    root.children.push_back(makeTextNode("set", setName));
+}
+
+void writeLockData(XmlNode& root, const NfoWriteOpts& opts) {
+    if (opts.dialect == NfoDialect::Jellyfin) {
+        root.children.push_back(makeTextNode("lockdata", opts.lockData ? "true" : "false"));
+    }
+}
+
 void writeActors(XmlNode& root, const std::vector<Person>& cast) {
     for (const Person& p : cast) {
         XmlNode actor{};
@@ -289,6 +472,94 @@ void writeActors(XmlNode& root, const std::vector<Person>& cast) {
 
 } // namespace
 
+std::string_view NfoCodec::dialectSlug(NfoDialect dialect) noexcept {
+    switch (dialect) {
+        case NfoDialect::Kodi:
+            return "kodi";
+        case NfoDialect::KodiLegacy:
+            return "kodi-legacy";
+        case NfoDialect::Jellyfin:
+            return "jellyfin";
+        case NfoDialect::Plex:
+            return "plex";
+        case NfoDialect::MediaPortal:
+            return "mediaportal";
+    }
+    return "kodi";
+}
+
+bool NfoCodec::parseDialect(std::string_view text, NfoDialect& outDialect) noexcept {
+    const std::string_view t{trimWs(text)};
+    if (tfm::file::equalsIgnoreCase(t, "kodi") || tfm::file::equalsIgnoreCase(t, "kodi-v17") ||
+        tfm::file::equalsIgnoreCase(t, "kodi17")) {
+        outDialect = NfoDialect::Kodi;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(t, "kodi-legacy") ||
+        tfm::file::equalsIgnoreCase(t, "kodi-v16") ||
+        tfm::file::equalsIgnoreCase(t, "kodi16") ||
+        tfm::file::equalsIgnoreCase(t, "xbmc")) {
+        outDialect = NfoDialect::KodiLegacy;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(t, "jellyfin") || tfm::file::equalsIgnoreCase(t, "emby")) {
+        outDialect = NfoDialect::Jellyfin;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(t, "plex")) {
+        outDialect = NfoDialect::Plex;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(t, "mediaportal") || tfm::file::equalsIgnoreCase(t, "mp")) {
+        outDialect = NfoDialect::MediaPortal;
+        return true;
+    }
+    return false;
+}
+
+NfoDialect NfoCodec::detectDialect(std::string_view xml) {
+    XmlNode root{};
+    if (XmlLite::parse(xml, root) != XmlError::Ok) {
+        return NfoDialect::Kodi;
+    }
+
+    bool hasUniqueId{false};
+    bool hasLegacyId{false};
+    bool hasFlatSet{false};
+    bool hasFlatRating{false};
+    bool hasRatings{false};
+
+    for (const XmlNode& child : root.children) {
+        if ((child.tag == "lockdata") || (child.tag == "imdbid") || (child.tag == "tvdbid") ||
+            (child.tag == "musicbrainzartistid") || (child.tag == "musicbrainzalbumid")) {
+            return NfoDialect::Jellyfin;
+        }
+        if ((child.tag == "sets") || (child.tag == "imdb")) {
+            return NfoDialect::MediaPortal;
+        }
+        if (child.tag == "uniqueid") {
+            hasUniqueId = true;
+        } else if (child.tag == "id") {
+            hasLegacyId = true;
+        } else if (child.tag == "ratings") {
+            hasRatings = true;
+        } else if (child.tag == "rating") {
+            hasFlatRating = true;
+        } else if ((child.tag == "set") && (child.findChild("name") == nullptr) &&
+                   !trimWs(child.text).empty()) {
+            hasFlatSet = true;
+        }
+    }
+
+    if (hasUniqueId && (hasLegacyId || hasFlatSet)) {
+        return NfoDialect::Plex;
+    }
+    if (!hasUniqueId && (hasLegacyId || hasFlatSet || (hasFlatRating && !hasRatings))) {
+        return NfoDialect::KodiLegacy;
+    }
+    return NfoDialect::Kodi;
+}
+
 XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
     XmlNode root{};
     const XmlError err{XmlLite::parse(xml, root)};
@@ -300,6 +571,8 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
     }
 
     outMovie = Movie{};
+    std::optional<RatingEntry> legacyRating{};
+    std::uint32_t legacyVotes{0U};
     for (const XmlNode& child : root.children) {
         if (child.tag == "title") {
             outMovie.title = std::string{trimWs(child.text)};
@@ -330,9 +603,11 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
                     entry.source = "default";
                     entry.score = score;
                     entry.isDefault = true;
-                    outMovie.ratings.push_back(std::move(entry));
+                    legacyRating = std::move(entry);
                 }
             }
+        } else if (child.tag == "votes") {
+            (void)parseU32(child.text, legacyVotes);
         } else if (child.tag == "ratings") {
             for (const XmlNode& rNode : child.children) {
                 if (rNode.tag != "rating") {
@@ -356,6 +631,14 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
             }
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outMovie.externalIds);
+        } else if (child.tag == "id") {
+            parseLegacyId(child.text, false, outMovie.externalIds);
+        } else if ((child.tag == "imdbid") || (child.tag == "imdb")) {
+            parseNamedId(child.text, ExternalProvider::Imdb, true, outMovie.externalIds);
+        } else if (child.tag == "tmdbid") {
+            parseNamedId(child.text, ExternalProvider::Tmdb, false, outMovie.externalIds);
+        } else if (child.tag == "tvdbid") {
+            parseNamedId(child.text, ExternalProvider::Tvdb, false, outMovie.externalIds);
         } else if (child.tag == "genre") {
             const std::string_view g{trimWs(child.text)};
             if (!g.empty()) {
@@ -376,6 +659,18 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
         } else if (child.tag == "set") {
             if (const XmlNode* n{child.findChild("name")}; n != nullptr) {
                 outMovie.setName = std::string{trimWs(n->text)};
+            } else {
+                const std::string_view flatSet{trimWs(child.text)};
+                if (!flatSet.empty()) {
+                    outMovie.setName = std::string{flatSet};
+                }
+            }
+        } else if (child.tag == "sets") {
+            if (const XmlNode* s{child.findChild("set")}; s != nullptr) {
+                const std::string_view mpSet{trimWs(s->text)};
+                if (!mpSet.empty()) {
+                    outMovie.setName = std::string{mpSet};
+                }
             }
         } else if (child.tag == "playcount") {
             (void)parseU32(child.text, outMovie.playCount);
@@ -388,10 +683,19 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
             parseFileInfo(child, outMovie.files);
         }
     }
+
+    if (outMovie.ratings.empty() && legacyRating.has_value()) {
+        legacyRating->votes = legacyVotes;
+        outMovie.ratings.push_back(std::move(*legacyRating));
+    }
     return XmlError::Ok;
 }
 
 std::string NfoCodec::writeMovieNfo(const Movie& movie) {
+    return writeMovieNfo(movie, NfoWriteOpts{});
+}
+
+std::string NfoCodec::writeMovieNfo(const Movie& movie, const NfoWriteOpts& opts) {
     XmlNode root{};
     root.tag = "movie";
 
@@ -407,31 +711,8 @@ std::string NfoCodec::writeMovieNfo(const Movie& movie) {
         root.children.push_back(makeTextNode("runtime", std::to_string(movie.runtime->value())));
     }
 
-    if (!movie.ratings.empty()) {
-        XmlNode ratingsNode{};
-        ratingsNode.tag = "ratings";
-        for (const RatingEntry& r : movie.ratings) {
-            if (!r.score.has_value()) {
-                continue;
-            }
-            XmlNode rNode{};
-            rNode.tag = "rating";
-            rNode.attrs.emplace_back("name", r.source.empty() ? "default" : r.source);
-            if (r.isDefault) {
-                rNode.attrs.emplace_back("default", "true");
-            }
-            rNode.children.push_back(makeTextNode("value", formatFloat1(r.score->value())));
-            if (r.votes > 0U) {
-                rNode.children.push_back(makeTextNode("votes", std::to_string(r.votes)));
-            }
-            ratingsNode.children.push_back(std::move(rNode));
-        }
-        if (!ratingsNode.children.empty()) {
-            root.children.push_back(std::move(ratingsNode));
-        }
-    }
-
-    writeUniqueIds(root, movie.externalIds);
+    writeRatingsBlock(root, movie.ratings, opts.dialect);
+    writeExternalIds(root, movie.externalIds, opts.dialect, false);
     for (const std::string& g : movie.genres) {
         addTextIfNotEmpty(root, "genre", g);
     }
@@ -441,16 +722,14 @@ std::string NfoCodec::writeMovieNfo(const Movie& movie) {
     for (const std::string& d : movie.directors) {
         addTextIfNotEmpty(root, "director", d);
     }
-    if (!movie.setName.empty()) {
-        XmlNode setNode{};
-        setNode.tag = "set";
-        setNode.children.push_back(makeTextNode("name", movie.setName));
-        root.children.push_back(std::move(setNode));
-    }
+    writeMovieSet(root, movie.setName, opts.dialect);
     writeActors(root, movie.cast);
+    writeLockData(root, opts);
     root.children.push_back(makeTextNode("playcount", std::to_string(movie.playCount)));
     root.children.push_back(makeTextNode("watched", movie.watched ? "true" : "false"));
-    writeFileInfo(root, movie.files);
+    if (opts.includeStreamDetails) {
+        writeFileInfo(root, movie.files, opts.dialect);
+    }
 
     return XmlLite::serialize(root);
 }
@@ -482,6 +761,14 @@ XmlError NfoCodec::parseTvShowNfo(std::string_view xml, TvShow& outShow) {
             }
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outShow.externalIds);
+        } else if (child.tag == "id") {
+            parseLegacyId(child.text, true, outShow.externalIds);
+        } else if ((child.tag == "imdbid") || (child.tag == "imdb")) {
+            parseNamedId(child.text, ExternalProvider::Imdb, false, outShow.externalIds);
+        } else if (child.tag == "tmdbid") {
+            parseNamedId(child.text, ExternalProvider::Tmdb, false, outShow.externalIds);
+        } else if (child.tag == "tvdbid") {
+            parseNamedId(child.text, ExternalProvider::Tvdb, true, outShow.externalIds);
         } else if (child.tag == "genre") {
             const std::string_view g{trimWs(child.text)};
             if (!g.empty()) {
@@ -495,6 +782,10 @@ XmlError NfoCodec::parseTvShowNfo(std::string_view xml, TvShow& outShow) {
 }
 
 std::string NfoCodec::writeTvShowNfo(const TvShow& show) {
+    return writeTvShowNfo(show, NfoWriteOpts{});
+}
+
+std::string NfoCodec::writeTvShowNfo(const TvShow& show, const NfoWriteOpts& opts) {
     XmlNode root{};
     root.tag = "tvshow";
     addTextIfNotEmpty(root, "title", show.title);
@@ -504,11 +795,12 @@ std::string NfoCodec::writeTvShowNfo(const TvShow& show) {
     }
     addTextIfNotEmpty(root, "plot", show.plot);
     addTextIfNotEmpty(root, "status", show.status);
-    writeUniqueIds(root, show.externalIds);
+    writeExternalIds(root, show.externalIds, opts.dialect, true);
     for (const std::string& g : show.genres) {
         addTextIfNotEmpty(root, "genre", g);
     }
     writeActors(root, show.cast);
+    writeLockData(root, opts);
     return XmlLite::serialize(root);
 }
 
@@ -547,6 +839,14 @@ XmlError NfoCodec::parseEpisodeNfo(std::string_view xml, Episode& outEp) {
             }
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outEp.externalIds);
+        } else if (child.tag == "id") {
+            parseLegacyId(child.text, true, outEp.externalIds);
+        } else if ((child.tag == "imdbid") || (child.tag == "imdb")) {
+            parseNamedId(child.text, ExternalProvider::Imdb, false, outEp.externalIds);
+        } else if (child.tag == "tmdbid") {
+            parseNamedId(child.text, ExternalProvider::Tmdb, false, outEp.externalIds);
+        } else if (child.tag == "tvdbid") {
+            parseNamedId(child.text, ExternalProvider::Tvdb, true, outEp.externalIds);
         } else if (child.tag == "fileinfo") {
             parseFileInfo(child, outEp.files);
         }
@@ -555,6 +855,10 @@ XmlError NfoCodec::parseEpisodeNfo(std::string_view xml, Episode& outEp) {
 }
 
 std::string NfoCodec::writeEpisodeNfo(const Episode& ep) {
+    return writeEpisodeNfo(ep, NfoWriteOpts{});
+}
+
+std::string NfoCodec::writeEpisodeNfo(const Episode& ep, const NfoWriteOpts& opts) {
     XmlNode root{};
     root.tag = "episodedetails";
     addTextIfNotEmpty(root, "title", ep.title);
@@ -565,8 +869,11 @@ std::string NfoCodec::writeEpisodeNfo(const Episode& ep) {
     if (ep.rating.has_value()) {
         root.children.push_back(makeTextNode("rating", formatFloat1(ep.rating->value())));
     }
-    writeUniqueIds(root, ep.externalIds);
-    writeFileInfo(root, ep.files);
+    writeExternalIds(root, ep.externalIds, opts.dialect, true);
+    writeLockData(root, opts);
+    if (opts.includeStreamDetails) {
+        writeFileInfo(root, ep.files, opts.dialect);
+    }
     return XmlLite::serialize(root);
 }
 
@@ -593,11 +900,8 @@ XmlError NfoCodec::parseArtistNfo(std::string_view xml, Artist& outArtist) {
             if (!g.empty()) {
                 outArtist.genres.emplace_back(g);
             }
-        } else if (child.tag == "musicBrainzArtistID") {
-            const std::string_view mbid{trimWs(child.text)};
-            if (!mbid.empty()) {
-                outArtist.externalIds.push_back({std::string{mbid}, ExternalProvider::MusicBrainz, true});
-            }
+        } else if ((child.tag == "musicBrainzArtistID") || (child.tag == "musicbrainzartistid")) {
+            parseNamedId(child.text, ExternalProvider::MusicBrainz, true, outArtist.externalIds);
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outArtist.externalIds);
         }
@@ -606,6 +910,10 @@ XmlError NfoCodec::parseArtistNfo(std::string_view xml, Artist& outArtist) {
 }
 
 std::string NfoCodec::writeArtistNfo(const Artist& artist) {
+    return writeArtistNfo(artist, NfoWriteOpts{});
+}
+
+std::string NfoCodec::writeArtistNfo(const Artist& artist, const NfoWriteOpts& opts) {
     XmlNode root{};
     root.tag = "artist";
     addTextIfNotEmpty(root, "name", artist.name);
@@ -614,7 +922,17 @@ std::string NfoCodec::writeArtistNfo(const Artist& artist) {
     for (const std::string& g : artist.genres) {
         addTextIfNotEmpty(root, "genre", g);
     }
-    writeUniqueIds(root, artist.externalIds);
+    const std::string mbid{findIdByProvider(artist.externalIds, ExternalProvider::MusicBrainz)};
+    if (opts.dialect == NfoDialect::Jellyfin) {
+        addTextIfNotEmpty(root, "musicbrainzartistid", mbid);
+        writeUniqueIds(root, artist.externalIds);
+    } else if ((opts.dialect == NfoDialect::KodiLegacy) ||
+               (opts.dialect == NfoDialect::MediaPortal)) {
+        addTextIfNotEmpty(root, "musicBrainzArtistID", mbid);
+    } else {
+        writeUniqueIds(root, artist.externalIds);
+    }
+    writeLockData(root, opts);
     return XmlLite::serialize(root);
 }
 
@@ -646,11 +964,8 @@ XmlError NfoCodec::parseAlbumNfo(std::string_view xml, Album& outAlbum) {
             if (!g.empty()) {
                 outAlbum.genres.emplace_back(g);
             }
-        } else if (child.tag == "musicBrainzAlbumID") {
-            const std::string_view mbid{trimWs(child.text)};
-            if (!mbid.empty()) {
-                outAlbum.externalIds.push_back({std::string{mbid}, ExternalProvider::MusicBrainz, true});
-            }
+        } else if ((child.tag == "musicBrainzAlbumID") || (child.tag == "musicbrainzalbumid")) {
+            parseNamedId(child.text, ExternalProvider::MusicBrainz, true, outAlbum.externalIds);
         } else if (child.tag == "uniqueid") {
             parseUniqueId(child, outAlbum.externalIds);
         } else if (child.tag == "track") {
@@ -681,6 +996,10 @@ XmlError NfoCodec::parseAlbumNfo(std::string_view xml, Album& outAlbum) {
 }
 
 std::string NfoCodec::writeAlbumNfo(const Album& album) {
+    return writeAlbumNfo(album, NfoWriteOpts{});
+}
+
+std::string NfoCodec::writeAlbumNfo(const Album& album, const NfoWriteOpts& opts) {
     XmlNode root{};
     root.tag = "album";
     addTextIfNotEmpty(root, "title", album.title);
@@ -692,7 +1011,17 @@ std::string NfoCodec::writeAlbumNfo(const Album& album) {
     for (const std::string& g : album.genres) {
         addTextIfNotEmpty(root, "genre", g);
     }
-    writeUniqueIds(root, album.externalIds);
+    const std::string mbid{findIdByProvider(album.externalIds, ExternalProvider::MusicBrainz)};
+    if (opts.dialect == NfoDialect::Jellyfin) {
+        addTextIfNotEmpty(root, "musicbrainzalbumid", mbid);
+        writeUniqueIds(root, album.externalIds);
+    } else if ((opts.dialect == NfoDialect::KodiLegacy) ||
+               (opts.dialect == NfoDialect::MediaPortal)) {
+        addTextIfNotEmpty(root, "musicBrainzAlbumID", mbid);
+    } else {
+        writeUniqueIds(root, album.externalIds);
+    }
+    writeLockData(root, opts);
     for (const Song& s : album.songs) {
         XmlNode track{};
         track.tag = "track";

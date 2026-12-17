@@ -98,3 +98,23 @@ Root element: `<episodedetails>`
 | `<genre>` | Repeatable String | No | Album genres |
 | `<musicBrainzAlbumID>` / `<uniqueid type="musicbrainz">` | String | No | MusicBrainz release ID |
 | `<track><position>...</position><title>...</title><duration>...</duration></track>` | Repeatable Nested | No | Ordered song tracklist |
+
+---
+
+## 6. Multi-Dialect Serialization & Universal Reader (v2)
+
+`NfoCodec` parses all five dialects transparently via `parse*Nfo()` and writes any selected `NfoDialect` via `NfoWriteOpts`.
+
+| Dialect (`NfoDialect`) | Accepted Slugs | External IDs Written | Ratings Written | Movie Set Tag | Lock & Stream Details |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `Kodi` (default) | `kodi`, `kodi-v17`, `kodi17` | `<uniqueid type="..." default="...">` | `<ratings><rating>` | `<set><name>...</name></set>` | Full `<streamdetails>` (`hdrtype`, `bitdepth`) |
+| `KodiLegacy` | `kodi-legacy`, `kodi-v16`, `kodi16`, `xbmc` | `<id>` + `<tmdbid>` | Flat `<rating>` + `<votes>` | Flat `<set>...</set>` | Legacy `<streamdetails>` (no HDR/bit-depth) |
+| `Jellyfin` | `jellyfin`, `emby` | `<uniqueid>` + `<imdbid>`, `<tmdbid>`, `<tvdbid>`, lowercase `<musicbrainz*id>` | `<ratings>` + flat `<rating>` + `<votes>` | `<set><name>...</name></set>` | `<lockdata>true\|false</lockdata>` + full `<streamdetails>` |
+| `Plex` | `plex` | `<id>` + `<tmdbid>` + `<uniqueid>` | `<ratings>` + flat `<rating>` + `<votes>` | Flat `<set>...</set>` | Full `<streamdetails>` |
+| `MediaPortal` | `mediaportal`, `mp` | `<id>` + `<imdb>` + `<tmdbid>` | Flat `<rating>` + `<votes>` | `<sets><set>...</set></sets>` | Legacy `<streamdetails>` |
+
+### Universal Reader Deduplication & Inference Rules
+- `<id>` infers `imdb` when prefixed with `tt` (case-insensitive), `tvdb` inside `<tvshow>`/`<episodedetails>`, and `tmdb` otherwise.
+- Duplicate `(provider, id)` pairs across `<uniqueid>`, `<id>`, `<imdbid>`, `<imdb>`, `<tmdbid>`, `<tvdbid>`, and `<musicBrainz*ID>` / `<musicbrainz*id>` are deduplicated.
+- When both `<ratings>` and flat `<rating>` appear (Jellyfin/Plex), structured `<ratings>` entries take precedence without duplicating a synthetic `"default"` entry.
+- `NfoCodec::detectDialect(xml)` classifies documents within the same `XmlLite` bounds (`<= 4 MiB`, depth `<= 32`, DTD/XXE rejected).

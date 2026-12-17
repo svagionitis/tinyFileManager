@@ -16,6 +16,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFilter.h"
 #include "MediaValueObjects.h"
+#include "NfoCodec.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
 #include "StillFrameGrabber.h"
@@ -77,7 +78,7 @@ enum class LibraryKind : std::uint8_t { Files = 0U, Movies, TvShows, Music };
 
 /// @enum NfoAction
 /// @brief Sub-action for `tfm-cli nfo`.
-enum class NfoAction : std::uint8_t { Validate = 0U, Read };
+enum class NfoAction : std::uint8_t { Validate = 0U, Read, Convert };
 
 /// @enum NfoTargetKind
 /// @brief Media entity type for `tfm-cli nfo`.
@@ -170,6 +171,8 @@ struct CliRequest final {
     // Bulk metadata editor & batch actions (`tfm-cli batch`).
     tfm::media::BulkEditPatch batchPatch { };
     bool batchWriteNfo { false };
+    tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
+    bool nfoLockData { false };
 
     // Catalog export options (`tfm-cli export`).
     tfm::media::ExportFormat exportFormat { tfm::media::ExportFormat::Csv };

@@ -368,6 +368,35 @@ TEST(TestCliApp, AspectAndStillRuntimeEdgeCases) {
     EXPECT_EQ(app.run({"still", "/v/demo.mkv", "--out", "/out/existing.jpg"}),
               CliExitCode::Ok);
     EXPECT_NE(out.str().find("Skipped existing still:"), std::string::npos);
+
+    // Multi-dialect NFO convert & dialect detection via `tfm-cli nfo`.
+    const std::string kodiNfo{
+        "<movie><title>Dune</title><uniqueid type=\"imdb\" default=\"true\">tt1160419</uniqueid>"
+        "<set><name>Dune Collection</name></set></movie>"};
+    std::vector<std::uint8_t> kodiBytes{};
+    kodiBytes.reserve(kodiNfo.size());
+    for (const char ch : kodiNfo) {
+        kodiBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    ASSERT_EQ(fs.writeAtomic("/v/dune.nfo", kodiBytes), tfm::file::FileError::Ok);
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"nfo", "convert", "/v/dune.nfo", "--dialect", "jellyfin",
+                       "--lock-data", "--out", "/out/dune_jf.nfo", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"dialect\":\"jellyfin\""), std::string::npos);
+    ASSERT_TRUE(fs.exists("/out/dune_jf.nfo"));
+
+    out.str("");
+    EXPECT_EQ(app.run({"nfo", "read", "/out/dune_jf.nfo", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"dialect\":\"jellyfin\""), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"nfo", "convert", "/v/dune.nfo", "--dialect", "mediaportal"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("<sets>"), std::string::npos);
+    EXPECT_NE(out.str().find("<imdb>tt1160419</imdb>"), std::string::npos);
 }
 
 } // namespace

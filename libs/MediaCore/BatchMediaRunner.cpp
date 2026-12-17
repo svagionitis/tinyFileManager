@@ -77,7 +77,8 @@ BatchRunResult BatchMediaRunner::writeMovieNfos(tfm::file::IFileSystem& fs,
                                                 std::string_view rootDir,
                                                 const std::vector<Movie>& movies,
                                                 const tfm::file::CancelToken& cancel,
-                                                const ProgressFn& onProgress) {
+                                                const ProgressFn& onProgress,
+                                                const NfoWriteOpts& nfoOpts) {
     BatchRunResult res{};
     res.totalItems = movies.size();
 
@@ -91,7 +92,7 @@ BatchRunResult BatchMediaRunner::writeMovieNfos(tfm::file::IFileSystem& fs,
         if (nfoPath.empty()) {
             ++res.failed;
         } else {
-            const std::string xml{NfoCodec::writeMovieNfo(movie)};
+            const std::string xml{NfoCodec::writeMovieNfo(movie, nfoOpts)};
             const tfm::file::FileError err{fs.writeAtomic(nfoPath, toUtf8Bytes(xml))};
             if (err == tfm::file::FileError::Ok) {
                 ++res.succeeded;

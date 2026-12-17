@@ -10,6 +10,7 @@
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "NfoCodec.h"
+#include "ZeroHeapGuard.h"
 #include "XmlLite.h"
 
 namespace {
@@ -160,6 +161,149 @@ TEST(NfoCodecTests, HandlesBomCdataCommentsSelfClosingEntitiesAndErrors) {
     EXPECT_EQ(parsed.files[0].tech.audioStreams[0].channels, 6U);
     ASSERT_EQ(parsed.files[0].tech.subtitleStreams.size(), 1U);
     EXPECT_EQ(parsed.files[0].tech.subtitleStreams[0].language, "ell");
+}
+
+TEST(NfoCodecTests, RoundTripsAllFiveDialectsAcrossMovieShowEpisodeAndMusic) {
+    tfm::media::Movie m{};
+    m.title = "Blade Runner 2049";
+    m.year = tfm::media::ReleaseYear::create(2017U);
+    m.setName = "Blade Runner Collection";
+    m.externalIds = {
+        {"tt1856101", tfm::media::ExternalProvider::Imdb, true},
+        {"335984", tfm::media::ExternalProvider::Tmdb, false}};
+    tfm::media::RatingEntry r{};
+    r.source = "imdb";
+    r.score = tfm::media::RatingScore::create(8.0F);
+    r.votes = 650000U;
+    r.isDefault = true;
+    m.ratings.push_back(r);
+    tfm::media::MediaFile vf{};
+    vf.kind = tfm::file::MediaFileKind::Video;
+    vf.tech.videoCodec = "hevc";
+    vf.tech.width = 3840U;
+    vf.tech.height = 2160U;
+    vf.tech.hdrFormat = tfm::media::HdrFormat::Hdr10;
+    vf.tech.videoBitDepth = 10U;
+    m.files.push_back(vf);
+
+    const tfm::media::NfoDialect dialects[5]{
+        tfm::media::NfoDialect::Kodi,
+        tfm::media::NfoDialect::KodiLegacy,
+        tfm::media::NfoDialect::Jellyfin,
+        tfm::media::NfoDialect::Plex,
+        tfm::media::NfoDialect::MediaPortal};
+
+    for (const tfm::media::NfoDialect d : dialects) {
+        const tfm::media::NfoWriteOpts opts{d, (d == tfm::media::NfoDialect::Jellyfin), true};
+        const std::string xml{tfm::media::NfoCodec::writeMovieNfo(m, opts)};
+        EXPECT_EQ(tfm::media::NfoCodec::detectDialect(xml), d);
+
+        if (d == tfm::media::NfoDialect::KodiLegacy) {
+            EXPECT_NE(xml.find("<id>tt1856101</id>"), std::string::npos);
+            EXPECT_NE(xml.find("<set>Blade Runner Collection</set>"), std::string::npos);
+            EXPECT_EQ(xml.find("<uniqueid"), std::string::npos);
+            EXPECT_EQ(xml.find("<hdrtype>"), std::string::npos);
+        } else if (d == tfm::media::NfoDialect::Jellyfin) {
+            EXPECT_NE(xml.find("<lockdata>true</lockdata>"), std::string::npos);
+            EXPECT_NE(xml.find("<imdbid>tt1856101</imdbid>"), std::string::npos);
+            EXPECT_NE(xml.find("<tmdbid>335984</tmdbid>"), std::string::npos);
+        } else if (d == tfm::media::NfoDialect::Plex) {
+            EXPECT_NE(xml.find("<id>tt1856101</id>"), std::string::npos);
+            EXPECT_NE(xml.find("<uniqueid"), std::string::npos);
+            EXPECT_NE(xml.find("<set>Blade Runner Collection</set>"), std::string::npos);
+        } else if (d == tfm::media::NfoDialect::MediaPortal) {
+            EXPECT_NE(xml.find("<imdb>tt1856101</imdb>"), std::string::npos);
+            EXPECT_NE(xml.find("<sets>"), std::string::npos);
+            EXPECT_EQ(xml.find("<hdrtype>"), std::string::npos);
+        }
+
+        // Universal reader round-trips every dialect with zero duplicate IDs or ratings.
+        tfm::media::Movie parsed{};
+        ASSERT_EQ(tfm::media::NfoCodec::parseMovieNfo(xml, parsed), tfm::media::XmlError::Ok);
+        EXPECT_EQ(parsed.title, "Blade Runner 2049");
+        EXPECT_EQ(parsed.setName, "Blade Runner Collection");
+        EXPECT_EQ(parsed.externalIds.size(), 2U);
+        ASSERT_EQ(parsed.ratings.size(), 1U);
+        EXPECT_EQ(parsed.ratings[0].votes, 650000U);
+    }
+
+    // TV Show & Episode across Jellyfin and KodiLegacy.
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    show.externalIds = {{"393189", tfm::media::ExternalProvider::Tvdb, true}};
+    const std::string jfShow{tfm::media::NfoCodec::writeTvShowNfo(
+        show, tfm::media::NfoWriteOpts{tfm::media::NfoDialect::Jellyfin, true, true})};
+    EXPECT_NE(jfShow.find("<tvdbid>393189</tvdbid>"), std::string::npos);
+    EXPECT_NE(jfShow.find("<lockdata>true</lockdata>"), std::string::npos);
+    tfm::media::TvShow parsedShow{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseTvShowNfo(jfShow, parsedShow), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsedShow.externalIds.size(), 1U);
+    EXPECT_EQ(parsedShow.externalIds[0].provider, tfm::media::ExternalProvider::Tvdb);
+
+    const std::string legShow{tfm::media::NfoCodec::writeTvShowNfo(
+        show, tfm::media::NfoWriteOpts{tfm::media::NfoDialect::KodiLegacy, false, true})};
+    tfm::media::TvShow parsedLegShow{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseTvShowNfo(legShow, parsedLegShow), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsedLegShow.externalIds.size(), 1U);
+    EXPECT_EQ(parsedLegShow.externalIds[0].provider, tfm::media::ExternalProvider::Tvdb);
+
+    // Music Artist & Album lowercase Jellyfin MusicBrainz tags.
+    tfm::media::Artist art{};
+    art.name = "Hans Zimmer";
+    art.externalIds = {{"e6de1f3b-6484-491c-88dd-6d619f142abc",
+                        tfm::media::ExternalProvider::MusicBrainz, true}};
+    const std::string jfArt{tfm::media::NfoCodec::writeArtistNfo(
+        art, tfm::media::NfoWriteOpts{tfm::media::NfoDialect::Jellyfin, false, true})};
+    EXPECT_NE(jfArt.find("<musicbrainzartistid>"), std::string::npos);
+    EXPECT_EQ(tfm::media::NfoCodec::detectDialect(jfArt), tfm::media::NfoDialect::Jellyfin);
+    tfm::media::Artist parsedArt{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseArtistNfo(jfArt, parsedArt), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsedArt.externalIds.size(), 1U);
+
+    tfm::media::Album alb{};
+    alb.title = "Interstellar";
+    alb.externalIds = {{"alb-mbid-1", tfm::media::ExternalProvider::MusicBrainz, true}};
+    const std::string jfAlb{tfm::media::NfoCodec::writeAlbumNfo(
+        alb, tfm::media::NfoWriteOpts{tfm::media::NfoDialect::Jellyfin, false, true})};
+    EXPECT_NE(jfAlb.find("<musicbrainzalbumid>alb-mbid-1</musicbrainzalbumid>"), std::string::npos);
+    tfm::media::Album parsedAlb{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseAlbumNfo(jfAlb, parsedAlb), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsedAlb.externalIds.size(), 1U);
+}
+
+TEST(NfoCodecTests, DialectSlugParserIsZeroHeapAndMcdcBoundarySafe) {
+    tfm::media::NfoDialect out{tfm::media::NfoDialect::Kodi};
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_TRUE(tfm::media::NfoCodec::parseDialect("kodi-v17", out));
+        EXPECT_EQ(out, tfm::media::NfoDialect::Kodi);
+        EXPECT_TRUE(tfm::media::NfoCodec::parseDialect("XBMC", out));
+        EXPECT_EQ(out, tfm::media::NfoDialect::KodiLegacy);
+        EXPECT_TRUE(tfm::media::NfoCodec::parseDialect("emby", out));
+        EXPECT_EQ(out, tfm::media::NfoDialect::Jellyfin);
+        EXPECT_TRUE(tfm::media::NfoCodec::parseDialect("  PLEX  ", out));
+        EXPECT_EQ(out, tfm::media::NfoDialect::Plex);
+        EXPECT_TRUE(tfm::media::NfoCodec::parseDialect("mp", out));
+        EXPECT_EQ(out, tfm::media::NfoDialect::MediaPortal);
+        EXPECT_FALSE(tfm::media::NfoCodec::parseDialect("unknown", out));
+        EXPECT_EQ(tfm::media::NfoCodec::dialectSlug(tfm::media::NfoDialect::MediaPortal), "mediaportal");
+    }
+
+    // MC/DC: <id> inference for numeric movie (Tmdb) vs tt-prefix (Imdb) vs empty, plus deduplication.
+    const char* mixedXml{
+        "<movie><title>Test</title><id>12345</id><id>tt0001</id><imdbid>tt0001</imdbid>"
+        "<id></id><sets><set>My Set</set></sets></movie>"};
+    tfm::media::Movie m{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseMovieNfo(mixedXml, m), tfm::media::XmlError::Ok);
+    ASSERT_EQ(m.externalIds.size(), 2U);
+    EXPECT_EQ(m.externalIds[0].provider, tfm::media::ExternalProvider::Tmdb);
+    EXPECT_EQ(m.externalIds[1].provider, tfm::media::ExternalProvider::Imdb);
+    EXPECT_EQ(m.setName, "My Set");
+
+    // Malformed / DTD input returns safe fallback in detectDialect and rejects in parse.
+    const char* dtdXml{"<!DOCTYPE foo><movie><title>Evil</title></movie>"};
+    EXPECT_EQ(tfm::media::NfoCodec::detectDialect(dtdXml), tfm::media::NfoDialect::Kodi);
+    EXPECT_NE(tfm::media::NfoCodec::parseMovieNfo(dtdXml, m), tfm::media::XmlError::Ok);
 }
 
 } // namespace

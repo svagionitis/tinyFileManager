@@ -19,6 +19,7 @@
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
+#include "NfoCodec.h"
 #include "StillFrameGrabber.h"
 #include "SubtitleDownloader.h"
 #include "SyncTypes.h"
@@ -209,7 +210,8 @@ std::string CliParser::usageText() {
         "  tfm-cli scan <dir...> [--threads auto|1..64] [--device-threads id=N] "
         "[--compare time-size|size|content] [--mtime-tolerance ms] [--max-depth N] "
         "[--include-hidden] [--ignore glob] [--hash] [--probe] [--json]\n"
-        "  tfm-cli nfo <validate|read> <file> [--kind movie|tvshow|episode|artist|album] [--json]\n"
+        "  tfm-cli nfo <validate|read|convert> <file> [--kind movie|tvshow|episode|artist|album]\n"
+        "              [--dialect kodi|kodi-legacy|jellyfin|emby|plex|mediaportal] [--lock-data] [--out <file>] [--json]\n"
         "  tfm-cli rename <dir> --template <tpl> [--title <t>] [--year <y>] [--dry-run|--apply] [--json]\n"
         "  tfm-cli scrape --title <t> [--year <y>] [--provider <id>] [--json]\n"
         "  tfm-cli sync once --local <dir> --transport <folder|mqtt|tcp|http> --target <dst>\n"
@@ -227,7 +229,7 @@ std::string CliParser::usageText() {
         "  tfm-cli filter <dir> [--missing nfo|artwork|subs] [--watched yes|no] [--year-min Y] [--year-max Y]\n"
         "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
         "  tfm-cli batch <dir> [--add-genre G] [--remove-genre G] [--add-tag T] [--remove-tag T]\n"
-        "               [--mark-watched|--mark-unwatched] [--rating R] [--write-nfo] [--apply] [--json]\n"
+        "               [--mark-watched|--mark-unwatched] [--rating R] [--write-nfo] [--dialect <slug>] [--lock-data] [--apply] [--json]\n"
         "  tfm-cli export <dir> [--kind movies|tvshows|music|files] [--format csv|html|md|json|custom] [--template <tpl>] [--out <file>]\n"
         "  tfm-cli aspect <video> [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli]\n"
         "                 [--mode fast|balanced|thorough] [--luma-limit 0..255] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
@@ -1011,6 +1013,16 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!parseBoundedU32(*v, 0U, 8640U, res.request.stillMaxHeight)) {
                 return usageErr("Invalid --max-height: " + *v);
             }
+        } else if (tok == "--dialect") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::NfoCodec::parseDialect(*v, res.request.nfoDialect)) {
+                return usageErr("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
+            }
+        } else if (tok == "--lock-data") {
+            res.request.nfoLockData = true;
         } else if (tok == "--quality") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1044,12 +1056,14 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             break;
         case CliCommandKind::Nfo:
             if (positionals.size() != 2U) {
-                return usageErr("Expected `nfo <validate|read> <file>`");
+                return usageErr("Expected `nfo <validate|read|convert> <file>`");
             }
             if (positionals[0U] == "validate") {
                 res.request.nfoAction = NfoAction::Validate;
             } else if (positionals[0U] == "read") {
                 res.request.nfoAction = NfoAction::Read;
+            } else if (positionals[0U] == "convert") {
+                res.request.nfoAction = NfoAction::Convert;
             } else {
                 return usageErr("Invalid nfo action: " + positionals[0U]);
             }

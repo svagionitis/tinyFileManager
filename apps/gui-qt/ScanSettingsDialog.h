@@ -13,6 +13,7 @@
 
 #include "FileManagerController.h"
 #include "MediaScanSettings.h"
+#include "NfoCodec.h"
 #include "ScanSettings.h"
 
 namespace tfm::gui {
@@ -44,6 +45,14 @@ public:
     /// @brief Load a MediaScanSettings value object into the dialog widgets.
     /// @param[in] settings Media grouping settings to display.
     void loadMediaSettings(const tfm::media::MediaScanSettings& settings);
+
+    /// @brief Return the currently selected NFO serialization dialect.
+    /// @return Selected NfoDialect.
+    [[nodiscard]] tfm::media::NfoDialect currentNfoDialect() const;
+
+    /// @brief Select an NFO dialect in the dialog combo box.
+    /// @param[in] dialect Dialect to select.
+    void loadNfoDialect(tfm::media::NfoDialect dialect);
 
     /// @brief Apply current widget values to the controller and accept the dialog.
     void applyAndAccept();
@@ -77,6 +86,7 @@ private:
     QCheckBox* parseNfoCheck_{nullptr};
     QCheckBox* musicSidecarsCheck_{nullptr};
     QCheckBox* probeOnScanCheck_{nullptr};
+    QComboBox* nfoDialectCombo_{nullptr};
     QComboBox* musicLayoutCombo_{nullptr};
     QSpinBox* minVideoMbSpin_{nullptr};
     QSpinBox* minAudioKbSpin_{nullptr};

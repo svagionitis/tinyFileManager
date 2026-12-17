@@ -225,6 +225,18 @@ TEST(TestBulkEditorAndBatch, BatchRunnerWritesNfosRenamesAndHonorsCancellation) 
     EXPECT_EQ(applyRes.succeeded, 2U);
     EXPECT_TRUE(fs.exists("/movies/Dune (2021).mkv"));
     EXPECT_TRUE(fs.exists("/movies/Arrival (2016).mkv"));
+
+    // 4. Dialect-specific batch NFO write (Jellyfin with lockdata=true).
+    m1.externalIds = {{"tt1160419", tfm::media::ExternalProvider::Imdb, true}};
+    const tfm::media::NfoWriteOpts jfOpts{tfm::media::NfoDialect::Jellyfin, true, true};
+    const BatchRunResult jfRes{
+        BatchMediaRunner::writeMovieNfos(fs, "/movies", {m1}, cancel, {}, jfOpts)};
+    EXPECT_EQ(jfRes.succeeded, 1U);
+    std::vector<std::uint8_t> jfBytes{};
+    ASSERT_EQ(fs.readBytes("/movies/a.nfo", jfBytes), FileError::Ok);
+    const std::string jfStr{reinterpret_cast<const char*>(jfBytes.data()), jfBytes.size()};
+    EXPECT_NE(jfStr.find("<lockdata>true</lockdata>"), std::string::npos);
+    EXPECT_NE(jfStr.find("<imdbid>tt1160419</imdbid>"), std::string::npos);
 }
 
 } // namespace

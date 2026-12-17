@@ -294,35 +294,52 @@ CliExitCode CliApp::runNfo(const CliRequest& req) {
 
     tfm::media::XmlError xmlErr{tfm::media::XmlError::Ok};
     std::string parsedTitle{};
+    std::string convertedXml{};
+    const tfm::media::NfoWriteOpts writeOpts{req.nfoDialect, req.nfoLockData, true};
     switch (req.nfoKind) {
         case NfoTargetKind::Movie: {
             tfm::media::Movie m{};
             xmlErr = tfm::media::NfoCodec::parseMovieNfo(xml, m);
             parsedTitle = m.title;
+            if ((xmlErr == tfm::media::XmlError::Ok) && (req.nfoAction == NfoAction::Convert)) {
+                convertedXml = tfm::media::NfoCodec::writeMovieNfo(m, writeOpts);
+            }
             break;
         }
         case NfoTargetKind::TvShow: {
             tfm::media::TvShow s{};
             xmlErr = tfm::media::NfoCodec::parseTvShowNfo(xml, s);
             parsedTitle = s.title;
+            if ((xmlErr == tfm::media::XmlError::Ok) && (req.nfoAction == NfoAction::Convert)) {
+                convertedXml = tfm::media::NfoCodec::writeTvShowNfo(s, writeOpts);
+            }
             break;
         }
         case NfoTargetKind::Episode: {
             tfm::media::Episode ep{};
             xmlErr = tfm::media::NfoCodec::parseEpisodeNfo(xml, ep);
             parsedTitle = ep.title;
+            if ((xmlErr == tfm::media::XmlError::Ok) && (req.nfoAction == NfoAction::Convert)) {
+                convertedXml = tfm::media::NfoCodec::writeEpisodeNfo(ep, writeOpts);
+            }
             break;
         }
         case NfoTargetKind::Artist: {
             tfm::media::Artist a{};
             xmlErr = tfm::media::NfoCodec::parseArtistNfo(xml, a);
             parsedTitle = a.name;
+            if ((xmlErr == tfm::media::XmlError::Ok) && (req.nfoAction == NfoAction::Convert)) {
+                convertedXml = tfm::media::NfoCodec::writeArtistNfo(a, writeOpts);
+            }
             break;
         }
         case NfoTargetKind::Album: {
             tfm::media::Album al{};
             xmlErr = tfm::media::NfoCodec::parseAlbumNfo(xml, al);
             parsedTitle = al.title;
+            if ((xmlErr == tfm::media::XmlError::Ok) && (req.nfoAction == NfoAction::Convert)) {
+                convertedXml = tfm::media::NfoCodec::writeAlbumNfo(al, writeOpts);
+            }
             break;
         }
     }
@@ -332,10 +349,38 @@ CliExitCode CliApp::runNfo(const CliRequest& req) {
         return CliExitCode::RuntimeError;
     }
 
+    if (req.nfoAction == NfoAction::Convert) {
+        if (!req.exportOutPath.empty()) {
+            std::vector<std::uint8_t> outBytes{};
+            outBytes.reserve(convertedXml.size());
+            for (const char ch : convertedXml) {
+                outBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+            }
+            if (fs_.writeAtomic(req.exportOutPath, outBytes) != tfm::file::FileError::Ok) {
+                err_ << "Failed to write converted NFO: " << req.exportOutPath << "\n";
+                return CliExitCode::RuntimeError;
+            }
+            if (req.jsonOutput) {
+                out_ << "{\"converted\":true,\"dialect\":\""
+                     << tfm::media::NfoCodec::dialectSlug(req.nfoDialect)
+                     << "\",\"out\":\"" << CliOutput::escapeJson(req.exportOutPath) << "\"}\n";
+            } else {
+                out_ << "Converted NFO (" << tfm::media::NfoCodec::dialectSlug(req.nfoDialect)
+                     << ") -> " << req.exportOutPath << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        out_ << convertedXml;
+        return CliExitCode::Ok;
+    }
+
+    const tfm::media::NfoDialect detected{tfm::media::NfoCodec::detectDialect(xml)};
     if (req.jsonOutput) {
-        out_ << "{\"valid\":true,\"title\":\"" << CliOutput::escapeJson(parsedTitle) << "\"}\n";
+        out_ << "{\"valid\":true,\"title\":\"" << CliOutput::escapeJson(parsedTitle)
+             << "\",\"dialect\":\"" << tfm::media::NfoCodec::dialectSlug(detected) << "\"}\n";
     } else {
-        out_ << "Valid NFO: " << parsedTitle << "\n";
+        out_ << "Valid NFO (" << tfm::media::NfoCodec::dialectSlug(detected) << "): "
+             << parsedTitle << "\n";
     }
     return CliExitCode::Ok;
 }
@@ -1141,8 +1186,9 @@ CliExitCode CliApp::runBatch(const CliRequest& req) {
 
     std::size_t nfoWritten{0U};
     if (req.batchWriteNfo && req.applyChanges) {
-        const tfm::media::BatchRunResult nfoRes{
-            tfm::media::BatchMediaRunner::writeMovieNfos(fs_, req.targetDir, movies, cancel)};
+        const tfm::media::NfoWriteOpts nfoOpts{req.nfoDialect, req.nfoLockData, true};
+        const tfm::media::BatchRunResult nfoRes{tfm::media::BatchMediaRunner::writeMovieNfos(
+            fs_, req.targetDir, movies, cancel, {}, nfoOpts)};
         nfoWritten = nfoRes.succeeded;
     }
 

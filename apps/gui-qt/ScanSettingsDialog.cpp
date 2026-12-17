@@ -62,6 +62,9 @@ ScanSettingsDialog::ScanSettingsDialog(tfm::qt::FileManagerController& controlle
     setupUi();
     loadFromSettings(controller_.scanSettings());
     loadMediaSettings(controller_.mediaScanSettings());
+    tfm::media::NfoDialect d{tfm::media::NfoDialect::Kodi};
+    (void)tfm::media::NfoCodec::parseDialect(controller_.moviesConfig().nfoFormat, d);
+    loadNfoDialect(d);
 }
 
 void ScanSettingsDialog::setupUi() {
@@ -175,6 +178,15 @@ void ScanSettingsDialog::setupUi() {
     tab2Form->addRow(QStringLiteral("NFO Hydration:"), parseNfoCheck_);
     tab2Form->addRow(QStringLiteral("Music Sidecars:"), musicSidecarsCheck_);
     tab2Form->addRow(QStringLiteral("Media Probing:"), probeOnScanCheck_);
+
+    auto nfoOwner{std::make_unique<QComboBox>(tab2)};
+    nfoDialectCombo_ = nfoOwner.release();
+    nfoDialectCombo_->addItem(QStringLiteral("Kodi v17+ (kodi)"));
+    nfoDialectCombo_->addItem(QStringLiteral("Kodi v16 Legacy (kodi-legacy)"));
+    nfoDialectCombo_->addItem(QStringLiteral("Jellyfin / Emby (jellyfin)"));
+    nfoDialectCombo_->addItem(QStringLiteral("Plex (plex)"));
+    nfoDialectCombo_->addItem(QStringLiteral("MediaPortal (mediaportal)"));
+    tab2Form->addRow(QStringLiteral("NFO Dialect:"), nfoDialectCombo_);
 
     auto layoutOwner{std::make_unique<QComboBox>(tab2)};
     musicLayoutCombo_ = layoutOwner.release();
@@ -401,15 +413,57 @@ tfm::media::MediaScanSettings ScanSettingsDialog::currentMediaSettings() const {
     return out;
 }
 
+tfm::media::NfoDialect ScanSettingsDialog::currentNfoDialect() const {
+    const int idx{(nfoDialectCombo_ != nullptr) ? nfoDialectCombo_->currentIndex() : 0};
+    if (idx == 1) {
+        return tfm::media::NfoDialect::KodiLegacy;
+    }
+    if (idx == 2) {
+        return tfm::media::NfoDialect::Jellyfin;
+    }
+    if (idx == 3) {
+        return tfm::media::NfoDialect::Plex;
+    }
+    if (idx == 4) {
+        return tfm::media::NfoDialect::MediaPortal;
+    }
+    return tfm::media::NfoDialect::Kodi;
+}
+
+void ScanSettingsDialog::loadNfoDialect(tfm::media::NfoDialect dialect) {
+    if (nfoDialectCombo_ == nullptr) {
+        return;
+    }
+    int idx{0};
+    if (dialect == tfm::media::NfoDialect::KodiLegacy) {
+        idx = 1;
+    } else if (dialect == tfm::media::NfoDialect::Jellyfin) {
+        idx = 2;
+    } else if (dialect == tfm::media::NfoDialect::Plex) {
+        idx = 3;
+    } else if (dialect == tfm::media::NfoDialect::MediaPortal) {
+        idx = 4;
+    }
+    nfoDialectCombo_->setCurrentIndex(idx);
+}
+
 void ScanSettingsDialog::applyAndAccept() {
     controller_.updateScanSettings(currentSettings());
     controller_.updateMediaScanSettings(currentMediaSettings());
+    const std::string slug{tfm::media::NfoCodec::dialectSlug(currentNfoDialect())};
+    tfm::media::MoviesConfig mCfg{controller_.moviesConfig()};
+    mCfg.nfoFormat = slug;
+    controller_.updateMoviesConfig(mCfg);
+    tfm::media::TvShowsConfig tCfg{controller_.tvShowsConfig()};
+    tCfg.nfoFormat = slug;
+    controller_.updateTvShowsConfig(tCfg);
     accept();
 }
 
 void ScanSettingsDialog::resetDefaults() {
     loadFromSettings(tfm::file::ScanSettings{});
     loadMediaSettings(tfm::media::MediaScanSettings{});
+    loadNfoDialect(tfm::media::NfoDialect::Kodi);
 }
 
 } // namespace tfm::gui

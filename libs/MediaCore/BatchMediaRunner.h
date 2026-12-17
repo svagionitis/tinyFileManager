@@ -12,6 +12,7 @@
 #include "CancelToken.h"
 #include "IFileSystem.h"
 #include "MediaEntities.h"
+#include "NfoCodec.h"
 
 namespace tfm::media {
 
@@ -51,7 +52,8 @@ public:
         std::string_view rootDir,
         const std::vector<Movie>& movies,
         const tfm::file::CancelToken& cancel,
-        const ProgressFn& onProgress = {});
+        const ProgressFn& onProgress = {},
+        const NfoWriteOpts& nfoOpts = {});
 
     /// @brief Build and optionally apply RenamerEngine plans across a batch of movies.
     /// @param[in,out] fs Filesystem seam.
