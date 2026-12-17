@@ -49,8 +49,12 @@ void TaskProgressBarWidget::updateStatus(int remainingCount,
                           displayHeadline.right(37);
     }
 
-    label_->setText(
-        QStringLiteral("%1 (%2 remaining)").arg(displayHeadline).arg(remainingCount));
+    if (remainingCount == 1) {
+        label_->setText(displayHeadline);
+    } else {
+        label_->setText(
+            QStringLiteral("%1 (%2 jobs remaining)").arg(displayHeadline).arg(remainingCount));
+    }
     setToolTip(headline);
     if (aggregatePercent < 0) {
         bar_->setRange(0, 0); // Indeterminate busy animation.

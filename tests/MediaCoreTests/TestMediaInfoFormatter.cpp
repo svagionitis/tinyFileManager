@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "CancelToken.h"
 #include "CatalogSnapshotCodec.h"
 #include "ContentHasher.h"
 #include "FileScanner.h"
@@ -273,7 +274,7 @@ TEST(MediaInfoFormatterTests, SnapshotRoundTripsFullTechInfoAndRejectsBounds) {
 TEST(MediaInfoFormatterTests, IndexerProbesSongsAndMoviesAndBackfillsDurations) {
     tfm::test::MockFileSystem fs{};
     MediaScanSettings cfg{};
-    cfg.probeMediaOnScan = true;
+    EXPECT_TRUE(cfg.probeMediaOnScan);
     cfg.parseNfoOnScan = false;
 
     StubMediaProbe stub{};
@@ -298,8 +299,20 @@ TEST(MediaInfoFormatterTests, IndexerProbesSongsAndMoviesAndBackfillsDurations) 
                                 tfm::file::FileStat{500U, 100, false},
                                 tfm::file::MediaFileKind::Audio}};
 
-    const AutoIndexResult res{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, &stub)};
+    std::vector<IndexProgress> progressLog{};
+    IndexProbeOptions opts{};
+    opts.probe = &stub;
+    opts.onProgress = [&progressLog](const IndexProgress& p) { progressLog.push_back(p); };
+
+    const AutoIndexResult res{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, opts)};
     EXPECT_EQ(stub.calls, 2U);
+    ASSERT_EQ(progressLog.size(), 2U);
+    EXPECT_EQ(progressLog[0].completed, 1U);
+    EXPECT_EQ(progressLog[0].total, 2U);
+    EXPECT_EQ(progressLog[1].completed, 2U);
+    EXPECT_EQ(progressLog[1].total, 2U);
+    EXPECT_FALSE(progressLog[1].currentFile.empty());
+
     ASSERT_EQ(res.movies.size(), 1U);
     ASSERT_TRUE(res.movies[0].runtime.has_value());
     EXPECT_EQ(res.movies[0].runtime->value(), 120U);
@@ -310,10 +323,47 @@ TEST(MediaInfoFormatterTests, IndexerProbesSongsAndMoviesAndBackfillsDurations) 
     EXPECT_EQ(res.songs[0].file.tech.sampleRateHz, 44100U);
     EXPECT_EQ(res.songs[0].file.tech.bitrateKbps, 1024U);
 
+    // Unchanged files reuse priorFiles TechInfo with 0 probe calls.
+    PriorMediaFileMap prior{};
+    prior[res.movies[0].files[0].relativePath] = res.movies[0].files[0];
+    prior[res.songs[0].file.relativePath] = res.songs[0].file;
+    stub.calls = 0U;
+    progressLog.clear();
+    opts.priorFiles = &prior;
+    const AutoIndexResult cached{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, opts)};
+    EXPECT_EQ(stub.calls, 0U);
+    EXPECT_TRUE(progressLog.empty());
+    ASSERT_EQ(cached.songs.size(), 1U);
+    EXPECT_EQ(cached.songs[0].file.tech.sampleRateHz, 44100U);
+    EXPECT_EQ(cached.songs[0].durationSec, 245U);
+
+    // Changed mtime invalidates cache and triggers re-probe for that file only.
+    std::vector<tfm::file::ScannedEntry> modified{entries};
+    modified[1].stat.mtimeMs = 200;
+    stub.calls = 0U;
+    progressLog.clear();
+    const AutoIndexResult reprobed{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", modified, cfg, opts)};
+    EXPECT_EQ(stub.calls, 1U);
+    ASSERT_EQ(progressLog.size(), 1U);
+    EXPECT_EQ(progressLog[0].completed, 1U);
+    EXPECT_EQ(progressLog[0].total, 1U);
+
+    // Cooperative cancellation mid-probing stops remaining probes immediately.
+    tfm::file::CancelSource cancelSrc{};
+    const tfm::file::CancelToken cancel{cancelSrc.token()};
+    stub.calls = 0U;
+    opts.priorFiles = nullptr;
+    opts.cancel = &cancel;
+    opts.onProgress = [&cancelSrc](const IndexProgress&) { cancelSrc.cancel(); };
+    static_cast<void>(MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, opts));
+    EXPECT_EQ(stub.calls, 1U);
+
     // When probeMediaOnScan is false, probe must never be invoked.
     cfg.probeMediaOnScan = false;
     stub.calls = 0U;
-    const AutoIndexResult skipped{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, &stub)};
+    IndexProbeOptions offOpts{};
+    offOpts.probe = &stub;
+    const AutoIndexResult skipped{MediaLibraryIndexer::indexAuto(fs, MediaId{1U}, "/lib", entries, cfg, offOpts)};
     EXPECT_EQ(stub.calls, 0U);
     ASSERT_EQ(skipped.songs.size(), 1U);
     EXPECT_EQ(skipped.songs[0].durationSec, 0U);

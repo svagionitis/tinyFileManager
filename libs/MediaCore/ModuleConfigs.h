@@ -79,7 +79,7 @@ struct MoviesConfig final {
     bool enableStacking{true};
     bool detectDiscFolders{true};
     bool ignoreSamples{true};
-    bool probeMediaOnScan{false};
+    bool probeMediaOnScan{true};
     std::vector<std::string> extrasFolderNames{
         "extras", "extra", "featurettes", "behind the scenes",
         "deleted scenes", "interviews", "bonus"};
@@ -146,7 +146,7 @@ struct TvShowsConfig final {
 
     std::uint64_t minVideoSizeBytes{0U};
     bool ignoreSamples{true};
-    bool probeMediaOnScan{false};
+    bool probeMediaOnScan{true};
     std::vector<std::string> subtitleFolderNames{"subs", "subtitles", "sub"};
     std::vector<std::string> artworkFolderNames{
         "extrafanart", "extrathumbs", "artwork", "scans", "covers"};
@@ -201,7 +201,7 @@ struct MusicConfig final {
     MusicLayoutMode musicLayout{MusicLayoutMode::Auto};
     std::uint64_t minAudioSizeBytes{0U};
     bool attachMusicSidecars{true};
-    bool probeMediaOnScan{false};
+    bool probeMediaOnScan{true};
     std::vector<std::string> artworkFolderNames{
         "extrafanart", "extrathumbs", "artwork", "scans", "covers"};
     std::vector<std::string> cleanTitleTokens{

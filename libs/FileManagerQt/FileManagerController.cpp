@@ -2,8 +2,10 @@
 /// @brief Implementation of FileManagerController Qt6 facade.
 #include "FileManagerController.h"
 
+#include <cstddef>
 #include <cstdint>
 
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,6 +52,15 @@ namespace {
         return root + rel;
     }
     return root + "/" + rel;
+}
+
+[[nodiscard]] std::string baseFileName(std::string_view rel)
+{
+    const std::size_t slash { rel.find_last_of("/\\") };
+    if (slash == std::string_view::npos) {
+        return std::string { rel };
+    }
+    return std::string { rel.substr(slash + 1U) };
 }
 
 } // namespace
@@ -787,10 +798,42 @@ void FileManagerController::scanAllSources()
         const tfm::file::TrackedHandle job { taskTracker_.createTask(
             "Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U) };
 
+        // Snapshot previously probed TechInfo for unchanged-file reuse during indexing.
+        tfm::media::PriorMediaFileMap priorFiles { };
+        if (const auto mIt { perSourceMovies_.find(srcId) }; mIt != perSourceMovies_.end()) {
+            for (const tfm::media::Movie& m : mIt->second) {
+                for (const tfm::media::MediaFile& mf : m.files) {
+                    if (!mf.relativePath.empty()) {
+                        priorFiles[mf.relativePath] = mf;
+                    }
+                }
+            }
+        }
+        if (const auto sIt { perSourceShows_.find(srcId) }; sIt != perSourceShows_.end()) {
+            for (const tfm::media::TvShow& sh : sIt->second) {
+                for (const tfm::media::Season& sea : sh.seasons) {
+                    for (const tfm::media::Episode& ep : sea.episodes) {
+                        for (const tfm::media::MediaFile& mf : ep.files) {
+                            if (!mf.relativePath.empty()) {
+                                priorFiles[mf.relativePath] = mf;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (const auto muIt { perSourceMusic_.find(srcId) }; muIt != perSourceMusic_.end()) {
+            for (const tfm::media::Song& sg : muIt->second) {
+                if (!sg.file.relativePath.empty()) {
+                    priorFiles[sg.file.relativePath] = sg.file;
+                }
+            }
+        }
+
         const auto status { scheduler_.submit(
             [this, srcId, srcKind, rootStd, estFiles, settingsCopy, moviesSettingsCopy, tvSettingsCopy,
-                musicSettingsCopy, autoSettingsCopy, autoIndexMedia, jobId = job.id](
-                const tfm::file::CancelToken& cancel) {
+                musicSettingsCopy, autoSettingsCopy, autoIndexMedia, priorFiles = std::move(priorFiles),
+                jobId = job.id](const tfm::file::CancelToken& cancel) {
                 taskTracker_.markRunning(jobId);
                 taskTracker_.updateProgress(jobId, 0U, (estFiles > 0U) ? estFiles : 1U, rootStd);
 
@@ -822,25 +865,46 @@ void FileManagerController::scanAllSources()
                     return;
                 }
 
+                auto lastProbeReport { std::chrono::steady_clock::now() - std::chrono::milliseconds { 100 } };
+                tfm::media::IndexProbeOptions probeOpts { };
+                probeOpts.cancel = &cancel;
+                probeOpts.priorFiles = priorFiles.empty() ? nullptr : &priorFiles;
+                probeOpts.onProgress = [this, jobId, &lastProbeReport](const tfm::media::IndexProgress& prog) {
+                    const auto now { std::chrono::steady_clock::now() };
+                    const bool isEdge { (prog.completed <= 1U) || (prog.completed >= prog.total) };
+                    if (!isEdge && (now - lastProbeReport) < std::chrono::milliseconds { 50 }) {
+                        return;
+                    }
+                    lastProbeReport = now;
+                    const std::uint64_t tot { (prog.total > 0U) ? prog.total : 1U };
+                    taskTracker_.updateProgress(
+                        jobId, prog.completed, tot, "Probing: " + baseFileName(prog.currentFile));
+                };
+
                 std::vector<tfm::media::Movie> indexedMovies { };
                 std::vector<tfm::media::TvShow> indexedShows { };
                 std::vector<tfm::media::Song> indexedMusic { };
                 if (srcKind == tfm::media::DataSourceKind::Movies) {
                     indexedMovies = tfm::media::MediaLibraryIndexer::indexMovies(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, moviesSettingsCopy);
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, moviesSettingsCopy, probeOpts);
                 } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
                     indexedShows = tfm::media::MediaLibraryIndexer::indexTvShows(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, tvSettingsCopy);
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, tvSettingsCopy, probeOpts);
                 } else if (srcKind == tfm::media::DataSourceKind::Music) {
                     tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, musicSettingsCopy) };
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, musicSettingsCopy, probeOpts) };
                     indexedMusic = std::move(musicRes.songs);
                 } else if (autoIndexMedia) {
                     tfm::media::AutoIndexResult autoRes { tfm::media::MediaLibraryIndexer::indexAuto(
-                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, autoSettingsCopy) };
+                        fs_, tfm::media::MediaId { srcId }, rootStd, entries, autoSettingsCopy, probeOpts) };
                     indexedMovies = std::move(autoRes.movies);
                     indexedShows = std::move(autoRes.shows);
                     indexedMusic = std::move(autoRes.songs);
+                }
+
+                if (cancel.isCanceled()) {
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                    return;
                 }
 
                 const std::uint64_t finalCount { entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
@@ -882,6 +946,13 @@ void FileManagerController::scanAllSources()
                             perSourceMusic_[srcId] = std::move(indexedMusic);
                         }
                         rebuildMergedFiles();
+                        if (selectedKind_ == 1 && selectedRow_ >= 0) {
+                            selectMovie(selectedRow_);
+                        } else if (selectedKind_ == 2 && selectedRow_ >= 0) {
+                            selectTvShow(selectedRow_);
+                        } else if (selectedKind_ == 3 && selectedRow_ >= 0) {
+                            selectSong(selectedRow_);
+                        }
                         saveSourceSnapshot(srcId);
                         saveSources();
                         emit scanCompleted(fileModel_.rowCount());

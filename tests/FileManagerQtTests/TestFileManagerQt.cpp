@@ -233,13 +233,22 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     ctrl.selectMovie(0);
     EXPECT_GE(ctrl.mediaFilesModel()->rowCount(), 1);
     ASSERT_NE(win.taskProgressBar(), nullptr);
-    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA: /srcA/one.mkv"));
+    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA: /srcA/one.mkv [1/2]"));
     EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("/srcA/one.mkv")), -1);
-    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 remaining")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("[1/2]")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 jobs remaining")), -1);
+
+    // Single active job omits ambiguous "(1 remaining)" and shows item progress cleanly.
+    win.taskProgressBar()->updateStatus(1, 25, QStringLiteral("Scan /srcA: Probing: one.mkv [12/48]"));
+    EXPECT_EQ(win.taskProgressBar()->labelText().indexOf(QStringLiteral("remaining")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("[12/48]")), -1);
+
+    win.taskProgressBar()->updateStatus(0, 100, QStringLiteral("Idle"));
+    EXPECT_EQ(win.taskProgressBar()->labelText(), QStringLiteral("Jobs: Idle"));
     win.toggleTaskPopup();
     win.toggleTaskPopup();
 
-    // Verify TaskListModel headline includes active subtask and progress shows percentage + counts.
+    // Verify TaskListModel headline includes active subtask and [completed/total] when total > 1.
     tfm::qt::TaskListModel taskModel{};
     tfm::file::TaskInfo runningTask{};
     runningTask.id = 1U;
@@ -250,8 +259,15 @@ TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
     runningTask.state = tfm::file::TaskState::Running;
     taskModel.setTasks({runningTask});
     EXPECT_NE(taskModel.headlineText().indexOf(QStringLiteral("/movies/Matrix/Matrix.mkv")), -1);
+    EXPECT_NE(taskModel.headlineText().indexOf(QStringLiteral("[50/100]")), -1);
     EXPECT_EQ(taskModel.data(taskModel.index(0, tfm::qt::TaskListModel::kColProgress)).toString(),
               QStringLiteral("50% (50/100)"));
+
+    // Single-unit task (total <= 1) omits redundant [0/1] suffix.
+    runningTask.completed = 0U;
+    runningTask.total = 1U;
+    taskModel.setTasks({runningTask});
+    EXPECT_EQ(taskModel.headlineText().indexOf(QStringLiteral("[0/1]")), -1);
 
     // Verify client-side ScanSettingsDialog updates and persists ScanSettings.
     ASSERT_EQ(fs.createDirs("/cfg"), tfm::file::FileError::Ok);
@@ -909,6 +925,73 @@ TEST(FileManagerQtTests, GenericFilesAutoPopulatesAllMediaTabsAndSqlite) {
 
     stdfs::remove_all(tmpRoot, rmEc);
 #endif
+}
+
+TEST(FileManagerQtTests, AutoProbesMusicOnScanAndUpdatesTaskBar) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/music/Pink Floyd/DSOTM"), tfm::file::FileError::Ok);
+
+    // Valid 42-byte minimal FLAC header: 44100 Hz, 2 channels, 16-bit, 120s (5292000 samples).
+    std::vector<std::uint8_t> flac(42U, 0U);
+    flac[0] = 'f';
+    flac[1] = 'L';
+    flac[2] = 'a';
+    flac[3] = 'C';
+    flac[4] = 0x80U; // last block, type 0 (STREAMINFO)
+    flac[7] = 34U;   // STREAMINFO length
+    // Offset 8 + 10 = 18: 20-bit SR (44100 = 0x0AC44), 3-bit ch-1 (1), 5-bit bps-1 (15), 36-bit samples (5292000 = 0x50BFE0).
+    flac[18] = 0x0AU;
+    flac[19] = 0xC4U;
+    flac[20] = 0x42U; // 0x4 (low SR nibble) | 0x2 ((ch-1=1)<<1) | 0x0 (bps top bit 0)
+    flac[21] = 0xF0U; // 0xF (bps low 4 bits = 15) | 0x0 (samples top 4 bits)
+    flac[22] = 0x00U;
+    flac[23] = 0x50U;
+    flac[24] = 0xBFU;
+    flac[25] = 0xE0U;
+    ASSERT_EQ(fs.writeAtomic("/music/Pink Floyd/DSOTM/01 - Time.flac", flac), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/auto_probe_data"));
+
+    // Verify ScanSettingsDialog exposes probeMediaOnScan defaulting to true and round-trips.
+    tfm::gui::ScanSettingsDialog dlg{ctrl};
+    EXPECT_TRUE(dlg.currentMediaSettings().probeMediaOnScan);
+    tfm::media::MediaScanSettings offCfg{ctrl.mediaScanSettings()};
+    offCfg.probeMediaOnScan = false;
+    dlg.loadMediaSettings(offCfg);
+    EXPECT_FALSE(dlg.currentMediaSettings().probeMediaOnScan);
+    dlg.resetDefaults();
+    EXPECT_TRUE(dlg.currentMediaSettings().probeMediaOnScan);
+
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/music"), tfm::media::DataSourceKind::Music));
+
+    QSignalSpy tasksSpy{&ctrl, &FileManagerController::tasksChanged};
+    QSignalSpy scanSpy{&ctrl, &FileManagerController::scanCompleted};
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &loop, &QEventLoop::quit);
+    QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+    ctrl.scanAllSources();
+    if (scanSpy.count() == 0) {
+        loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    ASSERT_GE(scanSpy.count(), 1);
+    EXPECT_GE(tasksSpy.count(), 1);
+    EXPECT_GE(ctrl.taskListModel()->rowCount(), 1);
+    ASSERT_EQ(ctrl.musicModel()->rowCount(), 1);
+    const tfm::media::Song* song{ctrl.musicModel()->songAt(0)};
+    ASSERT_NE(song, nullptr);
+    EXPECT_EQ(song->file.tech.sampleRateHz, 44100U);
+    EXPECT_EQ(song->file.tech.audioChannels, 2U);
+    EXPECT_EQ(song->durationSec, 120U);
+    EXPECT_TRUE(ctrl.musicModel()->data(
+                    ctrl.musicModel()->index(0, tfm::qt::MusicTableModel::kColBadges))
+                    .toString()
+                    .contains(QStringLiteral("44.1 kHz")));
+
+    ctrl.selectSong(0);
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("44.1 kHz")));
 }
 
 } // namespace

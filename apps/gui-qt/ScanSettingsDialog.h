@@ -76,6 +76,7 @@ private:
     QCheckBox* ignoreSamplesCheck_{nullptr};
     QCheckBox* parseNfoCheck_{nullptr};
     QCheckBox* musicSidecarsCheck_{nullptr};
+    QCheckBox* probeOnScanCheck_{nullptr};
     QComboBox* musicLayoutCombo_{nullptr};
     QSpinBox* minVideoMbSpin_{nullptr};
     QSpinBox* minAudioKbSpin_{nullptr};

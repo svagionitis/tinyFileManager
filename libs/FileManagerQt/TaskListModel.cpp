@@ -61,13 +61,16 @@ int TaskListModel::remainingCount() const noexcept {
 QString TaskListModel::headlineText() const {
     for (const tfm::file::TaskInfo& t : tasks_) {
         if (t.state == tfm::file::TaskState::Running) {
-            const QString name{QString::fromUtf8(t.name.c_str(), static_cast<qsizetype>(t.name.size()))};
+            QString text{QString::fromUtf8(t.name.c_str(), static_cast<qsizetype>(t.name.size()))};
             if (!t.subtask.empty()) {
                 const QString sub{
                     QString::fromUtf8(t.subtask.c_str(), static_cast<qsizetype>(t.subtask.size()))};
-                return QStringLiteral("%1: %2").arg(name, sub);
+                text = QStringLiteral("%1: %2").arg(text, sub);
             }
-            return name;
+            if (t.total > 1U) {
+                text.append(QStringLiteral(" [%1/%2]").arg(t.completed).arg(t.total));
+            }
+            return text;
         }
     }
     for (const tfm::file::TaskInfo& t : tasks_) {

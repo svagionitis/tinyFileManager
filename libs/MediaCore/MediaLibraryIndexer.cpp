@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "CancelToken.h"
 #include "CompositeMediaProbe.h"
 #include "FileClassifier.h"
 #include "FileScanner.h"
@@ -95,33 +96,97 @@ bool hasProbedTech(const TechInfo& t) noexcept {
            t.sampleRateHz > 0U || t.bitrateKbps > 0U || t.durationMs > 0U || !t.audioStreams.empty();
 }
 
-void probeSingleFile(const tfm::file::IFileSystem& fs,
-                     std::string_view rootDir,
-                     const IMediaProbe& probe,
-                     MediaFile& mf) {
-    if (mf.kind != tfm::file::MediaFileKind::Video &&
-        mf.kind != tfm::file::MediaFileKind::Audio) {
+bool tryReusePriorTech(const PriorMediaFileMap* priorFiles, MediaFile& mf) {
+    if (priorFiles == nullptr || mf.relativePath.empty()) {
+        return false;
+    }
+    const auto it{priorFiles->find(mf.relativePath)};
+    if (it == priorFiles->end()) {
+        return false;
+    }
+    if (it->second.size == mf.size && it->second.mtime == mf.mtime &&
+        hasProbedTech(it->second.tech)) {
+        mf.tech = it->second.tech;
+        return true;
+    }
+    return false;
+}
+
+void probeCollectedFiles(const tfm::file::IFileSystem& fs,
+                         std::string_view rootDir,
+                         const MediaScanSettings& settings,
+                         const IndexProbeOptions& probeOpts,
+                         const std::vector<MediaFile*>& mediaFiles) {
+    if (!settings.probeMediaOnScan || mediaFiles.empty()) {
         return;
     }
-    if (hasProbedTech(mf.tech)) {
+
+    std::vector<MediaFile*> toProbe{};
+    toProbe.reserve(mediaFiles.size());
+    for (MediaFile* mf : mediaFiles) {
+        if (mf == nullptr) {
+            continue;
+        }
+        if (mf->kind != tfm::file::MediaFileKind::Video &&
+            mf->kind != tfm::file::MediaFileKind::Audio) {
+            continue;
+        }
+        if (hasProbedTech(mf->tech) || tryReusePriorTech(probeOpts.priorFiles, *mf)) {
+            continue;
+        }
+        toProbe.push_back(mf);
+    }
+
+    if (toProbe.empty()) {
         return;
     }
-    TechInfo info{};
-    if (probe.probe(fs, joinFsPath(rootDir, mf.relativePath), info) == ProbeError::Ok) {
-        mf.tech = std::move(info);
+
+    std::optional<CompositeMediaProbe> defaultProbe{};
+    const IMediaProbe* activeProbe{probeOpts.probe};
+    if (activeProbe == nullptr) {
+        defaultProbe.emplace();
+        activeProbe = &(*defaultProbe);
+    }
+
+    const std::uint64_t total{static_cast<std::uint64_t>(toProbe.size())};
+    std::uint64_t completed{0U};
+    for (MediaFile* mf : toProbe) {
+        if (probeOpts.cancel != nullptr && probeOpts.cancel->isCanceled()) {
+            break;
+        }
+        TechInfo info{};
+        if (activeProbe->probe(fs, joinFsPath(rootDir, mf->relativePath), info) == ProbeError::Ok) {
+            mf->tech = std::move(info);
+        }
+        ++completed;
+        if (probeOpts.onProgress) {
+            probeOpts.onProgress(IndexProgress{completed, total, mf->relativePath});
+        }
     }
 }
 
-void probeFilesIfEnabled(const tfm::file::IFileSystem& fs,
-                         std::string_view rootDir,
-                         const MediaScanSettings& settings,
-                         const IMediaProbe* probe,
-                         std::vector<MediaFile>& files) {
-    if (!settings.probeMediaOnScan || probe == nullptr) {
-        return;
+void backfillMovieRuntimes(std::vector<Movie>& movies) {
+    for (Movie& movie : movies) {
+        if (movie.runtime.has_value()) {
+            continue;
+        }
+        for (const MediaFile& mf : movie.files) {
+            if (mf.kind == tfm::file::MediaFileKind::Video && mf.tech.durationMs > 0U) {
+                const std::uint64_t mins{(mf.tech.durationMs + 30000U) / 60000U};
+                if (mins > 0U && mins <= 10000U) {
+                    movie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(mins));
+                }
+                break;
+            }
+        }
     }
-    for (MediaFile& mf : files) {
-        probeSingleFile(fs, rootDir, *probe, mf);
+}
+
+void backfillSongDurations(std::vector<Song>& songs) {
+    for (Song& song : songs) {
+        if (song.durationSec == 0U && song.file.tech.durationMs > 0U) {
+            song.durationSec = static_cast<std::uint32_t>(song.file.tech.durationMs / 1000U);
+        }
     }
 }
 
@@ -243,13 +308,7 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
     std::string_view rootDir,
     const std::vector<tfm::file::ScannedEntry>& entries,
     const MediaScanSettings& settings,
-    const IMediaProbe* probe) {
-    std::optional<CompositeMediaProbe> defaultProbe{};
-    const IMediaProbe* activeProbe{probe};
-    if (settings.probeMediaOnScan && activeProbe == nullptr) {
-        defaultProbe.emplace();
-        activeProbe = &(*defaultProbe);
-    }
+    const IndexProbeOptions& probeOpts) {
     struct AttachedSidecar final {
         const tfm::file::ScannedEntry* entry{nullptr};
         tfm::file::MediaFileKind kind{tfm::file::MediaFileKind::Other};
@@ -418,18 +477,6 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
                 }
             }
 
-            probeFilesIfEnabled(fs, rootDir, settings, activeProbe, movie.files);
-            if (!movie.runtime.has_value()) {
-                for (const MediaFile& mf : movie.files) {
-                    if (mf.kind == tfm::file::MediaFileKind::Video && mf.tech.durationMs > 0U) {
-                        const std::uint64_t mins{(mf.tech.durationMs + 30000U) / 60000U};
-                        if (mins > 0U && mins <= 10000U) {
-                            movie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(mins));
-                        }
-                        break;
-                    }
-                }
-            }
             movies.push_back(std::move(movie));
         }
     }
@@ -437,6 +484,17 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
     std::sort(movies.begin(), movies.end(), [](const Movie& a, const Movie& b) {
         return a.title < b.title;
     });
+
+    if (settings.probeMediaOnScan) {
+        std::vector<MediaFile*> mediaFiles{};
+        for (Movie& m : movies) {
+            for (MediaFile& mf : m.files) {
+                mediaFiles.push_back(&mf);
+            }
+        }
+        probeCollectedFiles(fs, rootDir, settings, probeOpts, mediaFiles);
+        backfillMovieRuntimes(movies);
+    }
     return movies;
 }
 
@@ -446,13 +504,7 @@ std::vector<TvShow> MediaLibraryIndexer::indexTvShows(
     std::string_view rootDir,
     const std::vector<tfm::file::ScannedEntry>& entries,
     const MediaScanSettings& settings,
-    const IMediaProbe* probe) {
-    std::optional<CompositeMediaProbe> defaultProbe{};
-    const IMediaProbe* activeProbe{probe};
-    if (settings.probeMediaOnScan && activeProbe == nullptr) {
-        defaultProbe.emplace();
-        activeProbe = &(*defaultProbe);
-    }
+    const IndexProbeOptions& probeOpts) {
     struct ShowBucket final {
         std::vector<const tfm::file::ScannedEntry*> allEntries{};
     };
@@ -604,7 +656,6 @@ std::vector<TvShow> MediaLibraryIndexer::indexTvShows(
                 ? std::string{"Specials"}
                 : ("Season " + std::to_string(sKv.first));
             for (auto& eKv : sKv.second) {
-                probeFilesIfEnabled(fs, rootDir, settings, activeProbe, eKv.second.files);
                 season.episodes.push_back(std::move(eKv.second));
             }
             show.seasons.push_back(std::move(season));
@@ -618,6 +669,20 @@ std::vector<TvShow> MediaLibraryIndexer::indexTvShows(
     std::sort(shows.begin(), shows.end(), [](const TvShow& a, const TvShow& b) {
         return a.title < b.title;
     });
+
+    if (settings.probeMediaOnScan) {
+        std::vector<MediaFile*> mediaFiles{};
+        for (TvShow& sh : shows) {
+            for (Season& sea : sh.seasons) {
+                for (Episode& ep : sea.episodes) {
+                    for (MediaFile& mf : ep.files) {
+                        mediaFiles.push_back(&mf);
+                    }
+                }
+            }
+        }
+        probeCollectedFiles(fs, rootDir, settings, probeOpts, mediaFiles);
+    }
     return shows;
 }
 
@@ -627,13 +692,7 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
     std::string_view rootDir,
     const std::vector<tfm::file::ScannedEntry>& entries,
     const MediaScanSettings& settings,
-    const IMediaProbe* probe) {
-    std::optional<CompositeMediaProbe> defaultProbe{};
-    const IMediaProbe* activeProbe{probe};
-    if (settings.probeMediaOnScan && activeProbe == nullptr) {
-        defaultProbe.emplace();
-        activeProbe = &(*defaultProbe);
-    }
+    const IndexProbeOptions& probeOpts) {
     MusicIndexResult result{};
     std::map<std::string, Artist, std::less<>> artistMap{};
     std::map<std::string, Album, std::less<>> albumMap{};
@@ -749,12 +808,6 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
         song.albumTitle = album.title;
         song.year = album.year;
         song.file = makeMediaFile(e, tfm::file::MediaFileKind::Audio);
-        if (settings.probeMediaOnScan && activeProbe != nullptr) {
-            probeSingleFile(fs, rootDir, *activeProbe, song.file);
-            if (song.durationSec == 0U && song.file.tech.durationMs > 0U) {
-                song.durationSec = static_cast<std::uint32_t>(song.file.tech.durationMs / 1000U);
-            }
-        }
 
         const std::string_view stem{tfm::file::FileClassifier::stemOf(e.path.fileName())};
         std::uint16_t discNum{0U};
@@ -830,10 +883,27 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
             }
             return a.title < b.title;
         });
-        for (const Song& s : songs) {
+        result.albums.push_back(std::move(kv.second));
+    }
+
+    if (settings.probeMediaOnScan) {
+        std::vector<MediaFile*> mediaFiles{};
+        for (Album& alb : result.albums) {
+            for (Song& s : alb.songs) {
+                mediaFiles.push_back(&s.file);
+            }
+        }
+        probeCollectedFiles(fs, rootDir, settings, probeOpts, mediaFiles);
+        for (Album& alb : result.albums) {
+            backfillSongDurations(alb.songs);
+        }
+    }
+
+    result.songs.clear();
+    for (const Album& alb : result.albums) {
+        for (const Song& s : alb.songs) {
             result.songs.push_back(s);
         }
-        result.albums.push_back(std::move(kv.second));
     }
     return result;
 }
@@ -844,7 +914,7 @@ AutoIndexResult MediaLibraryIndexer::indexAuto(
     std::string_view rootDir,
     const std::vector<tfm::file::ScannedEntry>& entries,
     const MediaScanSettings& settings,
-    const IMediaProbe* probe) {
+    const IndexProbeOptions& probeOpts) {
     AutoIndexResult out{};
     if (entries.empty()) {
         return out;
@@ -896,15 +966,42 @@ AutoIndexResult MediaLibraryIndexer::indexAuto(
         }
     }
 
+    MediaScanSettings groupSettings{settings};
+    groupSettings.probeMediaOnScan = false;
+
     if (!movieEntries.empty()) {
-        out.movies = indexMovies(fs, sourceId, rootDir, movieEntries, settings, probe);
+        out.movies = indexMovies(fs, sourceId, rootDir, movieEntries, groupSettings);
     }
     if (!tvEntries.empty()) {
-        out.shows = indexTvShows(fs, sourceId, rootDir, tvEntries, settings, probe);
+        out.shows = indexTvShows(fs, sourceId, rootDir, tvEntries, groupSettings);
     }
     if (!musicEntries.empty()) {
-        MusicIndexResult mRes{indexMusic(fs, sourceId, rootDir, musicEntries, settings, probe)};
+        MusicIndexResult mRes{indexMusic(fs, sourceId, rootDir, musicEntries, groupSettings)};
         out.songs = std::move(mRes.songs);
+    }
+
+    if (settings.probeMediaOnScan) {
+        std::vector<MediaFile*> mediaFiles{};
+        for (Movie& m : out.movies) {
+            for (MediaFile& mf : m.files) {
+                mediaFiles.push_back(&mf);
+            }
+        }
+        for (TvShow& sh : out.shows) {
+            for (Season& sea : sh.seasons) {
+                for (Episode& ep : sea.episodes) {
+                    for (MediaFile& mf : ep.files) {
+                        mediaFiles.push_back(&mf);
+                    }
+                }
+            }
+        }
+        for (Song& s : out.songs) {
+            mediaFiles.push_back(&s.file);
+        }
+        probeCollectedFiles(fs, rootDir, settings, probeOpts, mediaFiles);
+        backfillMovieRuntimes(out.movies);
+        backfillSongDurations(out.songs);
     }
     return out;
 }

@@ -167,12 +167,14 @@ void ScanSettingsDialog::setupUi() {
     ignoreSamplesCheck_ = makeCheck(QStringLiteral("Ignore sample clips and sample/ folders"));
     parseNfoCheck_ = makeCheck(QStringLiteral("Auto-read NFO metadata during scan"));
     musicSidecarsCheck_ = makeCheck(QStringLiteral("Attach album cover, .lrc lyrics, .cue/.log"));
+    probeOnScanCheck_ = makeCheck(QStringLiteral("Probe media info automatically during scan"));
 
     tab2Form->addRow(QStringLiteral("Stacking:"), stackingCheck_);
     tab2Form->addRow(QStringLiteral("Disc Folders:"), discFoldersCheck_);
     tab2Form->addRow(QStringLiteral("Samples:"), ignoreSamplesCheck_);
     tab2Form->addRow(QStringLiteral("NFO Hydration:"), parseNfoCheck_);
     tab2Form->addRow(QStringLiteral("Music Sidecars:"), musicSidecarsCheck_);
+    tab2Form->addRow(QStringLiteral("Media Probing:"), probeOnScanCheck_);
 
     auto layoutOwner{std::make_unique<QComboBox>(tab2)};
     musicLayoutCombo_ = layoutOwner.release();
@@ -301,6 +303,7 @@ void ScanSettingsDialog::loadMediaSettings(const tfm::media::MediaScanSettings& 
     ignoreSamplesCheck_->setChecked(settings.ignoreSamples);
     parseNfoCheck_->setChecked(settings.parseNfoOnScan);
     musicSidecarsCheck_->setChecked(settings.attachMusicSidecars);
+    probeOnScanCheck_->setChecked(settings.probeMediaOnScan);
 
     int layoutIdx{0};
     if (settings.musicLayout == tfm::media::MusicLayoutMode::ArtistAlbumTrack) {
@@ -375,6 +378,7 @@ tfm::media::MediaScanSettings ScanSettingsDialog::currentMediaSettings() const {
     out.ignoreSamples = ignoreSamplesCheck_->isChecked();
     out.parseNfoOnScan = parseNfoCheck_->isChecked();
     out.attachMusicSidecars = musicSidecarsCheck_->isChecked();
+    out.probeMediaOnScan = probeOnScanCheck_->isChecked();
 
     if (musicLayoutCombo_->currentIndex() == 1) {
         out.musicLayout = tfm::media::MusicLayoutMode::ArtistAlbumTrack;
