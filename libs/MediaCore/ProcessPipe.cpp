@@ -264,7 +264,11 @@ DecodeError runProcessPipe(const std::vector<std::string>& argv,
     si.cb = static_cast<DWORD>(sizeof(si));
     si.dwFlags = STARTF_USESTDHANDLES;
     si.hStdOutput = writePipe.get();
-    si.hStdError = (nulOut.get() != INVALID_HANDLE_VALUE) ? nulOut.get() : writePipe.get();
+    if (opts.mergeStderr) {
+        si.hStdError = writePipe.get();
+    } else {
+        si.hStdError = (nulOut.get() != INVALID_HANDLE_VALUE) ? nulOut.get() : writePipe.get();
+    }
     si.hStdInput = nullptr;
 
     PROCESS_INFORMATION pi{};
@@ -364,10 +368,15 @@ DecodeError runProcessPipe(const std::vector<std::string>& argv,
     }
     if (pid == 0) {
         (void)::dup2(writeFd.get(), STDOUT_FILENO);
+        if (opts.mergeStderr) {
+            (void)::dup2(writeFd.get(), STDERR_FILENO);
+        }
         const int devNull{::open("/dev/null", O_RDWR)};
         if (devNull >= 0) {
             (void)::dup2(devNull, STDIN_FILENO);
-            (void)::dup2(devNull, STDERR_FILENO);
+            if (!opts.mergeStderr) {
+                (void)::dup2(devNull, STDERR_FILENO);
+            }
             if (devNull > STDERR_FILENO) {
                 (void)::close(devNull);
             }

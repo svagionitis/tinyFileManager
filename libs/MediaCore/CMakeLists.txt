@@ -13,6 +13,8 @@ add_library(MediaCore STATIC
     ExternalGStreamerProbe.cpp
     CompositeMediaProbe.h
     CompositeMediaProbe.cpp
+    AspectRatioDetector.h
+    AspectRatioDetector.cpp
     BuiltinWavDecoder.h
     BuiltinWavDecoder.cpp
     BulkMetadataEditor.h

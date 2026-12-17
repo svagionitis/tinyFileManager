@@ -131,7 +131,7 @@ flowchart LR
 | tinyMediaManager (`thirdparty.MediaInfo`, `FFmpeg`, `PostProcess`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
 | **Full Container & Disc Probing** (MediaInfo: AVI, TS/M2TS, WMV, FLV, ISO/BDMV/VIDEO_TS, FPS, overall bitrate, aspect ratio, 3D) | *Implemented* ([full_container_disc_probing_plan.md](full_container_disc_probing_plan.md)): `CompositeMediaProbe` (programmatic `NativeFfmpegProbe`/`NativeGStreamerProbe` + CLI `ExternalFfmpegProbe`/`ExternalGStreamerProbe` + extended `BuiltinMediaProbe` for MP4/MKV/AVI/FLV/WMV/TS/M2TS/ISO) + `DiscProbeHelper` (`BDMV`/`VIDEO_TS`/SSIF MVC 3D) | Audio tag probing (ID3/Vorbis comments) |
-| **Visual Aspect Ratio Detection** (FFmpeg `cropdetect` black-bar scan) | Not implemented | Missing FFmpeg frame-sampling aspect-ratio detector |
+| **Visual Aspect Ratio Detection** (FFmpeg `cropdetect` black-bar scan) | *Implemented* ([visual_aspect_ratio_detection_plan.md](visual_aspect_ratio_detection_plan.md)): `AspectRatioDetector` with 4 backends (programmatic `NativeFfmpeg`/`NativeGStreamer` + CLI `ExternalFfmpeg` `cropdetect` / `ExternalGStreamer` `GRAY8`), SAR adjustment, cinema snapping, and IMAX variable-aspect detection | None |
 | **FFmpeg Still / Thumb Frame-Grabber** | Not implemented | Missing video frame extraction for local thumbs/fanart |
 | **Custom Post-Processing Scripts** (external command or inline shell/PowerShell with template args) | Not implemented | Missing post-process action runner (manual & post-scrape/rename hooks) |
 

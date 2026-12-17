@@ -23,6 +23,7 @@ struct ProcessPipeOpts final {
     std::uint32_t timeoutMs{30000U};                ///< Hard wall-clock timeout in milliseconds.
     std::size_t maxStdoutBytes{8U * 1024U * 1024U}; ///< Maximum stdout bytes accepted.
     bool stopOnCap{false};                          ///< If true, stop cleanly at cap and return Ok.
+    bool mergeStderr{false};                        ///< If true, redirect child stderr into captured pipe.
 };
 
 /// @brief Check whether an executable exists directly or on the OS PATH.
