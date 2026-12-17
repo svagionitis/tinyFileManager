@@ -5,10 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <vector>
+
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaEntities.h"
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
 
@@ -48,6 +51,14 @@ public:
     /// @param[in] tree Populated DiskUsageTree.
     /// @param[in] rootIdx Active directory node index (0 for root).
     void loadDiskUsage(const tfm::file::DiskUsageTree& tree, std::uint32_t rootIdx = 0U);
+
+    /// @brief Populate the Movies tab with titles, badges, and full probed TechInfo lines.
+    /// @param[in] movies Movie entities to display.
+    void loadMovies(const std::vector<tfm::media::Movie>& movies);
+
+    /// @brief Populate the Music tab with songs, audio badges, and probed TechInfo lines.
+    /// @param[in] songs Song entities to display.
+    void loadSongs(const std::vector<tfm::media::Song>& songs);
 
 private:
     ITerminal& terminal_;

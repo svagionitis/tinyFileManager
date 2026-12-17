@@ -1,11 +1,7 @@
 /// @file MusicTableModel.h
-/// @brief Qt6 QAbstractTableModel adapter for MediaCore music songs.
+/// @brief Qt6 QAbstractTableModel adapter for MediaCore::Song entities.
 #pragma once
 
-#include <cstdint>
-
-#include <optional>
-#include <string>
 #include <vector>
 
 #include <QAbstractTableModel>
@@ -13,25 +9,12 @@
 #include <QObject>
 #include <QVariant>
 
-#include "MediaValueObjects.h"
+#include "MediaEntities.h"
 
 namespace tfm::qt {
 
-/// @struct MusicRow
-/// @brief Flattened artist/album/song row displayed in MusicTableModel.
-struct MusicRow final {
-    std::string artist{};
-    std::string album{};
-    std::string title{};
-    std::uint16_t trackNumber{0U};
-    std::uint32_t durationSec{0U};
-    std::vector<std::string> genres{};
-    std::vector<std::string> tags{};
-    std::optional<tfm::media::RatingScore> rating{};
-};
-
 /// @class MusicTableModel
-/// @brief Exposes music library songs to Qt table views.
+/// @brief Exposes MediaCore::Song entities and probed audio badges to Qt table views.
 class MusicTableModel final : public QAbstractTableModel {
     Q_OBJECT
 
@@ -41,18 +24,25 @@ public:
     static constexpr int kColTrack{2};
     static constexpr int kColTitle{3};
     static constexpr int kColDuration{4};
-    static constexpr int kColumnCount{5};
+    static constexpr int kColBadges{5};
+    static constexpr int kColumnCount{6};
+    static constexpr int kBadgesRole{Qt::UserRole + 1};
 
     /// @brief Construct an empty MusicTableModel.
     /// @param[in] parent Optional Qt parent object.
     explicit MusicTableModel(QObject* parent = nullptr);
 
     /// @brief Replace all rows with a new list of songs.
-    /// @param[in] rows Song rows to display.
-    void setRows(std::vector<MusicRow> rows);
+    /// @param[in] songs Song entities to display.
+    void setSongs(std::vector<tfm::media::Song> songs);
 
-    /// @brief Access the full song row list stored in the model.
-    [[nodiscard]] const std::vector<MusicRow>& rows() const noexcept { return rows_; }
+    /// @brief Access a stored song by row index.
+    /// @param[in] row Zero-based row index.
+    /// @return Pointer to Song or nullptr if out of range.
+    [[nodiscard]] const tfm::media::Song* songAt(int row) const noexcept;
+
+    /// @brief Access the full song list stored in the model.
+    [[nodiscard]] const std::vector<tfm::media::Song>& songs() const noexcept { return songs_; }
 
     /// @copydoc QAbstractTableModel::rowCount
     [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex{}) const override;
@@ -70,7 +60,7 @@ public:
                                       int role = Qt::DisplayRole) const override;
 
 private:
-    std::vector<MusicRow> rows_{};
+    std::vector<tfm::media::Song> songs_{};
 };
 
 } // namespace tfm::qt

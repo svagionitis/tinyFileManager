@@ -254,6 +254,8 @@ void MainWindow::setupUi() {
     mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
     auto movieBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MovieTableModel::kBadgesRole, this)};
     movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges, movieBadgeDel.release());
+    auto musicBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MusicTableModel::kBadgesRole, this)};
+    musicView_->setItemDelegateForColumn(tfm::qt::MusicTableModel::kColBadges, musicBadgeDel.release());
     auto filesBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MediaFilesModel::kBadgesRole, this)};
     mediaFilesView_->setItemDelegateForColumn(tfm::qt::MediaFilesModel::kColBadges, filesBadgeDel.release());
     inspectorTabs_->addTab(mediaFilesView_, QStringLiteral("Media Files"));
@@ -270,11 +272,19 @@ void MainWindow::setupUi() {
                     controller_.selectTvShow(tvShowProxy_.mapToSource(curr).row());
                 }
             });
+    connect(musicView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+            [this](const QModelIndex& curr, const QModelIndex&) {
+                if (curr.isValid()) {
+                    controller_.selectSong(musicProxy_.mapToSource(curr).row());
+                }
+            });
 
     auto detailsOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     detailsText_ = detailsOwner.release();
     detailsText_->setReadOnly(true);
     inspectorTabs_->addTab(detailsText_, QStringLiteral("Details"));
+    connect(&controller_, &tfm::qt::FileManagerController::selectedDetailsChanged,
+            detailsText_, &QPlainTextEdit::setPlainText);
 
     auto nfoOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     nfoPreview_ = nfoOwner.release();
@@ -302,6 +312,8 @@ void MainWindow::setupUi() {
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
+    QAction* reprobeAct{toolbar->addAction(QStringLiteral("Re-probe Media"))};
+    QAction* aspectAct{toolbar->addAction(QStringLiteral("Detect Aspect"))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
@@ -310,6 +322,8 @@ void MainWindow::setupUi() {
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
+    connect(reprobeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
+    connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -470,6 +484,34 @@ void MainWindow::openExportDialog() {
     }
     CatalogExportDialog dlg{controller_, kind, this};
     dlg.exec();
+}
+
+void MainWindow::reprobeSelected() {
+    const int page{currentPage()};
+    if (page == 1 && movieView_ != nullptr && movieView_->selectionModel() != nullptr) {
+        QList<int> rows{};
+        for (const QModelIndex& idx : movieView_->selectionModel()->selectedRows()) {
+            rows.append(movieProxy_.mapToSource(idx).row());
+        }
+        controller_.reprobeMovies(rows);
+    } else if (page == 3 && musicView_ != nullptr && musicView_->selectionModel() != nullptr) {
+        QList<int> rows{};
+        for (const QModelIndex& idx : musicView_->selectionModel()->selectedRows()) {
+            rows.append(musicProxy_.mapToSource(idx).row());
+        }
+        controller_.reprobeSongs(rows);
+    }
+}
+
+void MainWindow::detectSelectedAspect() {
+    if (currentPage() != 1 || movieView_ == nullptr || movieView_->selectionModel() == nullptr) {
+        return;
+    }
+    QList<int> rows{};
+    for (const QModelIndex& idx : movieView_->selectionModel()->selectedRows()) {
+        rows.append(movieProxy_.mapToSource(idx).row());
+    }
+    controller_.detectMovieAspect(rows);
 }
 
 } // namespace tfm::gui

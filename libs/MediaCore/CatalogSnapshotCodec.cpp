@@ -57,6 +57,12 @@ public:
         writeU32(bits);
     }
 
+    void writeDouble(double v) {
+        std::uint64_t bits{0U};
+        std::memcpy(&bits, &v, sizeof(bits));
+        writeU64(bits);
+    }
+
     bool writeStr(std::string_view s) {
         if (s.size() > CatalogSnapshotCodec::kMaxStringBytes) {
             return false;
@@ -117,6 +123,42 @@ public:
         writeU8(mf.tech.audioChannels);
         writeU8(mf.tech.videoBitDepth);
         writeU8(static_cast<std::uint8_t>(mf.tech.hdrFormat));
+        writeU32(mf.tech.sampleRateHz);
+        writeU32(mf.tech.bitrateKbps);
+        writeU32(mf.tech.overallBitrateKbps);
+        writeDouble(mf.tech.frameRateFps);
+        writeDouble(mf.tech.aspectRatio);
+        writeU8(static_cast<std::uint8_t>(mf.tech.stereo3D));
+        writeU8(static_cast<std::uint8_t>(mf.tech.discFormat));
+        if (!writeStr(mf.tech.discMainStream)) {
+            return false;
+        }
+        if (mf.tech.audioStreams.size() > CatalogSnapshotCodec::kMaxStreamsPerKind ||
+            mf.tech.subtitleStreams.size() > CatalogSnapshotCodec::kMaxStreamsPerKind) {
+            return false;
+        }
+        writeU32(static_cast<std::uint32_t>(mf.tech.audioStreams.size()));
+        for (const AudioStreamInfo& a : mf.tech.audioStreams) {
+            if (!writeStr(a.codec) || !writeStr(a.language) || !writeStr(a.title)) {
+                return false;
+            }
+            writeU32(a.sampleRateHz);
+            writeU32(a.bitrateKbps);
+            writeU8(a.channels);
+            const std::uint8_t flags{static_cast<std::uint8_t>(
+                (a.isDefault ? 1U : 0U) | (a.isForced ? 2U : 0U) | (a.hasAtmos ? 4U : 0U))};
+            writeU8(flags);
+        }
+        writeU32(static_cast<std::uint32_t>(mf.tech.subtitleStreams.size()));
+        for (const SubtitleStreamInfo& s : mf.tech.subtitleStreams) {
+            if (!writeStr(s.codec) || !writeStr(s.language) || !writeStr(s.title)) {
+                return false;
+            }
+            const std::uint8_t flags{static_cast<std::uint8_t>(
+                (s.isDefault ? 1U : 0U) | (s.isForced ? 2U : 0U) |
+                (s.isHearingImpaired ? 4U : 0U))};
+            writeU8(flags);
+        }
         return true;
     }
 
@@ -194,6 +236,15 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool readDouble(double& out) noexcept {
+        std::uint64_t bits{0U};
+        if (!readU64(bits)) {
+            return false;
+        }
+        std::memcpy(&out, &bits, sizeof(out));
+        return true;
+    }
+
     [[nodiscard]] bool readStr(std::string& out) {
         std::uint32_t sz{0U};
         if (!readU32(sz) || sz > CatalogSnapshotCodec::kMaxStringBytes || remaining() < sz) {
@@ -256,6 +307,8 @@ public:
         std::int64_t mt{0};
         std::uint8_t kindRaw{0U};
         std::uint8_t hdrRaw{0U};
+        std::uint8_t s3dRaw{0U};
+        std::uint8_t discRaw{0U};
         if (!readStr(mf.relativePath) || !readU64(sz) || !readI64(mt) || !readU8(kindRaw)) {
             return false;
         }
@@ -266,10 +319,59 @@ public:
             !readStr(mf.tech.videoCodec) || !readStr(mf.tech.audioCodec) ||
             !readU32(mf.tech.width) || !readU32(mf.tech.height) ||
             !readU8(mf.tech.audioChannels) || !readU8(mf.tech.videoBitDepth) ||
-            !readU8(hdrRaw)) {
+            !readU8(hdrRaw) || !readU32(mf.tech.sampleRateHz) ||
+            !readU32(mf.tech.bitrateKbps) || !readU32(mf.tech.overallBitrateKbps) ||
+            !readDouble(mf.tech.frameRateFps) || !readDouble(mf.tech.aspectRatio) ||
+            !readU8(s3dRaw) || !readU8(discRaw) || !readStr(mf.tech.discMainStream)) {
+            return false;
+        }
+        if (hdrRaw > static_cast<std::uint8_t>(HdrFormat::DolbyVision) ||
+            s3dRaw > static_cast<std::uint8_t>(Stereo3DFormat::Mvc) ||
+            discRaw > static_cast<std::uint8_t>(DiscFormat::IsoImage)) {
             return false;
         }
         mf.tech.hdrFormat = static_cast<HdrFormat>(hdrRaw);
+        mf.tech.stereo3D = static_cast<Stereo3DFormat>(s3dRaw);
+        mf.tech.discFormat = static_cast<DiscFormat>(discRaw);
+
+        std::uint32_t audioCount{0U};
+        if (!readU32(audioCount) || audioCount > CatalogSnapshotCodec::kMaxStreamsPerKind) {
+            return false;
+        }
+        mf.tech.audioStreams.clear();
+        mf.tech.audioStreams.reserve(audioCount);
+        for (std::uint32_t i{0U}; i < audioCount; ++i) {
+            AudioStreamInfo a{};
+            std::uint8_t flags{0U};
+            if (!readStr(a.codec) || !readStr(a.language) || !readStr(a.title) ||
+                !readU32(a.sampleRateHz) || !readU32(a.bitrateKbps) || !readU8(a.channels) ||
+                !readU8(flags)) {
+                return false;
+            }
+            a.isDefault = (flags & 1U) != 0U;
+            a.isForced = (flags & 2U) != 0U;
+            a.hasAtmos = (flags & 4U) != 0U;
+            mf.tech.audioStreams.push_back(std::move(a));
+        }
+
+        std::uint32_t subCount{0U};
+        if (!readU32(subCount) || subCount > CatalogSnapshotCodec::kMaxStreamsPerKind) {
+            return false;
+        }
+        mf.tech.subtitleStreams.clear();
+        mf.tech.subtitleStreams.reserve(subCount);
+        for (std::uint32_t i{0U}; i < subCount; ++i) {
+            SubtitleStreamInfo s{};
+            std::uint8_t flags{0U};
+            if (!readStr(s.codec) || !readStr(s.language) || !readStr(s.title) ||
+                !readU8(flags)) {
+                return false;
+            }
+            s.isDefault = (flags & 1U) != 0U;
+            s.isForced = (flags & 2U) != 0U;
+            s.isHearingImpaired = (flags & 4U) != 0U;
+            mf.tech.subtitleStreams.push_back(std::move(s));
+        }
         return true;
     }
 

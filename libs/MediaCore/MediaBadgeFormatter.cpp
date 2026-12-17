@@ -236,13 +236,19 @@ std::string_view MediaBadgeFormatter::audioCodecLabel(std::string_view rawCodec,
     if (containsIgnoreCase(rawCodec, "flac")) {
         return "FLAC";
     }
+    if (containsIgnoreCase(rawCodec, "alac")) {
+        return "ALAC";
+    }
+    if (containsIgnoreCase(rawCodec, "vorbis")) {
+        return "Vorbis";
+    }
     if (containsIgnoreCase(rawCodec, "aac") || containsIgnoreCase(rawCodec, "mp4a")) {
         return "AAC";
     }
     if (containsIgnoreCase(rawCodec, "mp3") || containsIgnoreCase(rawCodec, "mpeg/l3")) {
         return "MP3";
     }
-    if (containsIgnoreCase(rawCodec, "pcm")) {
+    if (containsIgnoreCase(rawCodec, "pcm") || containsIgnoreCase(rawCodec, "wav")) {
         return "PCM";
     }
     return {};
@@ -335,6 +341,37 @@ std::vector<MediaBadge> MediaBadgeFormatter::buildBadges(const TechInfo& info) {
     const std::string_view chLabel{channelLayoutLabel(channels)};
     if (!chLabel.empty()) {
         badges.push_back(MediaBadge{BadgeCategory::AudioChannels, std::string{chLabel}});
+    }
+
+    // Audio-only tracks (songs) display sample rate and bitrate badges.
+    if (info.width == 0U && info.height == 0U && info.videoCodec.empty()) {
+        std::uint32_t sr{info.sampleRateHz};
+        std::uint32_t br{info.bitrateKbps};
+        if (sr == 0U && !info.audioStreams.empty()) {
+            sr = info.audioStreams.front().sampleRateHz;
+        }
+        if (br == 0U && !info.audioStreams.empty()) {
+            br = info.audioStreams.front().bitrateKbps;
+        }
+        if (br == 0U) {
+            br = info.overallBitrateKbps;
+        }
+        if (sr > 0U) {
+            const std::uint32_t khzWhole{sr / 1000U};
+            const std::uint32_t khzTenth{(sr % 1000U) / 100U};
+            std::string srLabel{std::to_string(khzWhole)};
+            if (khzTenth > 0U) {
+                srLabel.push_back('.');
+                srLabel.append(std::to_string(khzTenth));
+            }
+            srLabel.append(" kHz");
+            badges.push_back(MediaBadge{BadgeCategory::AudioChannels, std::move(srLabel)});
+        }
+        if (br > 0U) {
+            badges.push_back(MediaBadge{
+                BadgeCategory::AudioCodec,
+                std::to_string(br) + " kbps"});
+        }
     }
 
     std::vector<std::string> audioLangs{};

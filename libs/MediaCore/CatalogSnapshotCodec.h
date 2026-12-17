@@ -33,9 +33,10 @@ struct SourceCatalogSnapshot final {
 ///        in the `TFMSNAP1` binary format with trailing SHA-256 integrity checks.
 class CatalogSnapshotCodec final {
 public:
-    static constexpr std::uint32_t kFormatVersion{1U};
+    static constexpr std::uint32_t kFormatVersion{2U};
     static constexpr std::size_t kMaxEntries{1000000U};
     static constexpr std::size_t kMaxStringBytes{65536U};
+    static constexpr std::size_t kMaxStreamsPerKind{64U};
 
     /// @brief Serialize a SourceCatalogSnapshot into versioned bytes with trailing SHA-256.
     /// @param[in] snap Snapshot to serialize.

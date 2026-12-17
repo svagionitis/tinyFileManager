@@ -105,10 +105,34 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
 
     if (!visible.empty() && (state.selectedIdx < visible.size())) {
         const TuiItem& sel{state.items[visible[state.selectedIdx]]};
-        screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 2U, "Item: " + sel.label);
-        screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 4U, sel.detail);
-        if (!sel.badges.empty() && (bodyHeight > 6U)) {
-            screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 6U, "Badges: " + sel.badges);
+        const std::uint16_t inspX{static_cast<std::uint16_t>(leftW + 2U)};
+        const std::size_t maxInspCols{(rightW > 3U) ? static_cast<std::size_t>(rightW - 3U) : 0U};
+        const std::uint16_t maxInspRow{static_cast<std::uint16_t>(rows - 2U)};
+
+        auto drawClipped = [&](std::uint16_t y, const std::string& text) {
+            if (y >= maxInspRow || maxInspCols == 0U) {
+                return;
+            }
+            if (text.size() > maxInspCols) {
+                screen.drawText(inspX, y, text.substr(0U, maxInspCols));
+            } else {
+                screen.drawText(inspX, y, text);
+            }
+        };
+
+        drawClipped(2U, "Item: " + sel.label);
+        drawClipped(4U, sel.detail);
+        std::uint16_t nextY{6U};
+        if (!sel.badges.empty() && (nextY < maxInspRow)) {
+            drawClipped(nextY, "Badges: " + sel.badges);
+            nextY = static_cast<std::uint16_t>(nextY + 2U);
+        }
+        for (const std::string& tl : sel.techLines) {
+            if (nextY >= maxInspRow) {
+                break;
+            }
+            drawClipped(nextY, tl);
+            ++nextY;
         }
     } else {
         screen.drawText(static_cast<std::uint16_t>(leftW + 2U), 2U, "(No matching items)");

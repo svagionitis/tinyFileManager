@@ -98,7 +98,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ## 13. Extended Stream Probing & Badges (`libs/MediaCore`, `libs/FileCore`, `libs/FileManagerQt`, `apps/*`) — *Done*
 
-- Detailed plan: [stream_probing_badges_plan.md](stream_probing_badges_plan.md) | NFO spec: [nfo_schema.md](protocols/nfo_schema.md)
+- Detailed plan: [stream_probing_badges_plan.md](stream_probing_badges_plan.md) | Follow-up UI plan: [media_probe_ui_presentation_plan.md](media_probe_ui_presentation_plan.md) | NFO spec: [nfo_schema.md](protocols/nfo_schema.md)
 - **Tier 1 (`libs/MediaCore` & `libs/FileCore`, zero Qt):** Bounded `readRange()` multi-track `BuiltinMediaProbe` (MKV/WebM EBML + MP4/MOV ISO BMFF with non-faststart tail `moov` fallback, HDR10/HLG/DolbyVision, 10/12-bit depth, audio codecs/channels/Atmos/languages, subtitle languages/forced/HI, `kMaxBoxDepth=16`, `kMaxStreamsPerKind=64`), zero-heap `MediaBadgeFormatter`, additive `RenamerEngine` tokens (`${hdr}`, `${bitdepth}`, `${audiocodec}`, `${audiochannels}`, `${audiolangs}`, `${sublangs}`), opt-in `MediaScanSettings::probeMediaOnScan`, and Kodi `<fileinfo><streamdetails>` NFO round-trip.
 - **Tier 2 & Tier 3 Integration:** `tfm-cli probe <file> [--json]` and `rename --probe`, `tfm-tui` Inspector badge strip, and `MovieTableModel`/`MediaFilesModel` `Badges` column with pill-style Qt6 `BadgeDelegate`.
 

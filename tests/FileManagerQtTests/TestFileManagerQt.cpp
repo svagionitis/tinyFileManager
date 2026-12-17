@@ -38,7 +38,6 @@ namespace {
 using tfm::gui::MainWindow;
 using tfm::qt::ArtworkCache;
 using tfm::qt::FileManagerController;
-using tfm::qt::MusicRow;
 using tfm::sync::ConflictPolicy;
 using tfm::sync::SyncVariant;
 using tfm::test::MockFileSystem;
@@ -84,10 +83,51 @@ TEST(TestFileManagerQt, ModelsAndArtworkCacheEnforceContractsAndLruEviction) {
               6);
     EXPECT_FALSE(ctrl.movieModel()->data(ctrl.movieModel()->index(99, 0)).isValid());
 
-    ctrl.musicModel()->setRows({MusicRow{"Queen", "A Night at the Opera", "Bohemian Rhapsody", 11U, 354U}});
+    tfm::media::Song song{};
+    song.artistName = "Queen";
+    song.albumTitle = "A Night at the Opera";
+    song.title = "Bohemian Rhapsody";
+    song.trackNumber = tfm::media::TrackNumber::create(11U);
+    song.durationSec = 354U;
+    song.file.relativePath = "Queen/Bohemian Rhapsody.flac";
+    song.file.kind = tfm::file::MediaFileKind::Audio;
+    song.file.tech.container = "flac";
+    song.file.tech.audioCodec = "flac";
+    song.file.tech.audioChannels = 2U;
+    song.file.tech.sampleRateHz = 96000U;
+    song.file.tech.bitrateKbps = 2400U;
+    ctrl.musicModel()->setSongs({song});
     ASSERT_EQ(ctrl.musicModel()->rowCount(), 1);
     EXPECT_EQ(ctrl.musicModel()->data(ctrl.musicModel()->index(0, 3)).toString(),
               QStringLiteral("Bohemian Rhapsody"));
+    EXPECT_EQ(ctrl.musicModel()->data(ctrl.musicModel()->index(0, tfm::qt::MusicTableModel::kColBadges)).toString(),
+              QStringLiteral("FLAC | 2.0 | 96 kHz | 2400 kbps"));
+    EXPECT_EQ(ctrl.musicModel()->data(
+                  ctrl.musicModel()->index(0, tfm::qt::MusicTableModel::kColBadges),
+                  tfm::qt::MusicTableModel::kBadgesRole).toStringList().size(),
+              4);
+    EXPECT_EQ(ctrl.musicModel()->songAt(-1), nullptr);
+    EXPECT_EQ(ctrl.musicModel()->songAt(99), nullptr);
+
+    // Selecting a movie or song populates MediaFilesModel and formatted Inspector Details.
+    ctrl.selectMovie(0);
+    EXPECT_EQ(ctrl.mediaFilesModel()->rowCount(), 1);
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("The Matrix")));
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("3840x2160")));
+
+    ctrl.selectSong(0);
+    EXPECT_EQ(ctrl.mediaFilesModel()->rowCount(), 1);
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("Bohemian Rhapsody")));
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("96 kHz")));
+    EXPECT_TRUE(ctrl.selectedDetails().contains(QStringLiteral("2400 kbps")));
+
+    // Out-of-range selection clears MediaFilesModel and Details cleanly.
+    ctrl.selectSong(-1);
+    EXPECT_EQ(ctrl.mediaFilesModel()->rowCount(), 0);
+    EXPECT_TRUE(ctrl.selectedDetails().isEmpty());
+    ctrl.reprobeMovies({});
+    ctrl.reprobeSongs({-1, 99});
+    ctrl.detectMovieAspect({});
 
     ArtworkCache cache{2U};
     QPixmap p1{4, 4};
@@ -566,13 +606,13 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
     ASSERT_NE(ctrl.tvShowModel()->showAt(0), nullptr);
     ASSERT_EQ(ctrl.tvShowModel()->showAt(0)->genres.size(), 1U);
 
-    tfm::qt::MusicRow mr{};
-    mr.artist = "Zimmer";
-    mr.title = "Time";
-    ctrl.musicModel()->setRows({mr});
+    tfm::media::Song sg{};
+    sg.artistName = "Zimmer";
+    sg.title = "Time";
+    ctrl.musicModel()->setSongs({sg});
     EXPECT_EQ(ctrl.applyBulkMusicEdit({0}, bPatch), 1);
-    ASSERT_EQ(ctrl.musicModel()->rows().size(), 1U);
-    EXPECT_EQ(ctrl.musicModel()->rows()[0].genres.size(), 1U);
+    ASSERT_EQ(ctrl.musicModel()->songs().size(), 1U);
+    EXPECT_EQ(ctrl.musicModel()->songs()[0].genres.size(), 1U);
 
     tfm::gui::BulkEditDialog bulkDlg{QStringLiteral("Movie(s)"), 2, true};
     EXPECT_TRUE(tfm::media::BulkMetadataEditor::isNoOp(bulkDlg.buildPatch()));

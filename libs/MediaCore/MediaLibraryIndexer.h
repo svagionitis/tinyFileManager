@@ -13,6 +13,8 @@
 
 namespace tfm::media {
 
+class IMediaProbe;
+
 /// @struct MusicIndexResult
 /// @brief Hierarchical music catalog produced by MediaLibraryIndexer::indexMusic().
 struct MusicIndexResult final {
@@ -42,13 +44,15 @@ public:
     /// @param[in] rootDir Absolute or mock root directory path.
     /// @param[in] entries Flat scanned file entries under rootDir.
     /// @param[in] settings Grouping, stacking, disc, and NFO settings.
+    /// @param[in] probe Optional IMediaProbe override (defaults to CompositeMediaProbe when null).
     /// @return Sorted list of Movie entities with attached primary and sidecar MediaFiles.
     [[nodiscard]] static std::vector<Movie> indexMovies(
         const tfm::file::IFileSystem& fs,
         MediaId sourceId,
         std::string_view rootDir,
         const std::vector<tfm::file::ScannedEntry>& entries,
-        const MediaScanSettings& settings);
+        const MediaScanSettings& settings,
+        const IMediaProbe* probe = nullptr);
 
     /// @brief Group scanned files from a TvShows DataSource into TvShow hierarchies.
     /// @param[in] fs Filesystem seam used for optional NFO reading.
@@ -56,13 +60,15 @@ public:
     /// @param[in] rootDir Absolute or mock root directory path.
     /// @param[in] entries Flat scanned file entries under rootDir.
     /// @param[in] settings Grouping, stacking, and NFO settings.
+    /// @param[in] probe Optional IMediaProbe override (defaults to CompositeMediaProbe when null).
     /// @return Sorted list of TvShow entities with Seasons, Episodes, and attached MediaFiles.
     [[nodiscard]] static std::vector<TvShow> indexTvShows(
         const tfm::file::IFileSystem& fs,
         MediaId sourceId,
         std::string_view rootDir,
         const std::vector<tfm::file::ScannedEntry>& entries,
-        const MediaScanSettings& settings);
+        const MediaScanSettings& settings,
+        const IMediaProbe* probe = nullptr);
 
     /// @brief Group scanned files from a Music DataSource into Artists, Albums, and Songs.
     /// @param[in] fs Filesystem seam used for optional NFO/lyrics reading.
@@ -70,13 +76,15 @@ public:
     /// @param[in] rootDir Absolute or mock root directory path.
     /// @param[in] entries Flat scanned file entries under rootDir.
     /// @param[in] settings Music layout, sidecar, and NFO settings.
+    /// @param[in] probe Optional IMediaProbe override (defaults to CompositeMediaProbe when null).
     /// @return MusicIndexResult containing artists, albums, and flattened songs.
     [[nodiscard]] static MusicIndexResult indexMusic(
         const tfm::file::IFileSystem& fs,
         MediaId sourceId,
         std::string_view rootDir,
         const std::vector<tfm::file::ScannedEntry>& entries,
-        const MediaScanSettings& settings);
+        const MediaScanSettings& settings,
+        const IMediaProbe* probe = nullptr);
 
     /// @brief Automatically classify and index mixed GenericFiles folders into Movies, TV Shows, and Songs.
     /// @param[in] fs Filesystem seam used for optional NFO/probe reading.
@@ -84,13 +92,15 @@ public:
     /// @param[in] rootDir Absolute or mock root directory path.
     /// @param[in] entries Flat scanned file entries under rootDir.
     /// @param[in] settings Grouping, stacking, probe, and NFO settings.
+    /// @param[in] probe Optional IMediaProbe override (defaults to CompositeMediaProbe when null).
     /// @return AutoIndexResult containing extracted movies, TV shows, and songs.
     [[nodiscard]] static AutoIndexResult indexAuto(
         const tfm::file::IFileSystem& fs,
         MediaId sourceId,
         std::string_view rootDir,
         const std::vector<tfm::file::ScannedEntry>& entries,
-        const MediaScanSettings& settings);
+        const MediaScanSettings& settings,
+        const IMediaProbe* probe = nullptr);
 };
 
 } // namespace tfm::media

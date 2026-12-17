@@ -88,6 +88,12 @@ public:
     /// @brief Open the modal CatalogExportDialog pre-selected to the active catalog page.
     void openExportDialog();
 
+    /// @brief Re-probe technical media info for currently selected Movies or Songs.
+    void reprobeSelected();
+
+    /// @brief Run visual aspect-ratio detection for currently selected Movies.
+    void detectSelectedAspect();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 

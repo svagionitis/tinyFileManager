@@ -12,11 +12,13 @@
 #include <QMetaObject>
 
 #include "AppConfig.h"
+#include "AspectRatioDetector.h"
 #include "BackupRotator.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogSnapshotCodec.h"
 #include "CancelToken.h"
+#include "CompositeMediaProbe.h"
 #include "DisplayFormat.h"
 #include "ExactDuplicateFinder.h"
 #include "FileScanner.h"
@@ -24,6 +26,7 @@
 #include "LocalFolderSyncChannel.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFingerprinter.h"
+#include "MediaInfoFormatter.h"
 #include "MediaLibraryIndexer.h"
 #include "OpenSubtitlesHash.h"
 #include "PlatformPaths.h"
@@ -38,35 +41,15 @@ namespace tfm::qt {
 
 namespace {
 
-[[nodiscard]] MusicRow songToMusicRow(const tfm::media::Song& s)
+[[nodiscard]] std::string joinRootRel(const std::string& root, const std::string& rel)
 {
-    MusicRow row { };
-    row.artist = s.artistName;
-    row.album = s.albumTitle;
-    row.title = s.title;
-    row.trackNumber = s.trackNumber.has_value() ? s.trackNumber->value() : 0U;
-    row.durationSec = s.durationSec;
-    row.genres = s.genres;
-    row.tags = s.tags;
-    row.rating = s.rating;
-    return row;
-}
-
-[[nodiscard]] tfm::media::Song musicRowToSong(std::uint64_t srcId, const MusicRow& mr)
-{
-    tfm::media::Song sg { };
-    sg.sourceId = tfm::media::MediaId { srcId };
-    sg.artistName = mr.artist;
-    sg.albumTitle = mr.album;
-    sg.title = mr.title;
-    if (mr.trackNumber > 0U) {
-        sg.trackNumber = tfm::media::TrackNumber::create(mr.trackNumber);
+    if (root.empty() || rel.empty()) {
+        return rel;
     }
-    sg.durationSec = mr.durationSec;
-    sg.genres = mr.genres;
-    sg.tags = mr.tags;
-    sg.rating = mr.rating;
-    return sg;
+    if (root.back() == '/' || root.back() == '\\') {
+        return root + rel;
+    }
+    return root + "/" + rel;
 }
 
 } // namespace
@@ -122,11 +105,11 @@ void FileManagerController::rebuildMergedFiles()
     }
     tvShowModel_.setShows(std::move(shows));
 
-    std::vector<MusicRow> musicRows { };
+    std::vector<tfm::media::Song> songs { };
     for (const auto& kv : perSourceMusic_) {
-        musicRows.insert(musicRows.end(), kv.second.begin(), kv.second.end());
+        songs.insert(songs.end(), kv.second.begin(), kv.second.end());
     }
-    musicModel_.setRows(std::move(musicRows));
+    musicModel_.setSongs(std::move(songs));
 
     // Rebuild hierarchical DiskUsageTree across all scanned data sources so Storage Map stays in sync.
     std::vector<tfm::file::ScanRootResult> rootResults { };
@@ -273,12 +256,7 @@ void FileManagerController::loadPersistedCatalog()
             perSourceShows_[sid] = std::move(snap.shows);
         }
         if (!snap.songs.empty()) {
-            std::vector<MusicRow> mRows { };
-            mRows.reserve(snap.songs.size());
-            for (const tfm::media::Song& sg : snap.songs) {
-                mRows.push_back(songToMusicRow(sg));
-            }
-            perSourceMusic_[sid] = std::move(mRows);
+            perSourceMusic_[sid] = std::move(snap.songs);
         }
     }
     rebuildMergedFiles();
@@ -339,22 +317,7 @@ void FileManagerController::saveSourceSnapshot(std::uint64_t srcId)
     }
     const auto muIt { perSourceMusic_.find(srcId) };
     if (muIt != perSourceMusic_.end()) {
-        snap.songs.reserve(muIt->second.size());
-        for (const MusicRow& mr : muIt->second) {
-            tfm::media::Song sg { };
-            sg.sourceId = tfm::media::MediaId { srcId };
-            sg.artistName = mr.artist;
-            sg.albumTitle = mr.album;
-            sg.title = mr.title;
-            if (mr.trackNumber > 0U) {
-                sg.trackNumber = tfm::media::TrackNumber::create(mr.trackNumber);
-            }
-            sg.durationSec = mr.durationSec;
-            sg.genres = mr.genres;
-            sg.tags = mr.tags;
-            sg.rating = mr.rating;
-            snap.songs.push_back(std::move(sg));
-        }
+        snap.songs = muIt->second;
     }
     if (sqliteStore_.isOpen()) {
         if (srcRecord.id.isValid()) {
@@ -462,19 +425,30 @@ void FileManagerController::updateMusicConfig(const tfm::media::MusicConfig& cfg
 
 void FileManagerController::selectMovie(int row)
 {
+    selectedKind_ = 1;
+    selectedRow_ = row;
     const tfm::media::Movie* movie { movieModel_.movieAt(row) };
     if (movie == nullptr) {
         mediaFilesModel_.setFiles({ });
+        selectedDetails_.clear();
+        emit selectedDetailsChanged(selectedDetails_);
         return;
     }
     mediaFilesModel_.setFiles(movie->files);
+    const std::string details { tfm::media::MediaInfoFormatter::formatMovieDetails(*movie) };
+    selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
+    emit selectedDetailsChanged(selectedDetails_);
 }
 
 void FileManagerController::selectTvShow(int row)
 {
+    selectedKind_ = 2;
+    selectedRow_ = row;
     const tfm::media::TvShow* show { tvShowModel_.showAt(row) };
     if (show == nullptr) {
         mediaFilesModel_.setFiles({ });
+        selectedDetails_.clear();
+        emit selectedDetailsChanged(selectedDetails_);
         return;
     }
     std::vector<tfm::media::MediaFile> allFiles { };
@@ -486,6 +460,269 @@ void FileManagerController::selectTvShow(int row)
         }
     }
     mediaFilesModel_.setFiles(std::move(allFiles));
+    const std::string details { tfm::media::MediaInfoFormatter::formatShowDetails(*show) };
+    selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
+    emit selectedDetailsChanged(selectedDetails_);
+}
+
+void FileManagerController::selectSong(int row)
+{
+    selectedKind_ = 3;
+    selectedRow_ = row;
+    const tfm::media::Song* song { musicModel_.songAt(row) };
+    if (song == nullptr) {
+        mediaFilesModel_.setFiles({ });
+        selectedDetails_.clear();
+        emit selectedDetailsChanged(selectedDetails_);
+        return;
+    }
+    if (!song->file.relativePath.empty()) {
+        mediaFilesModel_.setFiles({ song->file });
+    } else {
+        mediaFilesModel_.setFiles({ });
+    }
+    const std::string details { tfm::media::MediaInfoFormatter::formatSongDetails(*song) };
+    selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
+    emit selectedDetailsChanged(selectedDetails_);
+}
+
+void FileManagerController::reprobeMovies(const QList<int>& rows)
+{
+    if (rows.isEmpty()) {
+        return;
+    }
+    std::map<std::uint64_t, std::string> sourceRoots { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        sourceRoots[src.source.id.value()] = src.source.rootPath;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    std::vector<std::size_t> targets { };
+    for (const int r : rows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < movies.size()) {
+            targets.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+    const auto job { taskTracker_.createTask(
+        "Re-probe Movies", static_cast<std::uint64_t>(targets.size())) };
+    const auto status { scheduler_.submit(
+        [this, movies = std::move(movies), targets = std::move(targets),
+            sourceRoots = std::move(sourceRoots), jobId = job.id](
+            const tfm::file::CancelToken& cancel) mutable {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::CompositeMediaProbe probe { };
+            std::uint64_t done { 0U };
+            std::uint64_t probedCount { 0U };
+            for (const std::size_t idx : targets) {
+                if (cancel.isCanceled()) {
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                    return;
+                }
+                tfm::media::Movie& m { movies[idx] };
+                const auto rootIt { sourceRoots.find(m.sourceId.value()) };
+                const std::string root { (rootIt != sourceRoots.end()) ? rootIt->second : std::string { } };
+                for (tfm::media::MediaFile& mf : m.files) {
+                    if (mf.kind != tfm::file::MediaFileKind::Video) {
+                        continue;
+                    }
+                    tfm::media::TechInfo info { };
+                    if (probe.probe(fs_, joinRootRel(root, mf.relativePath), info) == tfm::media::ProbeError::Ok) {
+                        mf.tech = std::move(info);
+                        ++probedCount;
+                    }
+                }
+                ++done;
+                taskTracker_.updateProgress(jobId, done, static_cast<std::uint64_t>(targets.size()), "Probing");
+            }
+            taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            QMetaObject::invokeMethod(
+                this,
+                [this, movies = std::move(movies), probedCount]() mutable {
+                    if (!perSourceMovies_.empty()) {
+                        std::map<std::uint64_t, std::vector<tfm::media::Movie>> regrouped { };
+                        for (const tfm::media::Movie& m : movies) {
+                            regrouped[m.sourceId.value()].push_back(m);
+                        }
+                        for (auto& kv : perSourceMovies_) {
+                            kv.second = regrouped[kv.first];
+                            saveSourceSnapshot(kv.first);
+                        }
+                    }
+                    movieModel_.setMovies(std::move(movies));
+                    if (selectedKind_ == 1 && selectedRow_ >= 0) {
+                        selectMovie(selectedRow_);
+                    }
+                    emit statusChanged(QStringLiteral("Re-probed %1 movie file(s)").arg(probedCount));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+}
+
+void FileManagerController::reprobeSongs(const QList<int>& rows)
+{
+    if (rows.isEmpty()) {
+        return;
+    }
+    std::map<std::uint64_t, std::string> sourceRoots { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        sourceRoots[src.source.id.value()] = src.source.rootPath;
+    }
+    std::vector<tfm::media::Song> songs { musicModel_.songs() };
+    std::vector<std::size_t> targets { };
+    for (const int r : rows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < songs.size()) {
+            targets.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+    const auto job { taskTracker_.createTask(
+        "Re-probe Songs", static_cast<std::uint64_t>(targets.size())) };
+    const auto status { scheduler_.submit(
+        [this, songs = std::move(songs), targets = std::move(targets),
+            sourceRoots = std::move(sourceRoots), jobId = job.id](
+            const tfm::file::CancelToken& cancel) mutable {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::CompositeMediaProbe probe { };
+            std::uint64_t done { 0U };
+            std::uint64_t probedCount { 0U };
+            for (const std::size_t idx : targets) {
+                if (cancel.isCanceled()) {
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                    return;
+                }
+                tfm::media::Song& s { songs[idx] };
+                const auto rootIt { sourceRoots.find(s.sourceId.value()) };
+                const std::string root { (rootIt != sourceRoots.end()) ? rootIt->second : std::string { } };
+                if (!s.file.relativePath.empty()) {
+                    tfm::media::TechInfo info { };
+                    if (probe.probe(fs_, joinRootRel(root, s.file.relativePath), info) == tfm::media::ProbeError::Ok) {
+                        s.file.tech = std::move(info);
+                        if (s.file.tech.durationMs > 0U) {
+                            s.durationSec = static_cast<std::uint32_t>(s.file.tech.durationMs / 1000U);
+                        }
+                        ++probedCount;
+                    }
+                }
+                ++done;
+                taskTracker_.updateProgress(jobId, done, static_cast<std::uint64_t>(targets.size()), "Probing");
+            }
+            taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            QMetaObject::invokeMethod(
+                this,
+                [this, songs = std::move(songs), probedCount]() mutable {
+                    if (!perSourceMusic_.empty()) {
+                        std::map<std::uint64_t, std::vector<tfm::media::Song>> regrouped { };
+                        for (const tfm::media::Song& s : songs) {
+                            regrouped[s.sourceId.value()].push_back(s);
+                        }
+                        for (auto& kv : perSourceMusic_) {
+                            kv.second = regrouped[kv.first];
+                            saveSourceSnapshot(kv.first);
+                        }
+                    }
+                    musicModel_.setSongs(std::move(songs));
+                    if (selectedKind_ == 3 && selectedRow_ >= 0) {
+                        selectSong(selectedRow_);
+                    }
+                    emit statusChanged(QStringLiteral("Re-probed %1 song(s)").arg(probedCount));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+}
+
+void FileManagerController::detectMovieAspect(const QList<int>& rows)
+{
+    if (rows.isEmpty()) {
+        return;
+    }
+    std::map<std::uint64_t, std::string> sourceRoots { };
+    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        sourceRoots[src.source.id.value()] = src.source.rootPath;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    std::vector<std::size_t> targets { };
+    for (const int r : rows) {
+        if (r >= 0 && static_cast<std::size_t>(r) < movies.size()) {
+            targets.push_back(static_cast<std::size_t>(r));
+        }
+    }
+    if (targets.empty()) {
+        return;
+    }
+    const auto job { taskTracker_.createTask(
+        "Detect Aspect Ratio", static_cast<std::uint64_t>(targets.size())) };
+    const auto status { scheduler_.submit(
+        [this, movies = std::move(movies), targets = std::move(targets),
+            sourceRoots = std::move(sourceRoots), jobId = job.id](
+            const tfm::file::CancelToken& cancel) mutable {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::AspectDetectOpts opts { };
+            std::uint64_t done { 0U };
+            std::uint64_t detectedCount { 0U };
+            for (const std::size_t idx : targets) {
+                if (cancel.isCanceled()) {
+                    taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+                    return;
+                }
+                tfm::media::Movie& m { movies[idx] };
+                const auto rootIt { sourceRoots.find(m.sourceId.value()) };
+                const std::string root { (rootIt != sourceRoots.end()) ? rootIt->second : std::string { } };
+                for (tfm::media::MediaFile& mf : m.files) {
+                    if (mf.kind != tfm::file::MediaFileKind::Video) {
+                        continue;
+                    }
+                    tfm::media::AspectRatioResult res { };
+                    if (tfm::media::AspectRatioDetector::detect(
+                            fs_, joinRootRel(root, mf.relativePath), mf.tech, opts, cancel, res) ==
+                        tfm::media::AspectDetectError::Ok) {
+                        const double ar { (res.snappedAspectRatio > 0.0) ? res.snappedAspectRatio : res.rawAspectRatio };
+                        if (ar > 0.0) {
+                            mf.tech.aspectRatio = ar;
+                            ++detectedCount;
+                        }
+                    }
+                }
+                ++done;
+                taskTracker_.updateProgress(jobId, done, static_cast<std::uint64_t>(targets.size()), "Detecting");
+            }
+            taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            QMetaObject::invokeMethod(
+                this,
+                [this, movies = std::move(movies), detectedCount]() mutable {
+                    if (!perSourceMovies_.empty()) {
+                        std::map<std::uint64_t, std::vector<tfm::media::Movie>> regrouped { };
+                        for (const tfm::media::Movie& m : movies) {
+                            regrouped[m.sourceId.value()].push_back(m);
+                        }
+                        for (auto& kv : perSourceMovies_) {
+                            kv.second = regrouped[kv.first];
+                            saveSourceSnapshot(kv.first);
+                        }
+                    }
+                    movieModel_.setMovies(std::move(movies));
+                    if (selectedKind_ == 1 && selectedRow_ >= 0) {
+                        selectMovie(selectedRow_);
+                    }
+                    emit statusChanged(QStringLiteral("Detected aspect ratio for %1 movie(s)").arg(detectedCount));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
 }
 
 void FileManagerController::setSettingsPath(const QString& path)
@@ -587,7 +824,7 @@ void FileManagerController::scanAllSources()
 
                 std::vector<tfm::media::Movie> indexedMovies { };
                 std::vector<tfm::media::TvShow> indexedShows { };
-                std::vector<MusicRow> indexedMusic { };
+                std::vector<tfm::media::Song> indexedMusic { };
                 if (srcKind == tfm::media::DataSourceKind::Movies) {
                     indexedMovies = tfm::media::MediaLibraryIndexer::indexMovies(
                         fs_, tfm::media::MediaId { srcId }, rootStd, entries, moviesSettingsCopy);
@@ -595,21 +832,15 @@ void FileManagerController::scanAllSources()
                     indexedShows = tfm::media::MediaLibraryIndexer::indexTvShows(
                         fs_, tfm::media::MediaId { srcId }, rootStd, entries, tvSettingsCopy);
                 } else if (srcKind == tfm::media::DataSourceKind::Music) {
-                    const tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
+                    tfm::media::MusicIndexResult musicRes { tfm::media::MediaLibraryIndexer::indexMusic(
                         fs_, tfm::media::MediaId { srcId }, rootStd, entries, musicSettingsCopy) };
-                    indexedMusic.reserve(musicRes.songs.size());
-                    for (const tfm::media::Song& s : musicRes.songs) {
-                        indexedMusic.push_back(songToMusicRow(s));
-                    }
+                    indexedMusic = std::move(musicRes.songs);
                 } else if (autoIndexMedia) {
                     tfm::media::AutoIndexResult autoRes { tfm::media::MediaLibraryIndexer::indexAuto(
                         fs_, tfm::media::MediaId { srcId }, rootStd, entries, autoSettingsCopy) };
                     indexedMovies = std::move(autoRes.movies);
                     indexedShows = std::move(autoRes.shows);
-                    indexedMusic.reserve(autoRes.songs.size());
-                    for (const tfm::media::Song& s : autoRes.songs) {
-                        indexedMusic.push_back(songToMusicRow(s));
-                    }
+                    indexedMusic = std::move(autoRes.songs);
                 }
 
                 const std::uint64_t finalCount { entries.empty() ? 1U : static_cast<std::uint64_t>(entries.size()) };
@@ -645,23 +876,8 @@ void FileManagerController::scanAllSources()
                         }
                         if (wantMusic) {
                             const auto prevIt { perSourceMusic_.find(srcId) };
-                            if ((prevIt != perSourceMusic_.end()) && !prevIt->second.empty()
-                                && !indexedMusic.empty()) {
-                                std::vector<tfm::media::Song> priorSongs { };
-                                priorSongs.reserve(prevIt->second.size());
-                                for (const MusicRow& mr : prevIt->second) {
-                                    priorSongs.push_back(musicRowToSong(srcId, mr));
-                                }
-                                std::vector<tfm::media::Song> scannedSongs { };
-                                scannedSongs.reserve(indexedMusic.size());
-                                for (const MusicRow& mr : indexedMusic) {
-                                    scannedSongs.push_back(musicRowToSong(srcId, mr));
-                                }
-                                tfm::media::CatalogSnapshotCodec::mergeSongs(priorSongs, scannedSongs);
-                                indexedMusic.clear();
-                                for (const tfm::media::Song& sg : scannedSongs) {
-                                    indexedMusic.push_back(songToMusicRow(sg));
-                                }
+                            if (prevIt != perSourceMusic_.end()) {
+                                tfm::media::CatalogSnapshotCodec::mergeSongs(prevIt->second, indexedMusic);
                             }
                             perSourceMusic_[srcId] = std::move(indexedMusic);
                         }
@@ -1011,19 +1227,7 @@ int FileManagerController::applyBulkShowEdit(const QList<int>& rows,
 int FileManagerController::applyBulkMusicEdit(const QList<int>& rows,
     const tfm::media::BulkEditPatch& patch)
 {
-    std::vector<MusicRow> musicRows { musicModel_.rows() };
-    std::vector<tfm::media::Song> songs { };
-    songs.reserve(musicRows.size());
-    for (const MusicRow& mr : musicRows) {
-        tfm::media::Song s { };
-        s.artistName = mr.artist;
-        s.albumTitle = mr.album;
-        s.title = mr.title;
-        s.genres = mr.genres;
-        s.tags = mr.tags;
-        s.rating = mr.rating;
-        songs.push_back(std::move(s));
-    }
+    std::vector<tfm::media::Song> songs { musicModel_.songs() };
     std::vector<std::size_t> indices { };
     indices.reserve(static_cast<std::size_t>(rows.size()));
     for (const int r : rows) {
@@ -1034,25 +1238,17 @@ int FileManagerController::applyBulkMusicEdit(const QList<int>& rows,
     const tfm::media::BulkEditReport rep {
         tfm::media::BulkMetadataEditor::applySongs(songs, indices, patch) };
     if (rep.itemsModified > 0U) {
-        for (std::size_t i { 0U }; i < musicRows.size(); ++i) {
-            musicRows[i].genres = std::move(songs[i].genres);
-            musicRows[i].tags = std::move(songs[i].tags);
-            musicRows[i].rating = songs[i].rating;
-        }
         if (!perSourceMusic_.empty()) {
-            std::size_t offset { 0U };
+            std::map<std::uint64_t, std::vector<tfm::media::Song>> regrouped { };
+            for (const tfm::media::Song& s : songs) {
+                regrouped[s.sourceId.value()].push_back(s);
+            }
             for (auto& kv : perSourceMusic_) {
-                const std::size_t count { kv.second.size() };
-                if ((offset + count) <= musicRows.size()) {
-                    for (std::size_t j { 0U }; j < count; ++j) {
-                        kv.second[j] = musicRows[offset + j];
-                    }
-                    saveSourceSnapshot(kv.first);
-                }
-                offset += count;
+                kv.second = regrouped[kv.first];
+                saveSourceSnapshot(kv.first);
             }
         }
-        musicModel_.setRows(std::move(musicRows));
+        musicModel_.setSongs(std::move(songs));
     }
     const int modified { static_cast<int>(rep.itemsModified) };
     emit bulkEditCompleted(modified);
@@ -1182,21 +1378,7 @@ std::vector<tfm::media::ExportRow> collectExportRows(
         return tfm::media::CatalogExporter::fromShows(shows.shows());
     }
     if (kind == tfm::media::ExportCatalogKind::Music) {
-        std::vector<tfm::media::Song> songs { };
-        const auto& rows { music.rows() };
-        songs.reserve(rows.size());
-        for (const MusicRow& mr : rows) {
-            tfm::media::Song s { };
-            s.artistName = mr.artist;
-            s.albumTitle = mr.album;
-            s.title = mr.title;
-            s.durationSec = mr.durationSec;
-            s.genres = mr.genres;
-            s.tags = mr.tags;
-            s.rating = mr.rating;
-            songs.push_back(std::move(s));
-        }
-        return tfm::media::CatalogExporter::fromSongs(songs);
+        return tfm::media::CatalogExporter::fromSongs(music.songs());
     }
     return tfm::media::CatalogExporter::fromFiles(files.entries());
 }

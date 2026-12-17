@@ -36,19 +36,19 @@ Little-endian binary encoding used inside `source_snapshots.payload_blob` (and a
 | Offset / Section | Type | Description |
 | :--- | :--- | :--- |
 | `0..7` | `char[8]` | ASCII magic `"TFMSNAP1"` |
-| `8..11` | `uint32_t` | Format version (`1`) |
+| `8..11` | `uint32_t` | Format version (`2`) |
 | `12..19` | `uint64_t` | `sourceId` (`MediaId`) |
 | `20` | `uint8_t` | `DataSourceKind` |
 | `21..28` | `int64_t` | `savedEpochMs` (UTC epoch ms) |
 | Section 1 | `uint32_t count` + `ScannedEntry[]` | Root-relative paths, `FileStat`, `MediaFileKind` |
-| Section 2 | `uint32_t count` + `Movie[]` | Movie metadata, `genres`, `tags`, `ratings`, `watched`, `playCount`, `MediaFile[]` + `TechInfo` |
+| Section 2 | `uint32_t count` + `Movie[]` | Movie metadata, `genres`, `tags`, `ratings`, `watched`, `playCount`, `MediaFile[]` + full `TechInfo` (container/video/audio/3D/disc + `audioStreams[]` + `subtitleStreams[]`) |
 | Section 3 | `uint32_t count` + `TvShow[]` | Series metadata, `genres`, `tags`, `ratings`, `Season[]` + `Episode[]` |
-| Section 4 | `uint32_t count` + `Song[]` | Song metadata, `genres`, `tags`, `rating`, `MediaFile` |
+| Section 4 | `uint32_t count` + `Song[]` | Song metadata, `genres`, `tags`, `rating`, `MediaFile` + full `TechInfo` |
 | Trailer (last 32 B) | `uint8_t[32]` | SHA-256 digest of all preceding bytes |
 
 ## 4. Security & Integrity Invariants
 
 - All SQL statements use parameterized bindings (`sqlite3_bind_*`); zero SQL string interpolation.
 - Per-source scan updates execute inside a single `BEGIN IMMEDIATE ... COMMIT` transaction.
-- `TFMSNAP1` decoders verify the trailing 32-byte SHA-256 digest before decoding and enforce strict bounds (`<= 1,000,000` entries/section, `<= 65,536` bytes/string, `<= 4,096` list items/entity).
+- `TFMSNAP1` decoders verify the trailing 32-byte SHA-256 digest before decoding and enforce strict bounds (`<= 1,000,000` entries/section, `<= 65,536` bytes/string, `<= 4,096` list items/entity, `<= 64` audio/subtitle streams per `MediaFile`, validated `HdrFormat`/`Stereo3DFormat`/`DiscFormat` enum ranges).
 - `AppConfig::fromJson()` enforces a 1 MiB file cap and depth limit (`16`) with zero `std::regex`.

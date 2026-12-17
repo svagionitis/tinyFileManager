@@ -190,13 +190,32 @@ public:
     /// @brief Update and persist `music.json`.
     void updateMusicConfig(const tfm::media::MusicConfig& cfg);
 
-    /// @brief Populate MediaFilesModel with attached files for the selected Movie row.
+    /// @brief Populate MediaFilesModel and Details text for the selected Movie row.
     /// @param[in] row Zero-based row in MovieTableModel.
     Q_INVOKABLE void selectMovie(int row);
 
-    /// @brief Populate MediaFilesModel with attached episode files for the selected TvShow row.
+    /// @brief Populate MediaFilesModel and Details text for the selected TvShow row.
     /// @param[in] row Zero-based row in TvShowTableModel.
     Q_INVOKABLE void selectTvShow(int row);
+
+    /// @brief Populate MediaFilesModel and Details text for the selected Song row.
+    /// @param[in] row Zero-based row in MusicTableModel.
+    Q_INVOKABLE void selectSong(int row);
+
+    /// @brief Return formatted metadata and media probe details for the current selection.
+    [[nodiscard]] QString selectedDetails() const { return selectedDetails_; }
+
+    /// @brief Re-probe technical media info asynchronously for selected Movie rows.
+    /// @param[in] rows Zero-based source row indices in MovieTableModel.
+    Q_INVOKABLE void reprobeMovies(const QList<int>& rows);
+
+    /// @brief Re-probe technical media info asynchronously for selected Song rows.
+    /// @param[in] rows Zero-based source row indices in MusicTableModel.
+    Q_INVOKABLE void reprobeSongs(const QList<int>& rows);
+
+    /// @brief Run visual aspect-ratio detection asynchronously for selected Movie rows.
+    /// @param[in] rows Zero-based source row indices in MovieTableModel.
+    Q_INVOKABLE void detectMovieAspect(const QList<int>& rows);
 
     /// @brief Configure the persistence file path for ScanSettings and load if present.
     /// @param[in] path Config file path.
@@ -447,6 +466,9 @@ signals:
     /// @brief Emitted on the GUI thread as each live ASR SubtitleCue is recognized.
     void liveCueReady(qint64 startMs, qint64 endMs, const QString& text);
 
+    /// @brief Emitted when formatted Inspector details change for the selected Movie/Show/Song.
+    void selectedDetailsChanged(const QString& details);
+
 private:
     void refreshTaskModel();
     void rebuildMergedFiles();
@@ -466,7 +488,10 @@ private:
     std::map<std::uint64_t, std::vector<tfm::file::ScannedEntry>> perSourceFiles_{};
     std::map<std::uint64_t, std::vector<tfm::media::Movie>> perSourceMovies_{};
     std::map<std::uint64_t, std::vector<tfm::media::TvShow>> perSourceShows_{};
-    std::map<std::uint64_t, std::vector<MusicRow>> perSourceMusic_{};
+    std::map<std::uint64_t, std::vector<tfm::media::Song>> perSourceMusic_{};
+    QString selectedDetails_{};
+    int selectedKind_{0};
+    int selectedRow_{-1};
     FileTableModel fileModel_{this};
     MovieTableModel movieModel_{this};
     TvShowTableModel tvShowModel_{this};

@@ -8,11 +8,14 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "DisplayFormat.h"
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "MediaBadgeFormatter.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaInfoFormatter.h"
 #include "TuiRenderer.h"
 #include "TuiState.h"
 
@@ -148,6 +151,76 @@ void TuiApp::loadDiskUsage(const tfm::file::DiskUsageTree& tree, std::uint32_t r
 
     state_.storageSummary = "Total: " + tfm::file::formatFileSize(total) + " (" +
                             std::to_string(root->fileCount) + " files)";
+    state_.selectedIdx = 0U;
+}
+
+void TuiApp::loadMovies(const std::vector<tfm::media::Movie>& movies) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::Movies; }),
+        state_.items.end());
+
+    for (const tfm::media::Movie& m : movies) {
+        std::string label{m.title};
+        if (m.year.has_value()) {
+            label.append(" (" + std::to_string(m.year->value()) + ")");
+        }
+        std::string detail{m.watched ? "Watched" : "Unwatched"};
+        if (m.runtime.has_value()) {
+            detail.append(" | " + std::to_string(m.runtime->value()) + " min");
+        }
+        std::string badges{};
+        std::vector<std::string> techLines{};
+        for (const tfm::media::MediaFile& mf : m.files) {
+            if (mf.kind == tfm::file::MediaFileKind::Video) {
+                badges = tfm::media::MediaBadgeFormatter::formatBadgeSummary(mf.tech);
+                techLines = tfm::media::MediaInfoFormatter::formatTechInfo(mf.tech);
+                break;
+            }
+        }
+        TuiItem item{};
+        item.label = std::move(label);
+        item.detail = std::move(detail);
+        item.tab = TuiTab::Movies;
+        item.badges = std::move(badges);
+        item.techLines = std::move(techLines);
+        state_.items.push_back(std::move(item));
+    }
+    state_.selectedIdx = 0U;
+}
+
+void TuiApp::loadSongs(const std::vector<tfm::media::Song>& songs) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::Music; }),
+        state_.items.end());
+
+    for (const tfm::media::Song& s : songs) {
+        std::string label{};
+        if (!s.artistName.empty()) {
+            label.append(s.artistName + " - ");
+        }
+        label.append(s.title);
+        std::string detail{};
+        if (!s.albumTitle.empty()) {
+            detail.append(s.albumTitle);
+        }
+        if (s.durationSec > 0U) {
+            if (!detail.empty()) {
+                detail.append(" | ");
+            }
+            detail.append(std::to_string(s.durationSec) + "s");
+        }
+        TuiItem item{};
+        item.label = std::move(label);
+        item.detail = std::move(detail);
+        item.tab = TuiTab::Music;
+        item.badges = tfm::media::MediaBadgeFormatter::formatBadgeSummary(s.file.tech);
+        item.techLines = tfm::media::MediaInfoFormatter::formatTechInfo(s.file.tech);
+        state_.items.push_back(std::move(item));
+    }
     state_.selectedIdx = 0U;
 }
 

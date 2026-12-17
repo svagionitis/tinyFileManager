@@ -35,6 +35,8 @@ public:
     std::string lastAnsi{};
     bool rawEntered{false};
     bool rawLeft{false};
+    std::uint16_t cols{80U};
+    std::uint16_t rows{20U};
 
     bool enterRawMode() noexcept override {
         rawEntered = true;
@@ -46,8 +48,8 @@ public:
     }
 
     bool size(std::uint16_t& outCols, std::uint16_t& outRows) const noexcept override {
-        outCols = 80U;
-        outRows = 20U;
+        outCols = cols;
+        outRows = rows;
         return true;
     }
 
@@ -168,6 +170,71 @@ TEST(TestTuiApp, NavigatesToStorageTabAndRendersProportionalBars) {
     EXPECT_NE(app.screen().rowText(0U).find("[Map]"), std::string::npos);
     EXPECT_NE(app.screen().rowText(2U).find("75%"), std::string::npos);
     EXPECT_NE(app.state().storageSummary.find("4.00 KB"), std::string::npos);
+}
+
+TEST(TestTuiApp, RendersMovieAndSongProbeDetailsAndClipsNarrowTerminal) {
+    tfm::media::Movie m{};
+    m.title = "Interstellar";
+    m.year = tfm::media::ReleaseYear::create(2014U);
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Interstellar.mkv";
+    mf.kind = tfm::file::MediaFileKind::Video;
+    mf.tech.container = "mkv";
+    mf.tech.videoCodec = "V_MPEGH/ISO/HEVC";
+    mf.tech.width = 3840U;
+    mf.tech.height = 2160U;
+    mf.tech.aspectRatio = 2.39;
+    mf.tech.frameRateFps = 23.976;
+    m.files.push_back(mf);
+
+    tfm::media::Song s{};
+    s.artistName = "Hans Zimmer";
+    s.albumTitle = "Interstellar OST";
+    s.title = "Cornfield Chase";
+    s.durationSec = 126U;
+    s.file.relativePath = "01 - Cornfield Chase.flac";
+    s.file.kind = tfm::file::MediaFileKind::Audio;
+    s.file.tech.container = "flac";
+    s.file.tech.audioCodec = "flac";
+    s.file.tech.audioChannels = 2U;
+    s.file.tech.sampleRateHz = 96000U;
+    s.file.tech.bitrateKbps = 2500U;
+
+    // Movies tab: verify badges and Video probe line appear in Inspector.
+    MockTerminal mTerm{};
+    mTerm.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    mTerm.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp mApp{mTerm, TuiState{}};
+    mApp.loadMovies({m});
+    EXPECT_EQ(mApp.run(16U), 0);
+    EXPECT_EQ(mApp.state().activeTab, TuiTab::Movies);
+    std::string movieScreen{};
+    for (std::uint16_t r{0U}; r < mApp.screen().rows(); ++r) {
+        movieScreen.append(mApp.screen().rowText(r));
+        movieScreen.push_back('\n');
+    }
+    EXPECT_NE(movieScreen.find("Badges: 4K | HEVC"), std::string::npos);
+    EXPECT_NE(movieScreen.find("Video: HEVC | 3840x2160"), std::string::npos);
+
+    // Music tab on a narrow/short terminal: verify audio probe info renders and clips safely.
+    MockTerminal sTerm{};
+    sTerm.cols = 60U;
+    sTerm.rows = 12U;
+    sTerm.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    sTerm.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    sTerm.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    sTerm.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp sApp{sTerm, TuiState{}};
+    sApp.loadSongs({s});
+    EXPECT_EQ(sApp.run(16U), 0);
+    EXPECT_EQ(sApp.state().activeTab, TuiTab::Music);
+    std::string songScreen{};
+    for (std::uint16_t r{0U}; r < sApp.screen().rows(); ++r) {
+        songScreen.append(sApp.screen().rowText(r));
+        songScreen.push_back('\n');
+    }
+    EXPECT_NE(songScreen.find("FLAC"), std::string::npos);
+    EXPECT_NE(songScreen.find("Container: flac"), std::string::npos);
 }
 
 } // namespace

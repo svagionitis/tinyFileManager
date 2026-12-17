@@ -4,26 +4,37 @@
 
 #include <cstddef>
 
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <QString>
+#include <QStringList>
+
+#include "MediaBadgeFormatter.h"
 
 namespace tfm::qt {
 
 MusicTableModel::MusicTableModel(QObject* parent) : QAbstractTableModel{parent} {}
 
-void MusicTableModel::setRows(std::vector<MusicRow> rows) {
+void MusicTableModel::setSongs(std::vector<tfm::media::Song> songs) {
     beginResetModel();
-    rows_ = std::move(rows);
+    songs_ = std::move(songs);
     endResetModel();
+}
+
+const tfm::media::Song* MusicTableModel::songAt(int row) const noexcept {
+    if ((row < 0) || (static_cast<std::size_t>(row) >= songs_.size())) {
+        return nullptr;
+    }
+    return &songs_[static_cast<std::size_t>(row)];
 }
 
 int MusicTableModel::rowCount(const QModelIndex& parent) const {
     if (parent.isValid()) {
         return 0;
     }
-    return static_cast<int>(rows_.size());
+    return static_cast<int>(songs_.size());
 }
 
 int MusicTableModel::columnCount(const QModelIndex& parent) const {
@@ -34,25 +45,50 @@ int MusicTableModel::columnCount(const QModelIndex& parent) const {
 }
 
 QVariant MusicTableModel::data(const QModelIndex& index, int role) const {
-    if (!index.isValid() || (role != Qt::DisplayRole)) {
+    if (!index.isValid() ||
+        ((role != Qt::DisplayRole) && (role != Qt::UserRole) && (role != kBadgesRole))) {
         return {};
     }
-    if ((index.row() < 0) || (static_cast<std::size_t>(index.row()) >= rows_.size())) {
+    const tfm::media::Song* song{songAt(index.row())};
+    if (song == nullptr) {
         return {};
     }
 
-    const MusicRow& r{rows_[static_cast<std::size_t>(index.row())]};
+    if (role == kBadgesRole) {
+        if (index.column() != kColBadges) {
+            return {};
+        }
+        QStringList list{};
+        for (const tfm::media::MediaBadge& b :
+             tfm::media::MediaBadgeFormatter::buildBadges(song->file.tech)) {
+            list.push_back(QString::fromUtf8(b.label.c_str(), static_cast<qsizetype>(b.label.size())));
+        }
+        return list;
+    }
+
     switch (index.column()) {
         case kColArtist:
-            return QString::fromUtf8(r.artist.c_str(), static_cast<qsizetype>(r.artist.size()));
+            return QString::fromUtf8(song->artistName.c_str(),
+                                     static_cast<qsizetype>(song->artistName.size()));
         case kColAlbum:
-            return QString::fromUtf8(r.album.c_str(), static_cast<qsizetype>(r.album.size()));
+            return QString::fromUtf8(song->albumTitle.c_str(),
+                                     static_cast<qsizetype>(song->albumTitle.size()));
         case kColTrack:
-            return static_cast<int>(r.trackNumber);
+            return song->trackNumber.has_value()
+                ? QVariant{static_cast<int>(song->trackNumber->value())}
+                : QVariant{0};
         case kColTitle:
-            return QString::fromUtf8(r.title.c_str(), static_cast<qsizetype>(r.title.size()));
+            return QString::fromUtf8(song->title.c_str(),
+                                     static_cast<qsizetype>(song->title.size()));
         case kColDuration:
-            return static_cast<int>(r.durationSec);
+            return static_cast<int>(song->durationSec);
+        case kColBadges: {
+            const std::string s{tfm::media::MediaBadgeFormatter::formatBadgeSummary(song->file.tech)};
+            if (!s.empty()) {
+                return QString::fromUtf8(s.c_str(), static_cast<qsizetype>(s.size()));
+            }
+            return QStringLiteral("-");
+        }
         default:
             return {};
     }
@@ -73,6 +109,8 @@ QVariant MusicTableModel::headerData(int section, Qt::Orientation orientation, i
             return QStringLiteral("Title");
         case kColDuration:
             return QStringLiteral("Duration (s)");
+        case kColBadges:
+            return QStringLiteral("Badges");
         default:
             return {};
     }

@@ -5,6 +5,7 @@ add_executable(TestMediaCore
     TestFullMediaProbing.cpp
     TestAspectRatioDetector.cpp
     TestMediaBadgeFormatter.cpp
+    TestMediaInfoFormatter.cpp
     TestCatalogStore.cpp
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp
