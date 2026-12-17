@@ -90,6 +90,45 @@ ctest --test-dir build --output-on-failure --parallel
 ./scripts/ci_sanitize_runner.sh all
 ```
 
+### CMake Presets
+
+Preconfigured toolchains, build types, build presets, and test presets are defined in [CMakePresets.json](CMakePresets.json) (all inherit `WARNINGS_AS_ERRORS=ON`, `ENABLE_HARDENING=ON`, `TFM_BUILD_TESTS=ON`, `TFM_ENABLE_QT=OFF`, output to `build/<presetName>`, and filter by host OS):
+
+```bash
+# List available configure/build/test presets for your OS
+cmake --list-presets=all
+
+# Configure, build, and test using matching presets
+cmake --preset linux-gcc-relwithdebinfo
+cmake --build --preset linux-gcc-relwithdebinfo --parallel
+ctest --preset linux-gcc-relwithdebinfo --parallel
+
+# Override preset options on the command line
+cmake --preset linux-clang-release -DTFM_ENABLE_QT=ON
+```
+
+```powershell
+# Windows MSVC preset (multi-config handled automatically by build/test presets)
+cmake --preset windows-msvc-relwithdebinfo
+cmake --build --preset windows-msvc-relwithdebinfo --parallel
+ctest --preset windows-msvc-relwithdebinfo --parallel
+```
+
+| Preset | Platform / Compiler | Build Type / Flags |
+| :--- | :--- | :--- |
+| `linux-debug`, `linux-release` | Linux / default compiler (Ninja) | `Debug`, `Release` |
+| `linux-gcc-debug`, `linux-gcc-release`, `linux-gcc-relwithdebinfo` | Linux / GCC (`gcc`/`g++`, Ninja) | `Debug`, `Release`, `RelWithDebInfo` |
+| `linux-gcc-qt-relwithdebinfo` | Linux / GCC (Ninja) | `RelWithDebInfo` + `TFM_ENABLE_QT=ON` |
+| `linux-gcc-coverage` | Linux / GCC (Ninja) | `Debug` + `ENABLE_COVERAGE=ON` |
+| `linux-gcc-ffmpeg`, `linux-gcc-gstreamer`, `linux-gcc-whisper` | Linux / GCC (Ninja) | `RelWithDebInfo` + FFmpeg, GStreamer, or Whisper ASR |
+| `linux-clang-debug`, `linux-clang-release`, `linux-clang-relwithdebinfo` | Linux / Clang (`clang`/`clang++`, Ninja) | `Debug`, `Release`, `RelWithDebInfo` |
+| `linux-clang-qt-relwithdebinfo` | Linux / Clang (Ninja) | `RelWithDebInfo` + `TFM_ENABLE_QT=ON` |
+| `linux-clang-coverage` | Linux / Clang (Ninja) | `Debug` + `ENABLE_COVERAGE=ON` |
+| `linux-clang-fuzz` | Linux / Clang (Ninja) | `RelWithDebInfo` + `TFM_ENABLE_FUZZING=ON` (`TFM_BUILD_APPS=OFF`) |
+| `linux-asan-ubsan`, `linux-tsan` | Linux / Clang (Ninja) | `RelWithDebInfo` + ASan/UBSan or TSan |
+| `windows-msvc-debug`, `windows-msvc-release`, `windows-msvc-relwithdebinfo` | Windows / MSVC 2022 (`x64`) | `Debug`, `Release`, `RelWithDebInfo` |
+| `windows-msvc-qt-relwithdebinfo` | Windows / MSVC 2022 (`x64`) | `RelWithDebInfo` + `TFM_ENABLE_QT=ON` |
+
 ### CLI Quick Usage
 
 ```bash

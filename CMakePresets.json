@@ -18,11 +18,50 @@
             }
         },
         {
-            "name": "windows-msvc-debug",
-            "displayName": "Windows MSVC Debug",
+            "name": "windows-msvc-base",
+            "hidden": true,
             "inherits": "base",
             "generator": "Visual Studio 17 2022",
             "architecture": "x64",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux-base",
+            "hidden": true,
+            "inherits": "base",
+            "generator": "Ninja",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "linux-gcc-base",
+            "hidden": true,
+            "inherits": "linux-base",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "gcc",
+                "CMAKE_CXX_COMPILER": "g++"
+            }
+        },
+        {
+            "name": "linux-clang-base",
+            "hidden": true,
+            "inherits": "linux-base",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++"
+            }
+        },
+        {
+            "name": "windows-msvc-debug",
+            "displayName": "Windows MSVC Debug",
+            "inherits": "windows-msvc-base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
@@ -30,18 +69,32 @@
         {
             "name": "windows-msvc-release",
             "displayName": "Windows MSVC Release",
-            "inherits": "base",
-            "generator": "Visual Studio 17 2022",
-            "architecture": "x64",
+            "inherits": "windows-msvc-base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
         },
         {
+            "name": "windows-msvc-relwithdebinfo",
+            "displayName": "Windows MSVC RelWithDebInfo",
+            "inherits": "windows-msvc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        },
+        {
+            "name": "windows-msvc-qt-relwithdebinfo",
+            "displayName": "Windows MSVC Qt6 RelWithDebInfo",
+            "inherits": "windows-msvc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_QT": "ON"
+            }
+        },
+        {
             "name": "linux-debug",
             "displayName": "Linux Ninja Debug",
-            "inherits": "base",
-            "generator": "Ninja",
+            "inherits": "linux-base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
@@ -49,20 +102,138 @@
         {
             "name": "linux-release",
             "displayName": "Linux Ninja Release",
-            "inherits": "base",
-            "generator": "Ninja",
+            "inherits": "linux-base",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
         },
         {
+            "name": "linux-gcc-debug",
+            "displayName": "Linux GCC Debug",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "linux-gcc-release",
+            "displayName": "Linux GCC Release",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "linux-gcc-relwithdebinfo",
+            "displayName": "Linux GCC RelWithDebInfo",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        },
+        {
+            "name": "linux-gcc-qt-relwithdebinfo",
+            "displayName": "Linux GCC Qt6 RelWithDebInfo",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_QT": "ON"
+            }
+        },
+        {
+            "name": "linux-gcc-coverage",
+            "displayName": "Linux GCC Coverage",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "ENABLE_COVERAGE": "ON"
+            }
+        },
+        {
+            "name": "linux-gcc-ffmpeg",
+            "displayName": "Linux GCC FFmpeg",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_FFMPEG": "ON"
+            }
+        },
+        {
+            "name": "linux-gcc-gstreamer",
+            "displayName": "Linux GCC GStreamer",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_GSTREAMER": "ON"
+            }
+        },
+        {
+            "name": "linux-gcc-whisper",
+            "displayName": "Linux GCC Whisper ASR",
+            "inherits": "linux-gcc-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_WHISPER": "ON",
+                "TFM_FETCH_WHISPER": "ON"
+            }
+        },
+        {
+            "name": "linux-clang-debug",
+            "displayName": "Linux Clang Debug",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "linux-clang-release",
+            "displayName": "Linux Clang Release",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "linux-clang-relwithdebinfo",
+            "displayName": "Linux Clang RelWithDebInfo",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        },
+        {
+            "name": "linux-clang-qt-relwithdebinfo",
+            "displayName": "Linux Clang Qt6 RelWithDebInfo",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_QT": "ON"
+            }
+        },
+        {
+            "name": "linux-clang-coverage",
+            "displayName": "Linux Clang Coverage",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "ENABLE_COVERAGE": "ON"
+            }
+        },
+        {
+            "name": "linux-clang-fuzz",
+            "displayName": "Linux Clang libFuzzer",
+            "inherits": "linux-clang-base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "TFM_ENABLE_FUZZING": "ON",
+                "TFM_BUILD_APPS": "OFF"
+            }
+        },
+        {
             "name": "linux-asan-ubsan",
             "displayName": "Linux Clang ASan + UBSan",
-            "inherits": "base",
-            "generator": "Ninja",
+            "inherits": "linux-clang-base",
             "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang",
-                "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "ENABLE_ASAN": "ON",
                 "ENABLE_UBSAN": "ON"
@@ -71,14 +242,288 @@
         {
             "name": "linux-tsan",
             "displayName": "Linux Clang TSan",
-            "inherits": "base",
-            "generator": "Ninja",
+            "inherits": "linux-clang-base",
             "cacheVariables": {
-                "CMAKE_C_COMPILER": "clang",
-                "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",
                 "ENABLE_TSAN": "ON"
             }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "windows-build-base",
+            "hidden": true,
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux-build-base",
+            "hidden": true,
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "windows-msvc-debug",
+            "inherits": "windows-build-base",
+            "configurePreset": "windows-msvc-debug",
+            "configuration": "Debug"
+        },
+        {
+            "name": "windows-msvc-release",
+            "inherits": "windows-build-base",
+            "configurePreset": "windows-msvc-release",
+            "configuration": "Release"
+        },
+        {
+            "name": "windows-msvc-relwithdebinfo",
+            "inherits": "windows-build-base",
+            "configurePreset": "windows-msvc-relwithdebinfo",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "windows-msvc-qt-relwithdebinfo",
+            "inherits": "windows-build-base",
+            "configurePreset": "windows-msvc-qt-relwithdebinfo",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "linux-debug",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-debug"
+        },
+        {
+            "name": "linux-release",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-release"
+        },
+        {
+            "name": "linux-gcc-debug",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-debug"
+        },
+        {
+            "name": "linux-gcc-release",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-release"
+        },
+        {
+            "name": "linux-gcc-relwithdebinfo",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-relwithdebinfo"
+        },
+        {
+            "name": "linux-gcc-qt-relwithdebinfo",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-qt-relwithdebinfo"
+        },
+        {
+            "name": "linux-gcc-coverage",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-coverage"
+        },
+        {
+            "name": "linux-gcc-ffmpeg",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-ffmpeg"
+        },
+        {
+            "name": "linux-gcc-gstreamer",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-gstreamer"
+        },
+        {
+            "name": "linux-gcc-whisper",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-gcc-whisper"
+        },
+        {
+            "name": "linux-clang-debug",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-debug"
+        },
+        {
+            "name": "linux-clang-release",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-release"
+        },
+        {
+            "name": "linux-clang-relwithdebinfo",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-relwithdebinfo"
+        },
+        {
+            "name": "linux-clang-qt-relwithdebinfo",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-qt-relwithdebinfo"
+        },
+        {
+            "name": "linux-clang-coverage",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-coverage"
+        },
+        {
+            "name": "linux-clang-fuzz",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-clang-fuzz"
+        },
+        {
+            "name": "linux-asan-ubsan",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-asan-ubsan"
+        },
+        {
+            "name": "linux-tsan",
+            "inherits": "linux-build-base",
+            "configurePreset": "linux-tsan"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "test-base",
+            "hidden": true,
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "windows-test-base",
+            "hidden": true,
+            "inherits": "test-base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux-test-base",
+            "hidden": true,
+            "inherits": "test-base",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "windows-msvc-debug",
+            "inherits": "windows-test-base",
+            "configurePreset": "windows-msvc-debug",
+            "configuration": "Debug"
+        },
+        {
+            "name": "windows-msvc-release",
+            "inherits": "windows-test-base",
+            "configurePreset": "windows-msvc-release",
+            "configuration": "Release"
+        },
+        {
+            "name": "windows-msvc-relwithdebinfo",
+            "inherits": "windows-test-base",
+            "configurePreset": "windows-msvc-relwithdebinfo",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "windows-msvc-qt-relwithdebinfo",
+            "inherits": "windows-test-base",
+            "configurePreset": "windows-msvc-qt-relwithdebinfo",
+            "configuration": "RelWithDebInfo"
+        },
+        {
+            "name": "linux-debug",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-debug"
+        },
+        {
+            "name": "linux-release",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-release"
+        },
+        {
+            "name": "linux-gcc-debug",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-debug"
+        },
+        {
+            "name": "linux-gcc-release",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-release"
+        },
+        {
+            "name": "linux-gcc-relwithdebinfo",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-relwithdebinfo"
+        },
+        {
+            "name": "linux-gcc-qt-relwithdebinfo",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-qt-relwithdebinfo"
+        },
+        {
+            "name": "linux-gcc-coverage",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-coverage"
+        },
+        {
+            "name": "linux-gcc-ffmpeg",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-ffmpeg"
+        },
+        {
+            "name": "linux-gcc-gstreamer",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-gstreamer"
+        },
+        {
+            "name": "linux-gcc-whisper",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-gcc-whisper"
+        },
+        {
+            "name": "linux-clang-debug",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-debug"
+        },
+        {
+            "name": "linux-clang-release",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-release"
+        },
+        {
+            "name": "linux-clang-relwithdebinfo",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-relwithdebinfo"
+        },
+        {
+            "name": "linux-clang-qt-relwithdebinfo",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-qt-relwithdebinfo"
+        },
+        {
+            "name": "linux-clang-coverage",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-coverage"
+        },
+        {
+            "name": "linux-clang-fuzz",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-clang-fuzz"
+        },
+        {
+            "name": "linux-asan-ubsan",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-asan-ubsan"
+        },
+        {
+            "name": "linux-tsan",
+            "inherits": "linux-test-base",
+            "configurePreset": "linux-tsan"
         }
     ]
 }
