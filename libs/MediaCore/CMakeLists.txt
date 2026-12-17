@@ -15,6 +15,8 @@ add_library(MediaCore STATIC
     CompositeMediaProbe.cpp
     AspectRatioDetector.h
     AspectRatioDetector.cpp
+    StillFrameGrabber.h
+    StillFrameGrabber.cpp
     BuiltinWavDecoder.h
     BuiltinWavDecoder.cpp
     BulkMetadataEditor.h
