@@ -9,13 +9,17 @@
 
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "FileScanner.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
+#include "TaskTracker.h"
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
 
 namespace tfm::tui {
+
+class TuiWorkspace;
 
 /// @class TuiApp
 /// @brief Runs the interactive tfm-tui event loop over any ITerminal seam.
@@ -25,6 +29,12 @@ public:
     /// @param[in] terminal Non-owning reference to ITerminal.
     /// @param[in] initialState Starting UI state.
     TuiApp(ITerminal& terminal, TuiState initialState);
+
+    /// @brief Construct a TuiApp bound to an ITerminal seam, initial TuiState, and TuiWorkspace.
+    /// @param[in] terminal Non-owning reference to ITerminal.
+    /// @param[in] initialState Starting UI state.
+    /// @param[in] workspace Optional non-owning pointer to TuiWorkspace for live multi-source sync.
+    TuiApp(ITerminal& terminal, TuiState initialState, TuiWorkspace* workspace);
 
     /// @brief Run the event loop until quit ('q'), EOF, or maxIterations reached.
     /// @param[in] maxIterations Safety cap (0 = unlimited for live interactive use).
@@ -52,20 +62,36 @@ public:
     /// @param[in] rootIdx Active directory node index (0 for root).
     void loadDiskUsage(const tfm::file::DiskUsageTree& tree, std::uint32_t rootIdx = 0U);
 
+    /// @brief Populate the Files tab from scanned file entries.
+    /// @param[in] entries Scanned file entries across configured sources.
+    void loadFiles(const std::vector<tfm::file::ScannedEntry>& entries);
+
     /// @brief Populate the Movies tab with titles, badges, and full probed TechInfo lines.
     /// @param[in] movies Movie entities to display.
     void loadMovies(const std::vector<tfm::media::Movie>& movies);
+
+    /// @brief Populate the TV Shows tab with show titles, season/episode counts, and details.
+    /// @param[in] shows TV show entities to display.
+    void loadTvShows(const std::vector<tfm::media::TvShow>& shows);
 
     /// @brief Populate the Music tab with songs, audio badges, and probed TechInfo lines.
     /// @param[in] songs Song entities to display.
     void loadSongs(const std::vector<tfm::media::Song>& songs);
 
+    /// @brief Populate the Tasks tab from TaskTracker snapshots.
+    /// @param[in] tasks Ordered TaskInfo records.
+    void loadTasks(const std::vector<tfm::file::TaskInfo>& tasks);
+
 private:
     void executePendingAction();
+    void executeWorkspaceAction(TuiPendingAction action);
+    void syncWorkspace();
+    void refreshAllTabs();
 
     ITerminal& terminal_;
     TuiState state_{};
     VirtualScreen screen_{80U, 24U};
+    TuiWorkspace* workspace_{nullptr};
 };
 
 } // namespace tfm::tui

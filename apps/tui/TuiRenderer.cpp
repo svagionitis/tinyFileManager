@@ -53,10 +53,28 @@ namespace {
             return "Subtitle Picker (OpenSubtitles)";
         case TuiModalKind::ArtworkPicker:
             return "Artwork & Trailer Chooser";
+        case TuiModalKind::DataSources:
+            return "Scan Data Sources";
+        case TuiModalKind::AddSource:
+            return "Add Scan Data Source";
         case TuiModalKind::None:
             return "";
     }
     return "";
+}
+
+[[nodiscard]] std::string_view sourceKindLabel(tfm::media::DataSourceKind kind) noexcept {
+    switch (kind) {
+        case tfm::media::DataSourceKind::GenericFiles:
+            return "Files";
+        case tfm::media::DataSourceKind::Movies:
+            return "Movies";
+        case tfm::media::DataSourceKind::TvShows:
+            return "TV Shows";
+        case tfm::media::DataSourceKind::Music:
+            return "Music";
+    }
+    return "Files";
 }
 
 } // namespace
@@ -147,7 +165,11 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     // Active modal overlay.
     if (state.modal != TuiModalKind::None) {
         const std::uint16_t modW{static_cast<std::uint16_t>(cols > 8U ? cols - 8U : cols)};
-        const std::uint16_t modH{static_cast<std::uint16_t>(rows > 8U ? 7U : rows - 2U)};
+        std::uint16_t modH{static_cast<std::uint16_t>(rows > 8U ? 7U : rows - 2U)};
+        if ((state.modal == TuiModalKind::DataSources) && (rows > 10U)) {
+            const std::uint16_t maxH{static_cast<std::uint16_t>(rows - 4U)};
+            modH = (maxH < 12U) ? maxH : 12U;
+        }
         const std::uint16_t modX{static_cast<std::uint16_t>((cols - modW) / 2U)};
         const std::uint16_t modY{static_cast<std::uint16_t>((rows - modH) / 2U)};
         screen.drawBox(modX, modY, modW, modH, modalTitle(state.modal));
@@ -156,6 +178,44 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
             screen.drawText(static_cast<std::uint16_t>(modX + 2U),
                             static_cast<std::uint16_t>(modY + 2U),
                             "/" + state.filterText + "_");
+        } else if (state.modal == TuiModalKind::AddSource) {
+            screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                            static_cast<std::uint16_t>(modY + 2U),
+                            "Path: " + state.inputPath + "_");
+            std::string kindLine{"Kind: ["};
+            kindLine.append(sourceKindLabel(state.inputKind));
+            kindLine.append("] (Tab to switch)");
+            screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                            static_cast<std::uint16_t>(modY + 3U),
+                            kindLine);
+            if (modH > 5U) {
+                screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                                static_cast<std::uint16_t>(modY + modH - 2U),
+                                "Enter:Add  Esc:Back");
+            }
+        } else if (state.modal == TuiModalKind::DataSources) {
+            if (state.sourceLines.empty()) {
+                screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                                static_cast<std::uint16_t>(modY + 2U),
+                                "(No sources configured - press 'a' to add)");
+            } else {
+                const std::size_t maxSrcRows{
+                    (modH > 4U) ? static_cast<std::size_t>(modH - 3U) : 1U};
+                for (std::size_t i{0U};
+                     (i < state.sourceLines.size()) && (i < maxSrcRows);
+                     ++i) {
+                    const std::string line{
+                        (i == state.modalIdx ? "> " : "  ") + state.sourceLines[i]};
+                    screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                                    static_cast<std::uint16_t>(modY + 1U + i),
+                                    line);
+                }
+            }
+            if (modH > 3U) {
+                screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                                static_cast<std::uint16_t>(modY + modH - 2U),
+                                "a:Add Space:Toggle d:Del Enter:Scan Esc:Close");
+            }
         } else {
             for (std::size_t i{0U};
                  (i < state.modalLines.size()) && (i + 2U < static_cast<std::size_t>(modH));
@@ -172,10 +232,19 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     // Bottom status bar.
     const bool isVideoTab{
         (state.activeTab == TuiTab::Movies) || (state.activeTab == TuiTab::TvShows)};
-    const std::string mediaHints{isVideoTab ? " A:Aspect G:Still" : ""};
+    std::string ctxHints{};
+    if (isVideoTab) {
+        ctxHints = " A:Aspect G:Still";
+    } else if (state.activeTab == TuiTab::Duplicates) {
+        ctxHints = " x:ScanDups";
+    } else if (state.activeTab == TuiTab::Storage) {
+        ctxHints = " Enter:In Bksp:Up";
+    } else if (state.activeTab == TuiTab::Tasks) {
+        ctxHints = " k:Cancel";
+    }
     const std::string footer{
         " [" + state.syncStatus + "] " + state.statusText +
-        " | Tab:View /:Filter s:Scrape r:Rename y:Sync" + mediaHints + " q:Quit"};
+        " | Tab:View o:Sources R:Scan /:Filter" + ctxHints + " q:Quit"};
     screen.drawText(0U, static_cast<std::uint16_t>(rows - 1U), footer);
 }
 

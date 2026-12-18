@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "MediaEntities.h"
 #include "ScanSettings.h"
 
 namespace tfm::tui {
@@ -26,12 +27,26 @@ enum class TuiModalKind : std::uint8_t {
     ConflictResolver,
     ScanSettings,
     SubtitlePicker,
-    ArtworkPicker
+    ArtworkPicker,
+    DataSources,
+    AddSource
 };
 
 /// @enum TuiPendingAction
 /// @brief Side-effecting action requested by TuiController for TuiApp to run.
-enum class TuiPendingAction : std::uint8_t { None = 0U, DetectAspect, GrabStill };
+enum class TuiPendingAction : std::uint8_t {
+    None = 0U,
+    DetectAspect,
+    GrabStill,
+    AddSource,
+    RemoveSource,
+    ToggleSource,
+    ScanAllSources,
+    ScanExactDups,
+    DrillDownStorage,
+    DrillUpStorage,
+    CancelTasks
+};
 
 /// @struct TuiItem
 /// @brief Display row for the left list pane and right inspector pane.
@@ -52,13 +67,17 @@ struct TuiState final {
     TuiModalKind modal { TuiModalKind::None };
     std::vector<TuiItem> items { };
     std::vector<std::string> modalLines { };
+    std::vector<std::string> sourceLines { };
     std::string filterText { };
+    std::string inputPath { };
+    tfm::media::DataSourceKind inputKind { tfm::media::DataSourceKind::GenericFiles };
     std::string statusText { "Ready" };
     std::string syncStatus { "Idle" };
     std::string dupSummary { };
     std::string storageSummary { };
     std::size_t selectedIdx { 0U };
     std::size_t modalIdx { 0U };
+    std::size_t actionIndex { 0U };
     tfm::file::ScanSettings scanSettings { };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };

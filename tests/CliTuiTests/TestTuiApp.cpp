@@ -1,5 +1,6 @@
 /// @file TestTuiApp.cpp
 /// @brief Deterministic keyboard & VirtualScreen state-machine tests for tfm-tui.
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <string>
@@ -15,9 +16,12 @@
 #include "FileValueObjects.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaEntities.h"
+#include "MockFileSystem.h"
 #include "TuiApp.h"
 #include "TuiState.h"
 #include "TuiTypes.h"
+#include "TuiWorkspace.h"
 
 namespace {
 
@@ -297,6 +301,283 @@ TEST(TestTuiApp, HandlesAspectAndStillHotkeysOnMoviesTab) {
         EXPECT_EQ(app.run(16U), 0);
         EXPECT_EQ(app.state().statusText.rfind("Aspect:", 0U), 0U);
     }
+}
+
+namespace {
+
+void writeMockFile(tfm::test::MockFileSystem& fs,
+                   std::string_view dir,
+                   std::string_view fullPath,
+                   std::string_view content) {
+    ASSERT_EQ(fs.createDirs(dir), tfm::file::FileError::Ok);
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(content.size());
+    for (char ch : content) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    ASSERT_EQ(fs.writeAtomic(fullPath, bytes), tfm::file::FileError::Ok);
+}
+
+void pushText(MockTerminal& term, std::string_view text) {
+    for (char ch : text) {
+        term.keys.push_back(KeyEvent{KeyKind::Char, ch});
+    }
+}
+
+std::size_t countItemsOnTab(const TuiState& state, TuiTab tab) {
+    std::size_t count{0U};
+    for (const TuiItem& it : state.items) {
+        if (it.tab == tab) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+} // namespace
+
+TEST(TestTuiApp, InteractiveMultiSourceAddToggleRemoveAndScanPopulatesAllTabs) {
+    tfm::test::MockFileSystem fs{};
+    writeMockFile(fs, "/lib/movies/Dune (2021)", "/lib/movies/Dune (2021)/Dune (2021).mkv",
+                  "MOCK_MOVIE_PAYLOAD_1234567890");
+    writeMockFile(fs, "/lib/tv/Breaking Bad/Season 01",
+                  "/lib/tv/Breaking Bad/Season 01/Breaking Bad S01E01.mkv",
+                  "MOCK_EPISODE_PAYLOAD_1234567890");
+    writeMockFile(fs, "/lib/music/Pink Floyd/The Wall",
+                  "/lib/music/Pink Floyd/The Wall/01 - In The Flesh.flac",
+                  "MOCK_AUDIO_PAYLOAD_1234567890");
+
+    tfm::tui::TuiWorkspace ws{fs, "/cfg"};
+    static_cast<void>(ws.loadCatalog());
+
+    // Add 3 typed sources interactively: Movies, TV Shows, Music, then Enter to scan all.
+    {
+        MockTerminal term{};
+        term.cols = 100U;
+        term.rows = 24U;
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'o'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'a'});
+        pushText(term, "/lib/movies");
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'}); // Movies
+        term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'a'});
+        pushText(term, "/lib/tv");
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'}); // TV Shows
+        term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'a'});
+        pushText(term, "/lib/music");
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'}); // Music
+        term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+
+        term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Scan all enabled sources
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+        TuiApp app{term, TuiState{}, &ws};
+        EXPECT_EQ(app.run(128U), 0);
+        EXPECT_EQ(ws.sources().size(), 3U);
+    }
+
+    ws.waitIdle();
+
+    // Drain completed scans and verify all tabs are populated.
+    {
+        MockTerminal term{};
+        term.cols = 100U;
+        term.rows = 24U;
+        term.keys.push_back(KeyEvent{KeyKind::Char, '2'}); // Movies
+        term.keys.push_back(KeyEvent{KeyKind::Char, '3'}); // TV Shows
+        term.keys.push_back(KeyEvent{KeyKind::Char, '4'}); // Music
+        term.keys.push_back(KeyEvent{KeyKind::Char, '6'}); // Tasks
+        term.keys.push_back(KeyEvent{KeyKind::Char, '8'}); // Map
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+        TuiApp app{term, TuiState{}, &ws};
+        EXPECT_EQ(app.run(32U), 0);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Files), 3U);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Movies), 1U);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::TvShows), 1U);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Music), 1U);
+        EXPECT_GE(countItemsOnTab(app.state(), TuiTab::Tasks), 3U);
+        EXPECT_GE(countItemsOnTab(app.state(), TuiTab::Storage), 1U);
+        EXPECT_FALSE(app.state().storageSummary.empty());
+    }
+
+    // Interactively toggle source 0 off and remove source 0; verify items & modalIdx update.
+    {
+        MockTerminal term{};
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'o'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, ' '}); // Toggle disabled
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'd'}); // Remove Movies source
+        term.keys.push_back(KeyEvent{KeyKind::Escape, '\0'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+        TuiApp app{term, TuiState{}, &ws};
+        EXPECT_EQ(app.run(32U), 0);
+        EXPECT_EQ(ws.sources().size(), 2U);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Movies), 0U);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Files), 2U);
+    }
+}
+
+TEST(TestTuiApp, StorageDrillDownAndUpHandlesBoundariesSafely) {
+    tfm::test::MockFileSystem fs{};
+    writeMockFile(fs, "/root/Movies/SciFi", "/root/Movies/SciFi/Dune.mkv",
+                  "0123456789012345678901234567890123456789");
+    writeMockFile(fs, "/root/Docs", "/root/Docs/Readme.txt", "short");
+
+    tfm::tui::TuiWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/root", tfm::media::DataSourceKind::GenericFiles));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+
+    EXPECT_EQ(ws.diskUsageRoot(), 0U);
+    EXPECT_FALSE(ws.drillUpStorage()); // Already at root.
+    EXPECT_FALSE(ws.drillDownStorage(999U)); // Out-of-range row.
+
+    MockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '8'}); // Map tab
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Drill into Movies (largest child)
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Drill into SciFi
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Leaf file: must stay on SciFi
+    term.keys.push_back(KeyEvent{KeyKind::Backspace, '\0'}); // Up to Movies
+    term.keys.push_back(KeyEvent{KeyKind::Backspace, '\0'}); // Up to root
+    term.keys.push_back(KeyEvent{KeyKind::Backspace, '\0'}); // Extra up at root: no-op
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    EXPECT_EQ(app.run(32U), 0);
+    EXPECT_EQ(ws.diskUsageRoot(), 0U);
+    EXPECT_EQ(app.state().activeTab, TuiTab::Storage);
+}
+
+TEST(TestTuiApp, ExactDuplicateScanPopulatesDuplicatesTabAcrossSources) {
+    tfm::test::MockFileSystem fs{};
+    writeMockFile(fs, "/srcA", "/srcA/video.bin", "IDENTICAL_CONTENT_BLOCK_9876543210");
+    writeMockFile(fs, "/srcB", "/srcB/copy.bin", "IDENTICAL_CONTENT_BLOCK_9876543210");
+    writeMockFile(fs, "/srcB", "/srcB/unique.bin", "UNIQUE_DATA");
+
+    tfm::tui::TuiWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/srcA", tfm::media::DataSourceKind::GenericFiles));
+    ASSERT_TRUE(ws.addSource("/srcB", tfm::media::DataSourceKind::GenericFiles));
+
+    {
+        MockTerminal term{};
+        term.keys.push_back(KeyEvent{KeyKind::Char, '7'}); // Dups tab
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'x'}); // Trigger exact dup scan
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+        TuiApp app{term, TuiState{}, &ws};
+        EXPECT_EQ(app.run(16U), 0);
+    }
+
+    ws.waitIdle();
+
+    {
+        MockTerminal term{};
+        term.keys.push_back(KeyEvent{KeyKind::Char, '7'});
+        term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+        TuiApp app{term, TuiState{}, &ws};
+        EXPECT_EQ(app.run(16U), 0);
+        EXPECT_EQ(countItemsOnTab(app.state(), TuiTab::Duplicates), 2U);
+        EXPECT_NE(app.state().dupSummary.find("1 group(s)"), std::string::npos);
+    }
+}
+
+TEST(TestTuiApp, PersistenceRoundTripRestoresSourcesAndCatalog) {
+    tfm::test::MockFileSystem fs{};
+    writeMockFile(fs, "/lib/movies/Arrival (2016)", "/lib/movies/Arrival (2016)/Arrival (2016).mkv",
+                  "ARRIVAL_VIDEO_BYTES");
+
+    {
+        tfm::tui::TuiWorkspace ws1{fs, "/persist"};
+        static_cast<void>(ws1.loadCatalog());
+        ASSERT_TRUE(ws1.addSource("/lib/movies", tfm::media::DataSourceKind::Movies));
+        ASSERT_EQ(ws1.scanAllSources(), 1U);
+        ws1.waitIdle();
+        const auto drained{ws1.drainCompleted()};
+        EXPECT_TRUE(drained.catalogChanged);
+        EXPECT_EQ(ws1.movies().size(), 1U);
+    }
+
+    {
+        tfm::tui::TuiWorkspace ws2{fs, "/persist"};
+        const auto loaded{ws2.loadCatalog()};
+        EXPECT_TRUE(loaded.sourcesChanged);
+        EXPECT_TRUE(loaded.catalogChanged);
+        ASSERT_EQ(ws2.sources().size(), 1U);
+        EXPECT_EQ(ws2.sources()[0U].source.rootPath, "/lib/movies");
+        EXPECT_EQ(ws2.sources()[0U].source.kind, tfm::media::DataSourceKind::Movies);
+        EXPECT_EQ(ws2.files().size(), 1U);
+        EXPECT_EQ(ws2.movies().size(), 1U);
+        EXPECT_FALSE(ws2.diskUsageTree().empty());
+    }
+}
+
+TEST(TestTuiApp, HandlesEdgeCasesInvalidPathsNoWorkspaceAndModalBounds) {
+    tfm::test::MockFileSystem fs{};
+    tfm::tui::TuiWorkspace ws{fs, ""};
+
+    // Empty, whitespace, NUL-byte, and duplicate paths must be rejected.
+    EXPECT_FALSE(ws.addSource("", tfm::media::DataSourceKind::GenericFiles));
+    EXPECT_FALSE(ws.addSource("   \t  ", tfm::media::DataSourceKind::GenericFiles));
+    const std::string nulPath{"/bad\0path", 9U};
+    EXPECT_FALSE(ws.addSource(nulPath, tfm::media::DataSourceKind::GenericFiles));
+    EXPECT_TRUE(ws.addSource("  /valid  ", tfm::media::DataSourceKind::Movies));
+    EXPECT_FALSE(ws.addSource("/valid", tfm::media::DataSourceKind::Movies));
+    EXPECT_EQ(ws.sources().size(), 1U);
+
+    // Out-of-range remove/toggle and scanning with all sources disabled.
+    EXPECT_FALSE(ws.removeSource(5U));
+    EXPECT_FALSE(ws.toggleSource(5U));
+    EXPECT_TRUE(ws.toggleSource(0U)); // Disable only source
+    EXPECT_EQ(ws.scanAllSources(), 0U);
+    EXPECT_FALSE(ws.scanExactDups());
+
+    // AddSource modal: 256-char cap, Backspace on empty, Tab wrap-around, Esc cancel.
+    TuiState st{};
+    TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'o'});
+    EXPECT_EQ(st.modal, TuiModalKind::DataSources);
+    TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'a'});
+    EXPECT_EQ(st.modal, TuiModalKind::AddSource);
+    TuiController::handleKey(st, KeyEvent{KeyKind::Backspace, '\0'}); // Empty backspace no-op
+    for (std::size_t i{0U}; i < 300U; ++i) {
+        TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'x'});
+    }
+    EXPECT_EQ(st.inputPath.size(), 256U);
+    for (std::size_t i{0U}; i < 4U; ++i) {
+        TuiController::handleKey(st, KeyEvent{KeyKind::Tab, '\0'});
+    }
+    EXPECT_EQ(st.inputKind, tfm::media::DataSourceKind::GenericFiles);
+    TuiController::handleKey(st, KeyEvent{KeyKind::Escape, '\0'});
+    EXPECT_EQ(st.modal, TuiModalKind::DataSources);
+
+    // Regression: lowercase 'r' still opens RenamePreview; uppercase 'R' triggers ScanAllSources.
+    TuiState reg{};
+    TuiController::handleKey(reg, KeyEvent{KeyKind::Char, 'r'});
+    EXPECT_EQ(reg.modal, TuiModalKind::RenamePreview);
+    EXPECT_EQ(reg.pendingAction, TuiPendingAction::None);
+
+    TuiState scanSt{};
+    TuiController::handleKey(scanSt, KeyEvent{KeyKind::Char, 'R'});
+    EXPECT_EQ(scanSt.modal, TuiModalKind::None);
+    EXPECT_EQ(scanSt.pendingAction, TuiPendingAction::ScanAllSources);
+
+    // TuiApp without workspace attached handles workspace actions gracefully without crashing.
+    MockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'R'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, '6'}); // Tasks
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'k'}); // Cancel tasks
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp noWsApp{term, TuiState{}};
+    EXPECT_EQ(noWsApp.run(16U), 0);
+    EXPECT_EQ(noWsApp.state().statusText, "Workspace not attached");
 }
 
 } // namespace

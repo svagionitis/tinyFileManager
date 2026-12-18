@@ -1,37 +1,39 @@
 /// @file main.cpp
 /// @brief Thin entry point for tfm-tui (zero Qt, cross-platform VT100).
-#include <string>
-#include <vector>
+#include <cstddef>
 
-#include "CancelToken.h"
-#include "DisplayFormat.h"
-#include "FileScanner.h"
+#include <string>
+
 #include "LocalFileSystem.h"
+#include "MediaEntities.h"
 #include "NativeTerminal.h"
+#include "PlatformPaths.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
+#include "TuiWorkspace.h"
 
 int main(int argc, char* argv[]) {
-    const std::string rootDir{(argc > 1) ? std::string{argv[1]} : "."};
+    tfm::file::LocalFileSystem fs{};
+    tfm::tui::TuiWorkspace workspace{fs, tfm::file::PlatformPaths::configDir()};
+    const tfm::tui::WorkspaceDrainResult loaded{workspace.loadCatalog()};
 
     tfm::tui::TuiState initial{};
-    tfm::file::LocalFileSystem fs{};
-    tfm::file::ScanOptions opts{};
-    tfm::file::CancelToken cancel{};
-    std::vector<tfm::file::ScannedEntry> scanned{};
-    if (tfm::file::FileScanner::scan(fs, rootDir, opts, cancel, scanned) ==
-        tfm::file::FileError::Ok) {
-        for (const tfm::file::ScannedEntry& e : scanned) {
-            tfm::tui::TuiItem item{};
-            item.label = e.path.str();
-            item.detail = "Size: " + tfm::file::formatFileSize(e.stat.sizeBytes) +
-                          " | Modified: " + tfm::file::formatEpochMs(e.stat.mtimeMs);
-            item.tab = tfm::tui::TuiTab::Files;
-            initial.items.push_back(item);
+    initial.statusText = loaded.statusText;
+
+    for (int i{1}; i < argc; ++i) {
+        if ((argv[i] != nullptr) && (argv[i][0] != '\0')) {
+            static_cast<void>(
+                workspace.addSource(argv[i], tfm::media::DataSourceKind::GenericFiles));
+        }
+    }
+    if (argc > 1) {
+        const std::size_t submitted{workspace.scanAllSources()};
+        if (submitted > 0U) {
+            initial.statusText = "Scanning " + std::to_string(submitted) + " source(s)...";
         }
     }
 
     tfm::tui::NativeTerminal terminal{};
-    tfm::tui::TuiApp app{terminal, initial};
+    tfm::tui::TuiApp app{terminal, initial, &workspace};
     return app.run(0U);
 }

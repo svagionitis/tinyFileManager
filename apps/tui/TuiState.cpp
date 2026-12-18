@@ -71,6 +71,85 @@ void handleFilterKey(TuiState& state, const KeyEvent& ev) {
     }
 }
 
+void handleAddSourceKey(TuiState& state, const KeyEvent& ev) {
+    if (ev.kind == KeyKind::Escape) {
+        state.modal = TuiModalKind::DataSources;
+        state.statusText = "Add source cancelled";
+        return;
+    }
+    if (ev.kind == KeyKind::Tab) {
+        const std::uint8_t next{
+            static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.inputKind) + 1U) % 4U)};
+        state.inputKind = static_cast<tfm::media::DataSourceKind>(next);
+        return;
+    }
+    if (ev.kind == KeyKind::Backspace) {
+        if (!state.inputPath.empty()) {
+            state.inputPath.pop_back();
+        }
+        return;
+    }
+    if (ev.kind == KeyKind::Enter) {
+        state.pendingAction = TuiPendingAction::AddSource;
+        state.modal = TuiModalKind::DataSources;
+        return;
+    }
+    if ((ev.kind == KeyKind::Char) && (ev.ch >= 32) && (ev.ch <= 126)) {
+        if (state.inputPath.size() < 256U) {
+            state.inputPath.push_back(ev.ch);
+        }
+    }
+}
+
+void handleDataSourcesKey(TuiState& state, const KeyEvent& ev) {
+    if (ev.kind == KeyKind::Escape) {
+        state.modal = TuiModalKind::None;
+        state.statusText = "Ready";
+        return;
+    }
+    if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+        --state.modalIdx;
+        return;
+    }
+    if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.sourceLines.size())) {
+        ++state.modalIdx;
+        return;
+    }
+    if (ev.kind == KeyKind::Enter) {
+        state.modal = TuiModalKind::None;
+        state.pendingAction = TuiPendingAction::ScanAllSources;
+        state.statusText = "Scanning enabled sources...";
+        return;
+    }
+    if (ev.kind == KeyKind::Backspace) {
+        if (!state.sourceLines.empty() && (state.modalIdx < state.sourceLines.size())) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::RemoveSource;
+        }
+        return;
+    }
+    if (ev.kind != KeyKind::Char) {
+        return;
+    }
+    const char low{tfm::file::toLowerAscii(ev.ch)};
+    if (low == 'a') {
+        state.modal = TuiModalKind::AddSource;
+        state.inputPath.clear();
+        state.inputKind = tfm::media::DataSourceKind::GenericFiles;
+        state.statusText = "Add source (Tab:Kind Enter:Add Esc:Back)";
+    } else if (ev.ch == ' ') {
+        if (!state.sourceLines.empty() && (state.modalIdx < state.sourceLines.size())) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::ToggleSource;
+        }
+    } else if (low == 'd') {
+        if (!state.sourceLines.empty() && (state.modalIdx < state.sourceLines.size())) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::RemoveSource;
+        }
+    }
+}
+
 void handleModalKey(TuiState& state, const KeyEvent& ev) {
     if (ev.kind == KeyKind::Escape) {
         state.modal = TuiModalKind::None;
@@ -141,6 +220,14 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         handleFilterKey(state, ev);
         return;
     }
+    if (state.modal == TuiModalKind::AddSource) {
+        handleAddSourceKey(state, ev);
+        return;
+    }
+    if (state.modal == TuiModalKind::DataSources) {
+        handleDataSourcesKey(state, ev);
+        return;
+    }
     if (state.modal != TuiModalKind::None) {
         handleModalKey(state, ev);
         return;
@@ -166,25 +253,51 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         }
         return;
     }
+    if ((ev.kind == KeyKind::Enter) && (state.activeTab == TuiTab::Storage)) {
+        state.actionIndex = state.selectedIdx;
+        state.pendingAction = TuiPendingAction::DrillDownStorage;
+        return;
+    }
+    if ((ev.kind == KeyKind::Backspace) && (state.activeTab == TuiTab::Storage)) {
+        state.pendingAction = TuiPendingAction::DrillUpStorage;
+        return;
+    }
 
     if (ev.kind != KeyKind::Char) {
+        return;
+    }
+
+    if ((ev.ch >= '1') && (ev.ch <= '8')) {
+        const std::uint8_t tabIdx{static_cast<std::uint8_t>(ev.ch - '1')};
+        state.activeTab = static_cast<TuiTab>(tabIdx);
+        state.selectedIdx = 0U;
+        clampSelection(state);
         return;
     }
 
     const char low{tfm::file::toLowerAscii(ev.ch)};
     if (low == 'q') {
         state.quitRequested = true;
-    } else if (ev.ch == '7') {
-        state.activeTab = TuiTab::Duplicates;
-        state.selectedIdx = 0U;
-        clampSelection(state);
-    } else if (ev.ch == '8') {
-        state.activeTab = TuiTab::Storage;
-        state.selectedIdx = 0U;
-        clampSelection(state);
     } else if (ev.ch == '/') {
         state.modal = TuiModalKind::FilterInput;
         state.statusText = "Filter mode (Enter/Esc to finish)";
+    } else if (low == 'o') {
+        state.modal = TuiModalKind::DataSources;
+        if (!state.sourceLines.empty() && (state.modalIdx >= state.sourceLines.size())) {
+            state.modalIdx = state.sourceLines.size() - 1U;
+        } else if (state.sourceLines.empty()) {
+            state.modalIdx = 0U;
+        }
+        state.statusText = "Sources: a:Add Space:Toggle d:Del Enter:Scan Esc:Close";
+    } else if (ev.ch == 'R') {
+        state.pendingAction = TuiPendingAction::ScanAllSources;
+        state.statusText = "Scanning enabled sources...";
+    } else if ((low == 'x') && (state.activeTab == TuiTab::Duplicates)) {
+        state.pendingAction = TuiPendingAction::ScanExactDups;
+        state.statusText = "Scanning exact duplicates...";
+    } else if ((low == 'k') && (state.activeTab == TuiTab::Tasks)) {
+        state.pendingAction = TuiPendingAction::CancelTasks;
+        state.statusText = "Cancelling active tasks...";
     } else if (low == 'r') {
         state.modal = TuiModalKind::RenamePreview;
         state.modalIdx = 0U;

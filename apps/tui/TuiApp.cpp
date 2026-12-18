@@ -22,11 +22,41 @@
 #include "StillFrameGrabber.h"
 #include "TuiRenderer.h"
 #include "TuiState.h"
+#include "TuiWorkspace.h"
 
 namespace tfm::tui {
 
+namespace {
+
+[[nodiscard]] const char* taskStateLabel(tfm::file::TaskState st) noexcept {
+    switch (st) {
+        case tfm::file::TaskState::Queued:
+            return "QUEUED";
+        case tfm::file::TaskState::Running:
+            return "RUN";
+        case tfm::file::TaskState::Completed:
+            return "DONE";
+        case tfm::file::TaskState::Cancelled:
+            return "CANCEL";
+        case tfm::file::TaskState::Failed:
+            return "FAIL";
+    }
+    return "TASK";
+}
+
+} // namespace
+
 TuiApp::TuiApp(ITerminal& terminal, TuiState initialState)
     : terminal_{terminal}, state_{std::move(initialState)} {}
+
+TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, TuiWorkspace* workspace)
+    : terminal_{terminal}, state_{std::move(initialState)}, workspace_{workspace} {
+    if (workspace_ != nullptr) {
+        state_.sourceLines = workspace_->formatSourceLines();
+        state_.scanSettings = workspace_->scanSettings();
+        refreshAllTabs();
+    }
+}
 
 int TuiApp::run(std::size_t maxIterations) {
     static_cast<void>(terminal_.enterRawMode());
@@ -38,6 +68,7 @@ int TuiApp::run(std::size_t maxIterations) {
 
     std::size_t iter{0U};
     while (!state_.quitRequested) {
+        syncWorkspace();
         TuiRenderer::render(state_, screen_);
         const std::string diff{screen_.toAnsiDiff()};
         if (!diff.empty()) {
@@ -73,6 +104,11 @@ int TuiApp::run(std::size_t maxIterations) {
 void TuiApp::executePendingAction() {
     const TuiPendingAction action{state_.pendingAction};
     state_.pendingAction = TuiPendingAction::None;
+
+    if ((action != TuiPendingAction::DetectAspect) && (action != TuiPendingAction::GrabStill)) {
+        executeWorkspaceAction(action);
+        return;
+    }
 
     const std::vector<std::size_t> visible{TuiController::visibleIndices(state_)};
     if (visible.empty() || (state_.selectedIdx >= visible.size())) {
@@ -314,6 +350,235 @@ void TuiApp::loadSongs(const std::vector<tfm::media::Song>& songs) {
         state_.items.push_back(std::move(item));
     }
     state_.selectedIdx = 0U;
+}
+
+void TuiApp::loadFiles(const std::vector<tfm::file::ScannedEntry>& entries) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::Files; }),
+        state_.items.end());
+
+    for (const tfm::file::ScannedEntry& e : entries) {
+        TuiItem item{};
+        item.label = e.path.str();
+        item.detail = "Size: " + tfm::file::formatFileSize(e.stat.sizeBytes) +
+                      " | Modified: " + tfm::file::formatEpochMs(e.stat.mtimeMs);
+        item.tab = TuiTab::Files;
+        state_.items.push_back(std::move(item));
+    }
+    if (state_.activeTab == TuiTab::Files) {
+        state_.selectedIdx = 0U;
+    }
+}
+
+void TuiApp::loadTvShows(const std::vector<tfm::media::TvShow>& shows) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::TvShows; }),
+        state_.items.end());
+
+    for (const tfm::media::TvShow& sh : shows) {
+        std::string label{sh.title};
+        if (sh.year.has_value()) {
+            label.append(" (" + std::to_string(sh.year->value()) + ")");
+        }
+        std::size_t epCount{0U};
+        std::string firstVideoPath{};
+        std::uint64_t firstDurationMs{0U};
+        std::string badges{};
+        std::vector<std::string> techLines{};
+        for (const tfm::media::Season& sea : sh.seasons) {
+            epCount += sea.episodes.size();
+            for (const tfm::media::Episode& ep : sea.episodes) {
+                if (firstVideoPath.empty()) {
+                    for (const tfm::media::MediaFile& mf : ep.files) {
+                        if (mf.kind == tfm::file::MediaFileKind::Video) {
+                            firstVideoPath = mf.relativePath;
+                            firstDurationMs = mf.tech.durationMs;
+                            badges = tfm::media::MediaBadgeFormatter::formatBadgeSummary(mf.tech);
+                            techLines = tfm::media::MediaInfoFormatter::formatTechInfo(mf.tech);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        TuiItem item{};
+        item.label = std::move(label);
+        item.detail = std::to_string(sh.seasons.size()) + " season(s) | " +
+                      std::to_string(epCount) + " episode(s)";
+        item.tab = TuiTab::TvShows;
+        item.badges = std::move(badges);
+        item.techLines = std::move(techLines);
+        item.filePath = std::move(firstVideoPath);
+        item.durationMs = firstDurationMs;
+        state_.items.push_back(std::move(item));
+    }
+    if (state_.activeTab == TuiTab::TvShows) {
+        state_.selectedIdx = 0U;
+    }
+}
+
+void TuiApp::loadTasks(const std::vector<tfm::file::TaskInfo>& tasks) {
+    state_.items.erase(
+        std::remove_if(state_.items.begin(),
+                       state_.items.end(),
+                       [](const TuiItem& it) { return it.tab == TuiTab::Tasks; }),
+        state_.items.end());
+
+    for (const tfm::file::TaskInfo& t : tasks) {
+        std::uint64_t pct{0U};
+        if (t.total > 0U) {
+            pct = (t.completed >= t.total) ? 100U : ((t.completed * 100U) / t.total);
+        }
+        TuiItem item{};
+        item.label = std::string{"["} + taskStateLabel(t.state) + "] " + std::to_string(pct) +
+                     "% " + t.name;
+        item.detail = t.subtask.empty() ? "Idle" : t.subtask;
+        item.tab = TuiTab::Tasks;
+        state_.items.push_back(std::move(item));
+    }
+    if (state_.activeTab == TuiTab::Tasks) {
+        const std::vector<std::size_t> vis{TuiController::visibleIndices(state_)};
+        if (vis.empty()) {
+            state_.selectedIdx = 0U;
+        } else if (state_.selectedIdx >= vis.size()) {
+            state_.selectedIdx = vis.size() - 1U;
+        }
+    }
+}
+
+void TuiApp::executeWorkspaceAction(TuiPendingAction action) {
+    if (workspace_ == nullptr) {
+        state_.statusText = "Workspace not attached";
+        return;
+    }
+
+    if (action == TuiPendingAction::AddSource) {
+        const bool added{workspace_->addSource(state_.inputPath, state_.inputKind)};
+        state_.inputPath.clear();
+        state_.sourceLines = workspace_->formatSourceLines();
+        if (added) {
+            state_.modalIdx = state_.sourceLines.empty() ? 0U : (state_.sourceLines.size() - 1U);
+            state_.statusText = "Source added (Enter to scan)";
+        } else {
+            state_.statusText = "Source rejected (empty or duplicate)";
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::RemoveSource) {
+        if (workspace_->removeSource(state_.actionIndex)) {
+            state_.sourceLines = workspace_->formatSourceLines();
+            if (state_.sourceLines.empty()) {
+                state_.modalIdx = 0U;
+            } else if (state_.modalIdx >= state_.sourceLines.size()) {
+                state_.modalIdx = state_.sourceLines.size() - 1U;
+            }
+            refreshAllTabs();
+            state_.statusText = "Source removed";
+        } else {
+            state_.statusText = "No source selected";
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::ToggleSource) {
+        if (workspace_->toggleSource(state_.actionIndex)) {
+            state_.sourceLines = workspace_->formatSourceLines();
+            state_.statusText = "Source toggled";
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::ScanAllSources) {
+        workspace_->setScanSettings(state_.scanSettings);
+        const std::size_t submitted{workspace_->scanAllSources()};
+        if (submitted == 0U) {
+            state_.statusText = "No enabled data sources configured";
+        } else {
+            state_.statusText = "Scanning " + std::to_string(submitted) + " source(s)...";
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::ScanExactDups) {
+        if (workspace_->scanExactDups()) {
+            state_.statusText = "Scanning exact duplicates...";
+        } else {
+            state_.statusText = "No enabled data sources for duplicate scan";
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::DrillDownStorage) {
+        if (workspace_->drillDownStorage(state_.actionIndex)) {
+            loadDiskUsage(workspace_->diskUsageTree(), workspace_->diskUsageRoot());
+            const tfm::file::DiskNode* const node{
+                workspace_->diskUsageTree().nodeAt(workspace_->diskUsageRoot())};
+            if (node != nullptr) {
+                state_.statusText = "Map: " + node->fullPath;
+            }
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::DrillUpStorage) {
+        if (workspace_->drillUpStorage()) {
+            loadDiskUsage(workspace_->diskUsageTree(), workspace_->diskUsageRoot());
+            const tfm::file::DiskNode* const node{
+                workspace_->diskUsageTree().nodeAt(workspace_->diskUsageRoot())};
+            if (node != nullptr) {
+                state_.statusText = "Map: " + node->fullPath;
+            }
+        }
+        return;
+    }
+
+    if (action == TuiPendingAction::CancelTasks) {
+        workspace_->cancelAllTasks();
+        state_.statusText = "Cancelled active tasks";
+    }
+}
+
+void TuiApp::syncWorkspace() {
+    if (workspace_ == nullptr) {
+        return;
+    }
+    const WorkspaceDrainResult drained{workspace_->drainCompleted()};
+    if (drained.sourcesChanged) {
+        state_.sourceLines = workspace_->formatSourceLines();
+    }
+    if (drained.catalogChanged) {
+        loadFiles(workspace_->files());
+        loadMovies(workspace_->movies());
+        loadTvShows(workspace_->shows());
+        loadSongs(workspace_->songs());
+    }
+    if (drained.storageChanged) {
+        loadDiskUsage(workspace_->diskUsageTree(), workspace_->diskUsageRoot());
+    }
+    if (drained.dupsChanged) {
+        loadExactDuplicates(workspace_->exactDupReport());
+    }
+    if (!drained.statusText.empty()) {
+        state_.statusText = drained.statusText;
+    }
+    loadTasks(workspace_->tasksSnapshot());
+}
+
+void TuiApp::refreshAllTabs() {
+    if (workspace_ == nullptr) {
+        return;
+    }
+    loadFiles(workspace_->files());
+    loadMovies(workspace_->movies());
+    loadTvShows(workspace_->shows());
+    loadSongs(workspace_->songs());
+    loadDiskUsage(workspace_->diskUsageTree(), workspace_->diskUsageRoot());
+    loadTasks(workspace_->tasksSnapshot());
 }
 
 } // namespace tfm::tui
