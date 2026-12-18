@@ -1075,6 +1075,14 @@ TEST(FileManagerQtTests, GrabMovieStillAndDetectAspectEmitCompletionSignals) {
     const QString ytOut{ctrl.downloadTrailerYtDlp(QStringLiteral("/nfo_lib"),
                                                   QStringLiteral("Interstellar"), ytTr)};
     (void)ytOut;
+
+    // Auto-watch service starts and stops cleanly via FileManagerController.
+    EXPECT_FALSE(ctrl.autoWatchEnabled());
+    ctrl.setAutoWatchDebounceMs(500U);
+    ctrl.setAutoWatchEnabled(true);
+    EXPECT_TRUE(ctrl.autoWatchEnabled());
+    ctrl.setAutoWatchEnabled(false);
+    EXPECT_FALSE(ctrl.autoWatchEnabled());
 }
 
 TEST(FileManagerQtTests, WorkspaceDelegationHandlesCorruptConfigDestroyInFlightAndModuleConfigs) {

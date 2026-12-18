@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <chrono>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -42,6 +43,7 @@
 #include "MediaValueObjects.h"
 #include "NfoCodec.h"
 #include "OpenSubtitlesHash.h"
+#include "OsFileWatcher.h"
 #include "ProcessPipe.h"
 #include "RenamerEngine.h"
 #include "AspectRatioDetector.h"
@@ -51,6 +53,7 @@
 #include "SyncEngine.h"
 #include "SyncTypes.h"
 #include "SyncValueObjects.h"
+#include "WatchDebouncer.h"
 
 namespace tfm::cli {
 
@@ -177,6 +180,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runStill(parsed.request);
         case CliCommandKind::Sources:
             return runSources(parsed.request);
+        case CliCommandKind::Watch:
+            return runWatch(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1543,6 +1548,71 @@ CliExitCode CliApp::runSources(const CliRequest& req) {
              << ws.movies().size() << " movie(s), " << ws.shows().size() << " show(s), "
              << ws.songs().size() << " song(s) (" << tfm::file::formatFileSize(totalBytes)
              << ")\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runWatch(const CliRequest& req) {
+    tfm::file::OsFileWatcher watcher{};
+    for (const std::string& dir : req.scanDirs) {
+        std::uint64_t wid{0U};
+        if (watcher.addWatch(dir, wid) != tfm::file::WatchError::Ok) {
+            err_ << "Cannot watch directory: " << dir << "\n";
+            return CliExitCode::RuntimeError;
+        }
+    }
+
+    tfm::file::DebounceConfig dCfg{};
+    dCfg.idleWindowMs = static_cast<std::int64_t>(req.watchDebounceMs);
+    dCfg.maxWaitMs = static_cast<std::int64_t>(req.watchDebounceMs) * 4;
+    tfm::file::WatchDebouncer debouncer{dCfg};
+
+    const auto startTp{std::chrono::steady_clock::now()};
+    auto elapsedMs = [&startTp]() -> std::int64_t {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now() - startTp)
+            .count();
+    };
+
+    std::uint32_t emitted{0U};
+    std::vector<tfm::file::WatchEvent> events{};
+    while (true) {
+        const std::int64_t now{elapsedMs()};
+        if ((req.watchTimeoutMs > 0U) && (now >= static_cast<std::int64_t>(req.watchTimeoutMs))) {
+            break;
+        }
+        std::uint32_t waitMs{debouncer.nextTimeoutMs(now, 200U)};
+        if (req.watchTimeoutMs > 0U) {
+            const std::int64_t rem{static_cast<std::int64_t>(req.watchTimeoutMs) - now};
+            if (rem < static_cast<std::int64_t>(waitMs)) {
+                waitMs = (rem > 0) ? static_cast<std::uint32_t>(rem) : 0U;
+            }
+        }
+
+        events.clear();
+        if (watcher.pollEvents(waitMs, events)) {
+            const std::int64_t evNow{elapsedMs()};
+            for (const tfm::file::WatchEvent& ev : events) {
+                debouncer.ingest(ev, evNow);
+            }
+        }
+
+        const std::vector<tfm::file::DebouncedBatch> ready{debouncer.flushReady(elapsedMs())};
+        for (const tfm::file::DebouncedBatch& batch : ready) {
+            if (req.jsonOutput) {
+                out_ << "{\"root\":\"" << CliOutput::escapeJson(batch.rootPath)
+                     << "\",\"changed\":" << batch.changedRelPaths.size()
+                     << ",\"overflowed\":" << (batch.overflowed ? "true" : "false") << "}\n";
+            } else {
+                out_ << "Watch batch [" << batch.rootPath << "]: "
+                     << batch.changedRelPaths.size() << " path(s)"
+                     << (batch.overflowed ? " (overflow)" : "") << "\n";
+            }
+            ++emitted;
+            if ((req.watchMaxEvents > 0U) && (emitted >= req.watchMaxEvents)) {
+                return CliExitCode::Ok;
+            }
+        }
     }
     return CliExitCode::Ok;
 }

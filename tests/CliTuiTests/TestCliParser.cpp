@@ -354,6 +354,21 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
                   {"trailer", "save", "/m", "--url", "https://example.com/a", "--mode", "bogus"})
                   .code,
               CliExitCode::UsageError);
+
+    // OS folder watcher (`watch`) parsing & bounds rejection.
+    const CliParseResult wt{CliParser::parse(
+        {"watch", "/movies", "/tv", "--debounce-ms", "500", "--max-events", "2",
+         "--timeout-ms", "1000", "--json"})};
+    EXPECT_EQ(wt.code, CliExitCode::Ok);
+    EXPECT_EQ(wt.request.command, CliCommandKind::Watch);
+    EXPECT_EQ(wt.request.scanDirs.size(), 2U);
+    EXPECT_EQ(wt.request.watchDebounceMs, 500U);
+    EXPECT_EQ(wt.request.watchMaxEvents, 2U);
+    EXPECT_EQ(wt.request.watchTimeoutMs, 1000U);
+    EXPECT_TRUE(wt.request.jsonOutput);
+    EXPECT_EQ(CliParser::parse({"watch"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"watch", "/movies", "--debounce-ms", "50"}).code,
+              CliExitCode::UsageError);
 }
 
 TEST(TestCliParser, ParsesSourcesSubcommandsAndRejectsInvalidArguments) {

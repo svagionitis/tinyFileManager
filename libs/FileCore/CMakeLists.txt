@@ -23,7 +23,10 @@ add_library(FileCore STATIC
     FileTypes.cpp
     FileValueObjects.h
     FileValueObjects.cpp
+    FolderWatchService.h
+    FolderWatchService.cpp
     IFileSystem.h
+    IFileWatcher.h
     ILogSink.h
     LocalFileSystem.h
     LocalFileSystem.cpp
@@ -41,6 +44,8 @@ add_library(FileCore STATIC
     MemoryRingSink.cpp
     ConsoleSink.h
     ConsoleSink.cpp
+    OsFileWatcher.h
+    OsFileWatcher.cpp
     RotatingFileSink.h
     RotatingFileSink.cpp
     PlatformPaths.h
@@ -55,6 +60,8 @@ add_library(FileCore STATIC
     TaskScheduler.cpp
     TaskTracker.h
     TaskTracker.cpp
+    WatchDebouncer.h
+    WatchDebouncer.cpp
 )
 
 target_include_directories(FileCore PUBLIC

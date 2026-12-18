@@ -58,7 +58,8 @@ enum class CliCommandKind : std::uint8_t {
     Export,
     Aspect,
     Still,
-    Sources
+    Sources,
+    Watch
 };
 
 /// @enum SourcesAction
@@ -203,6 +204,11 @@ struct CliRequest final {
     SourcesAction sourcesAction { SourcesAction::List };
     std::string dataDir { };
     std::size_t sourceIndex { 0U };
+
+    // OS folder watcher options (`tfm-cli watch`).
+    std::uint32_t watchDebounceMs { 3000U };
+    std::uint32_t watchMaxEvents { 0U };
+    std::uint32_t watchTimeoutMs { 0U };
 };
 
 /// @struct CliParseResult

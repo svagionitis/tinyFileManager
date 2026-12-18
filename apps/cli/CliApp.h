@@ -44,6 +44,7 @@ private:
     [[nodiscard]] CliExitCode runExport(const CliRequest& req);
     [[nodiscard]] CliExitCode runAspect(const CliRequest& req);
     [[nodiscard]] CliExitCode runStill(const CliRequest& req);
+    [[nodiscard]] CliExitCode runWatch(const CliRequest& req);
     [[nodiscard]] CliExitCode runSources(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;

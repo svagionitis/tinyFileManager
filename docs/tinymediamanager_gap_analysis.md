@@ -143,7 +143,7 @@ flowchart LR
 | tinyMediaManager (`core.http.*`, CLI) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
 | **Built-in Authenticated HTTP REST API** (`api-key` header, remote queue triggers for scan/scrape/rename/subs/export/post-process) | Full headless CLI ([CliTypes.h](../apps/cli/CliTypes.h#L37-L56)) | No embedded HTTP API server for remote automation / Docker / *arr stack integration |
-| **OS Folder Watcher / Auto-Scan** | Manual scan triggers only | No `inotify` / `ReadDirectoryChangesW` folder watcher (also tracked in [future_features.md](future_features.md#L152)) |
+| **OS Folder Watcher / Auto-Scan** | *Implemented* ([folder_watcher_autoscan_plan.md](folder_watcher_autoscan_plan.md)): cross-platform `IFileWatcher` / `OsFileWatcher` (Win32 `ReadDirectoryChangesW` / Linux `inotify`), zero-heap ignore filter + `WatchDebouncer`, RAII `FolderWatchService`, `AppConfig` persistence, `tfm-cli watch`, and Qt auto-watch wiring | None |
 
 ---
 

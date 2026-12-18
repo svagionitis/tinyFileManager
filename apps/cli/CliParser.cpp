@@ -253,6 +253,7 @@ std::string CliParser::usageText() {
         "  tfm-cli export <dir> [--kind movies|tvshows|music|files] [--format csv|html|md|json|custom] [--template <tpl>] [--out <file>]\n"
         "  tfm-cli aspect <video> [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli]\n"
         "                 [--mode fast|balanced|thorough] [--luma-limit 0..255] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
+        "  tfm-cli watch <dir...> [--debounce-ms 100..60000] [--max-events N] [--timeout-ms N] [--json]\n"
         "  tfm-cli still <video> --out <file-or-dir> [--at-ms N | --count 1..20] [--stem <name>]\n"
         "                [--format jpg|png] [--max-width N] [--max-height N] [--quality 1..100]\n"
         "                [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli] [--overwrite] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
@@ -309,6 +310,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Batch;
     } else if (cmd == "export") {
         res.request.command = CliCommandKind::Export;
+    } else if (cmd == "watch") {
+        res.request.command = CliCommandKind::Watch;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -1062,6 +1065,30 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!tfm::media::NfoCodec::parseDialect(*v, res.request.nfoDialect)) {
                 return usageErr("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
             }
+        } else if (tok == "--debounce-ms") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 100U, 60000U, res.request.watchDebounceMs)) {
+                return usageErr("Invalid --debounce-ms (expected 100..60000): " + *v);
+            }
+        } else if (tok == "--max-events") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 1U, 100000U, res.request.watchMaxEvents)) {
+                return usageErr("Invalid --max-events: " + *v);
+            }
+        } else if (tok == "--timeout-ms") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!parseBoundedU32(*v, 50U, 86400000U, res.request.watchTimeoutMs)) {
+                return usageErr("Invalid --timeout-ms: " + *v);
+            }
         } else if (tok == "--yt-dlp") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1281,6 +1308,13 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Invalid sources action (expected list|add|remove|toggle|scan): " +
                                 positionals[0U]);
             }
+            break;
+        case CliCommandKind::Watch:
+            if (positionals.empty()) {
+                return usageErr("Expected `watch <dir...>`");
+            }
+            res.request.targetDir = positionals[0U];
+            res.request.scanDirs = positionals;
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

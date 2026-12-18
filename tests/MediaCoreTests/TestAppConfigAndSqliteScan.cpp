@@ -55,6 +55,8 @@ TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuar
     cfg.gstreamerPath = "C:/bin/gst-launch.exe";
     cfg.whisperPath = "C:/bin/whisper.exe";
     cfg.ytDlpPath = "C:/bin/yt-dlp.exe";
+    cfg.autoWatchEnabled = true;
+    cfg.autoWatchDebounceMs = 1500U;
 
     MockFileSystem fs{};
     ASSERT_EQ(AppConfig::save(fs, "/cfg/config.json", cfg), FileError::Ok);
@@ -69,6 +71,8 @@ TEST(TestAppConfigAndSqliteScan, AppConfigJsonRoundTripUnknownFieldsAndErrorGuar
     EXPECT_EQ(loaded.gstreamerPath, "C:/bin/gst-launch.exe");
     EXPECT_EQ(loaded.whisperPath, "C:/bin/whisper.exe");
     EXPECT_EQ(loaded.ytDlpPath, "C:/bin/yt-dlp.exe");
+    EXPECT_TRUE(loaded.autoWatchEnabled);
+    EXPECT_EQ(loaded.autoWatchDebounceMs, 1500U);
 
     // Forward-compatibility: unknown keys are safely skipped.
     AppConfig fwd{};

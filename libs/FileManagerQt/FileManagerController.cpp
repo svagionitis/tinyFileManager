@@ -1562,4 +1562,50 @@ QString FileManagerController::downloadTrailerYtDlp(const QString& targetDir, co
     return outQt;
 }
 
+void FileManagerController::setAutoWatchEnabled(bool enabled)
+{
+    if (!enabled) {
+        watchService_.stop();
+        watchService_.clearRoots();
+        emit statusChanged(QStringLiteral("Folder auto-watch stopped"));
+        return;
+    }
+
+    watchService_.clearRoots();
+    const auto& sources { workspace_.sources() };
+    std::size_t watched { 0U };
+    for (const tfm::media::ManagedDataSource& src : sources) {
+        if (!src.enabled) {
+            continue;
+        }
+        std::uint64_t wid { 0U };
+        if (watchService_.addRoot(src.source.rootPath, wid) == tfm::file::WatchError::Ok) {
+            ++watched;
+        }
+    }
+
+    watchService_.start([this](const tfm::file::DebouncedBatch& batch) {
+        const QString rootQt {
+            QString::fromUtf8(batch.rootPath.c_str(), static_cast<qsizetype>(batch.rootPath.size()))
+        };
+        const int changedCnt { static_cast<int>(batch.changedRelPaths.size()) };
+        QMetaObject::invokeMethod(
+            this,
+            [this, rootQt, changedCnt]() {
+                emit autoScanTriggered(rootQt, changedCnt);
+                scanAllSources();
+            },
+            Qt::QueuedConnection);
+    });
+    emit statusChanged(QStringLiteral("Folder auto-watch active (%1 source(s))").arg(static_cast<int>(watched)));
+}
+
+void FileManagerController::setAutoWatchDebounceMs(std::uint32_t debounceMs)
+{
+    tfm::file::DebounceConfig cfg { };
+    cfg.idleWindowMs = static_cast<std::int64_t>(debounceMs < 100U ? 100U : debounceMs);
+    cfg.maxWaitMs = cfg.idleWindowMs * 4;
+    watchService_.setDebounceConfig(std::move(cfg));
+}
+
 } // namespace tfm::qt

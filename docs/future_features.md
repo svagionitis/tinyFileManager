@@ -149,7 +149,7 @@ Upgrade `tfm-tui` from plain ASCII `VirtualScreen` to a TrueColor, UTF-8 box-dra
 
 ## 19. Planned FreeFileSync-Inspired Enhancements — *Backlog*
 
-- **RealTimeSync (OS Folder Watcher + Idle Debounce):** Watch configured roots via Win32 `ReadDirectoryChangesW` / Linux `inotify` behind an `IFileWatcher` seam and trigger scans or syncs after a configurable idle period.
+- ~~**RealTimeSync (OS Folder Watcher + Idle Debounce):**~~ *Done* — Cross-platform `IFileWatcher` / `OsFileWatcher` (Win32 overlapped `ReadDirectoryChangesW` + Linux `inotify`/`eventfd`), burst-coalescing `WatchDebouncer` with zero-heap transient-suffix ignore filter, RAII `FolderWatchService`, `AppConfig` persistence, `tfm-cli watch`, and Qt auto-scan wiring. Detailed plan: [folder_watcher_autoscan_plan.md](folder_watcher_autoscan_plan.md).
 - **Saved Sync Profiles & Headless Batch Jobs:** Persist multi-pair sync jobs (roots, variant, filters, versioning, transport) from `tfm-gui` and run unattended via `tfm-cli sync run <profile>`.
 - **Daylight Saving Time (DST) & Time-Shift Ignore:** Treat exact `+/-1 hour` (or custom integer-hour) timestamp offsets between NTFS/ext4 and FAT32/exFAT/SMB volumes as unchanged.
 - **Versioning Retention & Naming Policies:** Extend `DeletionPolicy::Versioning` with `Replace` vs `TimeStamp` modes plus retention caps (max `N` versions per file, prune older than `D` days).

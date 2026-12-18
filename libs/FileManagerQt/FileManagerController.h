@@ -24,6 +24,7 @@
 #include "DuplicateTreeModel.h"
 #include "ExactDuplicateFinder.h"
 #include "FileTableModel.h"
+#include "FolderWatchService.h"
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
@@ -33,6 +34,7 @@
 #include "MediaScanSettings.h"
 #include "ModuleConfigs.h"
 #include "MovieTableModel.h"
+#include "OsFileWatcher.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
@@ -130,6 +132,17 @@ public:
                                                const QString& tmpl = QString{},
                                                bool overwrite = false,
                                                std::uint32_t maxHeight = 1080U);
+
+    /// @brief Check whether OS folder auto-watching is currently active.
+    [[nodiscard]] bool autoWatchEnabled() const noexcept { return watchService_.isRunning(); }
+
+    /// @brief Enable or disable background OS folder watching for configured data sources.
+    /// @param[in] enabled True to start watching enabled sources; false to stop cleanly.
+    void setAutoWatchEnabled(bool enabled);
+
+    /// @brief Configure the idle debounce window (ms) for OS folder auto-scan.
+    /// @param[in] debounceMs Idle window in milliseconds (clamped >= 100 ms).
+    void setAutoWatchDebounceMs(std::uint32_t debounceMs);
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -503,6 +516,9 @@ signals:
     /// @brief Emitted when formatted Inspector details change for the selected Movie/Show/Song.
     void selectedDetailsChanged(const QString& details);
 
+    /// @brief Emitted on the GUI thread when the OS folder watcher triggers an auto-scan batch.
+    void autoScanTriggered(const QString& rootPath, int changedCount);
+
 private:
     void refreshTaskModel();
     void onWorkspaceEvents();
@@ -546,6 +562,8 @@ private:
     tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
     tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
     bool hasPendingSyncPlan_{false};
+    tfm::file::OsFileWatcher osWatcher_{};
+    tfm::file::FolderWatchService watchService_{osWatcher_};
 };
 
 } // namespace tfm::qt

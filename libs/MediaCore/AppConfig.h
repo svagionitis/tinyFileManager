@@ -33,6 +33,8 @@ struct AppConfig final {
     std::uint32_t logMaxFileMb{5U};
     std::uint32_t logMaxRotatedFiles{5U};
     std::string logOverflowPolicy{"preserve_critical"};
+    bool autoWatchEnabled{false};
+    std::uint32_t autoWatchDebounceMs{3000U};
 
     /// @brief Serialize AppConfig into formatted RFC 8259 UTF-8 JSON.
     /// @param[in] config Configuration to serialize.

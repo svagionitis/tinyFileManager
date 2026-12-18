@@ -44,7 +44,11 @@ std::string AppConfig::toJson(const AppConfig& config) {
     out.append(std::to_string(config.logMaxRotatedFiles));
     out.append(",\n  \"logOverflowPolicy\": \"");
     out.append(CatalogExporter::escapeJson(config.logOverflowPolicy));
-    out.append("\"\n}\n");
+    out.append("\",\n  \"autoWatchEnabled\": ");
+    out.append(config.autoWatchEnabled ? "true" : "false");
+    out.append(",\n  \"autoWatchDebounceMs\": ");
+    out.append(std::to_string(config.autoWatchDebounceMs));
+    out.append("\n}\n");
     return out;
 }
 
@@ -121,6 +125,14 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
             }
         } else if (key == "logOverflowPolicy") {
             if (!p.parseString(outConfig.logOverflowPolicy)) {
+                return false;
+            }
+        } else if (key == "autoWatchEnabled") {
+            if (!p.parseBool(outConfig.autoWatchEnabled)) {
+                return false;
+            }
+        } else if (key == "autoWatchDebounceMs") {
+            if (!p.parseUint32(outConfig.autoWatchDebounceMs)) {
                 return false;
             }
         } else {
