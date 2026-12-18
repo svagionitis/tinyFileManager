@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "TuiState.h"
+#include "UtfSymbols.h"
 
 namespace tfm::tui {
 
@@ -80,6 +81,7 @@ namespace {
 } // namespace
 
 void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
+    screen.setGlyphMode(state.glyphMode);
     screen.clear();
     const std::uint16_t cols{screen.cols()};
     const std::uint16_t rows{screen.rows()};
@@ -118,9 +120,11 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     const std::vector<std::size_t> visible{TuiController::visibleIndices(state)};
     const std::size_t maxRows{(bodyHeight > 2U) ? static_cast<std::size_t>(bodyHeight - 2U) : 0U};
 
+    const std::string cursor{symbols::cursorPrefix(state.glyphMode)};
     for (std::size_t row{0U}; (row < visible.size()) && (row < maxRows); ++row) {
         const TuiItem& item{state.items[visible[row]]};
-        const std::string line{(row == state.selectedIdx ? "> " : "  ") + item.label};
+        const std::string line{(row == state.selectedIdx ? cursor : std::string{"  "}) +
+                               item.label};
         screen.drawText(2U, static_cast<std::uint16_t>(2U + row), line);
     }
 
@@ -234,23 +238,33 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
 
     // Live task progress bar row above status bar when background jobs are active.
     if (showProgress) {
+        const bool isUtf8{state.glyphMode == TuiGlyphMode::Utf8};
+        const std::string_view spin{symbols::spinnerFrame(state.glyphMode, state.spinnerTick)};
         std::string bar{};
         std::string pctText{};
         if (state.activeTaskPercent < 0) {
-            bar = "<===>     ";
+            bar = isUtf8 ? "\xE2\x94\x81\xE2\x94\x81\xE2\x94\x81\xE2\x95\xB8      "
+                         : "<===>     ";
             pctText = "...";
         } else {
             const int clamped{(state.activeTaskPercent > 100) ? 100 : state.activeTaskPercent};
-            const std::size_t filled{static_cast<std::size_t>(clamped / 10)};
-            bar.assign(10U, '-');
-            for (std::size_t b{0U}; (b < filled) && (b < 10U); ++b) {
-                bar[b] = '#';
-            }
+            const double ratio{static_cast<double>(clamped) / 100.0};
+            bar = isUtf8 ? symbols::renderProgressBar(ratio, 10U)
+                         : symbols::renderAsciiBar(ratio, 10U);
             pctText = std::to_string(clamped) + "%";
         }
         const std::string taskWord{(state.activeTaskCount == 1U) ? "task" : "tasks"};
-        std::string progLine{" [" + bar + "] " + pctText + " (" +
-                             std::to_string(state.activeTaskCount) + " " + taskWord + ")"};
+        std::string progLine{" "};
+        progLine.append(spin);
+        progLine.append(" [");
+        progLine.append(bar);
+        progLine.append("] ");
+        progLine.append(pctText);
+        progLine.append(" (");
+        progLine.append(std::to_string(state.activeTaskCount));
+        progLine.push_back(' ');
+        progLine.append(taskWord);
+        progLine.push_back(')');
         if (!state.activeTaskLabel.empty()) {
             progLine.append(" " + state.activeTaskLabel);
         }

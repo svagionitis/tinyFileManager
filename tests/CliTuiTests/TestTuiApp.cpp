@@ -106,6 +106,7 @@ TEST(TestTuiApp, NavigatesTabsFiltersOpensModalsAndExitsCleanly) {
     EXPECT_EQ(app.run(64U), 0);
     EXPECT_TRUE(term.rawEntered);
     EXPECT_TRUE(term.rawLeft);
+    EXPECT_EQ(term.lastAnsi, "\x1B[0m\x1B[2J\x1B[H");
     EXPECT_TRUE(app.state().quitRequested);
     EXPECT_EQ(app.state().activeTab, TuiTab::Movies);
     EXPECT_EQ(app.state().filterText, "mat");
@@ -666,6 +667,42 @@ TEST(TestTuiApp, RendersLiveProgressBarAndClipsNarrowOrShortTerminals) {
         tfm::tui::TuiRenderer::render(st, scr);
         EXPECT_EQ(scr.rows(), 6U);
     }
+}
+
+TEST(TestTuiApp, TogglesUtf8AndAsciiModesWithBrailleSpinnerAndLocaleDetection) {
+    // 1. Pressing 'v' toggles between ASCII and UTF-8 live and renders Braille spinner + rounded box.
+    TuiState st{};
+    st.activeTaskCount = 1U;
+    st.activeTaskPercent = 50;
+    st.activeTaskLabel = "Scanning";
+    st.spinnerTick = 0U;
+    EXPECT_EQ(st.glyphMode, tfm::tui::TuiGlyphMode::Ascii);
+
+    TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'v'});
+    EXPECT_EQ(st.glyphMode, tfm::tui::TuiGlyphMode::Utf8);
+    EXPECT_EQ(st.statusText, "UI mode: UTF-8");
+
+    tfm::tui::VirtualScreen scr{80U, 20U};
+    tfm::tui::TuiRenderer::render(st, scr);
+    EXPECT_NE(scr.rowText(1U).find("\xE2\x95\xAD"), std::string::npos); // Rounded UTF-8 box
+    EXPECT_NE(scr.rowText(18U).find("\xE2\xA0\x8B"), std::string::npos); // Braille spinner frame 0
+    EXPECT_NE(scr.rowText(18U).find("\xE2\x96\x88"), std::string::npos); // Full block progress
+
+    // Toggle back to ASCII via 'v'.
+    TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'v'});
+    EXPECT_EQ(st.glyphMode, tfm::tui::TuiGlyphMode::Ascii);
+    EXPECT_EQ(st.statusText, "UI mode: ASCII");
+    tfm::tui::TuiRenderer::render(st, scr);
+    EXPECT_EQ(scr.rowText(1U)[0U], '+');
+    EXPECT_NE(scr.rowText(18U).find("[#####-----] 50%"), std::string::npos);
+
+    // 2. POSIX locale auto-detection matrix.
+    EXPECT_TRUE(tfm::tui::NativeTerminal::detectUtf8Locale("xterm-256color", "", "", "en_US.UTF-8"));
+    EXPECT_TRUE(tfm::tui::NativeTerminal::detectUtf8Locale("xterm", "", "el_GR.utf8", "C"));
+    EXPECT_FALSE(tfm::tui::NativeTerminal::detectUtf8Locale("dumb", "", "", "en_US.UTF-8"));
+    EXPECT_FALSE(tfm::tui::NativeTerminal::detectUtf8Locale("xterm", "POSIX", "", "en_US.UTF-8"));
+    EXPECT_FALSE(tfm::tui::NativeTerminal::detectUtf8Locale("xterm", "", "", "C"));
+    EXPECT_FALSE(tfm::tui::NativeTerminal::detectUtf8Locale("", "", "", ""));
 }
 
 } // namespace

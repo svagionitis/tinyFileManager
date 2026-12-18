@@ -128,6 +128,7 @@ int TuiApp::run(std::size_t maxIterations) {
         }
     }
 
+    static_cast<void>(terminal_.writeAnsi("\x1B[0m\x1B[2J\x1B[H"));
     terminal_.leaveRawMode();
     return 0;
 }
@@ -623,6 +624,7 @@ void TuiApp::syncWorkspace() {
         state_.activeTaskPercent = -1;
         state_.activeTaskLabel.clear();
     } else {
+        ++state_.spinnerTick;
         state_.activeTaskPercent =
             (sumTotal == 0U) ? -1 : static_cast<int>((sumDone * 100ULL) / sumTotal);
         state_.activeTaskLabel = std::move(activeLabel);
@@ -664,6 +666,7 @@ void TuiApp::refreshAllTabs() {
         state_.activeTaskPercent = -1;
         state_.activeTaskLabel.clear();
     } else {
+        ++state_.spinnerTick;
         state_.activeTaskPercent =
             (sumTotal == 0U) ? -1 : static_cast<int>((sumDone * 100ULL) / sumTotal);
         state_.activeTaskLabel = std::move(activeLabel);

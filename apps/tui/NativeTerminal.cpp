@@ -4,9 +4,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 #include <iostream>
 #include <string_view>
+
+#include "AsciiUtils.h"
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -56,11 +59,15 @@ bool NativeTerminal::enterRawMode() noexcept {
     }
     savedInMode_ = static_cast<std::uint32_t>(inMode);
     savedOutMode_ = static_cast<std::uint32_t>(outMode);
+    savedInCp_ = static_cast<std::uint32_t>(GetConsoleCP());
+    savedOutCp_ = static_cast<std::uint32_t>(GetConsoleOutputCP());
 
     const DWORD newIn{static_cast<DWORD>(inMode & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT))};
     const DWORD newOut{static_cast<DWORD>(outMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING)};
     static_cast<void>(SetConsoleMode(hIn, newIn));
     static_cast<void>(SetConsoleMode(hOut, newOut));
+    static_cast<void>(SetConsoleCP(CP_UTF8));
+    static_cast<void>(SetConsoleOutputCP(CP_UTF8));
     rawActive_ = true;
     return true;
 #else
@@ -92,6 +99,12 @@ void NativeTerminal::leaveRawMode() noexcept {
     }
     if (hOut != INVALID_HANDLE_VALUE) {
         static_cast<void>(SetConsoleMode(hOut, static_cast<DWORD>(savedOutMode_)));
+    }
+    if (savedInCp_ != 0U) {
+        static_cast<void>(SetConsoleCP(static_cast<UINT>(savedInCp_)));
+    }
+    if (savedOutCp_ != 0U) {
+        static_cast<void>(SetConsoleOutputCP(static_cast<UINT>(savedOutCp_)));
     }
 #else
     static_cast<void>(tcsetattr(STDIN_FILENO, TCSANOW, &gSavedTermios));
@@ -282,6 +295,56 @@ bool NativeTerminal::writeAnsi(std::string_view ansi) {
     std::cout.write(ansi.data(), static_cast<std::streamsize>(ansi.size()));
     std::cout.flush();
     return std::cout.good();
+}
+
+namespace {
+
+[[nodiscard]] bool containsUtf8Token(std::string_view text) noexcept {
+    if (text.size() < 4U) {
+        return false;
+    }
+    for (std::size_t i{0U}; i + 4U <= text.size(); ++i) {
+        if ((tfm::file::toLowerAscii(text[i]) == 'u') &&
+            (tfm::file::toLowerAscii(text[i + 1U]) == 't') &&
+            (tfm::file::toLowerAscii(text[i + 2U]) == 'f')) {
+            if (text[i + 3U] == '8') {
+                return true;
+            }
+            if ((text[i + 3U] == '-') && (i + 4U < text.size()) && (text[i + 4U] == '8')) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] std::string_view safeEnv(const char* name) noexcept {
+    const char* const val{std::getenv(name)};
+    return (val != nullptr) ? std::string_view{val} : std::string_view{};
+}
+
+} // namespace
+
+bool NativeTerminal::detectUtf8Locale(std::string_view term,
+                                      std::string_view lcAll,
+                                      std::string_view lcCtype,
+                                      std::string_view lang) noexcept {
+    if (tfm::file::equalsIgnoreCase(term, "dumb")) {
+        return false;
+    }
+    // POSIX locale precedence: LC_ALL > LC_CTYPE > LANG.
+    const std::string_view effective{
+        !lcAll.empty() ? lcAll : (!lcCtype.empty() ? lcCtype : lang)};
+    return containsUtf8Token(effective);
+}
+
+bool NativeTerminal::supportsUtf8() noexcept {
+#if defined(_WIN32)
+    return true;
+#else
+    return detectUtf8Locale(safeEnv("TERM"), safeEnv("LC_ALL"), safeEnv("LC_CTYPE"),
+                            safeEnv("LANG"));
+#endif
 }
 
 } // namespace tfm::tui

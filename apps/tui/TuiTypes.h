@@ -10,6 +10,7 @@
 
 #include "MediaEntities.h"
 #include "ScanSettings.h"
+#include "UtfSymbols.h"
 
 namespace tfm::tui {
 
@@ -81,6 +82,8 @@ struct TuiState final {
     std::size_t activeTaskCount { 0U };
     int activeTaskPercent { -1 };
     std::string activeTaskLabel { };
+    std::size_t spinnerTick { 0U };
+    TuiGlyphMode glyphMode { TuiGlyphMode::Ascii };
     tfm::file::ScanSettings scanSettings { };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };

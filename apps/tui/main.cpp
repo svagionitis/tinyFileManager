@@ -3,6 +3,8 @@
 #include <cstddef>
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "LibraryWorkspace.h"
 #include "LocalFileSystem.h"
@@ -11,22 +13,40 @@
 #include "PlatformPaths.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
+#include "UtfSymbols.h"
 
 int main(int argc, char* argv[]) {
+    tfm::tui::TuiGlyphMode glyphMode{
+        tfm::tui::NativeTerminal::supportsUtf8() ? tfm::tui::TuiGlyphMode::Utf8
+                                                 : tfm::tui::TuiGlyphMode::Ascii};
+    std::vector<std::string> cliDirs{};
+    for (int i{1}; i < argc; ++i) {
+        if ((argv[i] == nullptr) || (argv[i][0] == '\0')) {
+            continue;
+        }
+        const std::string_view arg{argv[i]};
+        if (arg == "--utf8") {
+            glyphMode = tfm::tui::TuiGlyphMode::Utf8;
+        } else if (arg == "--ascii") {
+            glyphMode = tfm::tui::TuiGlyphMode::Ascii;
+        } else {
+            cliDirs.emplace_back(arg);
+        }
+    }
+
     tfm::file::LocalFileSystem fs{};
     tfm::media::LibraryWorkspace workspace{fs, tfm::file::PlatformPaths::configDir()};
     const tfm::media::WorkspaceDrainResult loaded{workspace.loadCatalog()};
 
     tfm::tui::TuiState initial{};
+    initial.glyphMode = glyphMode;
     initial.statusText = loaded.statusText;
 
-    for (int i{1}; i < argc; ++i) {
-        if ((argv[i] != nullptr) && (argv[i][0] != '\0')) {
-            static_cast<void>(
-                workspace.addSource(argv[i], tfm::media::DataSourceKind::GenericFiles));
-        }
+    for (const std::string& dir : cliDirs) {
+        static_cast<void>(
+            workspace.addSource(dir, tfm::media::DataSourceKind::GenericFiles));
     }
-    if (argc > 1) {
+    if (!cliDirs.empty()) {
         const std::size_t submitted{workspace.scanAllSources()};
         if (submitted > 0U) {
             initial.statusText = "Scanning " + std::to_string(submitted) + " source(s)...";

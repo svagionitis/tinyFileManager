@@ -50,10 +50,27 @@ public:
                                                std::size_t& consumed,
                                                KeyEvent& outEvent) noexcept;
 
+    /// @brief Determine UTF-8 terminal support from POSIX TERM/LC_ALL/LC_CTYPE/LANG strings.
+    /// @param[in] term TERM environment value.
+    /// @param[in] lcAll LC_ALL environment value.
+    /// @param[in] lcCtype LC_CTYPE environment value.
+    /// @param[in] lang LANG environment value.
+    /// @return True if UTF-8 output is supported.
+    [[nodiscard]] static bool detectUtf8Locale(std::string_view term,
+                                               std::string_view lcAll,
+                                               std::string_view lcCtype,
+                                               std::string_view lang) noexcept;
+
+    /// @brief Auto-detect whether the current host terminal supports UTF-8 glyphs.
+    /// @return True when UTF-8 is supported; false to fall back to 7-bit ASCII.
+    [[nodiscard]] static bool supportsUtf8() noexcept;
+
 private:
     bool rawActive_{false};
     std::uint32_t savedInMode_{0U};
     std::uint32_t savedOutMode_{0U};
+    std::uint32_t savedInCp_{0U};
+    std::uint32_t savedOutCp_{0U};
 };
 
 } // namespace tfm::tui

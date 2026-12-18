@@ -292,6 +292,11 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
     } else if (ev.ch == 'R') {
         state.pendingAction = TuiPendingAction::ScanAllSources;
         state.statusText = "Scanning enabled sources...";
+    } else if (low == 'v') {
+        state.glyphMode = (state.glyphMode == TuiGlyphMode::Utf8) ? TuiGlyphMode::Ascii
+                                                                  : TuiGlyphMode::Utf8;
+        state.statusText =
+            (state.glyphMode == TuiGlyphMode::Utf8) ? "UI mode: UTF-8" : "UI mode: ASCII";
     } else if ((low == 'x') && (state.activeTab == TuiTab::Duplicates)) {
         state.pendingAction = TuiPendingAction::ScanExactDups;
         state.statusText = "Scanning exact duplicates...";
