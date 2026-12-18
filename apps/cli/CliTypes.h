@@ -57,8 +57,13 @@ enum class CliCommandKind : std::uint8_t {
     Batch,
     Export,
     Aspect,
-    Still
+    Still,
+    Sources
 };
+
+/// @enum SourcesAction
+/// @brief Sub-action for `tfm-cli sources`.
+enum class SourcesAction : std::uint8_t { List = 0U, Add, Remove, Toggle, Scan };
 
 /// @enum ArtworkAction
 /// @brief Sub-action for `tfm-cli artwork` and `tfm-cli trailer`.
@@ -193,6 +198,11 @@ struct CliRequest final {
     std::uint32_t stillMaxWidth { 1280U };
     std::uint32_t stillMaxHeight { 720U };
     std::uint8_t stillQuality { 90U };
+
+    // Multi-source workspace options (`tfm-cli sources`).
+    SourcesAction sourcesAction { SourcesAction::List };
+    std::string dataDir { };
+    std::size_t sourceIndex { 0U };
 };
 
 /// @struct CliParseResult

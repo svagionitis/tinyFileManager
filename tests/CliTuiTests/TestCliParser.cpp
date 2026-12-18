@@ -356,4 +356,50 @@ TEST(TestCliParser, ParsesDupFilesAndMediaFlagsAndRejectsInvalidValues) {
               CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ParsesSourcesSubcommandsAndRejectsInvalidArguments) {
+    const CliParseResult listRes{
+        CliParser::parse({"sources", "list", "--data-dir", "/cfg", "--json"})};
+    EXPECT_EQ(listRes.code, CliExitCode::Ok);
+    EXPECT_EQ(listRes.request.command, CliCommandKind::Sources);
+    EXPECT_EQ(listRes.request.sourcesAction, tfm::cli::SourcesAction::List);
+    EXPECT_EQ(listRes.request.dataDir, "/cfg");
+    EXPECT_TRUE(listRes.request.jsonOutput);
+
+    const CliParseResult addRes{
+        CliParser::parse({"sources", "add", "/lib/tv", "--kind", "tv", "--data-dir", "/cfg"})};
+    EXPECT_EQ(addRes.code, CliExitCode::Ok);
+    EXPECT_EQ(addRes.request.sourcesAction, tfm::cli::SourcesAction::Add);
+    EXPECT_EQ(addRes.request.targetDir, "/lib/tv");
+    EXPECT_EQ(addRes.request.libraryKind, LibraryKind::TvShows);
+
+    const CliParseResult rmRes{CliParser::parse({"sources", "remove", "2"})};
+    EXPECT_EQ(rmRes.code, CliExitCode::Ok);
+    EXPECT_EQ(rmRes.request.sourcesAction, tfm::cli::SourcesAction::Remove);
+    EXPECT_EQ(rmRes.request.sourceIndex, 2U);
+
+    const CliParseResult togRes{CliParser::parse({"sources", "toggle", "0"})};
+    EXPECT_EQ(togRes.code, CliExitCode::Ok);
+    EXPECT_EQ(togRes.request.sourcesAction, tfm::cli::SourcesAction::Toggle);
+    EXPECT_EQ(togRes.request.sourceIndex, 0U);
+
+    const CliParseResult scanRes{CliParser::parse({"sources", "scan", "--json"})};
+    EXPECT_EQ(scanRes.code, CliExitCode::Ok);
+    EXPECT_EQ(scanRes.request.sourcesAction, tfm::cli::SourcesAction::Scan);
+
+    // Negative / boundary cases must return UsageError.
+    EXPECT_EQ(CliParser::parse({"sources"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "bogus"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "list", "extra"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "scan", "extra"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "add"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "add", "/a", "--kind", "invalid"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "remove"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "remove", "-1"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "remove", "abc"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "toggle", "999999999999999999999999"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sources", "list", "--data-dir"}).code, CliExitCode::UsageError);
+}
+
 } // namespace

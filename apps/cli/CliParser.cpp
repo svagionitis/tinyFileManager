@@ -54,6 +54,26 @@ namespace {
     return true;
 }
 
+[[nodiscard]] bool parseSizeT(std::string_view text, std::size_t& out) noexcept {
+    if (text.empty()) {
+        return false;
+    }
+    std::size_t acc{0U};
+    constexpr std::size_t kMax{std::numeric_limits<std::size_t>::max()};
+    for (const char ch : text) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return false;
+        }
+        const std::size_t digit{static_cast<std::size_t>(ch - '0')};
+        if (acc > ((kMax - digit) / 10U)) {
+            return false;
+        }
+        acc = (acc * 10U) + digit;
+    }
+    out = acc;
+    return true;
+}
+
 [[nodiscard]] bool parseLibraryKind(std::string_view v, LibraryKind& out) noexcept {
     if (tfm::file::equalsIgnoreCase(v, "files")) {
         out = LibraryKind::Files;
@@ -63,7 +83,7 @@ namespace {
         out = LibraryKind::Movies;
         return true;
     }
-    if (tfm::file::equalsIgnoreCase(v, "tvshows")) {
+    if (tfm::file::equalsIgnoreCase(v, "tvshows") || tfm::file::equalsIgnoreCase(v, "tv")) {
         out = LibraryKind::TvShows;
         return true;
     }
@@ -236,6 +256,7 @@ std::string CliParser::usageText() {
         "  tfm-cli still <video> --out <file-or-dir> [--at-ms N | --count 1..20] [--stem <name>]\n"
         "                [--format jpg|png] [--max-width N] [--max-height N] [--quality 1..100]\n"
         "                [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli] [--overwrite] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
+        "  tfm-cli sources <list|add <dir>|remove <idx>|toggle <idx>|scan> [--kind files|movies|tv|music] [--data-dir <dir>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -292,6 +313,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
         res.request.command = CliCommandKind::Still;
+    } else if (cmd == "sources") {
+        res.request.command = CliCommandKind::Sources;
     } else {
         return usageErr("Unknown command: " + std::string{cmd});
     }
@@ -553,13 +576,20 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 } else {
                     return usageErr("Invalid --kind (expected all|video|audio): " + *v);
                 }
-            } else if (res.request.command == CliCommandKind::Export) {
+            } else if ((res.request.command == CliCommandKind::Export) ||
+                       (res.request.command == CliCommandKind::Sources)) {
                 if (!parseLibraryKind(*v, res.request.libraryKind)) {
-                    return usageErr("Invalid --kind (expected files|movies|tvshows|music): " + *v);
+                    return usageErr("Invalid --kind (expected files|movies|tv|music): " + *v);
                 }
             } else if (!parseNfoKind(*v, res.request.nfoKind)) {
                 return usageErr("Invalid --kind: " + *v);
             }
+        } else if (tok == "--data-dir") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.dataDir = *v;
         } else if (tok == "--threshold") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1214,6 +1244,43 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return usageErr("Unsafe --out path (traversal or NUL rejected)");
             }
             res.request.filePath = positionals[0U];
+            break;
+        case CliCommandKind::Sources:
+            if (positionals.empty()) {
+                return usageErr("Expected `sources <list|add|remove|toggle|scan>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "list")) {
+                if (positionals.size() != 1U) {
+                    return usageErr("Expected `sources list`");
+                }
+                res.request.sourcesAction = SourcesAction::List;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "scan")) {
+                if (positionals.size() != 1U) {
+                    return usageErr("Expected `sources scan`");
+                }
+                res.request.sourcesAction = SourcesAction::Scan;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "add")) {
+                if (positionals.size() != 2U) {
+                    return usageErr("Expected `sources add <dir>`");
+                }
+                res.request.sourcesAction = SourcesAction::Add;
+                res.request.targetDir = positionals[1U];
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "remove")) {
+                if ((positionals.size() != 2U) ||
+                    !parseSizeT(positionals[1U], res.request.sourceIndex)) {
+                    return usageErr("Expected `sources remove <index>`");
+                }
+                res.request.sourcesAction = SourcesAction::Remove;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "toggle")) {
+                if ((positionals.size() != 2U) ||
+                    !parseSizeT(positionals[1U], res.request.sourceIndex)) {
+                    return usageErr("Expected `sources toggle <index>`");
+                }
+                res.request.sourcesAction = SourcesAction::Toggle;
+            } else {
+                return usageErr("Invalid sources action (expected list|add|remove|toggle|scan): " +
+                                positionals[0U]);
+            }
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

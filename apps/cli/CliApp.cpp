@@ -30,7 +30,9 @@
 #include "FileValueObjects.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
+#include "LibraryWorkspace.h"
 #include "LocalFolderSyncChannel.h"
+#include "PlatformPaths.h"
 #include "SrtCodec.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
@@ -73,6 +75,34 @@ namespace {
         case LibraryKind::TvShows:
             return "tvshows";
         case LibraryKind::Music:
+            return "music";
+    }
+    return "files";
+}
+
+[[nodiscard]] tfm::media::DataSourceKind toDataSourceKind(LibraryKind kind) noexcept {
+    switch (kind) {
+        case LibraryKind::Files:
+            return tfm::media::DataSourceKind::GenericFiles;
+        case LibraryKind::Movies:
+            return tfm::media::DataSourceKind::Movies;
+        case LibraryKind::TvShows:
+            return tfm::media::DataSourceKind::TvShows;
+        case LibraryKind::Music:
+            return tfm::media::DataSourceKind::Music;
+    }
+    return tfm::media::DataSourceKind::GenericFiles;
+}
+
+[[nodiscard]] std::string_view dataSourceKindStr(tfm::media::DataSourceKind kind) noexcept {
+    switch (kind) {
+        case tfm::media::DataSourceKind::GenericFiles:
+            return "files";
+        case tfm::media::DataSourceKind::Movies:
+            return "movies";
+        case tfm::media::DataSourceKind::TvShows:
+            return "tvshows";
+        case tfm::media::DataSourceKind::Music:
             return "music";
     }
     return "files";
@@ -145,6 +175,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runAspect(parsed.request);
         case CliCommandKind::Still:
             return runStill(parsed.request);
+        case CliCommandKind::Sources:
+            return runSources(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1397,6 +1429,120 @@ CliExitCode CliApp::runStill(const CliRequest& req) {
     } else {
         out_ << "Saved still -> " << one.savedPath << " (" << one.bytesWritten
              << " bytes, backend=" << one.backendUsed << ")\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runSources(const CliRequest& req) {
+    const std::string cfgDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : std::string{}};
+    tfm::media::LibraryWorkspace ws{fs_, cfgDir};
+    if (!req.dataDir.empty()) {
+        static_cast<void>(ws.setDataDir(req.dataDir));
+    } else {
+        static_cast<void>(ws.loadCatalog());
+    }
+
+    if (req.sourcesAction == SourcesAction::List) {
+        const auto& list{ws.sources()};
+        if (req.jsonOutput) {
+            out_ << "{\"sources\":[";
+            for (std::size_t i{0U}; i < list.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                const auto& s{list[i]};
+                out_ << "{\"index\":" << i
+                     << ",\"enabled\":" << (s.enabled ? "true" : "false")
+                     << ",\"kind\":\"" << dataSourceKindStr(s.source.kind)
+                     << "\",\"path\":\"" << CliOutput::escapeJson(s.source.rootPath)
+                     << "\",\"items\":" << s.lastItemCount << "}";
+            }
+            out_ << "]}\n";
+        } else if (list.empty()) {
+            out_ << "(No sources configured)\n";
+        } else {
+            for (std::size_t i{0U}; i < list.size(); ++i) {
+                const auto& s{list[i]};
+                out_ << i << "\t" << (s.enabled ? "[x]" : "[ ]") << "\t"
+                     << dataSourceKindStr(s.source.kind) << "\t" << s.source.rootPath << "\t("
+                     << s.lastItemCount << ")\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.sourcesAction == SourcesAction::Add) {
+        const tfm::media::DataSourceKind kind{toDataSourceKind(req.libraryKind)};
+        if (!ws.addSource(req.targetDir, kind)) {
+            err_ << "Failed to add source (empty, invalid, or duplicate): " << req.targetDir
+                 << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"added\":true,\"path\":\"" << CliOutput::escapeJson(req.targetDir)
+                 << "\",\"kind\":\"" << dataSourceKindStr(kind) << "\",\"count\":"
+                 << ws.sources().size() << "}\n";
+        } else {
+            out_ << "Added source [" << dataSourceKindStr(kind) << "]: " << req.targetDir << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.sourcesAction == SourcesAction::Remove) {
+        if (!ws.removeSource(req.sourceIndex)) {
+            err_ << "Source index out of range: " << req.sourceIndex << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"removed\":true,\"index\":" << req.sourceIndex
+                 << ",\"remaining\":" << ws.sources().size() << "}\n";
+        } else {
+            out_ << "Removed source #" << req.sourceIndex << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.sourcesAction == SourcesAction::Toggle) {
+        if (!ws.toggleSource(req.sourceIndex)) {
+            err_ << "Source index out of range: " << req.sourceIndex << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        const bool enabled{ws.sources()[req.sourceIndex].enabled};
+        if (req.jsonOutput) {
+            out_ << "{\"toggled\":true,\"index\":" << req.sourceIndex
+                 << ",\"enabled\":" << (enabled ? "true" : "false") << "}\n";
+        } else {
+            out_ << "Source #" << req.sourceIndex << " is now "
+                 << (enabled ? "enabled" : "disabled") << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    // SourcesAction::Scan
+    const std::size_t submitted{ws.scanAllSources()};
+    if (submitted == 0U) {
+        err_ << "No enabled data sources configured\n";
+        return CliExitCode::RuntimeError;
+    }
+    ws.waitIdle();
+    const tfm::media::WorkspaceDrainResult drained{ws.drainCompleted()};
+    const tfm::file::DiskNode* const rootNode{ws.diskUsageTree().nodeAt(0U)};
+    const std::uint64_t totalBytes{(rootNode != nullptr) ? rootNode->totalBytes : 0U};
+
+    if (req.jsonOutput) {
+        out_ << "{\"scannedSources\":" << submitted
+             << ",\"files\":" << ws.files().size()
+             << ",\"movies\":" << ws.movies().size()
+             << ",\"shows\":" << ws.shows().size()
+             << ",\"songs\":" << ws.songs().size()
+             << ",\"totalBytes\":" << totalBytes
+             << ",\"status\":\"" << CliOutput::escapeJson(drained.statusText) << "\"}\n";
+    } else {
+        out_ << "Scanned " << submitted << " source(s): " << ws.files().size() << " file(s), "
+             << ws.movies().size() << " movie(s), " << ws.shows().size() << " show(s), "
+             << ws.songs().size() << " song(s) (" << tfm::file::formatFileSize(totalBytes)
+             << ")\n";
     }
     return CliExitCode::Ok;
 }

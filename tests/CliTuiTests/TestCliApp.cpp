@@ -410,4 +410,76 @@ TEST(TestCliApp, AspectAndStillRuntimeEdgeCases) {
               CliExitCode::RuntimeError);
 }
 
+TEST(TestCliApp, SourcesCrudScanPersistenceAndEdgeCasesWorkEndToEnd) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib/movies/Dune (2021)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/movies/Dune (2021)/Dune (2021).mkv", {1U, 2U, 3U, 4U, 5U}),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/lib/music/Artist/Album"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/music/Artist/Album/01 - Track.flac", {9U, 8U, 7U}),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Empty list & scan with 0 configured sources.
+    EXPECT_EQ(app.run({"sources", "list", "--data-dir", "/cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_EQ(out.str(), "{\"sources\":[]}\n");
+    out.str("");
+    EXPECT_EQ(app.run({"sources", "scan", "--data-dir", "/cli_cfg"}), CliExitCode::RuntimeError);
+
+    // Add two typed sources; duplicate and whitespace-only adds fail with RuntimeError.
+    out.str("");
+    EXPECT_EQ(app.run({"sources", "add", "/lib/movies", "--kind", "movies", "--data-dir",
+                       "/cli_cfg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"added\":true"), std::string::npos);
+
+    EXPECT_EQ(app.run({"sources", "add", "/lib/movies", "--kind", "movies", "--data-dir",
+                       "/cli_cfg"}),
+              CliExitCode::RuntimeError);
+    EXPECT_EQ(app.run({"sources", "add", "   ", "--data-dir", "/cli_cfg"}),
+              CliExitCode::RuntimeError);
+
+    out.str("");
+    EXPECT_EQ(app.run({"sources", "add", "/lib/music", "--kind", "music", "--data-dir",
+                       "/cli_cfg"}),
+              CliExitCode::Ok);
+
+    // Toggle source 1 disabled, verify JSON reflects enabled:false, then re-enable.
+    out.str("");
+    EXPECT_EQ(app.run({"sources", "toggle", "1", "--data-dir", "/cli_cfg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"enabled\":false"), std::string::npos);
+    EXPECT_EQ(app.run({"sources", "toggle", "99", "--data-dir", "/cli_cfg"}),
+              CliExitCode::RuntimeError);
+    EXPECT_EQ(app.run({"sources", "toggle", "1", "--data-dir", "/cli_cfg"}), CliExitCode::Ok);
+
+    // Scan both enabled sources and verify Files, Movies, Songs, and totalBytes in JSON.
+    out.str("");
+    EXPECT_EQ(app.run({"sources", "scan", "--data-dir", "/cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"scannedSources\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"files\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"movies\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"songs\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"totalBytes\":8"), std::string::npos);
+
+    // Persistence round-trip with a fresh CliApp instance sees persisted sources & item counts.
+    std::ostringstream out2{};
+    std::ostringstream err2{};
+    CliApp app2{fs, out2, err2};
+    EXPECT_EQ(app2.run({"sources", "list", "--data-dir", "/cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out2.str().find("/lib/movies"), std::string::npos);
+    EXPECT_NE(out2.str().find("/lib/music"), std::string::npos);
+
+    // Remove out-of-range fails; removing index 0 succeeds and leaves 1 source.
+    EXPECT_EQ(app2.run({"sources", "remove", "9", "--data-dir", "/cli_cfg"}),
+              CliExitCode::RuntimeError);
+    out2.str("");
+    EXPECT_EQ(app2.run({"sources", "remove", "0", "--data-dir", "/cli_cfg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out2.str().find("\"remaining\":1"), std::string::npos);
+}
+
 } // namespace

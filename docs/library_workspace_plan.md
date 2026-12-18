@@ -166,8 +166,9 @@ flowchart TD
   - Remove duplicated `sourceRegistry_`, `perSource*` maps, `sqliteStore_`, `saveSources()`, and `saveSourceSnapshot()` from `FileManagerController`.
 - **Verify:** All `TestFileManagerQt` tests pass with zero regressions and net reduction of ~300+ duplicated lines.
 
-### Phase 5 — Optional `tfm-cli` (`apps/cli`) Reuse
-- Reuse `tfm::media::LibraryWorkspace` in [CliApp.cpp](../apps/cli/CliApp.cpp) for persistent source management (`sources list/add/remove`) and unified catalog scanning.
+### Phase 5 — Optional `tfm-cli` (`apps/cli`) Reuse *(Completed)*
+- Detailed `sources` subcommand spec, ASCII/Mermaid flow, and edge-case test plan: [library_workspace_phase5_plan.md](library_workspace_phase5_plan.md).
+- Reuse `tfm::media::LibraryWorkspace` in [CliApp.cpp](../apps/cli/CliApp.cpp) for persistent source management (`sources list/add/remove/toggle/scan`) and unified catalog scanning.
 - **Verify:** `TestCliApp` and `TestCliParser` pass with zero regressions.
 
 ### Phase 6 — Full Compliance & Verification Gate
