@@ -171,7 +171,8 @@ flowchart TD
 - Reuse `tfm::media::LibraryWorkspace` in [CliApp.cpp](../apps/cli/CliApp.cpp) for persistent source management (`sources list/add/remove/toggle/scan`) and unified catalog scanning.
 - **Verify:** `TestCliApp` and `TestCliParser` pass with zero regressions.
 
-### Phase 6 — Full Compliance & Verification Gate
+### Phase 6 — Full Compliance & Verification Gate *(Completed)*
+- Detailed multi-axis verification matrix, ASCII/Mermaid gate pipeline, and exact commands: [library_workspace_phase6_plan.md](library_workspace_phase6_plan.md).
 - Run full CTest suite (`ctest --test-dir build --output-on-failure`) with zero warnings and 100% pass.
 - Run ASan + LSan + UBSan (and TSan where kernel ASLR permits).
 - Run all static compliance scripts:
