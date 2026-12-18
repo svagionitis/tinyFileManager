@@ -115,6 +115,27 @@ public:
     /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
     [[nodiscard]] static bool parseHiPolicy(std::string_view text,
                                             HearingImpairedPolicy& outPolicy) noexcept;
+
+    /// @brief Validate plain subtitle text or extract the first stored-ZIP subtitle entry safely.
+    /// @param[in] rawBytes Raw HTTP response bytes (plain .srt/.vtt/.ass or stored PKZIP).
+    /// @param[out] outText Extracted UTF-8 subtitle text (<= 4 MiB, zero NUL bytes).
+    /// @return True on valid subtitle extraction; false on unsafe/malformed/compressed-only data.
+    [[nodiscard]] static bool extractSubtitlePayload(std::string_view rawBytes,
+                                                     std::string& outText);
+
+    /// @brief Search across multiple ISubtitleScraper providers, deduplicate, and rank candidates.
+    /// @param[in] fs Filesystem seam used to compute OpenSubtitlesHash once.
+    /// @param[in] providers Non-owning list of active subtitle providers.
+    /// @param[in] videoPath Video file path.
+    /// @param[in] query Base query (movieHash auto-computed once when empty and mode != NameOnly).
+    /// @param[out] outRanked Deduplicated, deterministically ranked candidates.
+    /// @return ScraperError::Ok if at least one provider succeeded.
+    [[nodiscard]] static ScraperError aggregateSearch(
+        const tfm::file::IFileSystem& fs,
+        const std::vector<ISubtitleScraper*>& providers,
+        std::string_view videoPath,
+        SubtitleQuery query,
+        std::vector<SubtitleResult>& outRanked);
 };
 
 } // namespace tfm::scraper

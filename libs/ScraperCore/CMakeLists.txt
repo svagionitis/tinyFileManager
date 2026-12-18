@@ -5,12 +5,16 @@ add_library(ScraperCore STATIC
     AniListScraper.cpp
     ArtworkDownloader.h
     ArtworkDownloader.cpp
+    BsPlayerScraper.h
+    BsPlayerScraper.cpp
     DeezerScraper.h
     DeezerScraper.cpp
     DiscogsScraper.h
     DiscogsScraper.cpp
     FanartScraper.h
     FanartScraper.cpp
+    GestdownScraper.h
+    GestdownScraper.cpp
     HdTrailersScraper.h
     HdTrailersScraper.cpp
     IHttpClient.h
@@ -19,6 +23,8 @@ add_library(ScraperCore STATIC
     IScraper.h
     ItunesScraper.h
     ItunesScraper.cpp
+    JimakuScraper.h
+    JimakuScraper.cpp
     JsonLite.h
     JsonLite.cpp
     LastFmScraper.h
@@ -43,6 +49,8 @@ add_library(ScraperCore STATIC
     OpenSubtitlesHash.cpp
     OpenSubtitlesScraper.h
     OpenSubtitlesScraper.cpp
+    PodnapisiScraper.h
+    PodnapisiScraper.cpp
     RateLimiter.h
     RateLimiter.cpp
     ResponseCache.h
@@ -56,6 +64,10 @@ add_library(ScraperCore STATIC
     ScraperUtils.cpp
     ScraperValueObjects.h
     ScraperValueObjects.cpp
+    SubdlScraper.h
+    SubdlScraper.cpp
+    SubSourceScraper.h
+    SubSourceScraper.cpp
     SubtitleDownloader.h
     SubtitleDownloader.cpp
     TheAudioDbScraper.h
@@ -72,6 +84,8 @@ add_library(ScraperCore STATIC
     WikidataScraper.cpp
     WikipediaScraper.h
     WikipediaScraper.cpp
+    YifySubtitlesScraper.h
+    YifySubtitlesScraper.cpp
 )
 
 target_include_directories(ScraperCore PUBLIC

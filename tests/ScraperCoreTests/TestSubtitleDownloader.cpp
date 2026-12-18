@@ -12,14 +12,22 @@
 
 #include <gtest/gtest.h>
 
+#include "BsPlayerScraper.h"
 #include "FileTypes.h"
+#include "GestdownScraper.h"
 #include "IHttpClient.h"
+#include "JimakuScraper.h"
+#include "MediaValueObjects.h"
 #include "MockFileSystem.h"
 #include "OpenSubtitlesHash.h"
 #include "OpenSubtitlesScraper.h"
+#include "PodnapisiScraper.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
+#include "SubSourceScraper.h"
+#include "SubdlScraper.h"
 #include "SubtitleDownloader.h"
+#include "YifySubtitlesScraper.h"
 #include "ZeroHeapGuard.h"
 
 namespace {
@@ -299,6 +307,215 @@ TEST(SubtitleDownloaderTests, FilenameParsingRankingCollisionAndTraversalEdgeCas
     }
     EXPECT_EQ(mode, tfm::scraper::SubtitleSearchMode::HashOnly);
     EXPECT_EQ(hi, tfm::scraper::HearingImpairedPolicy::Only);
+}
+
+std::string buildStoredZip(std::string_view entryName,
+                           std::string_view payload,
+                           std::uint16_t method = 0U) {
+    std::string zip{};
+    zip.append("PK\x03\x04", 4U);
+    zip.append(4U, '\0');
+    zip.push_back(static_cast<char>(method & 0xFFU));
+    zip.push_back(static_cast<char>((method >> 8U) & 0xFFU));
+    zip.append(8U, '\0');
+    const std::uint32_t sz{static_cast<std::uint32_t>(payload.size())};
+    for (int i{0}; i < 2; ++i) {
+        zip.push_back(static_cast<char>(sz & 0xFFU));
+        zip.push_back(static_cast<char>((sz >> 8U) & 0xFFU));
+        zip.push_back(static_cast<char>((sz >> 16U) & 0xFFU));
+        zip.push_back(static_cast<char>((sz >> 24U) & 0xFFU));
+    }
+    const std::uint16_t nLen{static_cast<std::uint16_t>(entryName.size())};
+    zip.push_back(static_cast<char>(nLen & 0xFFU));
+    zip.push_back(static_cast<char>((nLen >> 8U) & 0xFFU));
+    zip.append(2U, '\0');
+    zip.append(entryName.data(), entryName.size());
+    zip.append(payload.data(), payload.size());
+    return zip;
+}
+
+class MultiSubStubHttp final : public tfm::scraper::IHttpClient {
+public:
+    void onGet(std::string substr, std::uint16_t code, std::string body) {
+        gets_.push_back({std::move(substr), code, std::move(body)});
+    }
+    void onPost(std::string substr, std::uint16_t code, std::string body) {
+        posts_.push_back({std::move(substr), code, std::move(body)});
+    }
+    bool get(const tfm::scraper::HttpRequest& req, tfm::scraper::HttpResponse& out) override {
+        for (const auto& r : gets_) {
+            if (req.url.find(r.key) != std::string::npos) {
+                out.statusCode = r.code;
+                out.body = r.body;
+                return true;
+            }
+        }
+        out.statusCode = 404U;
+        return true;
+    }
+    bool post(const tfm::scraper::HttpRequest& req,
+              std::string_view body,
+              tfm::scraper::HttpResponse& out) override {
+        for (const auto& r : posts_) {
+            if (req.url.find(r.key) != std::string::npos || body.find(r.key) != std::string_view::npos) {
+                out.statusCode = r.code;
+                out.body = r.body;
+                return true;
+            }
+        }
+        out.statusCode = 404U;
+        return true;
+    }
+
+private:
+    struct Route final {
+        std::string key{};
+        std::uint16_t code{200U};
+        std::string body{};
+    };
+    std::vector<Route> gets_{};
+    std::vector<Route> posts_{};
+};
+
+TEST(TestSubtitleDownloader, ExtractsStoredZipRejectsTraversalAndTestsAll7NewProviders) {
+    // 1. Safe stored-ZIP & plain text extraction + traversal/deflate/NUL rejection.
+    const std::string srtText{"1\n00:00:01,000 --> 00:00:03,000\nHello\n"};
+    const std::string okZip{buildStoredZip("movie.en.srt", srtText, 0U)};
+    std::string extracted{};
+    ASSERT_TRUE(tfm::scraper::SubtitleDownloader::extractSubtitlePayload(okZip, extracted));
+    EXPECT_EQ(extracted, srtText);
+
+    EXPECT_FALSE(tfm::scraper::SubtitleDownloader::extractSubtitlePayload(
+        buildStoredZip("../evil.srt", srtText, 0U), extracted));
+    EXPECT_FALSE(tfm::scraper::SubtitleDownloader::extractSubtitlePayload(
+        buildStoredZip("movie.en.srt", srtText, 8U), extracted));
+    EXPECT_FALSE(tfm::scraper::SubtitleDownloader::extractSubtitlePayload(
+        std::string{"abc\0def", 7U}, extracted));
+
+    // Zero-heap YIFY language name mapping.
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_EQ(tfm::scraper::YifySubtitlesScraper::mapLanguageNameToIso("English"), "en");
+        EXPECT_EQ(tfm::scraper::YifySubtitlesScraper::mapLanguageNameToIso("Greek"), "el");
+        EXPECT_EQ(tfm::scraper::YifySubtitlesScraper::mapLanguageNameToIso("Unknown"), "");
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+
+    MultiSubStubHttp http{};
+    http.onGet("api.subdl.com/api/v1/subtitles", 200U,
+               "{\"status\":true,\"subtitles\":["
+               "{\"release_name\":\"Dune.2021.1080p\",\"name\":\"dune.srt\",\"lang\":\"en\","
+               "\"hi\":false,\"url\":\"/subtitle/123.zip\"},"
+               "{\"release_name\":\"Dune.HI\",\"name\":\"dune_hi.srt\",\"lang\":\"en\","
+               "\"hi\":true,\"url\":\"/subtitle/124.zip\"}]}");
+    http.onGet("dl.subdl.com/subtitle/123.zip", 200U, okZip);
+
+    http.onGet("yifysubtitles.ch/movie-imdb/tt1160419", 200U,
+               "<table><tr data-id=\"1\"><td class=\"flag-cell\"><span class=\"sub-lang\">English</span></td>"
+               "<td><a href=\"/subtitles/dune-2021-english\">Dune.2021.YIFY</a></td></tr></table>");
+    http.onGet("yifysubtitles.ch/subtitle/dune-2021-english.zip", 200U, okZip);
+
+    http.onGet("podnapisi.net/subtitles/search/old", 200U,
+               "<results><subtitle><pid>p99</pid><release>Dune.Podnapisi</release>"
+               "<downloads>420</downloads><flags></flags></subtitle></results>");
+    http.onGet("podnapisi.net/subtitles/p99/download", 200U, srtText);
+
+    http.onGet("api.gestdown.info/shows/search/", 200U,
+               "{\"shows\":[{\"id\":\"show-uuid-1\",\"name\":\"Andor\"}]}");
+    http.onGet("api.gestdown.info/subtitles/get/show-uuid-1/1/1/en", 200U,
+               "{\"matchingSubtitles\":[{\"subtitleId\":\"sub-1\",\"version\":\"NTb\","
+               "\"hearingImpaired\":false,\"downloadCount\":150}]}");
+    http.onGet("api.gestdown.info/subtitles/download/sub-1", 200U, srtText);
+
+    http.onPost("api.bsplayer-subtitles.com/v1.php", 200U,
+                "<Envelope><Body><return><data><item>"
+                "<subDownloadLink>https://dl.bsplayer.org/1.srt</subDownloadLink>"
+                "<subName>Dune.BSPlayer.srt</subName><subFormat>srt</subFormat>"
+                "</item></data></return></Body></Envelope>");
+    http.onGet("dl.bsplayer.org/1.srt", 200U, srtText);
+
+    http.onPost("api.subsource.net/api/searchMovie", 200U,
+                "{\"found\":[{\"linkName\":\"dune-2021\"}]}");
+    http.onPost("api.subsource.net/api/getMovie", 200U,
+                "{\"subs\":[{\"subId\":55,\"releaseName\":\"Dune.SubSource\",\"hi\":false,"
+                "\"link\":\"/downloadSub/55\"}]}");
+    http.onGet("api.subsource.net/api/downloadSub/55", 200U, srtText);
+
+    http.onGet("jimaku.cc/api/entries/search?anilist_id=21519", 200U, "[{\"id\":42}]");
+    http.onGet("jimaku.cc/api/entries/42/files", 200U,
+               "[{\"url\":\"https://jimaku.cc/files/yourname.ass\",\"name\":\"yourname.ass\"}]");
+    http.onGet("jimaku.cc/files/yourname.ass", 200U, srtText);
+
+    // Subdl: missing key -> InvalidConfig; with key -> Exclude HI filters to 1 result + ZIP download.
+    tfm::scraper::SubdlScraper subdl{http};
+    tfm::scraper::SubtitleQuery mq{};
+    mq.title = "Dune";
+    mq.externalId = tfm::media::ExternalId{"tt1160419", tfm::media::ExternalProvider::Imdb, true};
+    mq.languages = {tfm::scraper::LanguageCode::english()};
+    mq.hiPolicy = tfm::scraper::HearingImpairedPolicy::Exclude;
+    std::vector<tfm::scraper::SubtitleResult> subs{};
+    EXPECT_EQ(subdl.searchByQuery(mq, subs), tfm::scraper::ScraperError::InvalidConfig);
+
+    tfm::scraper::ScraperConfig keyCfg{};
+    keyCfg.apiKey = tfm::scraper::ApiKey{"test-key"};
+    subdl.configure(keyCfg);
+    ASSERT_EQ(subdl.searchByQuery(mq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    std::string dlText{};
+    ASSERT_EQ(subdl.downloadSubtitle(subs[0], dlText), tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(dlText, srtText);
+
+    // YIFY, Podnapisi, BSPlayer, SubSource, Gestdown, Jimaku.
+    tfm::scraper::YifySubtitlesScraper yify{http};
+    ASSERT_EQ(yify.searchByQuery(mq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    ASSERT_EQ(yify.downloadSubtitle(subs[0], dlText), tfm::scraper::ScraperError::Ok);
+
+    tfm::scraper::PodnapisiScraper pod{http};
+    ASSERT_EQ(pod.searchByQuery(mq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    EXPECT_EQ(subs[0].downloadCount, 420U);
+
+    tfm::scraper::BsPlayerScraper bsp{http};
+    mq.movieHash = "0123456789abcdef";
+    mq.movieByteSize = 1048576U;
+    ASSERT_EQ(bsp.searchByQuery(mq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    EXPECT_TRUE(subs[0].hashMatched);
+
+    tfm::scraper::SubSourceScraper subsrc{http};
+    subsrc.configure(keyCfg);
+    ASSERT_EQ(subsrc.searchByQuery(mq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+
+    tfm::scraper::GestdownScraper gest{http};
+    EXPECT_EQ(gest.searchByQuery(mq, subs), tfm::scraper::ScraperError::NotFound);
+    tfm::scraper::SubtitleQuery tvq{};
+    tvq.title = "Andor";
+    tvq.seasonNumber = 1U;
+    tvq.episodeNumber = 1U;
+    tvq.languages = {tfm::scraper::LanguageCode::english()};
+    ASSERT_EQ(gest.searchByQuery(tvq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    ASSERT_EQ(gest.downloadSubtitle(subs[0], dlText), tfm::scraper::ScraperError::Ok);
+
+    tfm::scraper::JimakuScraper jimaku{http};
+    jimaku.configure(keyCfg);
+    tfm::scraper::SubtitleQuery aq{};
+    aq.externalId = tfm::media::ExternalId{"21519", tfm::media::ExternalProvider::AniList, true};
+    ASSERT_EQ(jimaku.searchByQuery(aq, subs), tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(subs.size(), 1U);
+    EXPECT_EQ(subs[0].format, "ass");
+
+    // Multi-provider aggregateSearch ranks BSPlayer's hashMatched candidate #1 and tolerates Gestdown NotFound.
+    tfm::test::MockFileSystem fs{};
+    std::vector<tfm::scraper::SubtitleResult> agg{};
+    ASSERT_EQ(tfm::scraper::SubtitleDownloader::aggregateSearch(
+                  fs, {&subdl, &yify, &pod, &bsp, &subsrc, &gest}, "", mq, agg),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(agg.size(), 5U);
+    EXPECT_TRUE(agg[0].hashMatched);
+    EXPECT_EQ(agg[0].releaseName, "Dune.BSPlayer.srt");
 }
 
 } // namespace

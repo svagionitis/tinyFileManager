@@ -10,14 +10,17 @@
 
 #include "AniDbScraper.h"
 #include "AniListScraper.h"
+#include "BsPlayerScraper.h"
 #include "DeezerScraper.h"
 #include "DiscogsScraper.h"
 #include "FanartScraper.h"
+#include "GestdownScraper.h"
 #include "HdTrailersScraper.h"
 #include "IHttpClient.h"
 #include "IScraper.h"
 #include "ImdbScraper.h"
 #include "ItunesScraper.h"
+#include "JimakuScraper.h"
 #include "LastFmScraper.h"
 #include "MalScraper.h"
 #include "MdbListScraper.h"
@@ -27,7 +30,10 @@
 #include "OfdbScraper.h"
 #include "OmdbScraper.h"
 #include "OpenSubtitlesScraper.h"
+#include "PodnapisiScraper.h"
 #include "RottenTomatoesScraper.h"
+#include "SubSourceScraper.h"
+#include "SubdlScraper.h"
 #include "TheAudioDbScraper.h"
 #include "TmdbScraper.h"
 #include "TraktScraper.h"
@@ -35,6 +41,7 @@
 #include "TvdbScraper.h"
 #include "WikidataScraper.h"
 #include "WikipediaScraper.h"
+#include "YifySubtitlesScraper.h"
 
 namespace tfm::scraper {
 
@@ -92,6 +99,13 @@ void ScraperRegistry::registerBuiltins(IHttpClient& http,
     (void)registerProvider(std::make_shared<ItunesScraper>(http, limiter, cache));
     (void)registerProvider(std::make_shared<DeezerScraper>(http, limiter, cache));
     (void)registerProvider(std::make_shared<HdTrailersScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<SubdlScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<YifySubtitlesScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<PodnapisiScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<GestdownScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<BsPlayerScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<SubSourceScraper>(http, limiter, cache));
+    (void)registerProvider(std::make_shared<JimakuScraper>(http, limiter, cache));
 }
 
 } // namespace tfm::scraper

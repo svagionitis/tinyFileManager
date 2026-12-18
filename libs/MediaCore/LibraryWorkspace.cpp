@@ -46,15 +46,28 @@ namespace {
 }
 
 [[nodiscard]] std::string resolveHomeDir() {
-#if defined(_WIN32)
+#if defined(_MSC_VER)
+    char* raw{nullptr};
+    std::size_t len{0U};
+    if ((_dupenv_s(&raw, &len, "USERPROFILE") != 0) || (raw == nullptr)) {
+        return {};
+    }
+    const std::string out{raw};
+    std::free(raw);
+    return out;
+#elif defined(_WIN32)
     const char* const raw{std::getenv("USERPROFILE")};
-#else
-    const char* const raw{std::getenv("HOME")};
-#endif
     if ((raw == nullptr) || (raw[0] == '\0')) {
         return {};
     }
     return std::string{raw};
+#else
+    const char* const raw{std::getenv("HOME")};
+    if ((raw == nullptr) || (raw[0] == '\0')) {
+        return {};
+    }
+    return std::string{raw};
+#endif
 }
 
 [[nodiscard]] std::string_view fileErrorLabel(tfm::file::FileError err) noexcept {

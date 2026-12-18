@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -386,6 +387,152 @@ bool SubtitleDownloader::parseHiPolicy(std::string_view text,
         return true;
     }
     return false;
+}
+
+namespace {
+
+std::uint16_t readLe16(const char* p) noexcept {
+    const auto b0{static_cast<std::uint16_t>(static_cast<unsigned char>(p[0]))};
+    const auto b1{static_cast<std::uint16_t>(static_cast<unsigned char>(p[1]))};
+    return static_cast<std::uint16_t>(b0 | static_cast<std::uint16_t>(b1 << 8U));
+}
+
+std::uint32_t readLe32(const char* p) noexcept {
+    const auto b0{static_cast<std::uint32_t>(static_cast<unsigned char>(p[0]))};
+    const auto b1{static_cast<std::uint32_t>(static_cast<unsigned char>(p[1]))};
+    const auto b2{static_cast<std::uint32_t>(static_cast<unsigned char>(p[2]))};
+    const auto b3{static_cast<std::uint32_t>(static_cast<unsigned char>(p[3]))};
+    return b0 | (b1 << 8U) | (b2 << 16U) | (b3 << 24U);
+}
+
+bool hasSubExt(std::string_view name) noexcept {
+    const std::size_t dot{name.rfind('.')};
+    if (dot == std::string_view::npos) {
+        return false;
+    }
+    const std::string_view ext{name.substr(dot + 1U)};
+    return tfm::file::equalsIgnoreCase(ext, "srt") ||
+           tfm::file::equalsIgnoreCase(ext, "vtt") ||
+           tfm::file::equalsIgnoreCase(ext, "ass") ||
+           tfm::file::equalsIgnoreCase(ext, "sub");
+}
+
+bool isSafeZipName(std::string_view name) noexcept {
+    if (name.empty() || name.front() == '/' || name.front() == '\\') {
+        return false;
+    }
+    if (name.find("..") != std::string_view::npos || name.find('\0') != std::string_view::npos) {
+        return false;
+    }
+    return true;
+}
+
+} // namespace
+
+bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes, std::string& outText) {
+    outText.clear();
+    if (rawBytes.empty() || rawBytes.size() > kMaxPayloadBytes) {
+        return false;
+    }
+
+    // Check for PKZIP local file header magic (PK\x03\x04).
+    const bool isZip{(rawBytes.size() >= 30U) && (rawBytes[0] == 'P') && (rawBytes[1] == 'K') &&
+                     (rawBytes[2] == 0x03) && (rawBytes[3] == 0x04)};
+    if (!isZip) {
+        if (rawBytes.find('\0') != std::string_view::npos) {
+            return false;
+        }
+        outText.assign(rawBytes.data(), rawBytes.size());
+        return true;
+    }
+
+    // Bounded scan of stored (method 0) ZIP local entries.
+    std::size_t off{0U};
+    std::size_t entries{0U};
+    while ((off + 30U <= rawBytes.size()) && (entries < 64U)) {
+        if ((rawBytes[off] != 'P') || (rawBytes[off + 1U] != 'K') ||
+            (rawBytes[off + 2U] != 0x03) || (rawBytes[off + 3U] != 0x04)) {
+            break;
+        }
+        ++entries;
+        const std::uint16_t method{readLe16(rawBytes.data() + off + 8U)};
+        const std::uint32_t compSize{readLe32(rawBytes.data() + off + 18U)};
+        const std::uint16_t nameLen{readLe16(rawBytes.data() + off + 26U)};
+        const std::uint16_t extraLen{readLe16(rawBytes.data() + off + 28U)};
+        const std::size_t hdrEnd{off + 30U + static_cast<std::size_t>(nameLen) +
+                                 static_cast<std::size_t>(extraLen)};
+        if (hdrEnd > rawBytes.size() || compSize > (rawBytes.size() - hdrEnd)) {
+            return false;
+        }
+        const std::string_view name{rawBytes.substr(off + 30U, nameLen)};
+        if (!isSafeZipName(name)) {
+            return false;
+        }
+        if ((method == 0U) && hasSubExt(name) && (compSize > 0U) &&
+            (compSize <= kMaxPayloadBytes)) {
+            const std::string_view content{rawBytes.substr(hdrEnd, compSize)};
+            if (content.find('\0') != std::string_view::npos) {
+                return false;
+            }
+            outText.assign(content.data(), content.size());
+            return true;
+        }
+        off = hdrEnd + static_cast<std::size_t>(compSize);
+    }
+    return false;
+}
+
+ScraperError SubtitleDownloader::aggregateSearch(const tfm::file::IFileSystem& fs,
+                                                 const std::vector<ISubtitleScraper*>& providers,
+                                                 std::string_view videoPath,
+                                                 SubtitleQuery query,
+                                                 std::vector<SubtitleResult>& outRanked) {
+    outRanked.clear();
+    if (query.searchMode != SubtitleSearchMode::NameOnly && query.movieHash.empty() &&
+        !videoPath.empty()) {
+        std::uint64_t hashVal{0U};
+        std::uint64_t fileSize{0U};
+        if (OpenSubtitlesHash::compute(fs, videoPath, hashVal, fileSize) ==
+            tfm::file::FileError::Ok) {
+            query.movieHash = OpenSubtitlesHash::toHex(hashVal);
+            query.movieByteSize = fileSize;
+        }
+    }
+
+    std::set<std::string> seenKeys{};
+    ScraperError lastErr{ScraperError::NotFound};
+    bool anyOk{false};
+
+    for (ISubtitleScraper* prov : providers) {
+        if (prov == nullptr) {
+            continue;
+        }
+        std::vector<SubtitleResult> batch{};
+        const ScraperError err{prov->searchByQuery(query, batch)};
+        if (err != ScraperError::Ok) {
+            lastErr = err;
+            continue;
+        }
+        anyOk = true;
+        for (SubtitleResult& sub : batch) {
+            const std::string provSlug{
+                sub.providerId.has_value() ? sub.providerId->str() : prov->id().str()};
+            const std::string key{provSlug + "|" + sub.downloadUrl + "|" +
+                                  std::to_string(sub.fileId)};
+            if (seenKeys.insert(key).second) {
+                if (!sub.providerId.has_value()) {
+                    sub.providerId = prov->id();
+                }
+                outRanked.push_back(std::move(sub));
+            }
+        }
+    }
+
+    if (!anyOk) {
+        return lastErr;
+    }
+    rankCandidates(outRanked);
+    return ScraperError::Ok;
 }
 
 } // namespace tfm::scraper

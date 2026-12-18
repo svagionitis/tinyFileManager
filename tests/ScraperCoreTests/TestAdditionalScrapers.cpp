@@ -460,10 +460,10 @@ TEST(TestAdditionalScrapers, ItunesAndDeezerKeylessMultiDomainAndMusic) {
                                LanguageCode::english(), missing),
               ScraperError::NotFound);
 
-    // Verify ScraperRegistry::registerBuiltins() registers all 25 built-in providers.
+    // Verify ScraperRegistry::registerBuiltins() registers all 32 built-in providers.
     ScraperRegistry reg{};
     reg.registerBuiltins(http);
-    EXPECT_EQ(reg.listAll().size(), 25U);
+    EXPECT_EQ(reg.listAll().size(), 32U);
     EXPECT_NE(reg.findById("ofdb"), nullptr);
     EXPECT_NE(reg.findById("anidb"), nullptr);
     EXPECT_NE(reg.findById("mal"), nullptr);
@@ -474,6 +474,13 @@ TEST(TestAdditionalScrapers, ItunesAndDeezerKeylessMultiDomainAndMusic) {
     EXPECT_NE(reg.findById("itunes"), nullptr);
     EXPECT_NE(reg.findById("deezer"), nullptr);
     EXPECT_NE(reg.findById("hdtrailers"), nullptr);
+    EXPECT_NE(reg.findById("subdl"), nullptr);
+    EXPECT_NE(reg.findById("yifysubtitles"), nullptr);
+    EXPECT_NE(reg.findById("podnapisi"), nullptr);
+    EXPECT_NE(reg.findById("gestdown"), nullptr);
+    EXPECT_NE(reg.findById("bsplayer"), nullptr);
+    EXPECT_NE(reg.findById("subsource"), nullptr);
+    EXPECT_NE(reg.findById("jimaku"), nullptr);
 }
 
 } // namespace

@@ -318,10 +318,12 @@ namespace {
     return false;
 }
 
+#if !defined(_WIN32)
 [[nodiscard]] std::string_view safeEnv(const char* name) noexcept {
     const char* const val{std::getenv(name)};
     return (val != nullptr) ? std::string_view{val} : std::string_view{};
 }
+#endif
 
 } // namespace
 
