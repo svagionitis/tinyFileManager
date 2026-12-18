@@ -104,8 +104,11 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     }
     screen.drawText(0U, 0U, tabs);
 
-    // Split body panes (rows 1 .. rows - 2).
-    const std::uint16_t bodyHeight{static_cast<std::uint16_t>(rows - 2U)};
+    // Split body panes (rows 1 .. rows - 2, or rows - 3 when progress bar is visible).
+    const bool showProgress{(state.activeTaskCount > 0U) && (rows >= 7U)};
+    const std::uint16_t bottomReserved{
+        showProgress ? static_cast<std::uint16_t>(3U) : static_cast<std::uint16_t>(2U)};
+    const std::uint16_t bodyHeight{static_cast<std::uint16_t>(rows - bottomReserved)};
     const std::uint16_t leftW{static_cast<std::uint16_t>(cols / 2U)};
     const std::uint16_t rightW{static_cast<std::uint16_t>(cols - leftW)};
 
@@ -125,7 +128,7 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
         const TuiItem& sel{state.items[visible[state.selectedIdx]]};
         const std::uint16_t inspX{static_cast<std::uint16_t>(leftW + 2U)};
         const std::size_t maxInspCols{(rightW > 3U) ? static_cast<std::size_t>(rightW - 3U) : 0U};
-        const std::uint16_t maxInspRow{static_cast<std::uint16_t>(rows - 2U)};
+        const std::uint16_t maxInspRow{static_cast<std::uint16_t>(bodyHeight)};
 
         auto drawClipped = [&](std::uint16_t y, const std::string& text) {
             if (y >= maxInspRow || maxInspCols == 0U) {
@@ -227,6 +230,31 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
                                 line);
             }
         }
+    }
+
+    // Live task progress bar row above status bar when background jobs are active.
+    if (showProgress) {
+        std::string bar{};
+        std::string pctText{};
+        if (state.activeTaskPercent < 0) {
+            bar = "<===>     ";
+            pctText = "...";
+        } else {
+            const int clamped{(state.activeTaskPercent > 100) ? 100 : state.activeTaskPercent};
+            const std::size_t filled{static_cast<std::size_t>(clamped / 10)};
+            bar.assign(10U, '-');
+            for (std::size_t b{0U}; (b < filled) && (b < 10U); ++b) {
+                bar[b] = '#';
+            }
+            pctText = std::to_string(clamped) + "%";
+        }
+        const std::string taskWord{(state.activeTaskCount == 1U) ? "task" : "tasks"};
+        std::string progLine{" [" + bar + "] " + pctText + " (" +
+                             std::to_string(state.activeTaskCount) + " " + taskWord + ")"};
+        if (!state.activeTaskLabel.empty()) {
+            progLine.append(" " + state.activeTaskLabel);
+        }
+        screen.drawText(0U, static_cast<std::uint16_t>(rows - 2U), progLine);
     }
 
     // Bottom status bar.

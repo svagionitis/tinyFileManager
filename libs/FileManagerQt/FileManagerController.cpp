@@ -163,6 +163,8 @@ void FileManagerController::applyDrainResult(const tfm::media::WorkspaceDrainRes
     } else if (emitScan && res.catalogChanged) {
         emit scanCompleted(fileModel_.rowCount());
         emit statusChanged(QStringLiteral("Scan complete (%1 total items)").arg(fileModel_.rowCount()));
+    } else if (emitScan && !res.dupsChanged && !res.statusText.empty()) {
+        emit statusChanged(QString::fromUtf8(res.statusText.c_str(), static_cast<qsizetype>(res.statusText.size())));
     } else if (!emitScan && !res.dupsChanged && !workspace_.sources().empty()) {
         emit statusChanged(QStringLiteral("Loaded %1 source(s), %2 item(s) from catalog")
                 .arg(static_cast<int>(workspace_.sources().size()))

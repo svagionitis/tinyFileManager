@@ -597,7 +597,36 @@ void TuiApp::syncWorkspace() {
     if (!drained.statusText.empty()) {
         state_.statusText = drained.statusText;
     }
-    loadTasks(workspace_->tasksSnapshot());
+    const std::vector<tfm::file::TaskInfo> tasks{workspace_->tasksSnapshot()};
+    loadTasks(tasks);
+
+    std::size_t activeCount{0U};
+    std::uint64_t sumDone{0U};
+    std::uint64_t sumTotal{0U};
+    std::string activeLabel{};
+    for (const tfm::file::TaskInfo& t : tasks) {
+        if ((t.state != tfm::file::TaskState::Queued) &&
+            (t.state != tfm::file::TaskState::Running)) {
+            continue;
+        }
+        ++activeCount;
+        if (t.total > 0U) {
+            sumDone += std::min<std::uint64_t>(t.completed, t.total);
+            sumTotal += t.total;
+        }
+        if (activeLabel.empty()) {
+            activeLabel = t.subtask.empty() ? t.name : t.subtask;
+        }
+    }
+    state_.activeTaskCount = activeCount;
+    if (activeCount == 0U) {
+        state_.activeTaskPercent = -1;
+        state_.activeTaskLabel.clear();
+    } else {
+        state_.activeTaskPercent =
+            (sumTotal == 0U) ? -1 : static_cast<int>((sumDone * 100ULL) / sumTotal);
+        state_.activeTaskLabel = std::move(activeLabel);
+    }
 }
 
 void TuiApp::refreshAllTabs() {
@@ -609,7 +638,36 @@ void TuiApp::refreshAllTabs() {
     loadTvShows(workspace_->shows());
     loadSongs(workspace_->songs());
     loadDiskUsage(workspace_->diskUsageTree(), workspace_->diskUsageRoot());
-    loadTasks(workspace_->tasksSnapshot());
+    const std::vector<tfm::file::TaskInfo> tasks{workspace_->tasksSnapshot()};
+    loadTasks(tasks);
+
+    std::size_t activeCount{0U};
+    std::uint64_t sumDone{0U};
+    std::uint64_t sumTotal{0U};
+    std::string activeLabel{};
+    for (const tfm::file::TaskInfo& t : tasks) {
+        if ((t.state != tfm::file::TaskState::Queued) &&
+            (t.state != tfm::file::TaskState::Running)) {
+            continue;
+        }
+        ++activeCount;
+        if (t.total > 0U) {
+            sumDone += std::min<std::uint64_t>(t.completed, t.total);
+            sumTotal += t.total;
+        }
+        if (activeLabel.empty()) {
+            activeLabel = t.subtask.empty() ? t.name : t.subtask;
+        }
+    }
+    state_.activeTaskCount = activeCount;
+    if (activeCount == 0U) {
+        state_.activeTaskPercent = -1;
+        state_.activeTaskLabel.clear();
+    } else {
+        state_.activeTaskPercent =
+            (sumTotal == 0U) ? -1 : static_cast<int>((sumDone * 100ULL) / sumTotal);
+        state_.activeTaskLabel = std::move(activeLabel);
+    }
 }
 
 } // namespace tfm::tui

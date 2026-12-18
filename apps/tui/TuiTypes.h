@@ -78,6 +78,9 @@ struct TuiState final {
     std::size_t selectedIdx { 0U };
     std::size_t modalIdx { 0U };
     std::size_t actionIndex { 0U };
+    std::size_t activeTaskCount { 0U };
+    int activeTaskPercent { -1 };
+    std::string activeTaskLabel { };
     tfm::file::ScanSettings scanSettings { };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };

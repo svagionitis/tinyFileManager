@@ -2,6 +2,7 @@
 /// @brief Cross-platform Win32 Console and POSIX termios terminal driver.
 #include "NativeTerminal.h"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <iostream>
@@ -192,37 +193,89 @@ bool NativeTerminal::pollKey(std::uint32_t timeoutMs, KeyEvent& outEvent) noexce
     if (ready <= 0) {
         return true;
     }
-    char buf[3U]{};
-    const ssize_t n{::read(STDIN_FILENO, buf, sizeof(buf))};
-    if (n <= 0) {
+    char buf[8U]{};
+    const ssize_t n0{::read(STDIN_FILENO, &buf[0U], 1U)};
+    if (n0 <= 0) {
         return false;
     }
-    if ((n == 3) && (buf[0U] == '\x1B') && (buf[1U] == '[')) {
-        if (buf[2U] == 'A') {
-            outEvent.kind = KeyKind::Up;
-        } else if (buf[2U] == 'B') {
-            outEvent.kind = KeyKind::Down;
-        } else if (buf[2U] == 'C') {
-            outEvent.kind = KeyKind::Right;
-        } else if (buf[2U] == 'D') {
-            outEvent.kind = KeyKind::Left;
+    std::size_t totalBytes{1U};
+    if (buf[0U] == '\x1B') {
+        pollfd escFd{};
+        escFd.fd = STDIN_FILENO;
+        escFd.events = POLLIN;
+        if (::poll(&escFd, 1U, 5) > 0) {
+            const ssize_t n1{::read(STDIN_FILENO, &buf[1U], sizeof(buf) - 1U)};
+            if (n1 > 0) {
+                totalBytes += static_cast<std::size_t>(n1);
+            }
         }
+    }
+    std::size_t consumed{0U};
+    static_cast<void>(decodePosixBytes(std::string_view{buf, totalBytes}, consumed, outEvent));
+    return true;
+#endif
+}
+
+bool NativeTerminal::decodePosixBytes(std::string_view input,
+                                      std::size_t& consumed,
+                                      KeyEvent& outEvent) noexcept {
+    consumed = 0U;
+    outEvent = KeyEvent{};
+    if (input.empty()) {
+        return false;
+    }
+    const char first{input[0U]};
+    if (first == '\x1B') {
+        if ((input.size() >= 3U) && (input[1U] == '[')) {
+            if (input[2U] == 'A') {
+                outEvent.kind = KeyKind::Up;
+                consumed = 3U;
+                return true;
+            }
+            if (input[2U] == 'B') {
+                outEvent.kind = KeyKind::Down;
+                consumed = 3U;
+                return true;
+            }
+            if (input[2U] == 'C') {
+                outEvent.kind = KeyKind::Right;
+                consumed = 3U;
+                return true;
+            }
+            if (input[2U] == 'D') {
+                outEvent.kind = KeyKind::Left;
+                consumed = 3U;
+                return true;
+            }
+            // Drain unrecognized CSI escape sequence (e.g. bracketed paste \x1B[200~).
+            std::size_t idx{2U};
+            while (idx < input.size()) {
+                const unsigned char b{static_cast<unsigned char>(input[idx])};
+                ++idx;
+                if ((b >= 0x40U) && (b <= 0x7EU)) {
+                    break;
+                }
+            }
+            consumed = idx;
+            return true;
+        }
+        outEvent.kind = KeyKind::Escape;
+        consumed = 1U;
         return true;
     }
-    if (buf[0U] == '\t') {
+
+    consumed = 1U;
+    if (first == '\t') {
         outEvent.kind = KeyKind::Tab;
-    } else if ((buf[0U] == '\r') || (buf[0U] == '\n')) {
+    } else if ((first == '\r') || (first == '\n')) {
         outEvent.kind = KeyKind::Enter;
-    } else if (buf[0U] == '\x1B') {
-        outEvent.kind = KeyKind::Escape;
-    } else if ((buf[0U] == 127) || (buf[0U] == '\b')) {
+    } else if ((first == 127) || (first == '\b')) {
         outEvent.kind = KeyKind::Backspace;
     } else {
         outEvent.kind = KeyKind::Char;
-        outEvent.ch = buf[0U];
+        outEvent.ch = first;
     }
     return true;
-#endif
 }
 
 bool NativeTerminal::writeAnsi(std::string_view ansi) {

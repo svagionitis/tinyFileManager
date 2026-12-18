@@ -2,6 +2,7 @@
 /// @brief RAII POSIX termios / Win32 Console VT100 implementation of ITerminal.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <string_view>
@@ -39,6 +40,15 @@ public:
 
     /// @copydoc ITerminal::writeAnsi
     [[nodiscard]] bool writeAnsi(std::string_view ansi) override;
+
+    /// @brief Decode one KeyEvent from a POSIX stdin byte buffer without dropping trailing bytes.
+    /// @param[in] input Raw byte slice read from stdin.
+    /// @param[out] consumed Number of bytes consumed from input (0 if input is empty).
+    /// @param[out] outEvent Decoded KeyEvent (KeyKind::None for ignored CSI sequences).
+    /// @return True if at least one byte was consumed.
+    [[nodiscard]] static bool decodePosixBytes(std::string_view input,
+                                               std::size_t& consumed,
+                                               KeyEvent& outEvent) noexcept;
 
 private:
     bool rawActive_{false};

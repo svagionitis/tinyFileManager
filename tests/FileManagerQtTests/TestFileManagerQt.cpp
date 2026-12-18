@@ -1139,9 +1139,27 @@ TEST(FileManagerQtTests, WorkspaceDelegationHandlesCorruptConfigDestroyInFlightA
         ctrl.updateMusicConfig(mucfg);
         EXPECT_EQ(ctrl.musicConfig().minAudioSizeBytes, 2048U);
         EXPECT_EQ(cfgSignals, 4);
+
+        // 5. Scanning a nonexistent source emits statusChanged with the scan failure reason.
+        ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/qt_missing_scan_root"),
+                                       tfm::media::DataSourceKind::GenericFiles));
+        QEventLoop failLoop{};
+        QString failStatus{};
+        QObject::connect(&ctrl, &FileManagerController::statusChanged,
+                         [&failLoop, &failStatus](const QString& msg) {
+                             if (msg.contains(QStringLiteral("Scan failed"))) {
+                                 failStatus = msg;
+                                 failLoop.quit();
+                             }
+                         });
+        QTimer::singleShot(3000, &failLoop, &QEventLoop::quit);
+        ctrl.scanAllSources();
+        failLoop.exec();
+        EXPECT_NE(failStatus.toStdString().find("Scan failed"), std::string::npos);
+        EXPECT_NE(failStatus.toStdString().find("NotFound"), std::string::npos);
     }
 
-    // 5. Destroying FileManagerController while a scan is in flight must not UAF on queued events.
+    // 6. Destroying FileManagerController while a scan is in flight must not UAF on queued events.
     ASSERT_EQ(fs.createDirs("/slow_qt_root/sub"), tfm::file::FileError::Ok);
     ASSERT_EQ(fs.writeAtomic("/slow_qt_root/sub/a.bin", {1U, 2U, 3U}), tfm::file::FileError::Ok);
     fs.setListDirDelayMs(15U);

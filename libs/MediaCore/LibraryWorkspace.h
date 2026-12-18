@@ -74,6 +74,13 @@ public:
     /// @return Summary of loaded state, recovered configs, and status message.
     [[nodiscard]] WorkspaceDrainResult loadCatalog();
 
+    /// @brief Expand a leading '~' or '~/' segment using homeDir (no-op for '~user' or empty home).
+    /// @param[in] path Input path string.
+    /// @param[in] homeDir Resolved home directory path.
+    /// @return Expanded path string.
+    [[nodiscard]] static std::string expandHomePath(std::string_view path,
+                                                    std::string_view homeDir);
+
     /// @brief Validate, add, and persist a new scan data source.
     /// @param[in] rootPath Directory path to add.
     /// @param[in] kind Library type for this source.
@@ -229,6 +236,8 @@ private:
     struct CompletedScan final {
         std::uint64_t sourceId{0U};
         DataSourceKind kind{DataSourceKind::GenericFiles};
+        tfm::file::FileError error{tfm::file::FileError::Ok};
+        std::string rootPath{};
         std::vector<tfm::file::ScannedEntry> entries{};
         std::vector<Movie> movies{};
         std::vector<TvShow> shows{};

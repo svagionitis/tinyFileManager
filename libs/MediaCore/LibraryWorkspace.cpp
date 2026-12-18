@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 #include <chrono>
 #include <mutex>
@@ -42,6 +43,36 @@ namespace {
         return std::string{rel};
     }
     return std::string{rel.substr(slash + 1U)};
+}
+
+[[nodiscard]] std::string resolveHomeDir() {
+#if defined(_WIN32)
+    const char* const raw{std::getenv("USERPROFILE")};
+#else
+    const char* const raw{std::getenv("HOME")};
+#endif
+    if ((raw == nullptr) || (raw[0] == '\0')) {
+        return {};
+    }
+    return std::string{raw};
+}
+
+[[nodiscard]] std::string_view fileErrorLabel(tfm::file::FileError err) noexcept {
+    switch (err) {
+        case tfm::file::FileError::Ok:
+            return "Ok";
+        case tfm::file::FileError::NotFound:
+            return "NotFound";
+        case tfm::file::FileError::PermissionDenied:
+            return "PermissionDenied";
+        case tfm::file::FileError::AlreadyExists:
+            return "AlreadyExists";
+        case tfm::file::FileError::InvalidPath:
+            return "InvalidPath";
+        case tfm::file::FileError::IoError:
+            return "IoError";
+    }
+    return "IoError";
 }
 
 } // namespace
@@ -164,6 +195,24 @@ WorkspaceDrainResult LibraryWorkspace::loadCatalog() {
     return res;
 }
 
+std::string LibraryWorkspace::expandHomePath(std::string_view path, std::string_view homeDir) {
+    if (path.empty() || homeDir.empty() || (path[0U] != '~')) {
+        return std::string{path};
+    }
+    if (path.size() == 1U) {
+        return std::string{homeDir};
+    }
+    if ((path[1U] == '/') || (path[1U] == '\\')) {
+        std::string out{homeDir};
+        if (!out.empty() && ((out.back() == '/') || (out.back() == '\\'))) {
+            out.pop_back();
+        }
+        out.append(path.substr(1U));
+        return out;
+    }
+    return std::string{path};
+}
+
 bool LibraryWorkspace::addSource(std::string_view rootPath, DataSourceKind kind) {
     if (rootPath.find('\0') != std::string_view::npos) {
         return false;
@@ -172,7 +221,8 @@ bool LibraryWorkspace::addSource(std::string_view rootPath, DataSourceKind kind)
     if (trimmed.empty()) {
         return false;
     }
-    const MediaId id{sourceRegistry_.addSource(trimmed, kind)};
+    const std::string expanded{expandHomePath(trimmed, resolveHomeDir())};
+    const MediaId id{sourceRegistry_.addSource(expanded, kind)};
     if (!id.isValid()) {
         return false;
     }
@@ -329,7 +379,17 @@ std::size_t LibraryWorkspace::scanAllSources() {
                     return;
                 }
                 if (err != tfm::file::FileError::Ok) {
+                    CompletedScan failedScan{};
+                    failedScan.sourceId = srcId;
+                    failedScan.kind = srcKind;
+                    failedScan.error = err;
+                    failedScan.rootPath = rootStd;
+                    {
+                        std::lock_guard<std::mutex> lock{queueMutex_};
+                        completedScans_.push_back(std::move(failedScan));
+                    }
                     taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+                    notifyEventReady();
                     return;
                 }
 
@@ -485,7 +545,13 @@ WorkspaceDrainResult LibraryWorkspace::drainCompleted() {
     }
 
     WorkspaceDrainResult res{};
+    std::string lastErrorStatus{};
     for (CompletedScan& done : scans) {
+        if (done.error != tfm::file::FileError::Ok) {
+            lastErrorStatus = "Scan failed (" + done.rootPath + "): " +
+                              std::string{fileErrorLabel(done.error)};
+            continue;
+        }
         sourceRegistry_.setLastCount(MediaId{done.sourceId}, done.entries.size());
         perSourceFiles_[done.sourceId] = std::move(done.entries);
 
@@ -528,6 +594,9 @@ WorkspaceDrainResult LibraryWorkspace::drainCompleted() {
         saveSources();
         res.statusText =
             "Scan complete (" + std::to_string(mergedFiles_.size()) + " total item(s))";
+    }
+    if (!lastErrorStatus.empty()) {
+        res.statusText = lastErrorStatus;
     }
 
     for (CompletedDupScan& dup : dups) {

@@ -222,4 +222,31 @@ TEST(TestLibraryWorkspace, CancelMidScanAndDestroyWhileScanningAreSafe) {
     }
 }
 
+TEST(TestLibraryWorkspace, FailedScanNotifiesAndReportsStatusAndTildeExpansion) {
+    // Tilde expansion edge cases.
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("~", "/mnt/alice"), "/mnt/alice");
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("~/Videos", "/mnt/alice"), "/mnt/alice/Videos");
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("~/Videos", "/mnt/alice/"), "/mnt/alice/Videos");
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("~bob/Videos", "/mnt/alice"), "~bob/Videos");
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("/abs/path", "/mnt/alice"), "/abs/path");
+    EXPECT_EQ(LibraryWorkspace::expandHomePath("~/Videos", ""), "~/Videos");
+
+    // Failed scan must invoke eventNotifier and return a clear failure status in drainCompleted().
+    MockFileSystem fs{};
+    LibraryWorkspace ws{fs, ""};
+    std::atomic<std::uint32_t> notifyCount{0U};
+    ws.setEventNotifier(
+        [&notifyCount]() { notifyCount.fetch_add(1U, std::memory_order_relaxed); });
+
+    ASSERT_TRUE(ws.addSource("/missing_source_root", DataSourceKind::GenericFiles));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+
+    EXPECT_GE(notifyCount.load(std::memory_order_relaxed), 1U);
+    const WorkspaceDrainResult drained{ws.drainCompleted()};
+    EXPECT_NE(drained.statusText.find("Scan failed"), std::string::npos);
+    EXPECT_NE(drained.statusText.find("/missing_source_root"), std::string::npos);
+    EXPECT_NE(drained.statusText.find("NotFound"), std::string::npos);
+}
+
 } // namespace

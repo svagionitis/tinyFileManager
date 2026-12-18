@@ -19,7 +19,9 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
 #include "MockFileSystem.h"
+#include "NativeTerminal.h"
 #include "TuiApp.h"
+#include "TuiRenderer.h"
 #include "TuiState.h"
 #include "TuiTypes.h"
 
@@ -578,6 +580,92 @@ TEST(TestTuiApp, HandlesEdgeCasesInvalidPathsNoWorkspaceAndModalBounds) {
     TuiApp noWsApp{term, TuiState{}};
     EXPECT_EQ(noWsApp.run(16U), 0);
     EXPECT_EQ(noWsApp.state().statusText, "Workspace not attached");
+}
+
+TEST(TestTuiApp, PosixKeyDecoderPreservesPastedPathsAndEscapeSequences) {
+    // Multi-byte pasted path must yield every single character without dropping bytes.
+    const std::string pasted{"/media/library/Videos\r"};
+    std::string decoded{};
+    bool sawEnter{false};
+    std::size_t pos{0U};
+    while (pos < pasted.size()) {
+        std::size_t consumed{0U};
+        KeyEvent ev{};
+        ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes(
+            std::string_view{pasted}.substr(pos), consumed, ev));
+        ASSERT_GT(consumed, 0U);
+        pos += consumed;
+        if (ev.kind == KeyKind::Char) {
+            decoded.push_back(ev.ch);
+        } else if (ev.kind == KeyKind::Enter) {
+            sawEnter = true;
+        }
+    }
+    EXPECT_EQ(decoded, "/media/library/Videos");
+    EXPECT_TRUE(sawEnter);
+
+    // Arrow escape sequences, standalone Esc, and unknown CSI (bracketed paste) sequences.
+    std::size_t consumed{0U};
+    KeyEvent ev{};
+    ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes("\x1B[A", consumed, ev));
+    EXPECT_EQ(consumed, 3U);
+    EXPECT_EQ(ev.kind, KeyKind::Up);
+
+    ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes("\x1B[B", consumed, ev));
+    EXPECT_EQ(consumed, 3U);
+    EXPECT_EQ(ev.kind, KeyKind::Down);
+
+    ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes("\x1B", consumed, ev));
+    EXPECT_EQ(consumed, 1U);
+    EXPECT_EQ(ev.kind, KeyKind::Escape);
+
+    ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes("\x1B[200~/abc", consumed, ev));
+    EXPECT_EQ(consumed, 6U);
+    EXPECT_EQ(ev.kind, KeyKind::None);
+
+    ASSERT_TRUE(tfm::tui::NativeTerminal::decodePosixBytes("\x7F", consumed, ev));
+    EXPECT_EQ(consumed, 1U);
+    EXPECT_EQ(ev.kind, KeyKind::Backspace);
+
+    EXPECT_FALSE(tfm::tui::NativeTerminal::decodePosixBytes("", consumed, ev));
+    EXPECT_EQ(consumed, 0U);
+}
+
+TEST(TestTuiApp, RendersLiveProgressBarAndClipsNarrowOrShortTerminals) {
+    // Determinate progress (60%, 1 task).
+    {
+        TuiState st{};
+        st.activeTaskCount = 1U;
+        st.activeTaskPercent = 60;
+        st.activeTaskLabel = "Probing: Dune.mkv";
+        tfm::tui::VirtualScreen scr{80U, 20U};
+        tfm::tui::TuiRenderer::render(st, scr);
+        const std::string progRow{scr.rowText(18U)};
+        EXPECT_NE(progRow.find("[######----] 60% (1 task) Probing: Dune.mkv"), std::string::npos);
+    }
+
+    // Indeterminate progress (-1, 2 tasks) on narrow terminal.
+    {
+        TuiState st{};
+        st.activeTaskCount = 2U;
+        st.activeTaskPercent = -1;
+        st.activeTaskLabel = "Scanning /movies";
+        tfm::tui::VirtualScreen scr{40U, 10U};
+        tfm::tui::TuiRenderer::render(st, scr);
+        const std::string progRow{scr.rowText(8U)};
+        EXPECT_NE(progRow.find("[<===>     ] ... (2 tasks)"), std::string::npos);
+    }
+
+    // Very short terminal (20x6): skips progress row safely without crashing.
+    {
+        TuiState st{};
+        st.activeTaskCount = 1U;
+        st.activeTaskPercent = 50;
+        st.activeTaskLabel = "Scan";
+        tfm::tui::VirtualScreen scr{20U, 6U};
+        tfm::tui::TuiRenderer::render(st, scr);
+        EXPECT_EQ(scr.rows(), 6U);
+    }
 }
 
 } // namespace
