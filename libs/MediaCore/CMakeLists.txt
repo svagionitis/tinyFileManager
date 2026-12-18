@@ -58,6 +58,8 @@ add_library(MediaCore STATIC
     MediaFingerprinter.cpp
     MediaLibraryIndexer.h
     MediaLibraryIndexer.cpp
+    LibraryWorkspace.h
+    LibraryWorkspace.cpp
     MediaScanSettings.h
     MediaScanSettings.cpp
     DataSourceRegistry.h

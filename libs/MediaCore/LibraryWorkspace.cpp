@@ -1,6 +1,6 @@
-/// @file TuiWorkspace.cpp
-/// @brief Implementation of zero-Qt TuiWorkspace multi-source engine.
-#include "TuiWorkspace.h"
+/// @file LibraryWorkspace.cpp
+/// @brief Implementation of zero-Qt Tier 1 LibraryWorkspace multi-source coordinator.
+#include "LibraryWorkspace.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -20,7 +20,7 @@
 #include "MediaLibraryIndexer.h"
 #include "MediaValueObjects.h"
 
-namespace tfm::tui {
+namespace tfm::media {
 
 namespace {
 
@@ -44,45 +44,58 @@ namespace {
     return std::string{rel.substr(slash + 1U)};
 }
 
-[[nodiscard]] std::string_view kindTag(tfm::media::DataSourceKind kind) noexcept {
-    switch (kind) {
-        case tfm::media::DataSourceKind::GenericFiles:
-            return "Files";
-        case tfm::media::DataSourceKind::Movies:
-            return "Movies";
-        case tfm::media::DataSourceKind::TvShows:
-            return "TV";
-        case tfm::media::DataSourceKind::Music:
-            return "Music";
-    }
-    return "Files";
-}
-
 } // namespace
 
-TuiWorkspace::TuiWorkspace(tfm::file::IFileSystem& fs, std::string configDir)
+LibraryWorkspace::LibraryWorkspace(tfm::file::IFileSystem& fs, std::string configDir)
     : fs_{fs}, configDir_{std::move(configDir)} {
     if (!configDir_.empty()) {
         dataDir_ = configDir_ + "/data";
+        configPath_ = configDir_ + "/config.json";
         catalogDbPath_ = dataDir_ + "/catalog.sqlite";
     }
 }
 
-TuiWorkspace::~TuiWorkspace() {
+LibraryWorkspace::~LibraryWorkspace() {
+    setEventNotifier(nullptr);
+    taskTracker_.setObserver(nullptr);
     taskTracker_.cancelAll();
     scheduler_.shutdown();
     sqliteStore_.close();
 }
 
-WorkspaceDrainResult TuiWorkspace::loadCatalog() {
+void LibraryWorkspace::setEventNotifier(EventNotifierFn notifier) {
+    std::lock_guard<std::mutex> lock{notifierMutex_};
+    eventNotifier_ = std::move(notifier);
+}
+
+void LibraryWorkspace::setTaskObserver(tfm::file::TaskTracker::ObserverFn observer) {
+    taskTracker_.setObserver(std::move(observer));
+}
+
+WorkspaceDrainResult LibraryWorkspace::setDataDir(std::string dirPath) {
+    const std::string trimmed{trimAscii(dirPath)};
+    configDir_ = trimmed;
+    if (configDir_.empty()) {
+        dataDir_.clear();
+        configPath_.clear();
+        catalogDbPath_.clear();
+    } else {
+        dataDir_ = configDir_ + "/data";
+        configPath_ = configDir_ + "/config.json";
+        catalogDbPath_ = dataDir_ + "/catalog.sqlite";
+    }
+    return loadCatalog();
+}
+
+WorkspaceDrainResult LibraryWorkspace::loadCatalog() {
     WorkspaceDrainResult res{};
     sqliteStore_.close();
     perSourceFiles_.clear();
     perSourceMovies_.clear();
     perSourceShows_.clear();
     perSourceMusic_.clear();
-    sourceRegistry_ = tfm::media::DataSourceRegistry{};
-    moduleConfigs_ = tfm::media::ModuleConfigBundle{};
+    sourceRegistry_ = DataSourceRegistry{};
+    moduleConfigs_ = ModuleConfigBundle{};
 
     if (configDir_.empty()) {
         rebuildMerged();
@@ -94,9 +107,9 @@ WorkspaceDrainResult TuiWorkspace::loadCatalog() {
     }
 
     const std::string backupDir{dataDir_.empty() ? std::string{} : (dataDir_ + "/backup")};
-    tfm::media::ModuleLoadReport report{};
-    tfm::media::ModuleConfigStore::loadAll(fs_, configDir_, backupDir, moduleConfigs_, report);
-    tfm::media::ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    ModuleLoadReport report{};
+    ModuleConfigStore::loadAll(fs_, configDir_, backupDir, moduleConfigs_, report);
+    ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
     scanSettings_ = moduleConfigs_.files.scan;
     mediaScanSettings_ = moduleConfigs_.movies.toMediaScanSettings();
     mediaScanSettings_.musicLayout = moduleConfigs_.music.musicLayout;
@@ -108,19 +121,18 @@ WorkspaceDrainResult TuiWorkspace::loadCatalog() {
         static_cast<void>(sqliteStore_.open(catalogDbPath_));
     }
 
-    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+    for (const ManagedDataSource& src : sourceRegistry_.sources()) {
         const std::uint64_t sid{src.source.id.value()};
-        tfm::media::SourceCatalogSnapshot snap{};
+        SourceCatalogSnapshot snap{};
         bool loaded{false};
         if (sqliteStore_.isOpen()) {
-            loaded = (sqliteStore_.loadSourceScan(src.source.id, snap) ==
-                      tfm::media::CatalogError::Ok);
+            loaded = (sqliteStore_.loadSourceScan(src.source.id, snap) == CatalogError::Ok);
         }
         if (!loaded) {
             const std::string snapPath{dataDir_ + "/scans/source_" + std::to_string(sid) +
                                        ".tfmsnap"};
-            loaded = (tfm::media::CatalogSnapshotCodec::load(fs_, snapPath, snap) ==
-                      tfm::file::FileError::Ok);
+            loaded =
+                (CatalogSnapshotCodec::load(fs_, snapPath, snap) == tfm::file::FileError::Ok);
         }
         if (!loaded) {
             continue;
@@ -141,7 +153,8 @@ WorkspaceDrainResult TuiWorkspace::loadCatalog() {
     res.sourcesChanged = true;
     res.catalogChanged = true;
     res.storageChanged = true;
-    if (!report.recoveredFiles.empty()) {
+    res.recoveredConfigs = std::move(report.recoveredFiles);
+    if (!res.recoveredConfigs.empty()) {
         res.statusText = "Recovered corrupt config(s) to defaults";
     } else if (!sourceRegistry_.sources().empty()) {
         res.statusText = "Loaded " + std::to_string(sourceRegistry_.sources().size()) +
@@ -152,7 +165,7 @@ WorkspaceDrainResult TuiWorkspace::loadCatalog() {
     return res;
 }
 
-bool TuiWorkspace::addSource(std::string_view rootPath, tfm::media::DataSourceKind kind) {
+bool LibraryWorkspace::addSource(std::string_view rootPath, DataSourceKind kind) {
     if (rootPath.find('\0') != std::string_view::npos) {
         return false;
     }
@@ -160,14 +173,14 @@ bool TuiWorkspace::addSource(std::string_view rootPath, tfm::media::DataSourceKi
     if (trimmed.empty()) {
         return false;
     }
-    const tfm::media::MediaId id{sourceRegistry_.addSource(trimmed, kind)};
+    const MediaId id{sourceRegistry_.addSource(trimmed, kind)};
     if (!id.isValid()) {
         return false;
     }
     if (sqliteStore_.isOpen()) {
-        for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+        for (const ManagedDataSource& src : sourceRegistry_.sources()) {
             if (src.source.id == id) {
-                tfm::media::DataSource copy{src.source};
+                DataSource copy{src.source};
                 static_cast<void>(sqliteStore_.upsertSource(copy));
                 break;
             }
@@ -177,12 +190,12 @@ bool TuiWorkspace::addSource(std::string_view rootPath, tfm::media::DataSourceKi
     return true;
 }
 
-bool TuiWorkspace::removeSource(std::size_t index) {
+bool LibraryWorkspace::removeSource(std::size_t index) {
     const auto& list{sourceRegistry_.sources()};
     if (index >= list.size()) {
         return false;
     }
-    const tfm::media::MediaId id{list[index].source.id};
+    const MediaId id{list[index].source.id};
     if (!id.isValid() || !sourceRegistry_.removeSource(id)) {
         return false;
     }
@@ -203,12 +216,12 @@ bool TuiWorkspace::removeSource(std::size_t index) {
     return true;
 }
 
-bool TuiWorkspace::toggleSource(std::size_t index) {
+bool LibraryWorkspace::toggleSource(std::size_t index) {
     const auto& list{sourceRegistry_.sources()};
     if (index >= list.size()) {
         return false;
     }
-    const tfm::media::MediaId id{list[index].source.id};
+    const MediaId id{list[index].source.id};
     const bool nextEnabled{!list[index].enabled};
     if (!sourceRegistry_.setEnabled(id, nextEnabled)) {
         return false;
@@ -217,32 +230,32 @@ bool TuiWorkspace::toggleSource(std::size_t index) {
     return true;
 }
 
-std::size_t TuiWorkspace::scanAllSources() {
-    const std::vector<tfm::media::ManagedDataSource> enabled{sourceRegistry_.enabledSources()};
+std::size_t LibraryWorkspace::scanAllSources() {
+    const std::vector<ManagedDataSource> enabled{sourceRegistry_.enabledSources()};
     if (enabled.empty()) {
         return 0U;
     }
 
     const tfm::file::ScanSettings settingsCopy{scanSettings_};
-    const tfm::media::MediaScanSettings moviesCfg{moduleConfigs_.movies.toMediaScanSettings()};
-    const tfm::media::MediaScanSettings tvCfg{moduleConfigs_.tvShows.toMediaScanSettings()};
-    const tfm::media::MediaScanSettings musicCfg{moduleConfigs_.music.toMediaScanSettings()};
-    const tfm::media::MediaScanSettings autoCfg{mediaScanSettings_};
+    const MediaScanSettings moviesCfg{moduleConfigs_.movies.toMediaScanSettings()};
+    const MediaScanSettings tvCfg{moduleConfigs_.tvShows.toMediaScanSettings()};
+    const MediaScanSettings musicCfg{moduleConfigs_.music.toMediaScanSettings()};
+    const MediaScanSettings autoCfg{mediaScanSettings_};
     const bool autoIndexMedia{moduleConfigs_.files.autoIndexMedia};
 
     std::size_t submitted{0U};
-    for (const tfm::media::ManagedDataSource& src : enabled) {
+    for (const ManagedDataSource& src : enabled) {
         const std::uint64_t srcId{src.source.id.value()};
-        const tfm::media::DataSourceKind srcKind{src.source.kind};
+        const DataSourceKind srcKind{src.source.kind};
         const std::string rootStd{src.source.rootPath};
         const std::uint64_t estFiles{static_cast<std::uint64_t>(src.lastItemCount)};
         const tfm::file::TrackedHandle job{
             taskTracker_.createTask("Scan " + rootStd, (estFiles > 0U) ? estFiles : 1U)};
 
-        tfm::media::PriorMediaFileMap priorFiles{};
+        PriorMediaFileMap priorFiles{};
         if (const auto mIt{perSourceMovies_.find(srcId)}; mIt != perSourceMovies_.end()) {
-            for (const tfm::media::Movie& m : mIt->second) {
-                for (const tfm::media::MediaFile& mf : m.files) {
+            for (const Movie& m : mIt->second) {
+                for (const MediaFile& mf : m.files) {
                     if (!mf.relativePath.empty()) {
                         priorFiles[mf.relativePath] = mf;
                     }
@@ -250,10 +263,10 @@ std::size_t TuiWorkspace::scanAllSources() {
             }
         }
         if (const auto sIt{perSourceShows_.find(srcId)}; sIt != perSourceShows_.end()) {
-            for (const tfm::media::TvShow& sh : sIt->second) {
-                for (const tfm::media::Season& sea : sh.seasons) {
-                    for (const tfm::media::Episode& ep : sea.episodes) {
-                        for (const tfm::media::MediaFile& mf : ep.files) {
+            for (const TvShow& sh : sIt->second) {
+                for (const Season& sea : sh.seasons) {
+                    for (const Episode& ep : sea.episodes) {
+                        for (const MediaFile& mf : ep.files) {
                             if (!mf.relativePath.empty()) {
                                 priorFiles[mf.relativePath] = mf;
                             }
@@ -263,7 +276,7 @@ std::size_t TuiWorkspace::scanAllSources() {
             }
         }
         if (const auto muIt{perSourceMusic_.find(srcId)}; muIt != perSourceMusic_.end()) {
-            for (const tfm::media::Song& sg : muIt->second) {
+            for (const Song& sg : muIt->second) {
                 if (!sg.file.relativePath.empty()) {
                     priorFiles[sg.file.relativePath] = sg.file;
                 }
@@ -322,11 +335,10 @@ std::size_t TuiWorkspace::scanAllSources() {
                 }
 
                 auto lastReport{std::chrono::steady_clock::now() - std::chrono::milliseconds{100}};
-                tfm::media::IndexProbeOptions probeOpts{};
+                IndexProbeOptions probeOpts{};
                 probeOpts.cancel = &cancel;
                 probeOpts.priorFiles = priorFiles.empty() ? nullptr : &priorFiles;
-                probeOpts.onProgress = [this, jobId, &lastReport](
-                                           const tfm::media::IndexProgress& prog) {
+                probeOpts.onProgress = [this, jobId, &lastReport](const IndexProgress& prog) {
                     const auto now{std::chrono::steady_clock::now()};
                     const bool isEdge{(prog.completed <= 1U) || (prog.completed >= prog.total)};
                     if (!isEdge && ((now - lastReport) < std::chrono::milliseconds{50})) {
@@ -341,21 +353,19 @@ std::size_t TuiWorkspace::scanAllSources() {
                 CompletedScan doneScan{};
                 doneScan.sourceId = srcId;
                 doneScan.kind = srcKind;
-                if (srcKind == tfm::media::DataSourceKind::Movies) {
-                    doneScan.movies = tfm::media::MediaLibraryIndexer::indexMovies(
-                        fs_, tfm::media::MediaId{srcId}, rootStd, entries, moviesCfg, probeOpts);
-                } else if (srcKind == tfm::media::DataSourceKind::TvShows) {
-                    doneScan.shows = tfm::media::MediaLibraryIndexer::indexTvShows(
-                        fs_, tfm::media::MediaId{srcId}, rootStd, entries, tvCfg, probeOpts);
-                } else if (srcKind == tfm::media::DataSourceKind::Music) {
-                    tfm::media::MusicIndexResult musicRes{
-                        tfm::media::MediaLibraryIndexer::indexMusic(
-                            fs_, tfm::media::MediaId{srcId}, rootStd, entries, musicCfg, probeOpts)};
+                if (srcKind == DataSourceKind::Movies) {
+                    doneScan.movies = MediaLibraryIndexer::indexMovies(
+                        fs_, MediaId{srcId}, rootStd, entries, moviesCfg, probeOpts);
+                } else if (srcKind == DataSourceKind::TvShows) {
+                    doneScan.shows = MediaLibraryIndexer::indexTvShows(
+                        fs_, MediaId{srcId}, rootStd, entries, tvCfg, probeOpts);
+                } else if (srcKind == DataSourceKind::Music) {
+                    MusicIndexResult musicRes{MediaLibraryIndexer::indexMusic(
+                        fs_, MediaId{srcId}, rootStd, entries, musicCfg, probeOpts)};
                     doneScan.songs = std::move(musicRes.songs);
                 } else if (autoIndexMedia) {
-                    tfm::media::AutoIndexResult autoRes{
-                        tfm::media::MediaLibraryIndexer::indexAuto(
-                            fs_, tfm::media::MediaId{srcId}, rootStd, entries, autoCfg, probeOpts)};
+                    AutoIndexResult autoRes{MediaLibraryIndexer::indexAuto(
+                        fs_, MediaId{srcId}, rootStd, entries, autoCfg, probeOpts)};
                     doneScan.movies = std::move(autoRes.movies);
                     doneScan.shows = std::move(autoRes.shows);
                     doneScan.songs = std::move(autoRes.songs);
@@ -375,6 +385,7 @@ std::size_t TuiWorkspace::scanAllSources() {
                 }
                 taskTracker_.updateProgress(jobId, finalCount, finalCount, "Done");
                 taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+                notifyEventReady();
             },
             job.cancel)};
 
@@ -387,9 +398,9 @@ std::size_t TuiWorkspace::scanAllSources() {
     return submitted;
 }
 
-bool TuiWorkspace::scanExactDups(tfm::file::ExactCompareStrategy strategy) {
+bool LibraryWorkspace::scanExactDups(tfm::file::ExactCompareStrategy strategy) {
     std::vector<std::string> roots{};
-    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+    for (const ManagedDataSource& src : sourceRegistry_.sources()) {
         if (src.enabled && !src.source.rootPath.empty()) {
             roots.push_back(src.source.rootPath);
         }
@@ -438,6 +449,7 @@ bool TuiWorkspace::scanExactDups(tfm::file::ExactCompareStrategy strategy) {
             }
             taskTracker_.markFinished(
                 jobId, ok ? tfm::file::TaskState::Completed : tfm::file::TaskState::Failed);
+            notifyEventReady();
         },
         job.cancel)};
 
@@ -448,15 +460,19 @@ bool TuiWorkspace::scanExactDups(tfm::file::ExactCompareStrategy strategy) {
     return true;
 }
 
-void TuiWorkspace::cancelAllTasks() {
+bool LibraryWorkspace::cancelTask(std::uint64_t taskId) {
+    return taskTracker_.cancelTask(taskId);
+}
+
+void LibraryWorkspace::cancelAllTasks() {
     taskTracker_.cancelAll();
 }
 
-void TuiWorkspace::waitIdle() {
+void LibraryWorkspace::waitIdle() {
     scheduler_.waitIdle();
 }
 
-WorkspaceDrainResult TuiWorkspace::drainCompleted() {
+WorkspaceDrainResult LibraryWorkspace::drainCompleted() {
     std::vector<CompletedScan> scans{};
     std::vector<CompletedDupScan> dups{};
     {
@@ -467,33 +483,33 @@ WorkspaceDrainResult TuiWorkspace::drainCompleted() {
 
     WorkspaceDrainResult res{};
     for (CompletedScan& done : scans) {
-        sourceRegistry_.setLastCount(tfm::media::MediaId{done.sourceId}, done.entries.size());
+        sourceRegistry_.setLastCount(MediaId{done.sourceId}, done.entries.size());
         perSourceFiles_[done.sourceId] = std::move(done.entries);
 
-        const bool wantMovies{(done.kind == tfm::media::DataSourceKind::Movies) ||
-                              (done.kind == tfm::media::DataSourceKind::GenericFiles)};
-        const bool wantShows{(done.kind == tfm::media::DataSourceKind::TvShows) ||
-                             (done.kind == tfm::media::DataSourceKind::GenericFiles)};
-        const bool wantMusic{(done.kind == tfm::media::DataSourceKind::Music) ||
-                             (done.kind == tfm::media::DataSourceKind::GenericFiles)};
+        const bool wantMovies{(done.kind == DataSourceKind::Movies) ||
+                              (done.kind == DataSourceKind::GenericFiles)};
+        const bool wantShows{(done.kind == DataSourceKind::TvShows) ||
+                             (done.kind == DataSourceKind::GenericFiles)};
+        const bool wantMusic{(done.kind == DataSourceKind::Music) ||
+                             (done.kind == DataSourceKind::GenericFiles)};
         if (wantMovies) {
             const auto prevIt{perSourceMovies_.find(done.sourceId)};
             if (prevIt != perSourceMovies_.end()) {
-                tfm::media::CatalogSnapshotCodec::mergeMovies(prevIt->second, done.movies);
+                CatalogSnapshotCodec::mergeMovies(prevIt->second, done.movies);
             }
             perSourceMovies_[done.sourceId] = std::move(done.movies);
         }
         if (wantShows) {
             const auto prevIt{perSourceShows_.find(done.sourceId)};
             if (prevIt != perSourceShows_.end()) {
-                tfm::media::CatalogSnapshotCodec::mergeShows(prevIt->second, done.shows);
+                CatalogSnapshotCodec::mergeShows(prevIt->second, done.shows);
             }
             perSourceShows_[done.sourceId] = std::move(done.shows);
         }
         if (wantMusic) {
             const auto prevIt{perSourceMusic_.find(done.sourceId)};
             if (prevIt != perSourceMusic_.end()) {
-                tfm::media::CatalogSnapshotCodec::mergeSongs(prevIt->second, done.songs);
+                CatalogSnapshotCodec::mergeSongs(prevIt->second, done.songs);
             }
             perSourceMusic_[done.sourceId] = std::move(done.songs);
         }
@@ -527,7 +543,7 @@ WorkspaceDrainResult TuiWorkspace::drainCompleted() {
     return res;
 }
 
-bool TuiWorkspace::drillDownStorage(std::size_t childRow) {
+bool LibraryWorkspace::drillDownStorage(std::size_t childRow) {
     if (diskUsageTree_.empty()) {
         return false;
     }
@@ -543,7 +559,7 @@ bool TuiWorkspace::drillDownStorage(std::size_t childRow) {
     return true;
 }
 
-bool TuiWorkspace::drillUpStorage() {
+bool LibraryWorkspace::drillUpStorage() {
     if (diskUsageTree_.empty()) {
         return false;
     }
@@ -555,33 +571,94 @@ bool TuiWorkspace::drillUpStorage() {
     return true;
 }
 
-void TuiWorkspace::setScanSettings(const tfm::file::ScanSettings& settings) {
+void LibraryWorkspace::setScanSettings(const tfm::file::ScanSettings& settings) {
     scanSettings_ = settings;
     moduleConfigs_.files.scan = settings;
     if (!configDir_.empty() && !dataDir_.empty()) {
         static_cast<void>(fs_.createDirs(dataDir_));
-        static_cast<void>(tfm::media::ModuleConfigStore::saveFiles(
+        static_cast<void>(ModuleConfigStore::saveFiles(
             fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.files));
     }
 }
 
-std::vector<std::string> TuiWorkspace::formatSourceLines() const {
-    std::vector<std::string> lines{};
-    lines.reserve(sourceRegistry_.sources().size());
-    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
-        std::string line{src.enabled ? "[x] [" : "[ ] ["};
-        line.append(kindTag(src.source.kind));
-        line.append("] ");
-        line.append(src.source.rootPath);
-        line.append(" (");
-        line.append(std::to_string(src.lastItemCount));
-        line.push_back(')');
-        lines.push_back(std::move(line));
+void LibraryWorkspace::setMediaScanSettings(const MediaScanSettings& settings) {
+    mediaScanSettings_ = settings;
+    moduleConfigs_.movies.applyMediaScanSettings(settings);
+    moduleConfigs_.tvShows.applyMediaScanSettings(settings);
+    moduleConfigs_.music.applyMediaScanSettings(settings);
+    if (!configDir_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(
+            ModuleConfigStore::saveAll(fs_, configDir_, dataDir_ + "/backup", moduleConfigs_));
     }
-    return lines;
 }
 
-void TuiWorkspace::rebuildMerged() {
+void LibraryWorkspace::replaceMovies(const std::vector<Movie>& movies) {
+    std::map<std::uint64_t, std::vector<Movie>> regrouped{};
+    for (const Movie& m : movies) {
+        regrouped[m.sourceId.value()].push_back(m);
+    }
+    for (auto& kv : perSourceMovies_) {
+        kv.second = std::move(regrouped[kv.first]);
+        saveSnapshot(kv.first);
+    }
+    for (auto& kv : regrouped) {
+        if ((perSourceMovies_.find(kv.first) == perSourceMovies_.end()) && !kv.second.empty()) {
+            perSourceMovies_[kv.first] = std::move(kv.second);
+            saveSnapshot(kv.first);
+        }
+    }
+    rebuildMerged();
+}
+
+void LibraryWorkspace::replaceShows(const std::vector<TvShow>& shows) {
+    std::map<std::uint64_t, std::vector<TvShow>> regrouped{};
+    for (const TvShow& sh : shows) {
+        regrouped[sh.sourceId.value()].push_back(sh);
+    }
+    for (auto& kv : perSourceShows_) {
+        kv.second = std::move(regrouped[kv.first]);
+        saveSnapshot(kv.first);
+    }
+    for (auto& kv : regrouped) {
+        if ((perSourceShows_.find(kv.first) == perSourceShows_.end()) && !kv.second.empty()) {
+            perSourceShows_[kv.first] = std::move(kv.second);
+            saveSnapshot(kv.first);
+        }
+    }
+    rebuildMerged();
+}
+
+void LibraryWorkspace::replaceSongs(const std::vector<Song>& songs) {
+    std::map<std::uint64_t, std::vector<Song>> regrouped{};
+    for (const Song& sg : songs) {
+        regrouped[sg.sourceId.value()].push_back(sg);
+    }
+    for (auto& kv : perSourceMusic_) {
+        kv.second = std::move(regrouped[kv.first]);
+        saveSnapshot(kv.first);
+    }
+    for (auto& kv : regrouped) {
+        if ((perSourceMusic_.find(kv.first) == perSourceMusic_.end()) && !kv.second.empty()) {
+            perSourceMusic_[kv.first] = std::move(kv.second);
+            saveSnapshot(kv.first);
+        }
+    }
+    rebuildMerged();
+}
+
+void LibraryWorkspace::notifyEventReady() {
+    EventNotifierFn cb{};
+    {
+        std::lock_guard<std::mutex> lock{notifierMutex_};
+        cb = eventNotifier_;
+    }
+    if (cb) {
+        cb();
+    }
+}
+
+void LibraryWorkspace::rebuildMerged() {
     mergedFiles_.clear();
     for (const auto& kv : perSourceFiles_) {
         mergedFiles_.insert(mergedFiles_.end(), kv.second.begin(), kv.second.end());
@@ -603,7 +680,7 @@ void TuiWorkspace::rebuildMerged() {
     }
 
     std::vector<tfm::file::ScanRootResult> rootResults{};
-    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+    for (const ManagedDataSource& src : sourceRegistry_.sources()) {
         const auto it{perSourceFiles_.find(src.source.id.value())};
         if (it == perSourceFiles_.end()) {
             continue;
@@ -623,25 +700,25 @@ void TuiWorkspace::rebuildMerged() {
     diskUsageRoot_ = 0U;
 }
 
-void TuiWorkspace::saveSources() {
+void LibraryWorkspace::saveSources() {
     if (configDir_.empty() || dataDir_.empty()) {
         return;
     }
     static_cast<void>(fs_.createDirs(dataDir_));
     moduleConfigs_.files.scan = scanSettings_;
-    tfm::media::ModuleConfigStore::syncFromRegistry(sourceRegistry_, moduleConfigs_);
-    static_cast<void>(tfm::media::ModuleConfigStore::saveAll(
-        fs_, configDir_, dataDir_ + "/backup", moduleConfigs_));
+    ModuleConfigStore::syncFromRegistry(sourceRegistry_, moduleConfigs_);
+    static_cast<void>(
+        ModuleConfigStore::saveAll(fs_, configDir_, dataDir_ + "/backup", moduleConfigs_));
 }
 
-void TuiWorkspace::saveSnapshot(std::uint64_t srcId) {
+void LibraryWorkspace::saveSnapshot(std::uint64_t srcId) {
     if (dataDir_.empty()) {
         return;
     }
-    tfm::media::SourceCatalogSnapshot snap{};
-    snap.sourceId = tfm::media::MediaId{srcId};
-    tfm::media::DataSource srcRecord{};
-    for (const tfm::media::ManagedDataSource& src : sourceRegistry_.sources()) {
+    SourceCatalogSnapshot snap{};
+    snap.sourceId = MediaId{srcId};
+    DataSource srcRecord{};
+    for (const ManagedDataSource& src : sourceRegistry_.sources()) {
         if (src.source.id.value() == srcId) {
             snap.kind = src.source.kind;
             srcRecord = src.source;
@@ -668,8 +745,8 @@ void TuiWorkspace::saveSnapshot(std::uint64_t srcId) {
     } else {
         const std::string snapPath{dataDir_ + "/scans/source_" + std::to_string(srcId) +
                                    ".tfmsnap"};
-        static_cast<void>(tfm::media::CatalogSnapshotCodec::save(fs_, snapPath, snap));
+        static_cast<void>(CatalogSnapshotCodec::save(fs_, snapPath, snap));
     }
 }
 
-} // namespace tfm::tui
+} // namespace tfm::media

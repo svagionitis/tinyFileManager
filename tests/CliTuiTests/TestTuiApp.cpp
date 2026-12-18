@@ -15,13 +15,13 @@
 #include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "ITerminal.h"
+#include "LibraryWorkspace.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
 #include "MockFileSystem.h"
 #include "TuiApp.h"
 #include "TuiState.h"
 #include "TuiTypes.h"
-#include "TuiWorkspace.h"
 
 namespace {
 
@@ -347,7 +347,7 @@ TEST(TestTuiApp, InteractiveMultiSourceAddToggleRemoveAndScanPopulatesAllTabs) {
                   "/lib/music/Pink Floyd/The Wall/01 - In The Flesh.flac",
                   "MOCK_AUDIO_PAYLOAD_1234567890");
 
-    tfm::tui::TuiWorkspace ws{fs, "/cfg"};
+    tfm::media::LibraryWorkspace ws{fs, "/cfg"};
     static_cast<void>(ws.loadCatalog());
 
     // Add 3 typed sources interactively: Movies, TV Shows, Music, then Enter to scan all.
@@ -430,7 +430,7 @@ TEST(TestTuiApp, StorageDrillDownAndUpHandlesBoundariesSafely) {
                   "0123456789012345678901234567890123456789");
     writeMockFile(fs, "/root/Docs", "/root/Docs/Readme.txt", "short");
 
-    tfm::tui::TuiWorkspace ws{fs, ""};
+    tfm::media::LibraryWorkspace ws{fs, ""};
     ASSERT_TRUE(ws.addSource("/root", tfm::media::DataSourceKind::GenericFiles));
     ASSERT_EQ(ws.scanAllSources(), 1U);
     ws.waitIdle();
@@ -462,7 +462,7 @@ TEST(TestTuiApp, ExactDuplicateScanPopulatesDuplicatesTabAcrossSources) {
     writeMockFile(fs, "/srcB", "/srcB/copy.bin", "IDENTICAL_CONTENT_BLOCK_9876543210");
     writeMockFile(fs, "/srcB", "/srcB/unique.bin", "UNIQUE_DATA");
 
-    tfm::tui::TuiWorkspace ws{fs, ""};
+    tfm::media::LibraryWorkspace ws{fs, ""};
     ASSERT_TRUE(ws.addSource("/srcA", tfm::media::DataSourceKind::GenericFiles));
     ASSERT_TRUE(ws.addSource("/srcB", tfm::media::DataSourceKind::GenericFiles));
 
@@ -496,7 +496,7 @@ TEST(TestTuiApp, PersistenceRoundTripRestoresSourcesAndCatalog) {
                   "ARRIVAL_VIDEO_BYTES");
 
     {
-        tfm::tui::TuiWorkspace ws1{fs, "/persist"};
+        tfm::media::LibraryWorkspace ws1{fs, "/persist"};
         static_cast<void>(ws1.loadCatalog());
         ASSERT_TRUE(ws1.addSource("/lib/movies", tfm::media::DataSourceKind::Movies));
         ASSERT_EQ(ws1.scanAllSources(), 1U);
@@ -507,7 +507,7 @@ TEST(TestTuiApp, PersistenceRoundTripRestoresSourcesAndCatalog) {
     }
 
     {
-        tfm::tui::TuiWorkspace ws2{fs, "/persist"};
+        tfm::media::LibraryWorkspace ws2{fs, "/persist"};
         const auto loaded{ws2.loadCatalog()};
         EXPECT_TRUE(loaded.sourcesChanged);
         EXPECT_TRUE(loaded.catalogChanged);
@@ -522,7 +522,7 @@ TEST(TestTuiApp, PersistenceRoundTripRestoresSourcesAndCatalog) {
 
 TEST(TestTuiApp, HandlesEdgeCasesInvalidPathsNoWorkspaceAndModalBounds) {
     tfm::test::MockFileSystem fs{};
-    tfm::tui::TuiWorkspace ws{fs, ""};
+    tfm::media::LibraryWorkspace ws{fs, ""};
 
     // Empty, whitespace, NUL-byte, and duplicate paths must be rejected.
     EXPECT_FALSE(ws.addSource("", tfm::media::DataSourceKind::GenericFiles));

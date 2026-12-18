@@ -1,10 +1,11 @@
-/// @file TuiWorkspace.h
-/// @brief Zero-Qt multi-source persistence, scanning, indexing, and storage engine for tfm-tui.
+/// @file LibraryWorkspace.h
+/// @brief Zero-Qt Tier 1 multi-source workspace coordinator for MediaCore.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -24,44 +25,60 @@
 #include "TaskScheduler.h"
 #include "TaskTracker.h"
 
-namespace tfm::tui {
+namespace tfm::media {
 
 /// @struct WorkspaceDrainResult
-/// @brief Dirty flags and status summary returned by TuiWorkspace::drainCompleted().
+/// @brief Dirty flags, recovery info, and status summary returned by LibraryWorkspace.
 struct WorkspaceDrainResult final {
     bool sourcesChanged{false};
     bool catalogChanged{false};
     bool dupsChanged{false};
     bool storageChanged{false};
     std::string statusText{};
+    std::vector<std::string> recoveredConfigs{};
 };
 
-/// @class TuiWorkspace
-/// @brief Manages multi-source config, background scans, media indexing, storage map, and duplicates.
-class TuiWorkspace final {
+/// @class LibraryWorkspace
+/// @brief Shared zero-Qt multi-source persistence, scan, indexing, storage, and duplicate engine.
+class LibraryWorkspace final {
 public:
-    /// @brief Construct a TuiWorkspace bound to an injectable IFileSystem seam.
+    using EventNotifierFn = std::function<void()>;
+
+    /// @brief Construct a LibraryWorkspace bound to an injectable IFileSystem seam.
     /// @param[in,out] fs Filesystem seam (LocalFileSystem in production, MockFileSystem in tests).
     /// @param[in] configDir Persistence root directory (empty disables disk persistence).
-    explicit TuiWorkspace(tfm::file::IFileSystem& fs, std::string configDir = "");
+    explicit LibraryWorkspace(tfm::file::IFileSystem& fs, std::string configDir = "");
 
-    /// @brief Cancel active tasks, shut down worker pool, and close SQLite cleanly.
-    ~TuiWorkspace();
+    /// @brief Clear observers, cancel active tasks, join worker pool, and close SQLite cleanly.
+    ~LibraryWorkspace();
 
-    TuiWorkspace(const TuiWorkspace&) = delete;
-    TuiWorkspace& operator=(const TuiWorkspace&) = delete;
-    TuiWorkspace(TuiWorkspace&&) = delete;
-    TuiWorkspace& operator=(TuiWorkspace&&) = delete;
+    LibraryWorkspace(const LibraryWorkspace&) = delete;
+    LibraryWorkspace& operator=(const LibraryWorkspace&) = delete;
+    LibraryWorkspace(LibraryWorkspace&&) = delete;
+    LibraryWorkspace& operator=(LibraryWorkspace&&) = delete;
+
+    /// @brief Register an optional callback invoked outside locks when worker results are queued.
+    /// @param[in] notifier Wakeup callback (e.g. Qt::QueuedConnection bridge); nullptr disables.
+    void setEventNotifier(EventNotifierFn notifier);
+
+    /// @brief Register an optional observer invoked on TaskTracker progress or state updates.
+    /// @param[in] observer Task progress callback; nullptr disables.
+    void setTaskObserver(tfm::file::TaskTracker::ObserverFn observer);
+
+    /// @brief Switch persistence root directory and reload catalog state from the new directory.
+    /// @param[in] dirPath New config/data root directory (empty disables disk persistence).
+    /// @return Loaded catalog summary.
+    [[nodiscard]] WorkspaceDrainResult setDataDir(std::string dirPath);
 
     /// @brief Load persisted module configs, sources, and cached snapshots from configDir.
-    /// @return Summary of loaded state and status message.
+    /// @return Summary of loaded state, recovered configs, and status message.
     [[nodiscard]] WorkspaceDrainResult loadCatalog();
 
     /// @brief Validate, add, and persist a new scan data source.
     /// @param[in] rootPath Directory path to add.
     /// @param[in] kind Library type for this source.
-    /// @return True if added; false if empty, invalid, or duplicate.
-    [[nodiscard]] bool addSource(std::string_view rootPath, tfm::media::DataSourceKind kind);
+    /// @return True if added; false if empty, NUL-containing, or duplicate.
+    [[nodiscard]] bool addSource(std::string_view rootPath, DataSourceKind kind);
 
     /// @brief Remove a configured source by 0-based row index and purge its cached data.
     /// @param[in] index Row index in sources().
@@ -84,14 +101,19 @@ public:
         tfm::file::ExactCompareStrategy strategy =
             tfm::file::ExactCompareStrategy::DirectByteByByte);
 
+    /// @brief Request cooperative cancellation of a single task by ID.
+    /// @param[in] taskId Task identifier.
+    /// @return True if task was found and active.
+    [[nodiscard]] bool cancelTask(std::uint64_t taskId);
+
     /// @brief Request cooperative cancellation of all queued and running tasks.
     void cancelAllTasks();
 
     /// @brief Block until all queued and running background tasks complete.
     void waitIdle();
 
-    /// @brief Drain completed background results on the UI thread and rebuild merged views.
-    /// @return Flags indicating which UI tabs require refresh.
+    /// @brief Drain completed background results on the caller thread and rebuild merged views.
+    /// @return Flags indicating which views require refresh.
     [[nodiscard]] WorkspaceDrainResult drainCompleted();
 
     /// @brief Descend into the child directory at childRow under the current DiskUsageTree node.
@@ -107,12 +129,24 @@ public:
     /// @param[in] settings Updated scan settings.
     void setScanSettings(const tfm::file::ScanSettings& settings);
 
-    /// @brief Format human-readable lines for the Data Sources modal.
-    /// @return Ordered display lines matching sources().
-    [[nodiscard]] std::vector<std::string> formatSourceLines() const;
+    /// @brief Update media scan settings across Movies, TV Shows, and Music configs.
+    /// @param[in] settings Updated media scan settings.
+    void setMediaScanSettings(const MediaScanSettings& settings);
+
+    /// @brief Replace cached movies regrouped by sourceId and persist affected snapshots.
+    /// @param[in] movies Full updated movie list.
+    void replaceMovies(const std::vector<Movie>& movies);
+
+    /// @brief Replace cached TV shows regrouped by sourceId and persist affected snapshots.
+    /// @param[in] shows Full updated TV show list.
+    void replaceShows(const std::vector<TvShow>& shows);
+
+    /// @brief Replace cached songs regrouped by sourceId and persist affected snapshots.
+    /// @param[in] songs Full updated song list.
+    void replaceSongs(const std::vector<Song>& songs);
 
     /// @brief Return configured data sources.
-    [[nodiscard]] const std::vector<tfm::media::ManagedDataSource>& sources() const noexcept {
+    [[nodiscard]] const std::vector<ManagedDataSource>& sources() const noexcept {
         return sourceRegistry_.sources();
     }
 
@@ -122,19 +156,13 @@ public:
     }
 
     /// @brief Return merged movies across all sources.
-    [[nodiscard]] const std::vector<tfm::media::Movie>& movies() const noexcept {
-        return mergedMovies_;
-    }
+    [[nodiscard]] const std::vector<Movie>& movies() const noexcept { return mergedMovies_; }
 
     /// @brief Return merged TV shows across all sources.
-    [[nodiscard]] const std::vector<tfm::media::TvShow>& shows() const noexcept {
-        return mergedShows_;
-    }
+    [[nodiscard]] const std::vector<TvShow>& shows() const noexcept { return mergedShows_; }
 
     /// @brief Return merged songs across all sources.
-    [[nodiscard]] const std::vector<tfm::media::Song>& songs() const noexcept {
-        return mergedSongs_;
-    }
+    [[nodiscard]] const std::vector<Song>& songs() const noexcept { return mergedSongs_; }
 
     /// @brief Return current multi-root DiskUsageTree.
     [[nodiscard]] const tfm::file::DiskUsageTree& diskUsageTree() const noexcept {
@@ -159,14 +187,30 @@ public:
         return scanSettings_;
     }
 
+    /// @brief Return active MediaScanSettings.
+    [[nodiscard]] const MediaScanSettings& mediaScanSettings() const noexcept {
+        return mediaScanSettings_;
+    }
+
+    /// @brief Return active ModuleConfigBundle.
+    [[nodiscard]] const ModuleConfigBundle& moduleConfigs() const noexcept {
+        return moduleConfigs_;
+    }
+
+    /// @brief Return path to config.json (empty if persistence disabled).
+    [[nodiscard]] const std::string& configPath() const noexcept { return configPath_; }
+
+    /// @brief Return path to catalog.sqlite (empty if persistence disabled).
+    [[nodiscard]] const std::string& catalogDbPath() const noexcept { return catalogDbPath_; }
+
 private:
     struct CompletedScan final {
         std::uint64_t sourceId{0U};
-        tfm::media::DataSourceKind kind{tfm::media::DataSourceKind::GenericFiles};
+        DataSourceKind kind{DataSourceKind::GenericFiles};
         std::vector<tfm::file::ScannedEntry> entries{};
-        std::vector<tfm::media::Movie> movies{};
-        std::vector<tfm::media::TvShow> shows{};
-        std::vector<tfm::media::Song> songs{};
+        std::vector<Movie> movies{};
+        std::vector<TvShow> shows{};
+        std::vector<Song> songs{};
     };
 
     struct CompletedDupScan final {
@@ -174,6 +218,7 @@ private:
         bool ok{false};
     };
 
+    void notifyEventReady();
     void rebuildMerged();
     void saveSources();
     void saveSnapshot(std::uint64_t srcId);
@@ -181,23 +226,24 @@ private:
     tfm::file::IFileSystem& fs_;
     std::string configDir_{};
     std::string dataDir_{};
+    std::string configPath_{};
     std::string catalogDbPath_{};
 
-    tfm::media::ModuleConfigBundle moduleConfigs_{};
-    tfm::media::DataSourceRegistry sourceRegistry_{};
-    tfm::media::SqliteCatalogStore sqliteStore_{};
+    ModuleConfigBundle moduleConfigs_{};
+    DataSourceRegistry sourceRegistry_{};
+    SqliteCatalogStore sqliteStore_{};
     tfm::file::ScanSettings scanSettings_{};
-    tfm::media::MediaScanSettings mediaScanSettings_{};
+    MediaScanSettings mediaScanSettings_{};
 
     std::map<std::uint64_t, std::vector<tfm::file::ScannedEntry>> perSourceFiles_{};
-    std::map<std::uint64_t, std::vector<tfm::media::Movie>> perSourceMovies_{};
-    std::map<std::uint64_t, std::vector<tfm::media::TvShow>> perSourceShows_{};
-    std::map<std::uint64_t, std::vector<tfm::media::Song>> perSourceMusic_{};
+    std::map<std::uint64_t, std::vector<Movie>> perSourceMovies_{};
+    std::map<std::uint64_t, std::vector<TvShow>> perSourceShows_{};
+    std::map<std::uint64_t, std::vector<Song>> perSourceMusic_{};
 
     std::vector<tfm::file::ScannedEntry> mergedFiles_{};
-    std::vector<tfm::media::Movie> mergedMovies_{};
-    std::vector<tfm::media::TvShow> mergedShows_{};
-    std::vector<tfm::media::Song> mergedSongs_{};
+    std::vector<Movie> mergedMovies_{};
+    std::vector<TvShow> mergedShows_{};
+    std::vector<Song> mergedSongs_{};
     tfm::file::DiskUsageTree diskUsageTree_{};
     std::uint32_t diskUsageRoot_{0U};
     tfm::file::ExactDupReport exactDupReport_{};
@@ -206,8 +252,11 @@ private:
     std::vector<CompletedScan> completedScans_{};
     std::vector<CompletedDupScan> completedDups_{};
 
+    std::mutex notifierMutex_{};
+    EventNotifierFn eventNotifier_{};
+
     tfm::file::TaskTracker taskTracker_{};
     tfm::file::TaskScheduler scheduler_{2U, 64U};
 };
 
-} // namespace tfm::tui
+} // namespace tfm::media

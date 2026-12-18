@@ -4,18 +4,18 @@
 
 #include <string>
 
+#include "LibraryWorkspace.h"
 #include "LocalFileSystem.h"
 #include "MediaEntities.h"
 #include "NativeTerminal.h"
 #include "PlatformPaths.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
-#include "TuiWorkspace.h"
 
 int main(int argc, char* argv[]) {
     tfm::file::LocalFileSystem fs{};
-    tfm::tui::TuiWorkspace workspace{fs, tfm::file::PlatformPaths::configDir()};
-    const tfm::tui::WorkspaceDrainResult loaded{workspace.loadCatalog()};
+    tfm::media::LibraryWorkspace workspace{fs, tfm::file::PlatformPaths::configDir()};
+    const tfm::media::WorkspaceDrainResult loaded{workspace.loadCatalog()};
 
     tfm::tui::TuiState initial{};
     initial.statusText = loaded.statusText;

@@ -17,9 +17,11 @@
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
 
-namespace tfm::tui {
+namespace tfm::media {
+class LibraryWorkspace;
+} // namespace tfm::media
 
-class TuiWorkspace;
+namespace tfm::tui {
 
 /// @class TuiApp
 /// @brief Runs the interactive tfm-tui event loop over any ITerminal seam.
@@ -30,11 +32,11 @@ public:
     /// @param[in] initialState Starting UI state.
     TuiApp(ITerminal& terminal, TuiState initialState);
 
-    /// @brief Construct a TuiApp bound to an ITerminal seam, initial TuiState, and TuiWorkspace.
+    /// @brief Construct a TuiApp bound to an ITerminal seam, initial TuiState, and LibraryWorkspace.
     /// @param[in] terminal Non-owning reference to ITerminal.
     /// @param[in] initialState Starting UI state.
-    /// @param[in] workspace Optional non-owning pointer to TuiWorkspace for live multi-source sync.
-    TuiApp(ITerminal& terminal, TuiState initialState, TuiWorkspace* workspace);
+    /// @param[in] workspace Optional non-owning pointer to LibraryWorkspace for live multi-source sync.
+    TuiApp(ITerminal& terminal, TuiState initialState, tfm::media::LibraryWorkspace* workspace);
 
     /// @brief Run the event loop until quit ('q'), EOF, or maxIterations reached.
     /// @param[in] maxIterations Safety cap (0 = unlimited for live interactive use).
@@ -91,7 +93,7 @@ private:
     ITerminal& terminal_;
     TuiState state_{};
     VirtualScreen screen_{80U, 24U};
-    TuiWorkspace* workspace_{nullptr};
+    tfm::media::LibraryWorkspace* workspace_{nullptr};
 };
 
 } // namespace tfm::tui

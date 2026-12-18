@@ -19,14 +19,45 @@
 #include "MediaBadgeFormatter.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaInfoFormatter.h"
+#include "LibraryWorkspace.h"
 #include "StillFrameGrabber.h"
 #include "TuiRenderer.h"
 #include "TuiState.h"
-#include "TuiWorkspace.h"
 
 namespace tfm::tui {
 
 namespace {
+
+[[nodiscard]] const char* sourceKindTag(tfm::media::DataSourceKind kind) noexcept {
+    switch (kind) {
+        case tfm::media::DataSourceKind::GenericFiles:
+            return "Files";
+        case tfm::media::DataSourceKind::Movies:
+            return "Movies";
+        case tfm::media::DataSourceKind::TvShows:
+            return "TV";
+        case tfm::media::DataSourceKind::Music:
+            return "Music";
+    }
+    return "Files";
+}
+
+[[nodiscard]] std::vector<std::string> formatSourceLines(
+    const std::vector<tfm::media::ManagedDataSource>& sources) {
+    std::vector<std::string> lines{};
+    lines.reserve(sources.size());
+    for (const tfm::media::ManagedDataSource& src : sources) {
+        std::string line{src.enabled ? "[x] [" : "[ ] ["};
+        line.append(sourceKindTag(src.source.kind));
+        line.append("] ");
+        line.append(src.source.rootPath);
+        line.append(" (");
+        line.append(std::to_string(src.lastItemCount));
+        line.push_back(')');
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
 
 [[nodiscard]] const char* taskStateLabel(tfm::file::TaskState st) noexcept {
     switch (st) {
@@ -49,10 +80,10 @@ namespace {
 TuiApp::TuiApp(ITerminal& terminal, TuiState initialState)
     : terminal_{terminal}, state_{std::move(initialState)} {}
 
-TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, TuiWorkspace* workspace)
+TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, tfm::media::LibraryWorkspace* workspace)
     : terminal_{terminal}, state_{std::move(initialState)}, workspace_{workspace} {
     if (workspace_ != nullptr) {
-        state_.sourceLines = workspace_->formatSourceLines();
+        state_.sourceLines = formatSourceLines(workspace_->sources());
         state_.scanSettings = workspace_->scanSettings();
         refreshAllTabs();
     }
@@ -459,7 +490,7 @@ void TuiApp::executeWorkspaceAction(TuiPendingAction action) {
     if (action == TuiPendingAction::AddSource) {
         const bool added{workspace_->addSource(state_.inputPath, state_.inputKind)};
         state_.inputPath.clear();
-        state_.sourceLines = workspace_->formatSourceLines();
+        state_.sourceLines = formatSourceLines(workspace_->sources());
         if (added) {
             state_.modalIdx = state_.sourceLines.empty() ? 0U : (state_.sourceLines.size() - 1U);
             state_.statusText = "Source added (Enter to scan)";
@@ -471,7 +502,7 @@ void TuiApp::executeWorkspaceAction(TuiPendingAction action) {
 
     if (action == TuiPendingAction::RemoveSource) {
         if (workspace_->removeSource(state_.actionIndex)) {
-            state_.sourceLines = workspace_->formatSourceLines();
+            state_.sourceLines = formatSourceLines(workspace_->sources());
             if (state_.sourceLines.empty()) {
                 state_.modalIdx = 0U;
             } else if (state_.modalIdx >= state_.sourceLines.size()) {
@@ -487,7 +518,7 @@ void TuiApp::executeWorkspaceAction(TuiPendingAction action) {
 
     if (action == TuiPendingAction::ToggleSource) {
         if (workspace_->toggleSource(state_.actionIndex)) {
-            state_.sourceLines = workspace_->formatSourceLines();
+            state_.sourceLines = formatSourceLines(workspace_->sources());
             state_.statusText = "Source toggled";
         }
         return;
@@ -547,9 +578,9 @@ void TuiApp::syncWorkspace() {
     if (workspace_ == nullptr) {
         return;
     }
-    const WorkspaceDrainResult drained{workspace_->drainCompleted()};
+    const tfm::media::WorkspaceDrainResult drained{workspace_->drainCompleted()};
     if (drained.sourcesChanged) {
-        state_.sourceLines = workspace_->formatSourceLines();
+        state_.sourceLines = formatSourceLines(workspace_->sources());
     }
     if (drained.catalogChanged) {
         loadFiles(workspace_->files());

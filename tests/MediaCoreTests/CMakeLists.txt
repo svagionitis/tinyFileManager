@@ -12,6 +12,7 @@ add_executable(TestMediaCore
     TestDataSourceRegistry.cpp
     TestMediaScanSettings.cpp
     TestMediaLibraryIndexer.cpp
+    TestLibraryWorkspace.cpp
     TestPerceptualHashZeroHeap.cpp
     TestMediaFingerprinter.cpp
     TestMediaDuplicateFinder.cpp
