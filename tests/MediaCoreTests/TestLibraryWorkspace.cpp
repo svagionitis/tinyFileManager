@@ -157,7 +157,8 @@ TEST(TestLibraryWorkspace, SetDataDirSwitchesRootsAndRecoversCorruptConfig) {
 
     const WorkspaceDrainResult badRes{ws.setDataDir("  /cfg_bad  ")};
     EXPECT_EQ(ws.configPath(), "/cfg_bad/config.json");
-    EXPECT_EQ(ws.catalogDbPath(), "/cfg_bad/data/catalog.sqlite");
+    EXPECT_EQ(ws.catalogDbPath(), "/cfg_bad/catalog.sqlite");
+    EXPECT_EQ(ws.dataDir(), "/cfg_bad");
     EXPECT_FALSE(badRes.recoveredConfigs.empty());
 
     const WorkspaceDrainResult cleanRes{ws.setDataDir("")};

@@ -1,5 +1,7 @@
 # Implementation Plan: Interactive Multi-Source Management & Tab Population in `tfm-tui`
 
+> **Status:** Implemented. In a subsequent consolidation, `TuiWorkspace` was promoted to Tier 1 `tfm::media::LibraryWorkspace` in `libs/MediaCore` (see [library_workspace_plan.md](library_workspace_plan.md) and [library_workspace_phase3_plan.md](library_workspace_phase3_plan.md)).
+
 ## Goal
 
 Bring `tfm-tui` to functional parity with `tfm-gui` for managing one or more scan data sources interactively and populating all media, storage, and diagnostic tabs (**Files**, **Movies**, **TV Shows**, **Music**, **Tasks**, **Dups**, **Map**) using the existing zero-Qt Tier 1 Core libraries (`FileCore` and `MediaCore`) and the same persisted config/catalog format as the GUI.

@@ -109,6 +109,9 @@ public:
     /// @brief Request cooperative cancellation of all queued and running tasks.
     void cancelAllTasks();
 
+    /// @brief Remove completed, cancelled, and failed tasks from the tracker list.
+    void pruneFinishedTasks();
+
     /// @brief Block until all queued and running background tasks complete.
     void waitIdle();
 
@@ -132,6 +135,22 @@ public:
     /// @brief Update media scan settings across Movies, TV Shows, and Music configs.
     /// @param[in] settings Updated media scan settings.
     void setMediaScanSettings(const MediaScanSettings& settings);
+
+    /// @brief Update FilesConfig, rebuild source registry, and persist files.json.
+    /// @param[in] cfg Updated FilesConfig.
+    void setFilesConfig(const FilesConfig& cfg);
+
+    /// @brief Update MoviesConfig, rebuild source registry, and persist movies.json.
+    /// @param[in] cfg Updated MoviesConfig.
+    void setMoviesConfig(const MoviesConfig& cfg);
+
+    /// @brief Update TvShowsConfig, rebuild source registry, and persist tvShows.json.
+    /// @param[in] cfg Updated TvShowsConfig.
+    void setTvShowsConfig(const TvShowsConfig& cfg);
+
+    /// @brief Update MusicConfig, rebuild source registry, and persist music.json.
+    /// @param[in] cfg Updated MusicConfig.
+    void setMusicConfig(const MusicConfig& cfg);
 
     /// @brief Replace cached movies regrouped by sourceId and persist affected snapshots.
     /// @param[in] movies Full updated movie list.
@@ -196,6 +215,9 @@ public:
     [[nodiscard]] const ModuleConfigBundle& moduleConfigs() const noexcept {
         return moduleConfigs_;
     }
+
+    /// @brief Return path to data directory (empty if persistence disabled).
+    [[nodiscard]] const std::string& dataDir() const noexcept { return dataDir_; }
 
     /// @brief Return path to config.json (empty if persistence disabled).
     [[nodiscard]] const std::string& configPath() const noexcept { return configPath_; }

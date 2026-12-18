@@ -121,14 +121,15 @@ flowchart TD
 
 ## Phased Implementation Plan
 
-### Phase 1 — Baseline & Blast-Radius Audit
+### Phase 1 — Baseline & Blast-Radius Audit *(Completed)*
 - Detailed checklist and full call-site inventory: [library_workspace_phase1_audit.md](library_workspace_phase1_audit.md).
 - Confirm green baseline on both zero-Qt (`248/248` CTest) and Qt (`TestFileManagerQt`) suites.
 - Audit all references to `TuiWorkspace` (`apps/tui/`, `tests/CliTuiTests/TestTuiApp.cpp`) and all source/scan/snapshot/mutation call sites in [FileManagerController.h](../libs/FileManagerQt/FileManagerController.h) and [FileManagerController.cpp](../libs/FileManagerQt/FileManagerController.cpp).
 - **Verify:** Full CTest suite passes with zero warnings before editing.
 
-### Phase 2 — Introduce `LibraryWorkspace` in `libs/MediaCore`
-- Create co-located `libs/MediaCore/LibraryWorkspace.h` and `libs/MediaCore/LibraryWorkspace.cpp`, and add them to [libs/MediaCore/CMakeLists.txt](../libs/MediaCore/CMakeLists.txt).
+### Phase 2 — Introduce `LibraryWorkspace` in `libs/MediaCore` *(Completed)*
+- Detailed design, lock-order diagram, and verification matrix: [library_workspace_phase2_plan.md](library_workspace_phase2_plan.md).
+- Create co-located [LibraryWorkspace.h](../libs/MediaCore/LibraryWorkspace.h) and [LibraryWorkspace.cpp](../libs/MediaCore/LibraryWorkspace.cpp), and add them to [libs/MediaCore/CMakeLists.txt](../libs/MediaCore/CMakeLists.txt).
 - Port the tested logic from `apps/tui/TuiWorkspace.cpp` into `tfm::media::LibraryWorkspace` ([LibraryWorkspace.cpp](../libs/MediaCore/LibraryWorkspace.cpp)):
   1. `loadCatalog()`, `setDataDir(std::string)`, `addSource(...)`, `removeSource(...)`, `toggleSource(...)`, `scanAllSources()`, `scanExactDups(...)`, `cancelAllTasks()`, `waitIdle()`, `drainCompleted()`, `drillDownStorage(...)`, `drillUpStorage(...)`.
   2. Add `replaceMovies(const std::vector<Movie>&)`, `replaceShows(const std::vector<TvShow>&)`, and `replaceSongs(const std::vector<Song>&)` to regroup mutated entities by `sourceId`, rebuild merged views, and persist affected snapshots (covering the 7 in-place mutation call sites identified in Phase 1).
@@ -136,7 +137,7 @@ flowchart TD
   4. Add `setTaskObserver(tfm::file::TaskTracker::ObserverFn cb)` and `cancelTask(std::uint64_t id)` for per-task GUI controls.
   5. Add `updateMediaScanSettings(const MediaScanSettings&)` and `recoveredConfigs` in `WorkspaceDrainResult`.
   6. Keep destructor shutdown strictly ordered: clear notifier/observer -> `taskTracker_.cancelAll()` -> `scheduler_.shutdown()` -> `sqliteStore_.close()`.
-- Add comprehensive Tier 1 unit, MC/DC boundary, fault-injection, and concurrency tests in `tests/MediaCoreTests/TestLibraryWorkspace.cpp` (registered in [tests/MediaCoreTests/CMakeLists.txt](../tests/MediaCoreTests/CMakeLists.txt)):
+- Add comprehensive Tier 1 unit, MC/DC boundary, fault-injection, and concurrency tests in [TestLibraryWorkspace.cpp](../tests/MediaCoreTests/TestLibraryWorkspace.cpp) (registered in [tests/MediaCoreTests/CMakeLists.txt](../tests/MediaCoreTests/CMakeLists.txt)):
   - Source add/toggle/remove, empty/whitespace/NUL/duplicate rejection, out-of-range indices.
   - Multi-source scan (`GenericFiles`, `Movies`, `TvShows`, `Music`), prior `TechInfo` reuse, `CatalogSnapshotCodec::merge*` preservation of user edits.
   - `setEventNotifier` fires on worker completion without deadlocking if callback calls `drainCompleted()` or queries state.
@@ -146,14 +147,16 @@ flowchart TD
   - Destroy-while-scanning and cancel-mid-scan stress tests.
 - **Verify:** `TestLibraryWorkspace` passes under CTest, ASan, and UBSan (and TSan where supported).
 
-### Phase 3 — Repoint `tfm-tui` to `LibraryWorkspace` and Remove `TuiWorkspace`
+### Phase 3 — Repoint `tfm-tui` to `LibraryWorkspace` and Remove `TuiWorkspace` *(Completed)*
+- Detailed wiring diagram and file-by-file checklist: [library_workspace_phase3_plan.md](library_workspace_phase3_plan.md).
 - Update [TuiApp.h](../apps/tui/TuiApp.h), [TuiApp.cpp](../apps/tui/TuiApp.cpp), [main.cpp](../apps/tui/main.cpp), and [TestTuiApp.cpp](../tests/CliTuiTests/TestTuiApp.cpp) to replace `tfm::tui::TuiWorkspace` with `tfm::media::LibraryWorkspace`.
 - Move `formatSourceLines(const std::vector<tfm::media::ManagedDataSource>&)` into an anonymous-namespace helper in [TuiApp.cpp](../apps/tui/TuiApp.cpp).
 - Delete `apps/tui/TuiWorkspace.h` and `apps/tui/TuiWorkspace.cpp` and remove them from [apps/tui/CMakeLists.txt](../apps/tui/CMakeLists.txt).
 - **Verify:** All 10 existing tests in [TestTuiApp.cpp](../tests/CliTuiTests/TestTuiApp.cpp) pass without weakening any assertion, and `tfm-tui` builds with zero warnings and zero Qt dependencies.
 
-### Phase 4 — Migrate `FileManagerController` (`libs/FileManagerQt`) to `LibraryWorkspace`
-*(Can be landed as a follow-up PR to keep blast radius isolated.)*
+### Phase 4 — Migrate `FileManagerController` (`libs/FileManagerQt`) to `LibraryWorkspace` *(Completed)*
+*(Can be landed as a follow-up PR on a Qt 6.4+ host to keep blast radius isolated.)*
+- Detailed Qt signal bridge, member migration map, and step-by-step plan: [library_workspace_phase4_plan.md](library_workspace_phase4_plan.md).
 - Add characterization tests in `tests/FileManagerQtTests/` locking existing `FileManagerController` signals, models, and `setDataDir` behavior.
 - In [FileManagerController.h](../libs/FileManagerQt/FileManagerController.h) and [FileManagerController.cpp](../libs/FileManagerQt/FileManagerController.cpp):
   - Own a `tfm::media::LibraryWorkspace workspace_{fs_, configDir_}`.

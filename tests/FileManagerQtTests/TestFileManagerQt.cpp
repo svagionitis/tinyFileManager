@@ -1077,6 +1077,84 @@ TEST(FileManagerQtTests, GrabMovieStillAndDetectAspectEmitCompletionSignals) {
     (void)ytOut;
 }
 
+TEST(FileManagerQtTests, WorkspaceDelegationHandlesCorruptConfigDestroyInFlightAndModuleConfigs) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/qt_corrupt_cfg"), tfm::file::FileError::Ok);
+    const std::string badJson{"{ INVALID JSON"};
+    std::vector<std::uint8_t> badBytes{};
+    for (char ch : badJson) {
+        badBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    ASSERT_EQ(fs.writeAtomic("/qt_corrupt_cfg/files.json", badBytes), tfm::file::FileError::Ok);
+
+    // 1. Corrupt config recovery emits statusChanged naming the recovered file.
+    {
+        FileManagerController ctrl{fs};
+        QString lastStatus{};
+        QObject::connect(&ctrl, &FileManagerController::statusChanged,
+                         [&lastStatus](const QString& msg) { lastStatus = msg; });
+        ctrl.setDataDir(QStringLiteral("/qt_corrupt_cfg"));
+        EXPECT_NE(lastStatus.toStdString().find("Recovered corrupt config(s)"), std::string::npos);
+        EXPECT_NE(lastStatus.toStdString().find("files.json"), std::string::npos);
+
+        // 2. Invalid source operations return false cleanly.
+        EXPECT_FALSE(ctrl.addDataSource(QStringLiteral(""), tfm::media::DataSourceKind::GenericFiles));
+        EXPECT_FALSE(ctrl.addDataSource(QStringLiteral("   "), tfm::media::DataSourceKind::Movies));
+        EXPECT_FALSE(ctrl.removeDataSource(-1));
+        EXPECT_FALSE(ctrl.removeDataSource(99));
+
+        // 3. Exact duplicate scan with 0 enabled sources emits duplicatesUpdated(0, 0).
+        int dupGroups{-1};
+        qint64 dupReclaim{-1};
+        QObject::connect(&ctrl, &FileManagerController::duplicatesUpdated,
+                         [&dupGroups, &dupReclaim](int g, qint64 r) {
+                             dupGroups = g;
+                             dupReclaim = r;
+                         });
+        ctrl.startExactDupScan();
+        EXPECT_EQ(dupGroups, 0);
+        EXPECT_EQ(dupReclaim, 0);
+
+        // 4. Module config updates persist, emit scanSettingsChanged, and sync getters.
+        int cfgSignals{0};
+        QObject::connect(&ctrl, &FileManagerController::scanSettingsChanged,
+                         [&cfgSignals]() { ++cfgSignals; });
+        tfm::media::FilesConfig fcfg{ctrl.filesConfig()};
+        fcfg.autoIndexMedia = false;
+        ctrl.updateFilesConfig(fcfg);
+        EXPECT_FALSE(ctrl.filesConfig().autoIndexMedia);
+
+        tfm::media::MoviesConfig mcfg{ctrl.moviesConfig()};
+        mcfg.preferredScraper = "imdb";
+        ctrl.updateMoviesConfig(mcfg);
+        EXPECT_EQ(ctrl.moviesConfig().preferredScraper, "imdb");
+
+        tfm::media::TvShowsConfig tcfg{ctrl.tvShowsConfig()};
+        tcfg.preferredScraper = "tvdb";
+        ctrl.updateTvShowsConfig(tcfg);
+        EXPECT_EQ(ctrl.tvShowsConfig().preferredScraper, "tvdb");
+
+        tfm::media::MusicConfig mucfg{ctrl.musicConfig()};
+        mucfg.minAudioSizeBytes = 2048U;
+        ctrl.updateMusicConfig(mucfg);
+        EXPECT_EQ(ctrl.musicConfig().minAudioSizeBytes, 2048U);
+        EXPECT_EQ(cfgSignals, 4);
+    }
+
+    // 5. Destroying FileManagerController while a scan is in flight must not UAF on queued events.
+    ASSERT_EQ(fs.createDirs("/slow_qt_root/sub"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/slow_qt_root/sub/a.bin", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    fs.setListDirDelayMs(15U);
+    {
+        FileManagerController ctrl{fs};
+        ctrl.setDataDir(QStringLiteral(""));
+        ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/slow_qt_root"),
+                                       tfm::media::DataSourceKind::GenericFiles));
+        ctrl.scanAllSources();
+    }
+    QCoreApplication::processEvents();
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

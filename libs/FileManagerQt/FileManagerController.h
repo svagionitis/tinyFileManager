@@ -20,7 +20,6 @@
 #include "BulkMetadataEditor.h"
 #include "CatalogExporter.h"
 #include "DataSourceModel.h"
-#include "DataSourceRegistry.h"
 #include "DiskUsageTree.h"
 #include "DuplicateTreeModel.h"
 #include "ExactDuplicateFinder.h"
@@ -28,6 +27,7 @@
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
+#include "LibraryWorkspace.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
 #include "MediaScanSettings.h"
@@ -37,7 +37,6 @@
 #include "MusicTableModel.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
-#include "SqliteCatalogStore.h"
 #include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
 #include "SyncPlanModel.h"
@@ -183,16 +182,24 @@ public:
     void updateMediaScanSettings(const tfm::media::MediaScanSettings& settings);
 
     /// @brief Access current Files module JSON configuration (`files.json`).
-    [[nodiscard]] const tfm::media::FilesConfig& filesConfig() const noexcept { return moduleConfigs_.files; }
+    [[nodiscard]] const tfm::media::FilesConfig& filesConfig() const noexcept {
+        return workspace_.moduleConfigs().files;
+    }
 
     /// @brief Access current Movies module JSON configuration (`movies.json`).
-    [[nodiscard]] const tfm::media::MoviesConfig& moviesConfig() const noexcept { return moduleConfigs_.movies; }
+    [[nodiscard]] const tfm::media::MoviesConfig& moviesConfig() const noexcept {
+        return workspace_.moduleConfigs().movies;
+    }
 
     /// @brief Access current TV Shows module JSON configuration (`tvShows.json`).
-    [[nodiscard]] const tfm::media::TvShowsConfig& tvShowsConfig() const noexcept { return moduleConfigs_.tvShows; }
+    [[nodiscard]] const tfm::media::TvShowsConfig& tvShowsConfig() const noexcept {
+        return workspace_.moduleConfigs().tvShows;
+    }
 
     /// @brief Access current Music module JSON configuration (`music.json`).
-    [[nodiscard]] const tfm::media::MusicConfig& musicConfig() const noexcept { return moduleConfigs_.music; }
+    [[nodiscard]] const tfm::media::MusicConfig& musicConfig() const noexcept {
+        return workspace_.moduleConfigs().music;
+    }
 
     /// @brief Update and persist `files.json`.
     void updateFilesConfig(const tfm::media::FilesConfig& cfg);
@@ -498,10 +505,9 @@ signals:
 
 private:
     void refreshTaskModel();
-    void rebuildMergedFiles();
-    void loadPersistedCatalog();
-    void saveSources();
-    void saveSourceSnapshot(std::uint64_t srcId);
+    void onWorkspaceEvents();
+    void applyDrainResult(const tfm::media::WorkspaceDrainResult& res, bool emitScan);
+    void syncModelsFromWorkspace();
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
@@ -511,11 +517,7 @@ private:
     std::string mediaSettingsPath_{};
     tfm::file::TaskScheduler scheduler_{2U, 32U};
     tfm::file::TaskTracker taskTracker_{};
-    tfm::media::DataSourceRegistry sourceRegistry_{};
-    std::map<std::uint64_t, std::vector<tfm::file::ScannedEntry>> perSourceFiles_{};
-    std::map<std::uint64_t, std::vector<tfm::media::Movie>> perSourceMovies_{};
-    std::map<std::uint64_t, std::vector<tfm::media::TvShow>> perSourceShows_{};
-    std::map<std::uint64_t, std::vector<tfm::media::Song>> perSourceMusic_{};
+    tfm::media::LibraryWorkspace workspace_;
     QString selectedDetails_{};
     int selectedKind_{0};
     int selectedRow_{-1};
@@ -544,12 +546,6 @@ private:
     tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
     tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
     bool hasPendingSyncPlan_{false};
-    std::string configDir_{};
-    std::string dataDir_{};
-    std::string configPath_{};
-    std::string catalogDbPath_{};
-    tfm::media::ModuleConfigBundle moduleConfigs_{};
-    tfm::media::SqliteCatalogStore sqliteStore_{};
 };
 
 } // namespace tfm::qt

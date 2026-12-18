@@ -75,12 +75,11 @@ void LibraryWorkspace::setTaskObserver(tfm::file::TaskTracker::ObserverFn observ
 WorkspaceDrainResult LibraryWorkspace::setDataDir(std::string dirPath) {
     const std::string trimmed{trimAscii(dirPath)};
     configDir_ = trimmed;
+    dataDir_ = trimmed;
     if (configDir_.empty()) {
-        dataDir_.clear();
         configPath_.clear();
         catalogDbPath_.clear();
     } else {
-        dataDir_ = configDir_ + "/data";
         configPath_ = configDir_ + "/config.json";
         catalogDbPath_ = dataDir_ + "/catalog.sqlite";
     }
@@ -468,6 +467,10 @@ void LibraryWorkspace::cancelAllTasks() {
     taskTracker_.cancelAll();
 }
 
+void LibraryWorkspace::pruneFinishedTasks() {
+    taskTracker_.pruneFinished();
+}
+
 void LibraryWorkspace::waitIdle() {
     scheduler_.waitIdle();
 }
@@ -588,8 +591,58 @@ void LibraryWorkspace::setMediaScanSettings(const MediaScanSettings& settings) {
     moduleConfigs_.music.applyMediaScanSettings(settings);
     if (!configDir_.empty() && !dataDir_.empty()) {
         static_cast<void>(fs_.createDirs(dataDir_));
+        const std::string bdir{dataDir_ + "/backup"};
         static_cast<void>(
-            ModuleConfigStore::saveAll(fs_, configDir_, dataDir_ + "/backup", moduleConfigs_));
+            ModuleConfigStore::saveMovies(fs_, configDir_, bdir, moduleConfigs_.movies));
+        static_cast<void>(
+            ModuleConfigStore::saveTvShows(fs_, configDir_, bdir, moduleConfigs_.tvShows));
+        static_cast<void>(
+            ModuleConfigStore::saveMusic(fs_, configDir_, bdir, moduleConfigs_.music));
+    }
+}
+
+void LibraryWorkspace::setFilesConfig(const FilesConfig& cfg) {
+    moduleConfigs_.files = cfg;
+    scanSettings_ = cfg.scan;
+    ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    if (!configDir_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(ModuleConfigStore::saveFiles(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.files));
+    }
+}
+
+void LibraryWorkspace::setMoviesConfig(const MoviesConfig& cfg) {
+    moduleConfigs_.movies = cfg;
+    mediaScanSettings_ = cfg.toMediaScanSettings();
+    ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    if (!configDir_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(ModuleConfigStore::saveMovies(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.movies));
+    }
+}
+
+void LibraryWorkspace::setTvShowsConfig(const TvShowsConfig& cfg) {
+    moduleConfigs_.tvShows = cfg;
+    ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    if (!configDir_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(ModuleConfigStore::saveTvShows(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.tvShows));
+    }
+}
+
+void LibraryWorkspace::setMusicConfig(const MusicConfig& cfg) {
+    moduleConfigs_.music = cfg;
+    mediaScanSettings_.musicLayout = cfg.musicLayout;
+    mediaScanSettings_.minAudioSizeBytes = cfg.minAudioSizeBytes;
+    mediaScanSettings_.attachMusicSidecars = cfg.attachMusicSidecars;
+    ModuleConfigStore::rebuildRegistry(moduleConfigs_, sourceRegistry_);
+    if (!configDir_.empty() && !dataDir_.empty()) {
+        static_cast<void>(fs_.createDirs(dataDir_));
+        static_cast<void>(ModuleConfigStore::saveMusic(
+            fs_, configDir_, dataDir_ + "/backup", moduleConfigs_.music));
     }
 }
 
