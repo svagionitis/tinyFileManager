@@ -81,6 +81,7 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
     if (!workspace_.configPath().empty()) {
         applyDrainResult(workspace_.loadCatalog(), false);
     }
+    loadUiPrefs();
 }
 
 FileManagerController::~FileManagerController()
@@ -212,6 +213,7 @@ void FileManagerController::setDataDir(const QString& dirPath)
 {
     const std::string dirStd { dirPath.trimmed().toUtf8().toStdString() };
     applyDrainResult(workspace_.setDataDir(dirStd), false);
+    loadUiPrefs();
 }
 
 QString FileManagerController::dataDir() const
@@ -2023,6 +2025,115 @@ int FileManagerController::applyScrapedSong(int songRow,
         emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
     }
     return static_cast<int>(rep.fieldsUpdated);
+}
+
+QString FileManagerController::uiPrefsPath() const
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return QString { };
+    }
+    const std::string full { joinRootRel(dir, "ui_prefs.json") };
+    return QString::fromUtf8(full.c_str(), static_cast<qsizetype>(full.size()));
+}
+
+void FileManagerController::loadUiPrefs()
+{
+    uiPrefs_ = tfm::media::UiViewPrefs { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        const std::string path { joinRootRel(dir, "ui_prefs.json") };
+        tfm::media::UiViewPrefs loaded { };
+        if (tfm::media::UiViewPrefs::load(fs_, path, loaded) == tfm::file::FileError::Ok) {
+            uiPrefs_ = std::move(loaded);
+        }
+    }
+    emit uiPrefsChanged();
+}
+
+void FileManagerController::persistUiPrefs()
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return;
+    }
+    (void)fs_.createDirs(dir);
+    const std::string path { joinRootRel(dir, "ui_prefs.json") };
+    (void)tfm::media::UiViewPrefs::save(fs_, path, uiPrefs_);
+}
+
+std::optional<tfm::media::TableColumnLayout> FileManagerController::tableLayout(const QString& key) const
+{
+    const std::string keyStd { key.toUtf8().toStdString() };
+    const tfm::media::TableColumnLayout* found { uiPrefs_.findTable(keyStd) };
+    if (found == nullptr) {
+        return std::nullopt;
+    }
+    return *found;
+}
+
+void FileManagerController::saveTableLayout(const tfm::media::TableColumnLayout& layout)
+{
+    uiPrefs_.upsertTable(layout);
+    persistUiPrefs();
+    emit uiPrefsChanged();
+}
+
+bool FileManagerController::resetTableLayout(const QString& key)
+{
+    const std::string keyStd { key.toUtf8().toStdString() };
+    const bool removed { uiPrefs_.resetTable(keyStd) };
+    if (removed) {
+        persistUiPrefs();
+        emit uiPrefsChanged();
+    }
+    return removed;
+}
+
+QStringList FileManagerController::filterPresetNames() const
+{
+    QStringList names { };
+    for (const tfm::media::SavedFilterPreset& p : uiPrefs_.filterPresets) {
+        names.push_back(QString::fromUtf8(p.name.c_str(), static_cast<qsizetype>(p.name.size())));
+    }
+    return names;
+}
+
+bool FileManagerController::saveFilterPreset(const QString& name,
+                                             const tfm::media::MediaFilterCriteria& criteria)
+{
+    const std::string nameStd { name.trimmed().toUtf8().toStdString() };
+    const std::string expr { tfm::media::UiViewPrefs::formatCriteriaQuery(criteria) };
+    if (!uiPrefs_.upsertPreset(nameStd, expr)) {
+        return false;
+    }
+    persistUiPrefs();
+    emit uiPrefsChanged();
+    return true;
+}
+
+bool FileManagerController::loadFilterPreset(const QString& name,
+                                             tfm::media::MediaFilterCriteria& outCriteria) const
+{
+    const std::string nameStd { name.trimmed().toUtf8().toStdString() };
+    const tfm::media::SavedFilterPreset* found { uiPrefs_.findPreset(nameStd) };
+    if (found == nullptr) {
+        return false;
+    }
+    outCriteria = tfm::media::MediaFilterCriteria { };
+    tfm::media::MediaFilter::parseQueryExpr(found->queryExpr, outCriteria);
+    return true;
+}
+
+bool FileManagerController::deleteFilterPreset(const QString& name)
+{
+    const std::string nameStd { name.trimmed().toUtf8().toStdString() };
+    if (!uiPrefs_.removePreset(nameStd)) {
+        return false;
+    }
+    persistUiPrefs();
+    emit uiPrefsChanged();
+    return true;
 }
 
 } // namespace tfm::qt

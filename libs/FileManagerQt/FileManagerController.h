@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,7 @@
 #include "TaskTracker.h"
 #include "TrailerTableModel.h"
 #include "TvShowTableModel.h"
+#include "UiViewPrefs.h"
 
 namespace tfm::qt {
 
@@ -378,6 +380,35 @@ public:
     /// @brief Return the active SQLite3 catalog database path (`catalog.sqlite`).
     [[nodiscard]] QString catalogDbPath() const;
 
+    /// @brief Access current in-memory UI layout and filter preset preferences.
+    [[nodiscard]] const tfm::media::UiViewPrefs& uiPrefs() const noexcept { return uiPrefs_; }
+
+    /// @brief Return the active UI preferences JSON path (`ui_prefs.json`).
+    [[nodiscard]] QString uiPrefsPath() const;
+
+    /// @brief Retrieve a saved TableColumnLayout by canonical key, or nullopt if unset.
+    [[nodiscard]] std::optional<tfm::media::TableColumnLayout> tableLayout(const QString& key) const;
+
+    /// @brief Persist a TableColumnLayout into `ui_prefs.json` and notify listeners.
+    void saveTableLayout(const tfm::media::TableColumnLayout& layout);
+
+    /// @brief Remove a saved TableColumnLayout so the table reverts to defaults.
+    [[nodiscard]] bool resetTableLayout(const QString& key);
+
+    /// @brief Return all saved filter preset names in stored order.
+    [[nodiscard]] QStringList filterPresetNames() const;
+
+    /// @brief Save or update a named MediaFilterCriteria preset and persist `ui_prefs.json`.
+    [[nodiscard]] bool saveFilterPreset(const QString& name,
+                                        const tfm::media::MediaFilterCriteria& criteria);
+
+    /// @brief Load a named filter preset into outCriteria via MediaFilter::parseQueryExpr().
+    [[nodiscard]] bool loadFilterPreset(const QString& name,
+                                        tfm::media::MediaFilterCriteria& outCriteria) const;
+
+    /// @brief Delete a named filter preset and persist `ui_prefs.json`.
+    [[nodiscard]] bool deleteFilterPreset(const QString& name);
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -628,11 +659,16 @@ signals:
     /// @brief Emitted after scraped fields are merged into a Movie, TvShow, or Song.
     void scrapeApplied(int fieldsUpdated);
 
+    /// @brief Emitted when table column layouts or saved filter presets change.
+    void uiPrefsChanged();
+
 private:
     void refreshTaskModel();
     void onWorkspaceEvents();
     void applyDrainResult(const tfm::media::WorkspaceDrainResult& res, bool emitScan);
     void syncModelsFromWorkspace();
+    void loadUiPrefs();
+    void persistUiPrefs();
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
@@ -677,6 +713,7 @@ private:
     std::uint32_t autoWatchDebounceMs_{3000U};
     tfm::file::OsFileWatcher osWatcher_{};
     tfm::file::FolderWatchService watchService_{osWatcher_};
+    tfm::media::UiViewPrefs uiPrefs_{};
 };
 
 } // namespace tfm::qt

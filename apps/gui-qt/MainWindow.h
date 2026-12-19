@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSortFilterProxyModel>
@@ -118,10 +119,32 @@ public:
     /// @brief Access the Pre-Sync Comparison Grid widget on the Sync page.
     [[nodiscard]] SyncComparisonWidget* syncComparison() noexcept { return syncComparison_; }
 
+    /// @brief Lookup a catalog QTableView by canonical key ("files", "movies", "tvshows", "music").
+    [[nodiscard]] QTableView* tableViewForKey(const QString& key) const noexcept;
+
+    /// @brief Build the context-aware row QMenu for the given catalog page (0..3).
+    [[nodiscard]] std::unique_ptr<QMenu> buildRowContextMenu(int page);
+
+    /// @brief Build the header column show/hide/reset QMenu for a catalog table.
+    [[nodiscard]] std::unique_ptr<QMenu> buildHeaderMenu(QTableView* view, const QString& tableKey);
+
+    /// @brief Apply persisted TableColumnLayout from FileManagerController onto view.
+    void applyTableLayout(QTableView* view, const QString& tableKey);
+
+    /// @brief Capture view's current column order, visibility, widths, and sort into controller.
+    void captureTableLayout(QTableView* view, const QString& tableKey);
+
+    /// @brief Restore default column visibility and order for view and clear saved layout.
+    void resetTableColumns(QTableView* view, const QString& tableKey);
+
 private:
     void setupUi();
     void applyFacetFilter();
+    void setupTableMenus(QTableView* view, const QString& tableKey, int page);
+    void applyAllTableLayouts();
+    void syncFilterPresets();
 
+    bool applyingLayout_{false};
     tfm::qt::FileManagerController& controller_;
     QSortFilterProxyModel fileProxy_{this};
     tfm::qt::MediaFilterProxyModel movieProxy_{this};

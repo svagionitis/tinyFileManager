@@ -9,8 +9,11 @@
 
 #include <gtest/gtest.h>
 
+#include <QAction>
 #include <QApplication>
 #include <QEventLoop>
+#include <QHeaderView>
+#include <QMenu>
 #include <QPixmap>
 #include <QSignalSpy>
 #include <QTimer>
@@ -1374,6 +1377,127 @@ TEST(FileManagerQtTests, GuiParityDialogsAutoWatchRenameNfoAndDiagnostics) {
         EXPECT_NE(rep.find("whisper-cli"), std::string::npos);
         EXPECT_NE(rep.find("yt-dlp"), std::string::npos);
     }
+}
+
+TEST(FileManagerQtTest, ContextMenusColumnCustomizationAndFilterPresets) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/ui_cfg"));
+    MainWindow win{ctrl};
+
+    // 1. Row context menus have page-appropriate actions for pages 0..3 and empty for non-table pages.
+    {
+        auto menuFiles{win.buildRowContextMenu(0)};
+        ASSERT_NE(menuFiles, nullptr);
+        EXPECT_GE(menuFiles->actions().size(), 3);
+
+        auto menuMovies{win.buildRowContextMenu(1)};
+        ASSERT_NE(menuMovies, nullptr);
+        bool hasScrape{false};
+        bool hasReprobe{false};
+        for (QAction* act : menuMovies->actions()) {
+            if (act->text().contains(QStringLiteral("Scrape"))) {
+                hasScrape = true;
+            }
+            if (act->text().contains(QStringLiteral("Re-probe"))) {
+                hasReprobe = true;
+            }
+        }
+        EXPECT_TRUE(hasScrape);
+        EXPECT_TRUE(hasReprobe);
+
+        auto menuShows{win.buildRowContextMenu(2)};
+        ASSERT_NE(menuShows, nullptr);
+        EXPECT_GE(menuShows->actions().size(), 4);
+
+        auto menuMusic{win.buildRowContextMenu(3)};
+        ASSERT_NE(menuMusic, nullptr);
+        EXPECT_GE(menuMusic->actions().size(), 4);
+
+        auto menuMap{win.buildRowContextMenu(6)};
+        ASSERT_NE(menuMap, nullptr);
+        EXPECT_TRUE(menuMap->isEmpty());
+    }
+
+    // 2. Column visibility, last-visible-column guard, persistence across reload, and reset.
+    QTableView* movieView{win.tableViewForKey(QStringLiteral("movies"))};
+    ASSERT_NE(movieView, nullptr);
+    const int colCount{movieView->model()->columnCount()};
+    ASSERT_GE(colCount, 2);
+
+    // Hide all columns except column 0 via header menu actions.
+    {
+        auto hdrMenu{win.buildHeaderMenu(movieView, QStringLiteral("movies"))};
+        ASSERT_NE(hdrMenu, nullptr);
+        const QList<QAction*> acts{hdrMenu->actions()};
+        ASSERT_GE(acts.size(), colCount + 2);
+        for (int c{1}; c < colCount; ++c) {
+            acts[c]->setChecked(false);
+        }
+        EXPECT_FALSE(movieView->isColumnHidden(0));
+        EXPECT_TRUE(movieView->isColumnHidden(1));
+    }
+
+    // Rebuilding header menu with only 1 visible column must disable hiding column 0.
+    {
+        auto hdrMenu{win.buildHeaderMenu(movieView, QStringLiteral("movies"))};
+        ASSERT_NE(hdrMenu, nullptr);
+        EXPECT_FALSE(hdrMenu->actions()[0]->isEnabled());
+        EXPECT_TRUE(hdrMenu->actions()[0]->isChecked());
+    }
+
+    // Persisted ui_prefs.json survives into a fresh controller + MainWindow instance.
+    EXPECT_TRUE(fs.exists("/ui_cfg/ui_prefs.json"));
+    {
+        FileManagerController ctrl2{fs};
+        ctrl2.setDataDir(QStringLiteral("/ui_cfg"));
+        MainWindow win2{ctrl2};
+        QTableView* movieView2{win2.tableViewForKey(QStringLiteral("movies"))};
+        ASSERT_NE(movieView2, nullptr);
+        EXPECT_FALSE(movieView2->isColumnHidden(0));
+        EXPECT_TRUE(movieView2->isColumnHidden(1));
+
+        // Reset restores all columns visible and removes saved table layout.
+        win2.resetTableColumns(movieView2, QStringLiteral("movies"));
+        EXPECT_FALSE(movieView2->isColumnHidden(0));
+        EXPECT_FALSE(movieView2->isColumnHidden(1));
+        EXPECT_FALSE(ctrl2.tableLayout(QStringLiteral("movies")).has_value());
+    }
+
+    // 3. Saved filter presets round-trip through controller, ui_prefs.json, and FacetFilterBar.
+    tfm::media::MediaFilterCriteria crit{};
+    crit.hasNfo = tfm::media::TriFilter::OnlyNo;
+    crit.watched = tfm::media::TriFilter::OnlyNo;
+    crit.resolution = tfm::media::ResolutionFilter::Uhd4K;
+    crit.videoCodec = "HEVC";
+    crit.minYear = 2010U;
+    crit.maxYear = 2025U;
+
+    EXPECT_TRUE(ctrl.saveFilterPreset(QStringLiteral("4K Unwatched"), crit));
+    EXPECT_TRUE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
+
+    tfm::media::MediaFilterCriteria loaded{};
+    EXPECT_TRUE(ctrl.loadFilterPreset(QStringLiteral("4K Unwatched"), loaded));
+    EXPECT_EQ(loaded.hasNfo, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(loaded.watched, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(loaded.resolution, tfm::media::ResolutionFilter::Uhd4K);
+    EXPECT_EQ(loaded.videoCodec, "HEVC");
+    EXPECT_EQ(loaded.minYear, 2010U);
+    EXPECT_EQ(loaded.maxYear, 2025U);
+
+    // FacetFilterBar::applyCriteria() updates controls and emits criteriaChanged once.
+    tfm::gui::FacetFilterBar* bar{win.facetFilterBar()};
+    ASSERT_NE(bar, nullptr);
+    QSignalSpy critSpy{bar, &tfm::gui::FacetFilterBar::criteriaChanged};
+    bar->applyCriteria(loaded);
+    EXPECT_EQ(critSpy.count(), 1);
+    const tfm::media::MediaFilterCriteria applied{bar->currentCriteria()};
+    EXPECT_EQ(applied.hasNfo, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(applied.resolution, tfm::media::ResolutionFilter::Uhd4K);
+    EXPECT_EQ(applied.minYear, 2010U);
+
+    EXPECT_TRUE(ctrl.deleteFilterPreset(QStringLiteral("4K Unwatched")));
+    EXPECT_FALSE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
 }
 
 } // namespace

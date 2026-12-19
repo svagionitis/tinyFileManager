@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include "MediaFilter.h"
@@ -31,6 +33,21 @@ public:
     /// @brief Reset all facet controls back to default (pass-all).
     void clearFilters();
 
+    /// @brief Populate all facet UI controls from criteria and emit criteriaChanged once.
+    /// @param[in] criteria Filter criteria to apply.
+    void applyCriteria(const tfm::media::MediaFilterCriteria& criteria);
+
+    /// @brief Populate the saved-preset selector dropdown without emitting loadPresetRequested.
+    /// @param[in] names Saved preset labels.
+    void setPresetNames(const QStringList& names);
+
+    /// @brief Select a named preset in the dropdown if present (index 0 if empty/not found).
+    /// @param[in] name Preset label.
+    void selectPreset(const QString& name);
+
+    /// @brief Return currently selected preset name, or empty if placeholder is active.
+    [[nodiscard]] QString selectedPresetName() const;
+
     /// @brief Update the live "Showing X / Y" match counter label.
     /// @param[in] shown Visible filtered row count.
     /// @param[in] total Total source row count.
@@ -40,9 +57,22 @@ signals:
     /// @brief Emitted whenever any facet control changes.
     void criteriaChanged(const tfm::media::MediaFilterCriteria& criteria);
 
+    /// @brief Emitted when the user clicks "Save..." to store current criteria as a preset.
+    void savePresetRequested();
+
+    /// @brief Emitted when the user picks a saved preset from the dropdown.
+    void loadPresetRequested(const QString& name);
+
+    /// @brief Emitted when the user clicks "Del" to remove the selected preset.
+    void deletePresetRequested(const QString& name);
+
 private:
     void emitCurrent();
 
+    bool updating_{false};
+    QComboBox* presetCombo_{nullptr};
+    QPushButton* savePresetBtn_{nullptr};
+    QPushButton* delPresetBtn_{nullptr};
     QCheckBox* missingNfoCheck_{nullptr};
     QCheckBox* missingArtCheck_{nullptr};
     QCheckBox* missingSubsCheck_{nullptr};

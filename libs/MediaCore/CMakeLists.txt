@@ -84,6 +84,8 @@ add_library(MediaCore STATIC
     SqliteCatalogStore.cpp
     SrtCodec.h
     SrtCodec.cpp
+    UiViewPrefs.h
+    UiViewPrefs.cpp
     XmlLite.h
     XmlLite.cpp
 )
