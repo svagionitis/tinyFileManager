@@ -32,6 +32,8 @@ add_library(GuiQtCore STATIC
     BulkEditDialog.cpp
     CatalogExportDialog.h
     CatalogExportDialog.cpp
+    ScrapeMatchDialog.h
+    ScrapeMatchDialog.cpp
     resources.qrc
 )
 

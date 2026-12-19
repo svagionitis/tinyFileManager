@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "MediaEntities.h"
+#include "MetadataMerge.h"
 #include "ScanSettings.h"
 #include "UtfSymbols.h"
 
@@ -46,7 +47,18 @@ enum class TuiPendingAction : std::uint8_t {
     ScanExactDups,
     DrillDownStorage,
     DrillUpStorage,
-    CancelTasks
+    CancelTasks,
+    ScrapeSearch,
+    ScrapeFetch,
+    ScrapeApply
+};
+
+/// @enum TuiScrapeStage
+/// @brief Active step within the 3-stage interactive ScrapePicker modal.
+enum class TuiScrapeStage : std::uint8_t {
+    Search = 0U,
+    Candidates,
+    Fields
 };
 
 /// @struct TuiItem
@@ -85,6 +97,15 @@ struct TuiState final {
     std::size_t spinnerTick { 0U };
     TuiGlyphMode glyphMode { TuiGlyphMode::Ascii };
     tfm::file::ScanSettings scanSettings { };
+    TuiScrapeStage scrapeStage { TuiScrapeStage::Search };
+    std::string scrapeQuery { };
+    std::string scrapeProvider { "all" };
+    std::vector<std::string> scrapeProviders { "all" };
+    std::size_t scrapeProviderIdx { 0U };
+    tfm::scraper::OverwriteMode scrapeOverwriteMode { tfm::scraper::OverwriteMode::OverwriteAll };
+    std::vector<std::string> scrapeFieldKeys { };
+    std::vector<std::uint8_t> scrapeFieldChecked { };
+    std::size_t scrapeTargetRow { 0U };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };
 };

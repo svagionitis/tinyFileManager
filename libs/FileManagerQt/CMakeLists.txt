@@ -29,6 +29,8 @@ add_library(FileManagerQt STATIC
     ArtworkCache.cpp
     ArtworkChooserModel.h
     ArtworkChooserModel.cpp
+    ScrapeCandidateModel.h
+    ScrapeCandidateModel.cpp
     TrailerTableModel.h
     TrailerTableModel.cpp
     FileManagerController.h

@@ -23,6 +23,7 @@
 #include "BadgeDelegate.h"
 #include "BulkEditDialog.h"
 #include "CatalogExportDialog.h"
+#include "ScrapeMatchDialog.h"
 #include "SyncFilterDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -309,6 +310,7 @@ void MainWindow::setupUi() {
     QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
     QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
     QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
+    QAction* scrapeMatchAct{toolbar->addAction(QStringLiteral("Scrape && Match..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
@@ -320,6 +322,7 @@ void MainWindow::setupUi() {
             &tfm::qt::FileManagerController::scanAllSources);
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
     connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
+    connect(scrapeMatchAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
@@ -407,6 +410,41 @@ void MainWindow::openScanSettingsDialog() {
 
 void MainWindow::openArtworkDialog() {
     ArtworkChooserDialog dlg{controller_, QStringLiteral("."), QStringLiteral("media"), this};
+    dlg.exec();
+}
+
+void MainWindow::openScrapeMatchDialog() {
+    const int page{currentPage()};
+    tfm::scraper::ScraperMediaKind kind{tfm::scraper::ScraperMediaKind::Movie};
+    int sourceRow{-1};
+    if (page == 1 && movieView_ != nullptr) {
+        const QModelIndex idx{movieView_->currentIndex()};
+        if (idx.isValid()) {
+            sourceRow = movieProxy_.mapToSource(idx).row();
+        }
+        kind = tfm::scraper::ScraperMediaKind::Movie;
+    } else if (page == 2 && tvShowView_ != nullptr) {
+        const QModelIndex idx{tvShowView_->currentIndex()};
+        if (idx.isValid()) {
+            sourceRow = tvShowProxy_.mapToSource(idx).row();
+        }
+        kind = tfm::scraper::ScraperMediaKind::TvShow;
+    } else if (page == 3 && musicView_ != nullptr) {
+        const QModelIndex idx{musicView_->currentIndex()};
+        if (idx.isValid()) {
+            sourceRow = musicProxy_.mapToSource(idx).row();
+        }
+        kind = tfm::scraper::ScraperMediaKind::Song;
+    } else {
+        statusBar()->showMessage(QStringLiteral("Select a Movie, TV Show, or Song to scrape."));
+        return;
+    }
+
+    if (sourceRow < 0) {
+        statusBar()->showMessage(QStringLiteral("Select an item row first to scrape and match."));
+        return;
+    }
+    ScrapeMatchDialog dlg{controller_, kind, sourceRow, this};
     dlg.exec();
 }
 

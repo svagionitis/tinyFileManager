@@ -79,6 +79,9 @@ public:
     /// @brief Open the modal ArtworkChooserDialog for previewing & saving artwork/trailers.
     void openArtworkDialog();
 
+    /// @brief Open the modal ScrapeMatchDialog for the currently selected Movie, TV Show, or Song.
+    void openScrapeMatchDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

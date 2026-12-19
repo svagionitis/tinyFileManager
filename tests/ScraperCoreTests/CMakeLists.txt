@@ -9,6 +9,7 @@ add_executable(TestScraperCore
     TestSubtitleDownloader.cpp
     TestArtworkDownloader.cpp
     TestAdditionalScrapers.cpp
+    TestScrapeMatch.cpp
 )
 
 target_link_libraries(TestScraperCore PRIVATE

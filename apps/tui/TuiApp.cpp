@@ -20,6 +20,9 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaInfoFormatter.h"
 #include "LibraryWorkspace.h"
+#include "MetadataMerge.h"
+#include "ScrapeMatchSession.h"
+#include "ScraperRegistry.h"
 #include "StillFrameGrabber.h"
 #include "TuiRenderer.h"
 #include "TuiState.h"
@@ -136,6 +139,13 @@ int TuiApp::run(std::size_t maxIterations) {
 void TuiApp::executePendingAction() {
     const TuiPendingAction action{state_.pendingAction};
     state_.pendingAction = TuiPendingAction::None;
+
+    if ((action == TuiPendingAction::ScrapeSearch) ||
+        (action == TuiPendingAction::ScrapeFetch) ||
+        (action == TuiPendingAction::ScrapeApply)) {
+        executeScrapeAction(action);
+        return;
+    }
 
     if ((action != TuiPendingAction::DetectAspect) && (action != TuiPendingAction::GrabStill)) {
         executeWorkspaceAction(action);
@@ -451,6 +461,181 @@ void TuiApp::loadTvShows(const std::vector<tfm::media::TvShow>& shows) {
     if (state_.activeTab == TuiTab::TvShows) {
         state_.selectedIdx = 0U;
     }
+}
+
+void TuiApp::setScraperRegistry(tfm::scraper::ScraperRegistry* registry) {
+    scraperRegistry_ = registry;
+    state_.scrapeProviders = {"all"};
+    state_.scrapeProviderIdx = 0U;
+    state_.scrapeProvider = "all";
+    if (scraperRegistry_ != nullptr) {
+        const tfm::scraper::ScrapeMatchSession session{*scraperRegistry_};
+        const std::vector<std::string> meta{
+            session.listProviders(tfm::scraper::ScraperMediaKind::Movie)};
+        for (const std::string& slug : meta) {
+            state_.scrapeProviders.push_back(slug);
+        }
+    }
+}
+
+void TuiApp::executeScrapeAction(TuiPendingAction action) {
+    if (scraperRegistry_ == nullptr) {
+        state_.statusText = "Scrape: no scraper registry configured";
+        state_.modal = TuiModalKind::None;
+        return;
+    }
+
+    const tfm::scraper::ScraperMediaKind kind{
+        (state_.activeTab == TuiTab::TvShows)
+            ? tfm::scraper::ScraperMediaKind::TvShow
+            : ((state_.activeTab == TuiTab::Music) ? tfm::scraper::ScraperMediaKind::Song
+                                                   : tfm::scraper::ScraperMediaKind::Movie)};
+    const tfm::scraper::ScrapeMatchSession session{*scraperRegistry_};
+
+    if (action == TuiPendingAction::ScrapeSearch) {
+        tfm::scraper::ScraperQuery query{};
+        query.title = state_.scrapeQuery;
+        query.mediaKind = kind;
+        scrapeCandidates_.clear();
+        const tfm::scraper::ScraperError err{
+            session.search(state_.scrapeProvider, query, scrapeCandidates_)};
+        if ((err != tfm::scraper::ScraperError::Ok) || scrapeCandidates_.empty()) {
+            state_.statusText = "Scrape: no matching candidates";
+            return;
+        }
+        state_.modalLines.clear();
+        for (std::size_t i{0U}; i < scrapeCandidates_.size(); ++i) {
+            const tfm::scraper::SearchResult& c{scrapeCandidates_[i]};
+            std::string line{"[" + std::to_string(i + 1U) + "] " + c.title};
+            if (c.year.has_value()) {
+                line.append(" (" + std::to_string(c.year->value()) + ")");
+            }
+            if (c.providerId.has_value()) {
+                line.append(" [" + c.providerId->str() + "]");
+            }
+            if (!c.overview.empty()) {
+                line.append(" - ");
+                line.append(c.overview.substr(0U, 40U));
+            }
+            state_.modalLines.push_back(std::move(line));
+        }
+        state_.scrapeStage = TuiScrapeStage::Candidates;
+        state_.modalIdx = 0U;
+        state_.statusText = "Pick candidate (Enter:Fetch Backspace:Back Esc:Cancel)";
+        return;
+    }
+
+    if (action == TuiPendingAction::ScrapeFetch) {
+        if (state_.actionIndex >= scrapeCandidates_.size()) {
+            state_.statusText = "Scrape: invalid candidate index";
+            return;
+        }
+        const tfm::scraper::SearchResult& cand{scrapeCandidates_[state_.actionIndex]};
+        std::vector<tfm::scraper::FieldDiffRow> diffs{};
+        tfm::scraper::ScraperError err{tfm::scraper::ScraperError::NotFound};
+
+        if (kind == tfm::scraper::ScraperMediaKind::Movie) {
+            scrapeMovie_ = tfm::media::Movie{};
+            err = session.fetchMovie(cand, tfm::scraper::LanguageCode::english(), scrapeMovie_);
+            if (err == tfm::scraper::ScraperError::Ok) {
+                const tfm::media::Movie emptyM{};
+                const tfm::media::Movie* cur{
+                    (workspace_ != nullptr && state_.scrapeTargetRow < workspace_->movies().size())
+                        ? &workspace_->movies()[state_.scrapeTargetRow]
+                        : &emptyM};
+                diffs = tfm::scraper::MetadataMerge::diffMovie(*cur, scrapeMovie_);
+            }
+        } else if (kind == tfm::scraper::ScraperMediaKind::TvShow) {
+            scrapeShow_ = tfm::media::TvShow{};
+            err = session.fetchTvShow(cand, tfm::scraper::LanguageCode::english(), scrapeShow_);
+            if (err == tfm::scraper::ScraperError::Ok) {
+                const tfm::media::TvShow emptyS{};
+                const tfm::media::TvShow* cur{
+                    (workspace_ != nullptr && state_.scrapeTargetRow < workspace_->shows().size())
+                        ? &workspace_->shows()[state_.scrapeTargetRow]
+                        : &emptyS};
+                diffs = tfm::scraper::MetadataMerge::diffTvShow(*cur, scrapeShow_);
+            }
+        } else {
+            scrapeSong_ = tfm::media::Song{};
+            err = session.fetchSong(cand, tfm::scraper::LanguageCode::english(), scrapeSong_);
+            if (err == tfm::scraper::ScraperError::Ok) {
+                const tfm::media::Song emptySong{};
+                const tfm::media::Song* cur{
+                    (workspace_ != nullptr && state_.scrapeTargetRow < workspace_->songs().size())
+                        ? &workspace_->songs()[state_.scrapeTargetRow]
+                        : &emptySong};
+                diffs = tfm::scraper::MetadataMerge::diffSong(*cur, scrapeSong_);
+            }
+        }
+
+        if (err != tfm::scraper::ScraperError::Ok) {
+            state_.statusText = "Scrape: failed to fetch candidate details";
+            return;
+        }
+        state_.modalLines.clear();
+        state_.scrapeFieldKeys.clear();
+        state_.scrapeFieldChecked.clear();
+        for (const tfm::scraper::FieldDiffRow& d : diffs) {
+            const std::uint8_t chk{!d.scrapedEmpty ? 1U : 0U};
+            state_.scrapeFieldKeys.push_back(d.fieldKey);
+            state_.scrapeFieldChecked.push_back(chk);
+            std::string row{chk != 0U ? "[x] " : "[ ] "};
+            row.append(d.fieldLabel);
+            row.append(": ");
+            row.append(d.currentSummary.empty() ? "(empty)" : d.currentSummary.substr(0U, 20U));
+            row.append(" -> ");
+            row.append(d.scrapedSummary.empty() ? "(empty)" : d.scrapedSummary.substr(0U, 24U));
+            state_.modalLines.push_back(std::move(row));
+        }
+        state_.scrapeStage = TuiScrapeStage::Fields;
+        state_.modalIdx = 0U;
+        state_.statusText = "Space:Toggle  o:Mode  a/n:All/None  Enter:Apply";
+        return;
+    }
+
+    // ScrapeApply
+    tfm::scraper::ScrapeFieldMask mask{tfm::scraper::ScrapeFieldMask::none()};
+    for (std::size_t i{0U};
+         (i < state_.scrapeFieldKeys.size()) && (i < state_.scrapeFieldChecked.size()); ++i) {
+        if (state_.scrapeFieldChecked[i] != 0U) {
+            (void)mask.setByKey(state_.scrapeFieldKeys[i], true);
+        }
+    }
+    tfm::scraper::MergeReport rep{};
+    if (workspace_ != nullptr && mask.anySelected()) {
+        if (kind == tfm::scraper::ScraperMediaKind::Movie &&
+            state_.scrapeTargetRow < workspace_->movies().size()) {
+            std::vector<tfm::media::Movie> movies{workspace_->movies()};
+            rep = tfm::scraper::MetadataMerge::mergeMovie(
+                movies[state_.scrapeTargetRow], scrapeMovie_, mask, state_.scrapeOverwriteMode);
+            if (rep.fieldsUpdated > 0U) {
+                workspace_->replaceMovies(movies);
+                refreshAllTabs();
+            }
+        } else if (kind == tfm::scraper::ScraperMediaKind::TvShow &&
+                   state_.scrapeTargetRow < workspace_->shows().size()) {
+            std::vector<tfm::media::TvShow> shows{workspace_->shows()};
+            rep = tfm::scraper::MetadataMerge::mergeTvShow(
+                shows[state_.scrapeTargetRow], scrapeShow_, mask, state_.scrapeOverwriteMode);
+            if (rep.fieldsUpdated > 0U) {
+                workspace_->replaceShows(shows);
+                refreshAllTabs();
+            }
+        } else if (kind == tfm::scraper::ScraperMediaKind::Song &&
+                   state_.scrapeTargetRow < workspace_->songs().size()) {
+            std::vector<tfm::media::Song> songs{workspace_->songs()};
+            rep = tfm::scraper::MetadataMerge::mergeSong(
+                songs[state_.scrapeTargetRow], scrapeSong_, mask, state_.scrapeOverwriteMode);
+            if (rep.fieldsUpdated > 0U) {
+                workspace_->replaceSongs(songs);
+                refreshAllTabs();
+            }
+        }
+    }
+    state_.modal = TuiModalKind::None;
+    state_.statusText =
+        "Scrape applied (" + std::to_string(rep.fieldsUpdated) + " field(s) updated)";
 }
 
 void TuiApp::loadTasks(const std::vector<tfm::file::TaskInfo>& tasks) {

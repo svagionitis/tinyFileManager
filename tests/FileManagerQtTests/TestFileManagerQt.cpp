@@ -2,6 +2,7 @@
 /// @brief Headless offscreen Qt6 tests for FileManagerQt models, controller, and MainWindow.
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +24,10 @@
 #include "LocalFileSystem.h"
 #include "MediaFilterProxyModel.h"
 #include "SyncFilterDialog.h"
+#include "IScraper.h"
 #include "MainWindow.h"
+#include "ScrapeMatchDialog.h"
+#include "ScraperRegistry.h"
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
 #include "MediaEntities.h"
@@ -1179,6 +1183,132 @@ TEST(FileManagerQtTests, WorkspaceDelegationHandlesCorruptConfigDestroyInFlightA
         ctrl.scanAllSources();
     }
     QCoreApplication::processEvents();
+}
+
+namespace {
+
+class QtMockMetaScraper final : public tfm::scraper::IMetadataScraper {
+public:
+    QtMockMetaScraper() : id_{*tfm::scraper::ScraperId::create("tmdb")} {}
+
+    [[nodiscard]] const tfm::scraper::ScraperId& id() const noexcept override { return id_; }
+    [[nodiscard]] std::string_view displayName() const noexcept override { return "TMDb Mock"; }
+    [[nodiscard]] tfm::scraper::ScraperCaps capabilities() const noexcept override {
+        tfm::scraper::ScraperCaps c{};
+        c.metadata = true;
+        return c;
+    }
+    void configure(const tfm::scraper::ScraperConfig&) override {}
+
+    [[nodiscard]] tfm::scraper::ScraperError search(
+        const tfm::scraper::ScraperQuery&,
+        std::vector<tfm::scraper::SearchResult>& outResults) override {
+        tfm::scraper::SearchResult r{};
+        r.title = "Inception";
+        r.originalTitle = "Inception";
+        r.overview = "A thief enters dreams to plant an idea.";
+        r.posterUrl = "https://img.example/inception.jpg";
+        r.year = tfm::media::ReleaseYear::create(2010U);
+        r.externalId = tfm::media::ExternalId{"27205", tfm::media::ExternalProvider::Tmdb, true};
+        r.score = tfm::scraper::MatchScore::create(0.96F);
+        outResults.push_back(std::move(r));
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+    [[nodiscard]] tfm::scraper::ScraperError fetchMovie(
+        const tfm::media::ExternalId&,
+        tfm::scraper::LanguageCode,
+        tfm::media::Movie& outMovie) override {
+        outMovie.title = "Inception";
+        outMovie.plot = "A thief steals corporate secrets through dream-sharing.";
+        outMovie.tagline = "Your mind is the scene of the crime.";
+        outMovie.year = tfm::media::ReleaseYear::create(2010U);
+        outMovie.genres = {"Action", "Sci-Fi"};
+        outMovie.externalIds = {
+            tfm::media::ExternalId{"27205", tfm::media::ExternalProvider::Tmdb, true}};
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+    [[nodiscard]] tfm::scraper::ScraperError fetchTvShow(
+        const tfm::media::ExternalId&,
+        tfm::scraper::LanguageCode,
+        tfm::media::TvShow&) override {
+        return tfm::scraper::ScraperError::NotFound;
+    }
+
+private:
+    tfm::scraper::ScraperId id_;
+};
+
+} // namespace
+
+TEST(FileManagerQtTests, InteractiveScrapeMatchControllerAndDialog) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral(""));
+
+    // Seed one local movie with existing title & file link.
+    tfm::media::Movie local{};
+    local.id = tfm::media::MediaId{5U};
+    local.title = "Inception (Local)";
+    local.watched = true;
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Inception/inception.mkv";
+    local.files.push_back(mf);
+    ctrl.movieModel()->setMovies({local});
+
+    // Without registry, search degrades cleanly.
+    QSignalSpy errSpy{&ctrl, &FileManagerController::scrapeSearchCompleted};
+    ctrl.searchScrapeMatches(QStringLiteral("all"), tfm::scraper::ScraperMediaKind::Movie,
+                             QStringLiteral("Inception"));
+    ASSERT_EQ(errSpy.count(), 1);
+    EXPECT_EQ(errSpy.at(0).at(0).toInt(), 0);
+
+    // Inject mock ScraperRegistry and run dialog end-to-end.
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<QtMockMetaScraper>()));
+    ctrl.setScraperRegistry(&reg);
+    EXPECT_TRUE(ctrl.availableScrapers(tfm::scraper::ScraperMediaKind::Movie)
+                    .contains(QStringLiteral("tmdb")));
+
+    tfm::gui::ScrapeMatchDialog dlg{ctrl, tfm::scraper::ScraperMediaKind::Movie, 0};
+    QSignalSpy searchSpy{&ctrl, &FileManagerController::scrapeSearchCompleted};
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scrapeSearchCompleted,
+                     &loop, &QEventLoop::quit);
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+    dlg.triggerSearch();
+    if (searchSpy.count() == 0) {
+        loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    ASSERT_EQ(searchSpy.count(), 1);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->rowCount(), 1);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->candidateAt(-1), nullptr);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->candidateAt(99), nullptr);
+
+    ASSERT_TRUE(dlg.selectCandidate(0));
+    EXPECT_EQ(dlg.selectedCandidateRow(), 0);
+    EXPECT_FALSE(dlg.candidateOverviewText().isEmpty());
+    EXPECT_EQ(dlg.fieldRowCount(), 15);
+
+    // Uncheck title so local title is preserved, keep plot/tagline/genres, and apply.
+    dlg.setFieldChecked(QStringLiteral("title"), false);
+    dlg.setOverwriteMode(tfm::scraper::OverwriteMode::OverwriteAll);
+    EXPECT_FALSE(dlg.fieldMask().title);
+    EXPECT_TRUE(dlg.fieldMask().plot);
+
+    const int updated{dlg.applySelection()};
+    EXPECT_GE(updated, 4);
+
+    const tfm::media::Movie* after{ctrl.movieModel()->movieAt(0)};
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(after->title, "Inception (Local)");
+    EXPECT_EQ(after->plot, "A thief steals corporate secrets through dream-sharing.");
+    EXPECT_TRUE(after->watched);
+    ASSERT_EQ(after->files.size(), 1U);
+    EXPECT_EQ(after->files[0U].relativePath, "Inception/inception.mkv");
 }
 
 } // namespace

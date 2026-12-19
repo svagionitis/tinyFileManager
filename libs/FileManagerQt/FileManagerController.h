@@ -37,7 +37,11 @@
 #include "OsFileWatcher.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
+#include "IHttpClient.h"
+#include "MetadataMerge.h"
 #include "ScanSettings.h"
+#include "ScrapeCandidateModel.h"
+#include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "SubtitleTableModel.h"
 #include "SyncConflictModel.h"
@@ -104,6 +108,82 @@ public:
 
     /// @brief Access TrailerTableModel for browsing scraped trailers.
     [[nodiscard]] TrailerTableModel* trailerModel() noexcept { return &trailerModel_; }
+
+    /// @brief Access ScrapeCandidateModel for interactive scrape search results.
+    [[nodiscard]] ScrapeCandidateModel* scrapeCandidateModel() noexcept {
+        return &scrapeCandidateModel_;
+    }
+
+    /// @brief Inject a non-owning ScraperRegistry for interactive search and metadata fetch.
+    /// @param[in] registry Registry pointer (nullptr disables network scraping).
+    void setScraperRegistry(tfm::scraper::ScraperRegistry* registry) noexcept {
+        scraperRegistry_ = registry;
+    }
+
+    /// @brief Inject a non-owning IHttpClient for bounded poster thumbnail downloads.
+    /// @param[in] http HTTP client pointer (nullptr disables remote poster fetch).
+    void setHttpClient(tfm::scraper::IHttpClient* http) noexcept { httpClient_ = http; }
+
+    /// @brief List available scraper slugs for the given media kind (prefixed by "all").
+    /// @param[in] kind Target ScraperMediaKind.
+    /// @return List of provider slugs.
+    [[nodiscard]] QStringList availableScrapers(tfm::scraper::ScraperMediaKind kind) const;
+
+    /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
+    /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.
+    /// @param[in] kind Movie, TvShow, or Song.
+    /// @param[in] title Media title query.
+    /// @param[in] year Optional release year (0 = unset).
+    /// @param[in] language ISO 639-1 2-letter code (default "en").
+    Q_INVOKABLE void searchScrapeMatches(const QString& providerSlug,
+                                         tfm::scraper::ScraperMediaKind kind,
+                                         const QString& title,
+                                         int year = 0,
+                                         const QString& language = QStringLiteral("en"));
+
+    /// @brief Download and cache a bounded poster thumbnail (<= 4 MiB) for a candidate URL.
+    /// @param[in] posterUrl Remote HTTP(S) image URL.
+    Q_INVOKABLE void fetchScrapePoster(const QString& posterUrl);
+
+    /// @brief Fetch full Movie details for a selected row in scrapeCandidateModel().
+    [[nodiscard]] bool fetchScrapeMovie(int candidateRow,
+                                        const QString& language,
+                                        tfm::media::Movie& outMovie,
+                                        QString& outError) const;
+
+    /// @brief Fetch full TvShow details for a selected row in scrapeCandidateModel().
+    [[nodiscard]] bool fetchScrapeShow(int candidateRow,
+                                       const QString& language,
+                                       tfm::media::TvShow& outShow,
+                                       QString& outError) const;
+
+    /// @brief Fetch full Song details for a selected row in scrapeCandidateModel().
+    [[nodiscard]] bool fetchScrapeSong(int candidateRow,
+                                       const QString& language,
+                                       tfm::media::Song& outSong,
+                                       QString& outError) const;
+
+    /// @brief Apply selected scraped Movie fields to movieRow in MovieTableModel and workspace.
+    /// @return Number of fields updated (0 if row invalid or nothing changed).
+    [[nodiscard]] int applyScrapedMovie(int movieRow,
+                                        const tfm::media::Movie& scraped,
+                                        const tfm::scraper::ScrapeFieldMask& mask,
+                                        tfm::scraper::OverwriteMode mode,
+                                        bool writeNfo = false);
+
+    /// @brief Apply selected scraped TvShow fields to showRow in TvShowTableModel and workspace.
+    /// @return Number of fields updated.
+    [[nodiscard]] int applyScrapedShow(int showRow,
+                                       const tfm::media::TvShow& scraped,
+                                       const tfm::scraper::ScrapeFieldMask& mask,
+                                       tfm::scraper::OverwriteMode mode);
+
+    /// @brief Apply selected scraped Song fields to songRow in MusicTableModel and workspace.
+    /// @return Number of fields updated.
+    [[nodiscard]] int applyScrapedSong(int songRow,
+                                       const tfm::media::Song& scraped,
+                                       const tfm::scraper::ScrapeFieldMask& mask,
+                                       tfm::scraper::OverwriteMode mode);
 
     /// @brief Save a selected trailer URL as a Kodi `.strm` file via ArtworkDownloader.
     /// @param[in] targetDir Destination folder path.
@@ -519,6 +599,15 @@ signals:
     /// @brief Emitted on the GUI thread when the OS folder watcher triggers an auto-scan batch.
     void autoScanTriggered(const QString& rootPath, int changedCount);
 
+    /// @brief Emitted on the GUI thread when an interactive scrape search finishes.
+    void scrapeSearchCompleted(int candidateCount, const QString& errorMessage);
+
+    /// @brief Emitted on the GUI thread when a candidate poster thumbnail is cached.
+    void scrapePosterReady(const QString& posterUrl);
+
+    /// @brief Emitted after scraped fields are merged into a Movie, TvShow, or Song.
+    void scrapeApplied(int fieldsUpdated);
+
 private:
     void refreshTaskModel();
     void onWorkspaceEvents();
@@ -551,7 +640,10 @@ private:
     std::uint32_t diskUsageRoot_{0U};
     ArtworkCache artworkCache_{128U};
     ArtworkChooserModel artworkModel_{&artworkCache_, this};
+    ScrapeCandidateModel scrapeCandidateModel_{&artworkCache_, this};
     TrailerTableModel trailerModel_{this};
+    tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
+    tfm::scraper::IHttpClient* httpClient_{nullptr};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

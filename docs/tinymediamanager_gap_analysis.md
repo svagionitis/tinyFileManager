@@ -152,7 +152,7 @@ flowchart LR
 | tinyMediaManager Swing UI (`org.tinymediamanager.ui.*`) | tinyFileManager Qt6 GUI ([MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)) | Gap |
 | :--- | :--- | :--- |
 | **Single-Entity Metadata Editor** (full tabbed editor for Movie/Show/Episode: details, cast, artwork, trailers, media files, tags, lock) | Only `BulkEditDialog` (batch genres/tags/watched/rating) | Missing single-item Metadata Editor dialog |
-| **Interactive Scrape & Match Dialog** (search -> pick candidate with poster/year/plot -> choose fields to overwrite) | CLI `tfm-cli scrape` only | Missing interactive GUI Scrape & Match dialog |
+| **Interactive Scrape & Match Dialog** (search -> pick candidate with poster/year/plot -> choose fields to overwrite) | *Implemented* ([interactive_scrape_match_plan.md](interactive_scrape_match_plan.md)): Tier 1 `MetadataMerge` + `ScrapeMatchSession`, Tier 2 `ScrapeCandidateModel` + `FileManagerController` scrape APIs, Tier 3 Qt6 `ScrapeMatchDialog` (`MainWindow` toolbar) + 3-stage `tfm-tui` `ScrapePicker` modal | None |
 | **Subtitle Search Dialog Wiring** | `SubtitleSearchDialog.{h,cpp}` exists in `apps/gui-qt/` | Not wired into `MainWindow` toolbar or context menu |
 | **Rich Visual Inspector Panel** | Plain text `QPlainTextEdit` (`detailsText_`, populated with full probed Movie/TV/Song details) + `MediaFilesModel` + `Raw NFO` | Missing poster/fanart image preview, clickable external ID links, cast thumbnails, and "Play Media" OS launcher |
 | **Right-Click Context Menus & Column Customization** | Top toolbar actions only; fixed table columns | Missing table context menus, column show/hide/reorder persistence, and saved filter presets |

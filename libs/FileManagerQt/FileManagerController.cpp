@@ -6,12 +6,18 @@
 #include <cstdint>
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include <QByteArray>
 #include <QMetaObject>
+#include <QPixmap>
+
+#include "ArtworkDownloader.h"
+#include "ScrapeMatchSession.h"
 
 #include "AppConfig.h"
 #include "AspectRatioDetector.h"
@@ -1606,6 +1612,305 @@ void FileManagerController::setAutoWatchDebounceMs(std::uint32_t debounceMs)
     cfg.idleWindowMs = static_cast<std::int64_t>(debounceMs < 100U ? 100U : debounceMs);
     cfg.maxWaitMs = cfg.idleWindowMs * 4;
     watchService_.setDebounceConfig(std::move(cfg));
+}
+
+QStringList FileManagerController::availableScrapers(tfm::scraper::ScraperMediaKind kind) const
+{
+    QStringList out { QStringLiteral("all") };
+    if (scraperRegistry_ == nullptr) {
+        return out;
+    }
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const std::vector<std::string> slugs { session.listProviders(kind) };
+    for (const std::string& slug : slugs) {
+        out.push_back(QString::fromUtf8(slug.c_str(), static_cast<qsizetype>(slug.size())));
+    }
+    return out;
+}
+
+void FileManagerController::searchScrapeMatches(const QString& providerSlug,
+    tfm::scraper::ScraperMediaKind kind,
+    const QString& title,
+    int year,
+    const QString& language)
+{
+    if (scraperRegistry_ == nullptr) {
+        scrapeCandidateModel_.clear();
+        emit scrapeSearchCompleted(0, QStringLiteral("No scraper registry configured"));
+        return;
+    }
+    const std::string titleUtf8 { title.trimmed().toUtf8().toStdString() };
+    if (titleUtf8.empty()) {
+        scrapeCandidateModel_.clear();
+        emit scrapeSearchCompleted(0, QStringLiteral("Search title is empty"));
+        return;
+    }
+
+    tfm::scraper::ScraperQuery query { };
+    query.title = titleUtf8;
+    query.mediaKind = kind;
+    if (year >= static_cast<int>(tfm::media::ReleaseYear::kMinYear) &&
+        year <= static_cast<int>(tfm::media::ReleaseYear::kMaxYear)) {
+        query.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(year));
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    query.language = langOpt.value_or(tfm::scraper::LanguageCode::english());
+
+    const std::string slugUtf8 { providerSlug.trimmed().toUtf8().toStdString() };
+    tfm::scraper::ScraperRegistry* reg { scraperRegistry_ };
+    const auto job { taskTracker_.createTask("Scrape search: " + titleUtf8, 1U) };
+    refreshTaskModel();
+
+    const auto submitStatus { scheduler_.submit(
+        [this, reg, slugUtf8, query, jobId = job.id](const tfm::file::CancelToken&) {
+            taskTracker_.markRunning(jobId);
+            const tfm::scraper::ScrapeMatchSession session { *reg };
+            std::vector<tfm::scraper::SearchResult> results { };
+            const tfm::scraper::ScraperError err { session.search(slugUtf8, query, results) };
+            taskTracker_.markFinished(jobId,
+                err == tfm::scraper::ScraperError::Ok ? tfm::file::TaskState::Completed
+                                                      : tfm::file::TaskState::Failed);
+
+            QString errMsg { };
+            if (err != tfm::scraper::ScraperError::Ok) {
+                errMsg = (err == tfm::scraper::ScraperError::NotFound)
+                    ? QStringLiteral("No matching candidates found")
+                    : QStringLiteral("Scraper search failed");
+            }
+            const int count { static_cast<int>(results.size()) };
+            QMetaObject::invokeMethod(
+                this,
+                [this, moved = std::move(results), count, errMsg]() mutable {
+                    scrapeCandidateModel_.setCandidates(std::move(moved));
+                    refreshTaskModel();
+                    emit scrapeSearchCompleted(count, errMsg);
+                },
+                Qt::QueuedConnection);
+        }) };
+    if (submitStatus != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+        emit scrapeSearchCompleted(0, QStringLiteral("Task queue busy"));
+    }
+}
+
+void FileManagerController::fetchScrapePoster(const QString& posterUrl)
+{
+    if (posterUrl.isEmpty() || httpClient_ == nullptr) {
+        return;
+    }
+    const std::string urlStr { posterUrl.toUtf8().toStdString() };
+    QPixmap existing { };
+    if (artworkCache_.get(urlStr, existing)) {
+        emit scrapePosterReady(posterUrl);
+        return;
+    }
+    if (!tfm::scraper::ArtworkDownloader::isSafeHttpUrl(urlStr)) {
+        return;
+    }
+
+    tfm::scraper::IHttpClient* http { httpClient_ };
+    static_cast<void>(scheduler_.submit(
+        [this, http, urlStr, posterUrl](const tfm::file::CancelToken&) {
+            tfm::scraper::HttpRequest req { };
+            req.url = urlStr;
+            req.maxBodyBytes = 4U * 1024U * 1024U;
+            req.timeoutMs = 8000U;
+            tfm::scraper::HttpResponse resp { };
+            if (!http->get(req, resp) || resp.statusCode < 200U || resp.statusCode >= 300U ||
+                resp.body.empty()) {
+                return;
+            }
+            QByteArray bytes { resp.body.data(), static_cast<qsizetype>(resp.body.size()) };
+            QMetaObject::invokeMethod(
+                this,
+                [this, posterUrl, bytes = std::move(bytes)]() {
+                    QPixmap pm { };
+                    if (pm.loadFromData(bytes)) {
+                        scrapeCandidateModel_.setPosterPixmap(posterUrl, pm);
+                        emit scrapePosterReady(posterUrl);
+                    }
+                },
+                Qt::QueuedConnection);
+        }));
+}
+
+bool FileManagerController::fetchScrapeMovie(int candidateRow,
+    const QString& language,
+    tfm::media::Movie& outMovie,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchMovie(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outMovie)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch movie details");
+        return false;
+    }
+    return true;
+}
+
+bool FileManagerController::fetchScrapeShow(int candidateRow,
+    const QString& language,
+    tfm::media::TvShow& outShow,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchTvShow(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outShow)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch TV show details");
+        return false;
+    }
+    return true;
+}
+
+bool FileManagerController::fetchScrapeSong(int candidateRow,
+    const QString& language,
+    tfm::media::Song& outSong,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchSong(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outSong)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch song details");
+        return false;
+    }
+    return true;
+}
+
+int FileManagerController::applyScrapedMovie(int movieRow,
+    const tfm::media::Movie& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode,
+    bool writeNfo)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeMovie(movies[static_cast<std::size_t>(movieRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.movies().empty()) {
+            workspace_.replaceMovies(movies);
+        }
+        movieModel_.setMovies(std::move(movies));
+        selectMovie(movieRow);
+        if (writeNfo) {
+            const auto& sources { workspace_.sources() };
+            QString rootDir { };
+            for (const tfm::media::ManagedDataSource& src : sources) {
+                if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+                    rootDir = QString::fromUtf8(
+                        src.source.rootPath.c_str(), static_cast<qsizetype>(src.source.rootPath.size()));
+                    break;
+                }
+            }
+            if (!rootDir.isEmpty()) {
+                enqueueBatchNfoWrite(rootDir, QList<int> { movieRow });
+            }
+        }
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
+}
+
+int FileManagerController::applyScrapedShow(int showRow,
+    const tfm::media::TvShow& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeTvShow(shows[static_cast<std::size_t>(showRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.shows().empty()) {
+            workspace_.replaceShows(shows);
+        }
+        tvShowModel_.setShows(std::move(shows));
+        selectTvShow(showRow);
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
+}
+
+int FileManagerController::applyScrapedSong(int songRow,
+    const tfm::media::Song& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode)
+{
+    std::vector<tfm::media::Song> songs { musicModel_.songs() };
+    if (songRow < 0 || static_cast<std::size_t>(songRow) >= songs.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeSong(songs[static_cast<std::size_t>(songRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.songs().empty()) {
+            workspace_.replaceSongs(songs);
+        }
+        musicModel_.setSongs(std::move(songs));
+        selectSong(songRow);
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
 }
 
 } // namespace tfm::qt

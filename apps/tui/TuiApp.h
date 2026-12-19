@@ -13,6 +13,7 @@
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
+#include "ScraperTypes.h"
 #include "TaskTracker.h"
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
@@ -20,6 +21,10 @@
 namespace tfm::media {
 class LibraryWorkspace;
 } // namespace tfm::media
+
+namespace tfm::scraper {
+class ScraperRegistry;
+} // namespace tfm::scraper
 
 namespace tfm::tui {
 
@@ -84,8 +89,13 @@ public:
     /// @param[in] tasks Ordered TaskInfo records.
     void loadTasks(const std::vector<tfm::file::TaskInfo>& tasks);
 
+    /// @brief Inject an optional non-owning ScraperRegistry for interactive ScrapePicker modals.
+    /// @param[in] registry Registry pointer (nullptr disables network scraping).
+    void setScraperRegistry(tfm::scraper::ScraperRegistry* registry);
+
 private:
     void executePendingAction();
+    void executeScrapeAction(TuiPendingAction action);
     void executeWorkspaceAction(TuiPendingAction action);
     void syncWorkspace();
     void refreshAllTabs();
@@ -94,6 +104,11 @@ private:
     TuiState state_{};
     VirtualScreen screen_{80U, 24U};
     tfm::media::LibraryWorkspace* workspace_{nullptr};
+    tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
+    std::vector<tfm::scraper::SearchResult> scrapeCandidates_{};
+    tfm::media::Movie scrapeMovie_{};
+    tfm::media::TvShow scrapeShow_{};
+    tfm::media::Song scrapeSong_{};
 };
 
 } // namespace tfm::tui

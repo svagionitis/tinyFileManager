@@ -33,6 +33,8 @@ add_library(ScraperCore STATIC
     MalScraper.cpp
     MdbListScraper.h
     MdbListScraper.cpp
+    MetadataMerge.h
+    MetadataMerge.cpp
     MetaScraper.h
     MetaScraper.cpp
     MpdbScraper.h
@@ -57,6 +59,8 @@ add_library(ScraperCore STATIC
     ResponseCache.cpp
     RottenTomatoesScraper.h
     RottenTomatoesScraper.cpp
+    ScrapeMatchSession.h
+    ScrapeMatchSession.cpp
     ScraperRegistry.h
     ScraperRegistry.cpp
     ScraperTypes.h

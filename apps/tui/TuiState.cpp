@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <string_view>
+#include <string>
 #include <vector>
 
 #include "AsciiUtils.h"
@@ -150,7 +151,141 @@ void handleDataSourcesKey(TuiState& state, const KeyEvent& ev) {
     }
 }
 
+void refreshScrapeSearchLines(TuiState& state) {
+    state.modalLines = {
+        "Provider (Tab): " + state.scrapeProvider,
+        "Query: " + state.scrapeQuery + "_",
+        "Enter=Search  Tab=Provider  Esc=Cancel"
+    };
+    state.modalIdx = 1U;
+}
+
+void updateScrapeFieldPrefix(TuiState& state, std::size_t idx) {
+    if ((idx >= state.modalLines.size()) || (idx >= state.scrapeFieldChecked.size())) {
+        return;
+    }
+    std::string& line{state.modalLines[idx]};
+    if (line.size() >= 4U && line[0U] == '[' && line[2U] == ']') {
+        line[1U] = (state.scrapeFieldChecked[idx] != 0U) ? 'x' : ' ';
+    }
+}
+
+void handleScrapeModalKey(TuiState& state, const KeyEvent& ev) {
+    if (ev.kind == KeyKind::Escape) {
+        state.modal = TuiModalKind::None;
+        state.statusText = "Cancelled";
+        return;
+    }
+
+    if (state.scrapeStage == TuiScrapeStage::Search) {
+        if (ev.kind == KeyKind::Enter) {
+            state.pendingAction = TuiPendingAction::ScrapeSearch;
+            state.statusText = "Searching " + state.scrapeProvider + "...";
+            return;
+        }
+        if (ev.kind == KeyKind::Tab) {
+            if (!state.scrapeProviders.empty()) {
+                state.scrapeProviderIdx = (state.scrapeProviderIdx + 1U) % state.scrapeProviders.size();
+                state.scrapeProvider = state.scrapeProviders[state.scrapeProviderIdx];
+            }
+            refreshScrapeSearchLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Backspace) {
+            if (!state.scrapeQuery.empty()) {
+                state.scrapeQuery.pop_back();
+            }
+            refreshScrapeSearchLines(state);
+            return;
+        }
+        if ((ev.kind == KeyKind::Char) && (ev.ch >= 0x20) && (ev.ch <= 0x7E) &&
+            (state.scrapeQuery.size() < 128U)) {
+            state.scrapeQuery.push_back(ev.ch);
+            refreshScrapeSearchLines(state);
+        }
+        return;
+    }
+
+    if (state.scrapeStage == TuiScrapeStage::Candidates) {
+        if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+            --state.modalIdx;
+            return;
+        }
+        if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.modalLines.size())) {
+            ++state.modalIdx;
+            return;
+        }
+        if (ev.kind == KeyKind::Backspace) {
+            state.scrapeStage = TuiScrapeStage::Search;
+            refreshScrapeSearchLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Enter) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::ScrapeFetch;
+            state.statusText = "Fetching candidate details...";
+        }
+        return;
+    }
+
+    // Stage 3: Fields checklist.
+    if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+        --state.modalIdx;
+        return;
+    }
+    if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.modalLines.size())) {
+        ++state.modalIdx;
+        return;
+    }
+    if (ev.kind == KeyKind::Backspace) {
+        state.scrapeStage = TuiScrapeStage::Candidates;
+        state.modalIdx = 0U;
+        return;
+    }
+    if (ev.kind == KeyKind::Enter) {
+        state.pendingAction = TuiPendingAction::ScrapeApply;
+        state.statusText = "Applying scraped fields...";
+        return;
+    }
+    if (ev.kind != KeyKind::Char) {
+        return;
+    }
+    if (ev.ch == ' ') {
+        if (state.modalIdx < state.scrapeFieldChecked.size()) {
+            state.scrapeFieldChecked[state.modalIdx] =
+                (state.scrapeFieldChecked[state.modalIdx] == 0U) ? 1U : 0U;
+            updateScrapeFieldPrefix(state, state.modalIdx);
+        }
+        return;
+    }
+    const char low{tfm::file::toLowerAscii(ev.ch)};
+    if (low == 'o') {
+        state.scrapeOverwriteMode =
+            (state.scrapeOverwriteMode == tfm::scraper::OverwriteMode::OverwriteAll)
+                ? tfm::scraper::OverwriteMode::FillEmptyOnly
+                : tfm::scraper::OverwriteMode::OverwriteAll;
+        state.statusText =
+            (state.scrapeOverwriteMode == tfm::scraper::OverwriteMode::OverwriteAll)
+                ? "Mode: Overwrite selected fields (Space:Toggle Enter:Apply)"
+                : "Mode: Fill empty fields only (Space:Toggle Enter:Apply)";
+    } else if (low == 'a') {
+        for (std::size_t i{0U}; i < state.scrapeFieldChecked.size(); ++i) {
+            state.scrapeFieldChecked[i] = 1U;
+            updateScrapeFieldPrefix(state, i);
+        }
+    } else if (low == 'n') {
+        for (std::size_t i{0U}; i < state.scrapeFieldChecked.size(); ++i) {
+            state.scrapeFieldChecked[i] = 0U;
+            updateScrapeFieldPrefix(state, i);
+        }
+    }
+}
+
 void handleModalKey(TuiState& state, const KeyEvent& ev) {
+    if (state.modal == TuiModalKind::ScrapePicker) {
+        handleScrapeModalKey(state, ev);
+        return;
+    }
     if (ev.kind == KeyKind::Escape) {
         state.modal = TuiModalKind::None;
         state.statusText = "Cancelled";
@@ -309,8 +444,15 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         state.modalLines = {"Dry-run preview: Enter=Apply, Esc=Cancel"};
     } else if (low == 's') {
         state.modal = TuiModalKind::ScrapePicker;
-        state.modalIdx = 0U;
-        state.modalLines = {"[1] Match 98% - Primary Candidate", "[2] Match 84% - Alternate"};
+        state.scrapeStage = TuiScrapeStage::Search;
+        state.scrapeTargetRow = state.selectedIdx;
+        state.scrapeQuery.clear();
+        const std::vector<std::size_t> vis{TuiController::visibleIndices(state)};
+        if (state.selectedIdx < vis.size()) {
+            state.scrapeQuery = state.items[vis[state.selectedIdx]].label;
+        }
+        refreshScrapeSearchLines(state);
+        state.statusText = "Scrape & Match (Tab:Provider Enter:Search Esc:Cancel)";
     } else if (low == 'y') {
         state.modal = TuiModalKind::ConflictResolver;
         state.modalIdx = 0U;
