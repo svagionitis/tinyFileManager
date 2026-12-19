@@ -2,6 +2,8 @@
 /// @brief Client-side FreeFileSync-style scan concurrency and tinyMediaManager grouping settings dialog.
 #pragma once
 
+#include <cstdint>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -54,6 +56,15 @@ public:
     /// @param[in] dialect Dialect to select.
     void loadNfoDialect(tfm::media::NfoDialect dialect);
 
+    /// @brief Return whether OS folder auto-watch is checked.
+    [[nodiscard]] bool autoWatchEnabled() const;
+
+    /// @brief Return configured OS folder auto-watch debounce window (ms).
+    [[nodiscard]] std::uint32_t autoWatchDebounceMs() const;
+
+    /// @brief Set OS folder auto-watch checkbox and debounce spinbox values.
+    void setAutoWatchOptions(bool enabled, std::uint32_t debounceMs);
+
     /// @brief Apply current widget values to the controller and accept the dialog.
     void applyAndAccept();
 
@@ -78,6 +89,8 @@ private:
     QComboBox* symlinkCombo_{nullptr};
     QSpinBox* maxDepthSpin_{nullptr};
     QCheckBox* hiddenCheck_{nullptr};
+    QCheckBox* autoWatchCheck_{nullptr};
+    QSpinBox* autoWatchDebounceSpin_{nullptr};
     QPlainTextEdit* ignoreEdit_{nullptr};
 
     QCheckBox* stackingCheck_{nullptr};

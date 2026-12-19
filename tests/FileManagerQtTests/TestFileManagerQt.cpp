@@ -24,8 +24,11 @@
 #include "LocalFileSystem.h"
 #include "MediaFilterProxyModel.h"
 #include "SyncFilterDialog.h"
+#include "DiagnosticsDialog.h"
 #include "IScraper.h"
 #include "MainWindow.h"
+#include "NfoToolsDialog.h"
+#include "RenamePreviewDialog.h"
 #include "ScrapeMatchDialog.h"
 #include "ScraperRegistry.h"
 #include "SubtitleSearchDialog.h"
@@ -1309,6 +1312,68 @@ TEST(FileManagerQtTests, InteractiveScrapeMatchControllerAndDialog) {
     EXPECT_TRUE(after->watched);
     ASSERT_EQ(after->files.size(), 1U);
     EXPECT_EQ(after->files[0U].relativePath, "Inception/inception.mkv");
+}
+
+TEST(FileManagerQtTests, GuiParityDialogsAutoWatchRenameNfoAndDiagnostics) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ren_root"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ren_root/old_clip.mkv", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/nfo_root"), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral(""));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/nfo_root"), tfm::media::DataSourceKind::Movies));
+
+    // 1. ScanSettingsDialog Auto-Watch checkbox & debounce round-trip.
+    {
+        tfm::gui::ScanSettingsDialog dlg{ctrl};
+        EXPECT_FALSE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 3000U);
+        dlg.setAutoWatchOptions(true, 1500U);
+        EXPECT_TRUE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 1500U);
+        dlg.resetDefaults();
+        EXPECT_FALSE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 3000U);
+    }
+
+    // 2. RenamePreviewDialog live diff & apply.
+    {
+        tfm::gui::RenamePreviewDialog renDlg{
+            ctrl, QStringLiteral("/ren_root"), QStringLiteral("Dune"), 2021};
+        EXPECT_NE(renDlg.previewText().toStdString().find("Dune (2021).mkv"), std::string::npos);
+        EXPECT_EQ(renDlg.applyRename(), 1);
+        EXPECT_TRUE(fs.exists("/ren_root/Dune (2021).mkv"));
+    }
+
+    // 3. NfoToolsDialog dialect preview & atomic write.
+    {
+        tfm::media::Movie m{};
+        m.title = "Dune";
+        m.year = tfm::media::ReleaseYear::create(2021U);
+        tfm::media::MediaFile mf{};
+        mf.relativePath = "Dune (2021).mkv";
+        m.files.push_back(mf);
+        ctrl.movieModel()->setMovies({m});
+
+        tfm::gui::NfoToolsDialog nfoDlg{ctrl, 0};
+        EXPECT_NE(nfoDlg.previewXml().toStdString().find("<movie>"), std::string::npos);
+        nfoDlg.setDialect(tfm::media::NfoDialect::Jellyfin);
+        EXPECT_EQ(nfoDlg.selectedDialect(), tfm::media::NfoDialect::Jellyfin);
+        EXPECT_NE(nfoDlg.previewXml().toStdString().find("<lockdata>"), std::string::npos);
+        EXPECT_TRUE(nfoDlg.writeNfo());
+        EXPECT_TRUE(fs.exists("/nfo_root/Dune (2021).nfo"));
+    }
+
+    // 4. DiagnosticsDialog (`doctor`) displays all 4 external tool checks.
+    {
+        tfm::gui::DiagnosticsDialog diagDlg{ctrl};
+        const std::string rep{diagDlg.reportText().toStdString()};
+        EXPECT_NE(rep.find("ffmpeg"), std::string::npos);
+        EXPECT_NE(rep.find("gst-launch-1.0"), std::string::npos);
+        EXPECT_NE(rep.find("whisper-cli"), std::string::npos);
+        EXPECT_NE(rep.find("yt-dlp"), std::string::npos);
+    }
 }
 
 } // namespace

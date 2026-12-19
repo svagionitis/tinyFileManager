@@ -417,4 +417,23 @@ TEST(TestCliParser, ParsesSourcesSubcommandsAndRejectsInvalidArguments) {
     EXPECT_EQ(CliParser::parse({"sources", "list", "--data-dir"}).code, CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ScrapeSelectiveFieldsAndFillEmptyFlags) {
+    const CliParseResult okRes{CliParser::parse(
+        {"scrape", "--title", "Dune", "--fields", "title,plot,genres", "--fill-empty"})};
+    ASSERT_EQ(okRes.code, CliExitCode::Ok);
+    EXPECT_EQ(okRes.request.command, CliCommandKind::Scrape);
+    EXPECT_TRUE(okRes.request.scrapeMask.title);
+    EXPECT_TRUE(okRes.request.scrapeMask.plot);
+    EXPECT_TRUE(okRes.request.scrapeMask.genres);
+    EXPECT_FALSE(okRes.request.scrapeMask.year);
+    EXPECT_EQ(okRes.request.scrapeMask.selectedCount(), 3U);
+    EXPECT_EQ(okRes.request.scrapeOverwriteMode, tfm::scraper::OverwriteMode::FillEmptyOnly);
+
+    // Invalid or empty --fields rejected with UsageError.
+    EXPECT_EQ(CliParser::parse({"scrape", "--title", "Dune", "--fields", "bogus_key"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"scrape", "--title", "Dune", "--fields", ",,,"}).code,
+              CliExitCode::UsageError);
+}
+
 } // namespace

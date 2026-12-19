@@ -1089,6 +1089,32 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!parseBoundedU32(*v, 50U, 86400000U, res.request.watchTimeoutMs)) {
                 return usageErr("Invalid --timeout-ms: " + *v);
             }
+        } else if (tok == "--fields") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            tfm::scraper::ScrapeFieldMask mask{tfm::scraper::ScrapeFieldMask::none()};
+            std::size_t pos{0U};
+            while (pos <= v->size()) {
+                const std::size_t comma{v->find(',', pos)};
+                const std::string_view part{
+                    (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
+                                                 : std::string_view{*v}.substr(pos, comma - pos)};
+                if (!part.empty() && !mask.setByKey(part, true)) {
+                    return usageErr("Unknown --fields key: " + std::string{part});
+                }
+                if (comma == std::string::npos) {
+                    break;
+                }
+                pos = comma + 1U;
+            }
+            if (!mask.anySelected()) {
+                return usageErr("--fields requires at least one valid field key");
+            }
+            res.request.scrapeMask = mask;
+        } else if (tok == "--fill-empty") {
+            res.request.scrapeOverwriteMode = tfm::scraper::OverwriteMode::FillEmptyOnly;
         } else if (tok == "--yt-dlp") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

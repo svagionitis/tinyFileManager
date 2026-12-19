@@ -122,7 +122,7 @@ flowchart LR
 | **JMTE Conditional & Renderer Syntax** (`${if ...}`, case/ASCII/space-replacement/first-letter/strip-article renderers) | [RenamerEngine.cpp](../libs/FileCore/RenamerEngine.cpp#L169-L203) supports 15 flat tokens (`title`, `year`, `season`, `season:02`, `episode`, `episode:02`, `resolution`, `codec`, `hdr`, `bitdepth`, `audiocodec`, `audiochannels`, `audiolangs`, `sublangs`, `ext`) | Missing conditional blocks, renderers (e.g., ASCII transliteration, space-to-dot/underscore, sortable title without `The`/`A`), and rich tokens (`originalTitle`, `sortTitle`, `movieSet`, `edition`, `mediaSource`, `imdb`, `tmdb`, `certification`, `rating`, `showTitle`, `episodeTitle`, `artist`, `album`, `track`) |
 | **Config-to-Engine Token Alignment** | [ModuleConfigs.h](../libs/MediaCore/ModuleConfigs.h#L136-L138) defaults to `${showTitle}`, `${season02}`, `${episode02}`, `${episodeTitle}`, `${artist}`, `${album}`, `${track02}` | **Mismatch gap:** `RenamerEngine::renderTemplate()` rejects those token names with `InvalidTemplate` (it expects `${title}`, `${season:02}`, `${episode:02}`) |
 | **Empty Directory Cleanup & Presets** | `RenamerEngine::applyPlan()` moves files and rolls back on failure | Missing automatic pruning of empty source folders after move and saved named renamer presets |
-| **Interactive Renamer Preview Dialog** | Only CLI `--dry-run` (default without `--apply`) and `BulkEditDialog` checkbox | Missing side-by-side old-vs-new path diff preview dialog in `tfm-gui` |
+| **Interactive Renamer Preview Dialog** | *Implemented* ([gui_cli_parity_plan.md](gui_cli_parity_plan.md)): `RenamePreviewDialog` in `tfm-gui` + live `'r'` `RenamePreview` in `tfm-tui` + `tfm-cli rename` | None |
 
 ---
 
@@ -153,7 +153,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Single-Entity Metadata Editor** (full tabbed editor for Movie/Show/Episode: details, cast, artwork, trailers, media files, tags, lock) | Only `BulkEditDialog` (batch genres/tags/watched/rating) | Missing single-item Metadata Editor dialog |
 | **Interactive Scrape & Match Dialog** (search -> pick candidate with poster/year/plot -> choose fields to overwrite) | *Implemented* ([interactive_scrape_match_plan.md](interactive_scrape_match_plan.md)): Tier 1 `MetadataMerge` + `ScrapeMatchSession`, Tier 2 `ScrapeCandidateModel` + `FileManagerController` scrape APIs, Tier 3 Qt6 `ScrapeMatchDialog` (`MainWindow` toolbar) + 3-stage `tfm-tui` `ScrapePicker` modal | None |
-| **Subtitle Search Dialog Wiring** | `SubtitleSearchDialog.{h,cpp}` exists in `apps/gui-qt/` | Not wired into `MainWindow` toolbar or context menu |
+| **Subtitle Search Dialog Wiring** | *Implemented* ([gui_cli_parity_plan.md](gui_cli_parity_plan.md)): `SubtitleSearchDialog` wired into `MainWindow` toolbar (`Subtitles...`) | None |
 | **Rich Visual Inspector Panel** | Plain text `QPlainTextEdit` (`detailsText_`, populated with full probed Movie/TV/Song details) + `MediaFilesModel` + `Raw NFO` | Missing poster/fanart image preview, clickable external ID links, cast thumbnails, and "Play Media" OS launcher |
 | **Right-Click Context Menus & Column Customization** | Top toolbar actions only; fixed table columns | Missing table context menus, column show/hide/reorder persistence, and saved filter presets |
 | **Extended Facet Filters** | `FacetFilterBar` covers text, missing NFO/artwork/subtitles, watched, year, res, HDR, codec, duplicates | Missing filter facets for **Genre**, **Tag**, **Certification**, **Studio**, **Media Source**, **Data Source**, **Missing Trailer**, and **Movie Set** |

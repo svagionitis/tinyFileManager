@@ -17,6 +17,9 @@
 #include <QPixmap>
 
 #include "ArtworkDownloader.h"
+#include "NfoCodec.h"
+#include "ProcessPipe.h"
+#include "RenamerEngine.h"
 #include "ScrapeMatchSession.h"
 
 #include "AppConfig.h"
@@ -1608,10 +1611,119 @@ void FileManagerController::setAutoWatchEnabled(bool enabled)
 
 void FileManagerController::setAutoWatchDebounceMs(std::uint32_t debounceMs)
 {
+    autoWatchDebounceMs_ = debounceMs < 100U ? 100U : debounceMs;
     tfm::file::DebounceConfig cfg { };
-    cfg.idleWindowMs = static_cast<std::int64_t>(debounceMs < 100U ? 100U : debounceMs);
+    cfg.idleWindowMs = static_cast<std::int64_t>(autoWatchDebounceMs_);
     cfg.maxWaitMs = cfg.idleWindowMs * 4;
     watchService_.setDebounceConfig(std::move(cfg));
+}
+
+int FileManagerController::applyRename(const QString& rootDir,
+    const QString& tmpl,
+    const QString& title,
+    int year)
+{
+    const std::string root { rootDir.toUtf8().toStdString() };
+    const std::string fileTpl { tmpl.trimmed().toUtf8().toStdString() };
+    if (root.empty() || fileTpl.empty()) {
+        return 0;
+    }
+    std::vector<tfm::file::DirEntry> entries { };
+    if (fs_.listDir(root, entries) != tfm::file::FileError::Ok || entries.empty()) {
+        return 0;
+    }
+    std::optional<tfm::file::RelativePath> prim { };
+    for (const tfm::file::DirEntry& e : entries) {
+        if (!e.stat.isDirectory) {
+            prim = tfm::file::RelativePath::create(e.name);
+            if (prim.has_value()) {
+                break;
+            }
+        }
+    }
+    if (!prim.has_value()) {
+        return 0;
+    }
+    tfm::file::RenameMetadata meta { };
+    meta.title = title.toUtf8().toStdString();
+    meta.year = (year > 0 && year <= 65535) ? static_cast<std::uint16_t>(year) : 0U;
+    const tfm::file::RenameRequest req { root, std::string { }, fileTpl, *prim, { }, std::move(meta) };
+    const tfm::file::RenamePlan plan { tfm::file::RenamerEngine::buildPlan(req, fs_) };
+    if (plan.error != tfm::file::RenameError::Ok) {
+        emit statusChanged(QStringLiteral("Rename plan failed"));
+        return 0;
+    }
+    const tfm::file::RenameResult res { tfm::file::RenamerEngine::applyPlan(plan, fs_) };
+    if (res.error == tfm::file::RenameError::Ok) {
+        emit statusChanged(QStringLiteral("Renamed %1 file(s)").arg(static_cast<int>(res.appliedCount)));
+        return static_cast<int>(res.appliedCount);
+    }
+    emit statusChanged(QStringLiteral("Rename failed (rolled back)"));
+    return 0;
+}
+
+QString FileManagerController::renderNfoPreview(int movieRow, tfm::media::NfoDialect dialect) const
+{
+    const tfm::media::Movie* m { movieModel_.movieAt(movieRow) };
+    if (m == nullptr) {
+        return { };
+    }
+    tfm::media::NfoWriteOpts opts { };
+    opts.dialect = dialect;
+    const std::string xml { tfm::media::NfoCodec::writeMovieNfo(*m, opts) };
+    return QString::fromUtf8(xml.c_str(), static_cast<qsizetype>(xml.size()));
+}
+
+bool FileManagerController::writeMovieNfo(int movieRow, tfm::media::NfoDialect dialect)
+{
+    const tfm::media::Movie* m { movieModel_.movieAt(movieRow) };
+    if (m == nullptr || m->files.empty()) {
+        return false;
+    }
+    const QString xmlQt { renderNfoPreview(movieRow, dialect) };
+    if (xmlQt.isEmpty()) {
+        return false;
+    }
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    const std::string& rel { m->files[0U].relativePath };
+    const std::size_t dot { rel.find_last_of('.') };
+    const std::string stemRel { (dot == std::string::npos) ? rel : rel.substr(0U, dot) };
+    const std::string outPath { root.empty() ? (stemRel + ".nfo") : (root + "/" + stemRel + ".nfo") };
+    const std::string xmlUtf8 { xmlQt.toUtf8().toStdString() };
+    std::vector<std::uint8_t> bytes { };
+    bytes.reserve(xmlUtf8.size());
+    for (const char ch : xmlUtf8) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    const bool ok { fs_.writeAtomic(outPath, bytes) == tfm::file::FileError::Ok };
+    emit statusChanged(ok ? QStringLiteral("Wrote NFO (%1)").arg(QString::fromUtf8(outPath.c_str()))
+                          : QStringLiteral("Failed to write NFO"));
+    return ok;
+}
+
+QStringList FileManagerController::checkExternalTools() const
+{
+    auto probe = [](const char* name) -> QString {
+        std::string path { };
+        const bool found { tfm::media::findExecutableInPath(name, path) };
+        if (found) {
+            return QStringLiteral("%1 : OK (%2)")
+                .arg(QString::fromLatin1(name), QString::fromUtf8(path.c_str()));
+        }
+        return QStringLiteral("%1 : missing").arg(QString::fromLatin1(name));
+    };
+    return QStringList {
+        probe("ffmpeg"),
+        probe("gst-launch-1.0"),
+        probe("whisper-cli"),
+        probe("yt-dlp")
+    };
 }
 
 QStringList FileManagerController::availableScrapers(tfm::scraper::ScraperMediaKind kind) const

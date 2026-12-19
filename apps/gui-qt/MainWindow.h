@@ -82,6 +82,18 @@ public:
     /// @brief Open the modal ScrapeMatchDialog for the currently selected Movie, TV Show, or Song.
     void openScrapeMatchDialog();
 
+    /// @brief Open the modal SubtitleSearchDialog for the currently selected Movie.
+    void openSubtitleDialog();
+
+    /// @brief Open the modal RenamePreviewDialog for the currently selected Movie.
+    void openRenameDialog();
+
+    /// @brief Open the modal NfoToolsDialog for the currently selected Movie.
+    void openNfoToolsDialog();
+
+    /// @brief Open the modal DiagnosticsDialog (`doctor`) checking external tools.
+    void openDiagnosticsDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

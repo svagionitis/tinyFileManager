@@ -179,6 +179,18 @@ void ScanSettingsDialog::setupUi() {
     tab2Form->addRow(QStringLiteral("Music Sidecars:"), musicSidecarsCheck_);
     tab2Form->addRow(QStringLiteral("Media Probing:"), probeOnScanCheck_);
 
+    auto awOwner{std::make_unique<QCheckBox>(QStringLiteral("Enable OS Folder Auto-Watch"), tab2)};
+    autoWatchCheck_ = awOwner.release();
+    autoWatchCheck_->setChecked(controller_.autoWatchEnabled());
+    tab2Form->addRow(QStringLiteral("Auto-Watch:"), autoWatchCheck_);
+
+    auto awDebOwner{std::make_unique<QSpinBox>(tab2)};
+    autoWatchDebounceSpin_ = awDebOwner.release();
+    autoWatchDebounceSpin_->setRange(100, 60000);
+    autoWatchDebounceSpin_->setSuffix(QStringLiteral(" ms"));
+    autoWatchDebounceSpin_->setValue(static_cast<int>(controller_.autoWatchDebounceMs()));
+    tab2Form->addRow(QStringLiteral("Auto-Watch Debounce:"), autoWatchDebounceSpin_);
+
     auto nfoOwner{std::make_unique<QComboBox>(tab2)};
     nfoDialectCombo_ = nfoOwner.release();
     nfoDialectCombo_->addItem(QStringLiteral("Kodi v17+ (kodi)"));
@@ -447,9 +459,30 @@ void ScanSettingsDialog::loadNfoDialect(tfm::media::NfoDialect dialect) {
     nfoDialectCombo_->setCurrentIndex(idx);
 }
 
+bool ScanSettingsDialog::autoWatchEnabled() const {
+    return (autoWatchCheck_ != nullptr) && autoWatchCheck_->isChecked();
+}
+
+std::uint32_t ScanSettingsDialog::autoWatchDebounceMs() const {
+    return (autoWatchDebounceSpin_ != nullptr)
+               ? static_cast<std::uint32_t>(autoWatchDebounceSpin_->value())
+               : 3000U;
+}
+
+void ScanSettingsDialog::setAutoWatchOptions(bool enabled, std::uint32_t debounceMs) {
+    if (autoWatchCheck_ != nullptr) {
+        autoWatchCheck_->setChecked(enabled);
+    }
+    if (autoWatchDebounceSpin_ != nullptr) {
+        autoWatchDebounceSpin_->setValue(static_cast<int>(debounceMs < 100U ? 100U : debounceMs));
+    }
+}
+
 void ScanSettingsDialog::applyAndAccept() {
     controller_.updateScanSettings(currentSettings());
     controller_.updateMediaScanSettings(currentMediaSettings());
+    controller_.setAutoWatchDebounceMs(autoWatchDebounceMs());
+    controller_.setAutoWatchEnabled(autoWatchEnabled());
     const std::string slug{tfm::media::NfoCodec::dialectSlug(currentNfoDialect())};
     tfm::media::MoviesConfig mCfg{controller_.moviesConfig()};
     mCfg.nfoFormat = slug;
@@ -464,6 +497,7 @@ void ScanSettingsDialog::resetDefaults() {
     loadFromSettings(tfm::file::ScanSettings{});
     loadMediaSettings(tfm::media::MediaScanSettings{});
     loadNfoDialect(tfm::media::NfoDialect::Kodi);
+    setAutoWatchOptions(false, 3000U);
 }
 
 } // namespace tfm::gui

@@ -23,7 +23,11 @@
 #include "BadgeDelegate.h"
 #include "BulkEditDialog.h"
 #include "CatalogExportDialog.h"
+#include "DiagnosticsDialog.h"
+#include "NfoToolsDialog.h"
+#include "RenamePreviewDialog.h"
 #include "ScrapeMatchDialog.h"
+#include "SubtitleSearchDialog.h"
 #include "SyncFilterDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -311,6 +315,10 @@ void MainWindow::setupUi() {
     QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
     QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
     QAction* scrapeMatchAct{toolbar->addAction(QStringLiteral("Scrape && Match..."))};
+    QAction* subsAct{toolbar->addAction(QStringLiteral("Subtitles..."))};
+    QAction* renameAct{toolbar->addAction(QStringLiteral("Rename Preview..."))};
+    QAction* nfoAct{toolbar->addAction(QStringLiteral("NFO Tools..."))};
+    QAction* diagAct{toolbar->addAction(QStringLiteral("Diagnostics..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
@@ -323,6 +331,10 @@ void MainWindow::setupUi() {
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
     connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
     connect(scrapeMatchAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
+    connect(subsAct, &QAction::triggered, this, &MainWindow::openSubtitleDialog);
+    connect(renameAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
+    connect(nfoAct, &QAction::triggered, this, &MainWindow::openNfoToolsDialog);
+    connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
@@ -445,6 +457,48 @@ void MainWindow::openScrapeMatchDialog() {
         return;
     }
     ScrapeMatchDialog dlg{controller_, kind, sourceRow, this};
+    dlg.exec();
+}
+
+void MainWindow::openSubtitleDialog() {
+    QString videoPath{};
+    if ((currentPage() == 1) && (movieView_ != nullptr) && movieView_->currentIndex().isValid()) {
+        const int row{movieProxy_.mapToSource(movieView_->currentIndex()).row()};
+        const tfm::media::Movie* m{controller_.movieModel()->movieAt(row)};
+        if (m != nullptr && !m->files.empty()) {
+            videoPath = QString::fromUtf8(m->files[0U].relativePath.c_str());
+        }
+    }
+    SubtitleSearchDialog dlg{controller_, videoPath, this};
+    dlg.exec();
+}
+
+void MainWindow::openRenameDialog() {
+    QString title{QStringLiteral("Movie")};
+    int year{0};
+    if ((currentPage() == 1) && (movieView_ != nullptr) && movieView_->currentIndex().isValid()) {
+        const int row{movieProxy_.mapToSource(movieView_->currentIndex()).row()};
+        const tfm::media::Movie* m{controller_.movieModel()->movieAt(row)};
+        if (m != nullptr) {
+            title = QString::fromUtf8(m->title.c_str());
+            year = m->year.has_value() ? static_cast<int>(m->year->value()) : 0;
+        }
+    }
+    RenamePreviewDialog dlg{controller_, QStringLiteral("."), title, year, this};
+    dlg.exec();
+}
+
+void MainWindow::openNfoToolsDialog() {
+    int sourceRow{0};
+    if ((currentPage() == 1) && (movieView_ != nullptr) && movieView_->currentIndex().isValid()) {
+        sourceRow = movieProxy_.mapToSource(movieView_->currentIndex()).row();
+    }
+    NfoToolsDialog dlg{controller_, sourceRow, this};
+    dlg.exec();
+}
+
+void MainWindow::openDiagnosticsDialog() {
+    DiagnosticsDialog dlg{controller_, this};
     dlg.exec();
 }
 

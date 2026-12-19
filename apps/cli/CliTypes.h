@@ -16,6 +16,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFilter.h"
 #include "MediaValueObjects.h"
+#include "MetadataMerge.h"
 #include "NfoCodec.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
@@ -209,6 +210,10 @@ struct CliRequest final {
     std::uint32_t watchDebounceMs { 3000U };
     std::uint32_t watchMaxEvents { 0U };
     std::uint32_t watchTimeoutMs { 0U };
+
+    // Selective scrape merge options (`tfm-cli scrape --fields --fill-empty`).
+    tfm::scraper::ScrapeFieldMask scrapeMask { tfm::scraper::ScrapeFieldMask::all() };
+    tfm::scraper::OverwriteMode scrapeOverwriteMode { tfm::scraper::OverwriteMode::OverwriteAll };
 };
 
 /// @struct CliParseResult

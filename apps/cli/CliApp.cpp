@@ -150,7 +150,12 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
         case CliCommandKind::Scrape:
             out_ << "{\"status\":\"ready\",\"title\":\""
                  << CliOutput::escapeJson(parsed.request.title) << "\",\"provider\":\""
-                 << CliOutput::escapeJson(parsed.request.provider) << "\"}\n";
+                 << CliOutput::escapeJson(parsed.request.provider) << "\",\"fieldsCount\":"
+                 << parsed.request.scrapeMask.selectedCount() << ",\"mode\":\""
+                 << (parsed.request.scrapeOverwriteMode == tfm::scraper::OverwriteMode::FillEmptyOnly
+                         ? "fill-empty"
+                         : "overwrite")
+                 << "\"}\n";
             return CliExitCode::Ok;
         case CliCommandKind::Sync:
             return runSync(parsed.request);

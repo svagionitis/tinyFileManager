@@ -34,6 +34,7 @@
 #include "MediaScanSettings.h"
 #include "ModuleConfigs.h"
 #include "MovieTableModel.h"
+#include "NfoCodec.h"
 #include "OsFileWatcher.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
@@ -216,6 +217,9 @@ public:
     /// @brief Check whether OS folder auto-watching is currently active.
     [[nodiscard]] bool autoWatchEnabled() const noexcept { return watchService_.isRunning(); }
 
+    /// @brief Return configured OS folder auto-watch debounce window (ms).
+    [[nodiscard]] std::uint32_t autoWatchDebounceMs() const noexcept { return autoWatchDebounceMs_; }
+
     /// @brief Enable or disable background OS folder watching for configured data sources.
     /// @param[in] enabled True to start watching enabled sources; false to stop cleanly.
     void setAutoWatchEnabled(bool enabled);
@@ -223,6 +227,22 @@ public:
     /// @brief Configure the idle debounce window (ms) for OS folder auto-scan.
     /// @param[in] debounceMs Idle window in milliseconds (clamped >= 100 ms).
     void setAutoWatchDebounceMs(std::uint32_t debounceMs);
+
+    /// @brief Apply a token rename plan via RenamerEngine::applyPlan() and return applied count.
+    [[nodiscard]] Q_INVOKABLE int applyRename(const QString& rootDir,
+                                              const QString& tmpl,
+                                              const QString& title,
+                                              int year);
+
+    /// @brief Render NFO XML preview for a Movie row in the requested NfoDialect.
+    [[nodiscard]] Q_INVOKABLE QString renderNfoPreview(int movieRow,
+                                                       tfm::media::NfoDialect dialect) const;
+
+    /// @brief Write NFO XML atomically alongside the selected Movie in the requested NfoDialect.
+    [[nodiscard]] Q_INVOKABLE bool writeMovieNfo(int movieRow, tfm::media::NfoDialect dialect);
+
+    /// @brief Probe external CLI tools (`ffmpeg`, `gst-launch-1.0`, `whisper-cli`, `yt-dlp`).
+    [[nodiscard]] Q_INVOKABLE QStringList checkExternalTools() const;
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -654,6 +674,7 @@ private:
     tfm::sync::SyncVariant pendingSyncVariant_{tfm::sync::SyncVariant::TwoWay};
     tfm::sync::ConflictPolicy pendingSyncConflict_{tfm::sync::ConflictPolicy::ManualQueue};
     bool hasPendingSyncPlan_{false};
+    std::uint32_t autoWatchDebounceMs_{3000U};
     tfm::file::OsFileWatcher osWatcher_{};
     tfm::file::FolderWatchService watchService_{osWatcher_};
 };
