@@ -5,16 +5,24 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <atomic>
+#include <string>
 #include <vector>
 
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
 #include "FileScanner.h"
+#include "FolderWatchService.h"
+#include "IFileSystem.h"
+#include "IHttpClient.h"
 #include "ITerminal.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
+#include "OsFileWatcher.h"
 #include "ScraperTypes.h"
+#include "SyncTypes.h"
 #include "TaskTracker.h"
+#include "TuiActions.h"
 #include "TuiTypes.h"
 #include "VirtualScreen.h"
 
@@ -93,9 +101,23 @@ public:
     /// @param[in] registry Registry pointer (nullptr disables network scraping).
     void setScraperRegistry(tfm::scraper::ScraperRegistry* registry);
 
+    /// @brief Inject an optional non-owning IFileSystem seam (defaults to LocalFileSystem).
+    void setFileSystem(tfm::file::IFileSystem* fs) noexcept { actionCtx_.fs = fs; }
+
+    /// @brief Inject an optional non-owning IHttpClient seam for artwork downloads.
+    void setHttpClient(tfm::scraper::IHttpClient* http) noexcept { actionCtx_.http = http; }
+
+    /// @brief Configure local and remote directories for interactive Sync tab & modal.
+    void setSyncRoots(std::string localDir,
+                      std::string remoteDir,
+                      tfm::sync::SyncVariant variant = tfm::sync::SyncVariant::TwoWay,
+                      tfm::sync::ConflictPolicy policy = tfm::sync::ConflictPolicy::ManualQueue);
+
 private:
     void executePendingAction();
     void executeScrapeAction(TuiPendingAction action);
+    void executeParityAction(TuiPendingAction action);
+    void toggleAutoWatch();
     void executeWorkspaceAction(TuiPendingAction action);
     void syncWorkspace();
     void refreshAllTabs();
@@ -105,10 +127,14 @@ private:
     VirtualScreen screen_{80U, 24U};
     tfm::media::LibraryWorkspace* workspace_{nullptr};
     tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
+    TuiActionContext actionCtx_{};
     std::vector<tfm::scraper::SearchResult> scrapeCandidates_{};
     tfm::media::Movie scrapeMovie_{};
     tfm::media::TvShow scrapeShow_{};
     tfm::media::Song scrapeSong_{};
+    std::atomic<bool> autoWatchDirty_{false};
+    tfm::file::OsFileWatcher osWatcher_{};
+    tfm::file::FolderWatchService watchService_{osWatcher_};
 };
 
 } // namespace tfm::tui

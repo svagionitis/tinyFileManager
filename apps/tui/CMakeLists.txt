@@ -11,6 +11,8 @@ add_library(TuiCore STATIC
     TuiState.cpp
     TuiRenderer.h
     TuiRenderer.cpp
+    TuiActions.h
+    TuiActions.cpp
     TuiApp.h
     TuiApp.cpp
 )

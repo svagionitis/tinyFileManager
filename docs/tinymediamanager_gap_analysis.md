@@ -1,6 +1,6 @@
 # tinyMediaManager vs. tinyFileManager — Detailed Feature Gap Analysis
 
-> Related roadmap: [future_features.md](future_features.md) | [implementation_plan.md](implementation_plan.md)
+> Related roadmap: [future_features.md](future_features.md) | [implementation_plan.md](implementation_plan.md) | [client_feature_parity.md](client_feature_parity.md)
 
 Comparison between **tinyMediaManager v5** (`gitlab.com/tinyMediaManager/tinyMediaManager`, `org.tinymediamanager.*`) and the current **tinyFileManager** C++17 codebase (`libs/*`, `apps/*`).
 

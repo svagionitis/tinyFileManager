@@ -58,6 +58,16 @@ namespace {
             return "Scan Data Sources";
         case TuiModalKind::AddSource:
             return "Add Scan Data Source";
+        case TuiModalKind::BulkEdit:
+            return "Bulk Metadata Editor";
+        case TuiModalKind::ExportCatalog:
+            return "Export Catalog";
+        case TuiModalKind::NfoView:
+            return "NFO Preview & Convert (Tab:Dialect w:Write)";
+        case TuiModalKind::Doctor:
+            return "External Tool Diagnostics";
+        case TuiModalKind::ConfirmDelete:
+            return "Confirm Duplicate Delete";
         case TuiModalKind::None:
             return "";
     }
@@ -173,7 +183,12 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     if (state.modal != TuiModalKind::None) {
         const std::uint16_t modW{static_cast<std::uint16_t>(cols > 8U ? cols - 8U : cols)};
         std::uint16_t modH{static_cast<std::uint16_t>(rows > 8U ? 7U : rows - 2U)};
-        if ((state.modal == TuiModalKind::DataSources) && (rows > 10U)) {
+        if (((state.modal == TuiModalKind::DataSources) ||
+             (state.modal == TuiModalKind::NfoView) ||
+             (state.modal == TuiModalKind::Doctor) ||
+             (state.modal == TuiModalKind::ScrapePicker) ||
+             (state.modal == TuiModalKind::ScanSettings)) &&
+            (rows > 10U)) {
             const std::uint16_t maxH{static_cast<std::uint16_t>(rows - 4U)};
             modH = (maxH < 12U) ? maxH : 12U;
         }

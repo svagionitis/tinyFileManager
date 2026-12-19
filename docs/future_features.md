@@ -1,6 +1,6 @@
 # Future Features & Enhancements
 
-> Parent roadmap: [implementation_plan.md](implementation_plan.md)
+> Parent roadmap: [implementation_plan.md](implementation_plan.md) | Client parity audit: [client_feature_parity.md](client_feature_parity.md) | TUI parity plan: [tui_client_parity_plan.md](tui_client_parity_plan.md)
 
 Planned incremental enhancements distilled from reusable UI, TUI, and developer-experience patterns (preserving strict zero-Qt Tier 1 isolation and minimal external dependencies).
 

@@ -1,0 +1,365 @@
+/// @file TestTuiParity.cpp
+/// @brief Offline edge-case and parity tests for tfm-tui Tier 1 wiring (Phases A-D).
+#include <cstddef>
+#include <cstdint>
+
+#include <deque>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "IHttpClient.h"
+#include "IScraper.h"
+#include "ITerminal.h"
+#include "LibraryWorkspace.h"
+#include "MockFileSystem.h"
+#include "ScraperRegistry.h"
+#include "ScraperTypes.h"
+#include "TuiApp.h"
+#include "TuiTypes.h"
+
+namespace {
+
+using tfm::tui::ITerminal;
+using tfm::tui::KeyEvent;
+using tfm::tui::KeyKind;
+using tfm::tui::TuiApp;
+using tfm::tui::TuiState;
+
+class ParityMockTerminal final : public ITerminal {
+public:
+    std::deque<KeyEvent> keys{};
+    std::uint16_t width{100U};
+    std::uint16_t height{30U};
+
+    [[nodiscard]] bool enterRawMode() noexcept override { return true; }
+    void leaveRawMode() noexcept override {}
+    [[nodiscard]] bool size(std::uint16_t& outCols, std::uint16_t& outRows) const noexcept override {
+        outCols = width;
+        outRows = height;
+        return true;
+    }
+    [[nodiscard]] bool pollKey(std::uint32_t, KeyEvent& outEvent) noexcept override {
+        if (keys.empty()) {
+            return false;
+        }
+        outEvent = keys.front();
+        keys.pop_front();
+        return true;
+    }
+    [[nodiscard]] bool writeAnsi(std::string_view) override { return true; }
+};
+
+class ParityMockArtTrailerProvider final : public tfm::scraper::IArtworkScraper,
+                                           public tfm::scraper::ITrailerScraper {
+public:
+    ParityMockArtTrailerProvider() : id_{*tfm::scraper::ScraperId::create("tmdb")} {}
+
+    [[nodiscard]] const tfm::scraper::ScraperId& id() const noexcept override { return id_; }
+    [[nodiscard]] std::string_view displayName() const noexcept override { return "TMDb"; }
+    [[nodiscard]] tfm::scraper::ScraperCaps capabilities() const noexcept override {
+        tfm::scraper::ScraperCaps c{};
+        c.artwork = true;
+        c.trailers = true;
+        return c;
+    }
+    void configure(const tfm::scraper::ScraperConfig&) override {}
+
+    [[nodiscard]] tfm::scraper::ScraperError fetchArtwork(
+        const tfm::media::ExternalId&,
+        tfm::scraper::ScraperMediaKind,
+        tfm::scraper::LanguageCode,
+        std::vector<tfm::media::ArtworkRef>& outArtwork) override {
+        outArtwork.push_back(tfm::media::ArtworkRef{
+            "https://img.example/poster.jpg", tfm::media::ArtworkKind::Poster});
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+    [[nodiscard]] tfm::scraper::ScraperError fetchTrailers(
+        const tfm::media::ExternalId&,
+        tfm::scraper::LanguageCode,
+        std::vector<tfm::scraper::TrailerResult>& outTrailers) override {
+        tfm::scraper::TrailerResult tr{};
+        tr.name = "Official Trailer";
+        tr.url = "https://youtube.com/watch?v=abc123";
+        tr.quality = "1080p";
+        tr.site = "YouTube";
+        tr.official = true;
+        outTrailers.push_back(std::move(tr));
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+private:
+    tfm::scraper::ScraperId id_;
+};
+
+class ParityMockSubProvider final : public tfm::scraper::ISubtitleScraper {
+public:
+    ParityMockSubProvider() : id_{*tfm::scraper::ScraperId::create("opensubtitles")} {}
+
+    [[nodiscard]] const tfm::scraper::ScraperId& id() const noexcept override { return id_; }
+    [[nodiscard]] std::string_view displayName() const noexcept override { return "OpenSubtitles"; }
+    [[nodiscard]] tfm::scraper::ScraperCaps capabilities() const noexcept override {
+        tfm::scraper::ScraperCaps c{};
+        c.subtitles = true;
+        return c;
+    }
+    void configure(const tfm::scraper::ScraperConfig&) override {}
+
+    [[nodiscard]] tfm::scraper::ScraperError searchSubtitles(
+        const tfm::scraper::ScraperQuery&,
+        std::vector<tfm::scraper::SubtitleResult>& outSubs) override {
+        tfm::scraper::SubtitleResult s{};
+        s.releaseName = "Matrix.1999.1080p";
+        s.fileName = "matrix.en.srt";
+        s.language = tfm::scraper::LanguageCode::english();
+        s.providerId = id_;
+        s.hashMatched = true;
+        outSubs.push_back(std::move(s));
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+    [[nodiscard]] tfm::scraper::ScraperError downloadSubtitle(
+        const tfm::scraper::SubtitleResult&,
+        std::string& outPayload,
+        tfm::scraper::SubtitleQuotaInfo*) override {
+        outPayload = "1\n00:00:01,000 --> 00:00:02,000\nWake up, Neo.\n";
+        return tfm::scraper::ScraperError::Ok;
+    }
+
+private:
+    tfm::scraper::ScraperId id_;
+};
+
+TEST(TestTuiParity, RenamePreviewAndApplyRenamesMovieOnMockFs) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/mov/Matrix"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/mov/Matrix/old_name.1999.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/mov", tfm::media::DataSourceKind::Movies));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+    ASSERT_EQ(ws.movies().size(), 1U);
+
+    // Give the movie a clean title/year so RenamerEngine produces a distinct target path.
+    std::vector<tfm::media::Movie> movies{ws.movies()};
+    movies[0U].title = "The Matrix";
+    movies[0U].year = tfm::media::ReleaseYear::create(1999U);
+    ws.replaceMovies(movies);
+
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '2'}); // Movies tab
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'r'}); // RenamePreview
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Apply
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    EXPECT_EQ(app.run(32U), 0);
+    EXPECT_NE(app.state().statusText.find("Rename applied"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/mov/Matrix/The Matrix (1999).mkv") ||
+                fs.exists("/mov/The Matrix (1999).mkv"));
+}
+
+TEST(TestTuiParity, ArtworkAndSubtitlePickersDownloadAndSaveOffline) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/media/Matrix"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/media/Matrix/Matrix.1999.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/media", tfm::media::DataSourceKind::Movies));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<ParityMockArtTrailerProvider>()));
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<ParityMockSubProvider>()));
+
+    // Minimal valid JPEG magic bytes for ArtworkDownloader::sniffImageExt().
+    class FakePosterHttp final : public tfm::scraper::IHttpClient {
+    public:
+        [[nodiscard]] bool get(const tfm::scraper::HttpRequest&,
+                               tfm::scraper::HttpResponse& outResp) override {
+            outResp.statusCode = 200U;
+            outResp.body.assign("\xFF\xD8\xFF\xE0\x00\x10JFIF", 10U);
+            return true;
+        }
+    };
+    FakePosterHttp http{};
+
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '2'});   // Movies tab
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'a'});   // ArtworkPicker search
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Save poster (index 0)
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'u'});   // SubtitlePicker search
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Download & save subtitle (index 0)
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    app.setScraperRegistry(&reg);
+    app.setHttpClient(&http);
+    EXPECT_EQ(app.run(48U), 0);
+    EXPECT_NE(app.state().statusText.find("Saved subtitle"), std::string::npos);
+}
+
+TEST(TestTuiParity, SyncPlanOverridesAndApplySkipsUncheckedRow) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/sync_a"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/sync_b"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/sync_a/alpha.txt", {'a', 'l', 'p', 'h', 'a'}),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/sync_a/beta.txt", {'b', 'e', 't', 'a'}),
+              tfm::file::FileError::Ok);
+
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '5'});   // Sync tab
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'y'});   // Plan sync
+    term.keys.push_back(KeyEvent{KeyKind::Char, ' '});   // Skip row 0 (alpha.txt)
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'}); // Apply effective plan
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, nullptr};
+    app.setFileSystem(&fs);
+    app.setSyncRoots("/sync_a", "/sync_b");
+    EXPECT_EQ(app.run(32U), 0);
+
+    EXPECT_NE(app.state().statusText.find("Sync complete"), std::string::npos);
+    EXPECT_FALSE(fs.exists("/sync_b/alpha.txt"));
+    EXPECT_TRUE(fs.exists("/sync_b/beta.txt"));
+}
+
+TEST(TestTuiParity, FacetFilterBulkEditAndCatalogExport) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib/Dune"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/Dune/Dune.2021.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/lib", tfm::media::DataSourceKind::Movies));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+    ASSERT_EQ(ws.movies().size(), 1U);
+
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '2'}); // Movies tab
+    // 1. Facet filter: "/missing:nfo" + Enter
+    term.keys.push_back(KeyEvent{KeyKind::Char, '/'});
+    for (const char ch : std::string{"missing:nfo"}) {
+        term.keys.push_back(KeyEvent{KeyKind::Char, ch});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    // Clear filter so row 0 is visible for bulk edit.
+    term.keys.push_back(KeyEvent{KeyKind::Char, '/'});
+    for (std::size_t i{0U}; i < 11U; ++i) {
+        term.keys.push_back(KeyEvent{KeyKind::Backspace, '\0'});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    // 2. Multi-select row 0 (Space) + BulkEdit ('b') -> Tab (MarkWatched) + "sci-fi" + Enter
+    term.keys.push_back(KeyEvent{KeyKind::Char, ' '});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'b'});
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    for (const char ch : std::string{"classic"}) {
+        term.keys.push_back(KeyEvent{KeyKind::Char, ch});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    // 3. Export ('e') -> Tab x3 (JSON) -> clear default path & write "/out.json" -> Enter
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'e'});
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    for (std::size_t i{0U}; i < 20U; ++i) {
+        term.keys.push_back(KeyEvent{KeyKind::Backspace, '\0'});
+    }
+    for (const char ch : std::string{"/out.json"}) {
+        term.keys.push_back(KeyEvent{KeyKind::Char, ch});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    EXPECT_EQ(app.run(128U), 0);
+
+    ASSERT_EQ(ws.movies().size(), 1U);
+    EXPECT_TRUE(ws.movies()[0U].watched);
+    ASSERT_EQ(ws.movies()[0U].tags.size(), 1U);
+    EXPECT_EQ(ws.movies()[0U].tags[0U], "classic");
+    EXPECT_TRUE(fs.exists("/out.json"));
+}
+
+TEST(TestTuiParity, DuplicateSafeDeleteNfoConvertSettingsAutoWatchAndDoctor) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/d/sub"), tfm::file::FileError::Ok);
+    const std::vector<std::uint8_t> dupBytes{1U, 2U, 3U, 4U, 5U, 6U};
+    ASSERT_EQ(fs.writeAtomic("/d/keep.bin", dupBytes), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/d/sub/copy.bin", dupBytes), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/m/Film"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/m/Film/Film.2020.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/m", tfm::media::DataSourceKind::Movies));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+
+    // Build an ExactDupReport with keep.bin (index 0) and copy.bin (index 1, auto-marked).
+    tfm::file::ExactDupReport dupRep{};
+    tfm::file::ExactDupGroup grp{};
+    grp.fileSize = tfm::file::FileSize{6U};
+    tfm::file::ExactDupItem e0{
+        "/d", *tfm::file::RelativePath::create("keep.bin"), "/d/keep.bin", {}};
+    tfm::file::ExactDupItem e1{
+        "/d", *tfm::file::RelativePath::create("sub/copy.bin"), "/d/sub/copy.bin", {}};
+    grp.items = {e0, e1};
+    dupRep.groups.push_back(grp);
+
+    ParityMockTerminal term{};
+    // 1. Duplicates tab ('7'): 'd' then 'n' (cancel preserves file), then 'd' then 'y' (deletes marked).
+    term.keys.push_back(KeyEvent{KeyKind::Char, '7'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'd'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'n'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'd'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'y'});
+    // 2. Movies tab ('2'): 'n' (NFO view) -> Tab (Kodi16) -> 'w' (write NFO) -> Esc.
+    term.keys.push_back(KeyEvent{KeyKind::Char, '2'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'n'});
+    term.keys.push_back(KeyEvent{KeyKind::Tab, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'w'});
+    term.keys.push_back(KeyEvent{KeyKind::Escape, '\0'});
+    // 3. Extended ScanSettings ('c'): Down x5 -> Enter (toggle probeMediaOnScan).
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'c'});
+    for (int i{0}; i < 5; ++i) {
+        term.keys.push_back(KeyEvent{KeyKind::Down, '\0'});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    // 4. Auto-watch toggle ('w' on, 'w' off) and Doctor ('D' -> Esc).
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'w'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'w'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'D'});
+    term.keys.push_back(KeyEvent{KeyKind::Escape, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    app.loadExactDuplicates(dupRep);
+    EXPECT_EQ(app.run(64U), 0);
+
+    EXPECT_TRUE(fs.exists("/d/keep.bin"));
+    EXPECT_FALSE(fs.exists("/d/sub/copy.bin"));
+    EXPECT_TRUE(fs.exists("/m/Film/Film.2020.nfo"));
+    EXPECT_FALSE(app.state().autoWatchActive);
+    EXPECT_FALSE(ws.mediaScanSettings().probeMediaOnScan);
+}
+
+} // namespace

@@ -8,8 +8,11 @@
 #include <string>
 #include <vector>
 
+#include "CatalogExporter.h"
 #include "MediaEntities.h"
+#include "MediaScanSettings.h"
 #include "MetadataMerge.h"
+#include "NfoCodec.h"
 #include "ScanSettings.h"
 #include "UtfSymbols.h"
 
@@ -31,7 +34,12 @@ enum class TuiModalKind : std::uint8_t {
     SubtitlePicker,
     ArtworkPicker,
     DataSources,
-    AddSource
+    AddSource,
+    BulkEdit,
+    ExportCatalog,
+    NfoView,
+    Doctor,
+    ConfirmDelete
 };
 
 /// @enum TuiPendingAction
@@ -50,7 +58,27 @@ enum class TuiPendingAction : std::uint8_t {
     CancelTasks,
     ScrapeSearch,
     ScrapeFetch,
-    ScrapeApply
+    ScrapeApply,
+    RenamePreview,
+    RenameApply,
+    ArtSearch,
+    ArtSave,
+    SubSearch,
+    SubDownload,
+    SubGenerate,
+    SyncPlan,
+    SyncApply,
+    BulkApply,
+    ExportRun,
+    ScanMediaDups,
+    DeleteDups,
+    ReprobeItem,
+    NfoLoad,
+    NfoWrite,
+    ToggleAutoWatch,
+    RunDoctor,
+    ApplyFilter,
+    SaveSettings
 };
 
 /// @enum TuiScrapeStage
@@ -97,6 +125,8 @@ struct TuiState final {
     std::size_t spinnerTick { 0U };
     TuiGlyphMode glyphMode { TuiGlyphMode::Ascii };
     tfm::file::ScanSettings scanSettings { };
+    tfm::media::MediaScanSettings mediaScanSettings { };
+    tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
     TuiScrapeStage scrapeStage { TuiScrapeStage::Search };
     std::string scrapeQuery { };
     std::string scrapeProvider { "all" };
@@ -106,6 +136,16 @@ struct TuiState final {
     std::vector<std::string> scrapeFieldKeys { };
     std::vector<std::uint8_t> scrapeFieldChecked { };
     std::size_t scrapeTargetRow { 0U };
+    std::string renameTemplate { "${title} (${year})" };
+    std::string exportPath { "catalog_export.csv" };
+    tfm::media::ExportFormat exportFormat { tfm::media::ExportFormat::Csv };
+    std::string bulkTagInput { };
+    std::uint8_t bulkWatchedMode { 0U }; // 0=NoChange, 1=Watched, 2=Unwatched
+    std::vector<std::uint8_t> multiSelected { };
+    std::vector<std::string> dupCandidatePaths { };
+    std::vector<std::uint8_t> dupMarked { };
+    std::vector<std::uint8_t> syncRowSkipped { };
+    bool autoWatchActive { false };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };
 };

@@ -85,9 +85,11 @@ TuiApp::TuiApp(ITerminal& terminal, TuiState initialState)
 
 TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, tfm::media::LibraryWorkspace* workspace)
     : terminal_{terminal}, state_{std::move(initialState)}, workspace_{workspace} {
+    actionCtx_.workspace = workspace_;
     if (workspace_ != nullptr) {
         state_.sourceLines = formatSourceLines(workspace_->sources());
         state_.scanSettings = workspace_->scanSettings();
+        state_.mediaScanSettings = workspace_->mediaScanSettings();
         refreshAllTabs();
     }
 }
@@ -124,7 +126,20 @@ int TuiApp::run(std::size_t maxIterations) {
             continue;
         }
         if (ev.kind != KeyKind::None) {
+            const TuiModalKind prevModal{state_.modal};
             TuiController::handleKey(state_, ev);
+            if ((prevModal == TuiModalKind::None) && (state_.modal != TuiModalKind::None) &&
+                (state_.pendingAction == TuiPendingAction::None)) {
+                if (state_.modal == TuiModalKind::RenamePreview) {
+                    executeParityAction(TuiPendingAction::RenamePreview);
+                } else if (state_.modal == TuiModalKind::ArtworkPicker) {
+                    executeParityAction(TuiPendingAction::ArtSearch);
+                } else if (state_.modal == TuiModalKind::SubtitlePicker) {
+                    executeParityAction(TuiPendingAction::SubSearch);
+                } else if (state_.modal == TuiModalKind::ConflictResolver) {
+                    executeParityAction(TuiPendingAction::SyncPlan);
+                }
+            }
             if (state_.pendingAction != TuiPendingAction::None) {
                 executePendingAction();
             }
@@ -144,6 +159,30 @@ void TuiApp::executePendingAction() {
         (action == TuiPendingAction::ScrapeFetch) ||
         (action == TuiPendingAction::ScrapeApply)) {
         executeScrapeAction(action);
+        return;
+    }
+
+    if ((action == TuiPendingAction::RenamePreview) ||
+        (action == TuiPendingAction::RenameApply) ||
+        (action == TuiPendingAction::ArtSearch) ||
+        (action == TuiPendingAction::ArtSave) ||
+        (action == TuiPendingAction::SubSearch) ||
+        (action == TuiPendingAction::SubDownload) ||
+        (action == TuiPendingAction::SubGenerate) ||
+        (action == TuiPendingAction::SyncPlan) ||
+        (action == TuiPendingAction::SyncApply) ||
+        (action == TuiPendingAction::BulkApply) ||
+        (action == TuiPendingAction::ExportRun) ||
+        (action == TuiPendingAction::ScanMediaDups) ||
+        (action == TuiPendingAction::DeleteDups) ||
+        (action == TuiPendingAction::ReprobeItem) ||
+        (action == TuiPendingAction::NfoLoad) ||
+        (action == TuiPendingAction::NfoWrite) ||
+        (action == TuiPendingAction::ToggleAutoWatch) ||
+        (action == TuiPendingAction::RunDoctor) ||
+        (action == TuiPendingAction::ApplyFilter) ||
+        (action == TuiPendingAction::SaveSettings)) {
+        executeParityAction(action);
         return;
     }
 
@@ -234,10 +273,14 @@ void TuiApp::loadExactDuplicates(const tfm::file::ExactDupReport& report) {
                        [](const TuiItem& it) { return it.tab == TuiTab::Duplicates; }),
         state_.items.end());
 
+    state_.dupCandidatePaths.clear();
+    state_.dupMarked.clear();
     for (std::size_t g{0U}; g < report.groups.size(); ++g) {
         const tfm::file::ExactDupGroup& grp{report.groups[g]};
         const std::string sizeStr{tfm::file::formatFileSize(grp.fileSize.value())};
         for (std::size_t k{0U}; k < grp.items.size(); ++k) {
+            state_.dupCandidatePaths.push_back(grp.items[k].fullPath);
+            state_.dupMarked.push_back(k == 0U ? 0U : 1U);
             const std::string tag{(k == 0U) ? "[KEEP] " : "[DUP ] "};
             const std::string label{tag + "G" + std::to_string(g + 1U) + " " +
                                     grp.items[k].fullPath};
@@ -465,6 +508,7 @@ void TuiApp::loadTvShows(const std::vector<tfm::media::TvShow>& shows) {
 
 void TuiApp::setScraperRegistry(tfm::scraper::ScraperRegistry* registry) {
     scraperRegistry_ = registry;
+    actionCtx_.registry = registry;
     state_.scrapeProviders = {"all"};
     state_.scrapeProviderIdx = 0U;
     state_.scrapeProvider = "all";
@@ -638,6 +682,104 @@ void TuiApp::executeScrapeAction(TuiPendingAction action) {
         "Scrape applied (" + std::to_string(rep.fieldsUpdated) + " field(s) updated)";
 }
 
+void TuiApp::setSyncRoots(std::string localDir,
+                          std::string remoteDir,
+                          tfm::sync::SyncVariant variant,
+                          tfm::sync::ConflictPolicy policy) {
+    actionCtx_.syncLocalDir = std::move(localDir);
+    actionCtx_.syncRemoteDir = std::move(remoteDir);
+    actionCtx_.syncVariant = variant;
+    actionCtx_.syncConflict = policy;
+}
+
+void TuiApp::toggleAutoWatch() {
+    if (watchService_.isRunning()) {
+        watchService_.stop();
+        watchService_.clearRoots();
+        state_.autoWatchActive = false;
+        state_.statusText = "Auto-watch stopped";
+        return;
+    }
+    if (workspace_ == nullptr) {
+        state_.statusText = "Auto-watch: no workspace attached";
+        return;
+    }
+    watchService_.clearRoots();
+    std::size_t count{0U};
+    for (const tfm::media::ManagedDataSource& src : workspace_->sources()) {
+        if (!src.enabled) {
+            continue;
+        }
+        std::uint64_t wid{0U};
+        if (watchService_.addRoot(src.source.rootPath, wid) == tfm::file::WatchError::Ok) {
+            ++count;
+        }
+    }
+    watchService_.start([this](const tfm::file::DebouncedBatch&) {
+        autoWatchDirty_.store(true, std::memory_order_release);
+    });
+    state_.autoWatchActive = true;
+    state_.statusText = "Auto-watch active (" + std::to_string(count) + " source(s))";
+}
+
+void TuiApp::executeParityAction(TuiPendingAction action) {
+    tfm::file::LocalFileSystem defaultFs{};
+    tfm::file::IFileSystem* savedFs{actionCtx_.fs};
+    if (actionCtx_.fs == nullptr) {
+        actionCtx_.fs = &defaultFs;
+    }
+    actionCtx_.workspace = workspace_;
+    actionCtx_.registry = scraperRegistry_;
+
+    if (action == TuiPendingAction::RenamePreview) {
+        TuiActions::buildRenamePreview(state_, actionCtx_);
+    } else if (action == TuiPendingAction::RenameApply) {
+        TuiActions::applyRenamePlan(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ArtSearch) {
+        TuiActions::searchArtwork(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ArtSave) {
+        TuiActions::saveArtwork(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SubSearch) {
+        TuiActions::searchSubtitles(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SubDownload) {
+        TuiActions::downloadSubtitle(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SubGenerate) {
+        TuiActions::generateSubtitle(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SyncPlan) {
+        TuiActions::planSync(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SyncApply) {
+        TuiActions::applySync(state_, actionCtx_);
+    } else if (action == TuiPendingAction::BulkApply) {
+        if (TuiActions::applyBulkEdit(state_, actionCtx_)) {
+            refreshAllTabs();
+        }
+    } else if (action == TuiPendingAction::ExportRun) {
+        TuiActions::exportCatalog(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ScanMediaDups) {
+        TuiActions::scanMediaDups(state_, actionCtx_);
+    } else if (action == TuiPendingAction::DeleteDups) {
+        TuiActions::deleteMarkedDups(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ReprobeItem) {
+        if (TuiActions::reprobeSelected(state_, actionCtx_)) {
+            refreshAllTabs();
+        }
+    } else if (action == TuiPendingAction::NfoLoad) {
+        TuiActions::loadNfoPreview(state_, actionCtx_);
+    } else if (action == TuiPendingAction::NfoWrite) {
+        TuiActions::writeNfoFile(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ToggleAutoWatch) {
+        toggleAutoWatch();
+    } else if (action == TuiPendingAction::RunDoctor) {
+        TuiActions::runDoctor(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ApplyFilter) {
+        TuiActions::applyFacetFilter(state_, actionCtx_);
+    } else if (action == TuiPendingAction::SaveSettings) {
+        TuiActions::saveSettings(state_, actionCtx_);
+    }
+
+    actionCtx_.fs = savedFs;
+}
+
 void TuiApp::loadTasks(const std::vector<tfm::file::TaskInfo>& tasks) {
     state_.items.erase(
         std::remove_if(state_.items.begin(),
@@ -763,6 +905,10 @@ void TuiApp::executeWorkspaceAction(TuiPendingAction action) {
 void TuiApp::syncWorkspace() {
     if (workspace_ == nullptr) {
         return;
+    }
+    if (autoWatchDirty_.exchange(false, std::memory_order_acq_rel)) {
+        static_cast<void>(workspace_->scanAllSources());
+        state_.statusText = "Auto-watch triggered rescan";
     }
     const tfm::media::WorkspaceDrainResult drained{workspace_->drainCompleted()};
     if (drained.sourcesChanged) {

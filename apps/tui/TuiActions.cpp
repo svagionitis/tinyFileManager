@@ -1,0 +1,725 @@
+/// @file TuiActions.cpp
+/// @brief Implementation of zero-Qt Tier 1 action handlers for tfm-tui parity features.
+#include "TuiActions.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <memory>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "ArtworkDownloader.h"
+#include "BulkMetadataEditor.h"
+#include "CancelToken.h"
+#include "CatalogExporter.h"
+#include "CompositeMediaProbe.h"
+#include "ExternalWhisperGenerator.h"
+#include "FileValueObjects.h"
+#include "IScraper.h"
+#include "LocalFolderSyncChannel.h"
+#include "MediaDuplicateFinder.h"
+#include "MediaFilter.h"
+#include "NfoCodec.h"
+#include "OpenSubtitlesHash.h"
+#include "ProcessPipe.h"
+#include "SubtitleDownloader.h"
+#include "SyncEngine.h"
+#include "SyncPlanOverrides.h"
+#include "SyncValueObjects.h"
+#include "TuiState.h"
+
+namespace tfm::tui {
+namespace {
+
+[[nodiscard]] std::string parentDir(std::string_view path) {
+    const std::size_t pos{path.find_last_of("/\\")};
+    if (pos == std::string_view::npos) {
+        return ".";
+    }
+    return std::string{path.substr(0U, pos)};
+}
+
+[[nodiscard]] std::string fileStem(std::string_view path) {
+    const std::size_t slash{path.find_last_of("/\\")};
+    const std::string_view name{(slash == std::string_view::npos) ? path : path.substr(slash + 1U)};
+    const std::size_t dot{name.find_last_of('.')};
+    if (dot == std::string_view::npos || dot == 0U) {
+        return std::string{name};
+    }
+    return std::string{name.substr(0U, dot)};
+}
+
+[[nodiscard]] std::string resolveSourceRoot(const tfm::media::LibraryWorkspace* ws,
+                                            tfm::media::DataSourceKind kind) {
+    if (ws == nullptr) {
+        return {};
+    }
+    for (const tfm::media::ManagedDataSource& src : ws->sources()) {
+        if (src.source.kind == kind) {
+            return src.source.rootPath;
+        }
+    }
+    if (!ws->sources().empty()) {
+        return ws->sources()[0U].source.rootPath;
+    }
+    return {};
+}
+
+[[nodiscard]] std::vector<std::size_t> collectTargetRows(const TuiState& state,
+                                                         std::size_t totalCount) {
+    std::vector<std::size_t> rows{};
+    for (std::size_t i{0U}; (i < state.multiSelected.size()) && (i < totalCount); ++i) {
+        if (state.multiSelected[i] != 0U) {
+            rows.push_back(i);
+        }
+    }
+    if (rows.empty() && (state.selectedIdx < totalCount)) {
+        rows.push_back(state.selectedIdx);
+    }
+    return rows;
+}
+
+[[nodiscard]] bool probeToolAvailable(std::string_view binary) {
+    std::string resolved{};
+    return tfm::media::findExecutableInPath(binary, resolved);
+}
+
+[[nodiscard]] bool hasFacetSyntax(std::string_view query) noexcept {
+    return query.find(':') != std::string_view::npos;
+}
+
+} // namespace
+
+void TuiActions::buildRenamePreview(TuiState& state, TuiActionContext& ctx) {
+    ctx.renamePlan = tfm::file::RenamePlan{};
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr) || ctx.workspace->movies().empty()) {
+        return;
+    }
+    if (state.selectedIdx >= ctx.workspace->movies().size()) {
+        return;
+    }
+    const tfm::media::Movie& m{ctx.workspace->movies()[state.selectedIdx]};
+    if (m.files.empty()) {
+        state.modalLines = {"No primary file attached to selected movie"};
+        return;
+    }
+    const std::optional<tfm::file::RelativePath> prim{
+        tfm::file::RelativePath::create(m.files[0U].relativePath)};
+    if (!prim.has_value()) {
+        state.modalLines = {"Invalid relative path on selected movie"};
+        return;
+    }
+
+    std::vector<tfm::file::RelativePath> sidecars{};
+    for (std::size_t i{1U}; i < m.files.size(); ++i) {
+        const auto sc{tfm::file::RelativePath::create(m.files[i].relativePath)};
+        if (sc.has_value()) {
+            sidecars.push_back(*sc);
+        }
+    }
+    tfm::file::RenameMetadata meta{};
+    meta.title = m.title;
+    meta.year = m.year.has_value() ? m.year->value() : 0U;
+    const tfm::file::RenameRequest req{
+        resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies),
+        std::string{},
+        state.renameTemplate.empty() ? std::string{"${title} (${year})"} : state.renameTemplate,
+        *prim,
+        std::move(sidecars),
+        std::move(meta)};
+
+    ctx.renamePlan = tfm::file::RenamerEngine::buildPlan(req, *ctx.fs);
+    state.modalLines.clear();
+    if (ctx.renamePlan.error != tfm::file::RenameError::Ok) {
+        state.modalLines.push_back("Rename error: " + ctx.renamePlan.detail);
+        return;
+    }
+    for (const tfm::file::RenameItem& item : ctx.renamePlan.items) {
+        state.modalLines.push_back(item.fromPath + " -> " + item.toPath);
+    }
+    if (state.modalLines.empty()) {
+        state.modalLines.push_back("No rename changes needed");
+    }
+}
+
+void TuiActions::applyRenamePlan(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.fs == nullptr) || ctx.renamePlan.items.empty() ||
+        (ctx.renamePlan.error != tfm::file::RenameError::Ok)) {
+        return;
+    }
+    const tfm::file::RenameResult res{tfm::file::RenamerEngine::applyPlan(ctx.renamePlan, *ctx.fs)};
+    if (res.error == tfm::file::RenameError::Ok) {
+        state.statusText =
+            "Rename applied (" + std::to_string(res.appliedCount) + " file(s))";
+    } else {
+        state.statusText = "Rename failed (rolled back)";
+    }
+    ctx.renamePlan = tfm::file::RenamePlan{};
+}
+
+void TuiActions::searchArtwork(TuiState& state, TuiActionContext& ctx) {
+    ctx.artCandidates.clear();
+    ctx.trailerCandidates.clear();
+    if (ctx.registry == nullptr) {
+        return;
+    }
+
+    tfm::media::ExternalId extId{"603", tfm::media::ExternalProvider::Tmdb, true};
+    if ((ctx.workspace != nullptr) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        const tfm::media::Movie& m{ctx.workspace->movies()[state.selectedIdx]};
+        if (!m.externalIds.empty()) {
+            extId = m.externalIds[0U];
+        }
+    }
+
+    std::vector<tfm::scraper::IArtworkScraper*> artProvs{};
+    std::vector<tfm::scraper::ITrailerScraper*> trProvs{};
+    const auto allProvs{ctx.registry->listAll()};
+    for (const auto& p : allProvs) {
+        if (!p) {
+            continue;
+        }
+        const auto artP{std::dynamic_pointer_cast<tfm::scraper::IArtworkScraper>(p)};
+        if (artP) {
+            artProvs.push_back(artP.get());
+        }
+        const auto trP{std::dynamic_pointer_cast<tfm::scraper::ITrailerScraper>(p)};
+        if (trP) {
+            trProvs.push_back(trP.get());
+        }
+    }
+
+    if (!artProvs.empty()) {
+        static_cast<void>(tfm::scraper::ArtworkDownloader::aggregateArtwork(
+            artProvs, extId, tfm::scraper::ScraperMediaKind::Movie,
+            tfm::scraper::LanguageCode::english(), ctx.artCandidates));
+    }
+    if (!trProvs.empty()) {
+        static_cast<void>(tfm::scraper::ArtworkDownloader::aggregateTrailers(
+            trProvs, extId, tfm::scraper::ScraperMediaKind::Movie,
+            tfm::scraper::LanguageCode::english(), ctx.trailerCandidates));
+    }
+
+    state.modalLines.clear();
+    for (const tfm::scraper::ArtworkCandidate& c : ctx.artCandidates) {
+        std::string line{"["};
+        line.append(tfm::scraper::ArtworkDownloader::artworkKindSlug(c.kind));
+        line.append("] ");
+        if (c.width > 0U && c.height > 0U) {
+            line.append(std::to_string(c.width) + "x" + std::to_string(c.height) + " ");
+        }
+        line.append(c.url);
+        state.modalLines.push_back(std::move(line));
+    }
+    for (const tfm::scraper::TrailerResult& t : ctx.trailerCandidates) {
+        state.modalLines.push_back("[TRAILER] " + t.name + " (" + t.quality + ") -> " + t.url);
+    }
+    if (state.modalLines.empty()) {
+        state.modalLines.push_back("No artwork or trailers found");
+    }
+}
+
+void TuiActions::saveArtwork(TuiState& state, TuiActionContext& ctx) {
+    if (ctx.fs == nullptr) {
+        return;
+    }
+    const std::string targetDir{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+    const std::string dir{targetDir.empty() ? "." : targetDir};
+    std::string stem{"media"};
+    if ((ctx.workspace != nullptr) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        stem = ctx.workspace->movies()[state.selectedIdx].title;
+    }
+    tfm::scraper::ArtworkNamingConfig cfg{};
+    std::string saved{};
+
+    if (state.actionIndex < ctx.artCandidates.size()) {
+        if (ctx.http == nullptr) {
+            state.statusText = "Artwork: no HTTP client configured";
+            return;
+        }
+        const tfm::scraper::ArtworkError err{tfm::scraper::ArtworkDownloader::downloadArtwork(
+            *ctx.http, *ctx.fs, dir, stem, ctx.artCandidates[state.actionIndex],
+            tfm::scraper::ScraperMediaKind::Movie, cfg,
+            tfm::scraper::ArtworkCollisionPolicy::Overwrite, saved)};
+        state.statusText = (err == tfm::scraper::ArtworkError::Ok)
+                               ? ("Saved artwork -> " + saved)
+                               : "Artwork save failed";
+        return;
+    }
+
+    const std::size_t trIdx{state.actionIndex - ctx.artCandidates.size()};
+    if (trIdx < ctx.trailerCandidates.size()) {
+        const tfm::scraper::ArtworkError err{tfm::scraper::ArtworkDownloader::saveTrailerStrm(
+            *ctx.fs, dir, stem, ctx.trailerCandidates[trIdx], cfg,
+            tfm::scraper::ArtworkCollisionPolicy::Overwrite, saved)};
+        state.statusText = (err == tfm::scraper::ArtworkError::Ok)
+                               ? ("Saved trailer -> " + saved)
+                               : "Trailer save failed";
+    }
+}
+
+void TuiActions::searchSubtitles(TuiState& state, TuiActionContext& ctx) {
+    ctx.subCandidates.clear();
+    if ((ctx.registry == nullptr) || (ctx.fs == nullptr)) {
+        return;
+    }
+    std::string videoPath{};
+    if ((ctx.workspace != nullptr) && (state.selectedIdx < ctx.workspace->movies().size()) &&
+        !ctx.workspace->movies()[state.selectedIdx].files.empty()) {
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+        const std::string& rel{ctx.workspace->movies()[state.selectedIdx].files[0U].relativePath};
+        videoPath = root.empty() ? rel : (root + "/" + rel);
+    } else {
+        const std::vector<std::size_t> vis{TuiController::visibleIndices(state)};
+        if (state.selectedIdx < vis.size()) {
+            videoPath = state.items[vis[state.selectedIdx]].filePath;
+        }
+    }
+    std::vector<tfm::scraper::ISubtitleScraper*> subProvs{};
+    const auto allProvs{ctx.registry->listAll()};
+    for (const auto& p : allProvs) {
+        const auto sp{std::dynamic_pointer_cast<tfm::scraper::ISubtitleScraper>(p)};
+        if (sp) {
+            subProvs.push_back(sp.get());
+        }
+    }
+    if (subProvs.empty()) {
+        state.modalLines = {"No subtitle providers registered"};
+        return;
+    }
+
+    tfm::scraper::SubtitleQuery q{tfm::scraper::SubtitleDownloader::parseQueryFromPath(videoPath)};
+    static_cast<void>(tfm::scraper::SubtitleDownloader::aggregateSearch(
+        *ctx.fs, subProvs, videoPath, std::move(q), ctx.subCandidates));
+
+    state.modalLines.clear();
+    for (const tfm::scraper::SubtitleResult& s : ctx.subCandidates) {
+        std::string line{s.hashMatched ? "[HASH] " : "[NAME] "};
+        line.append("[");
+        line.append(s.language.view());
+        line.append("] ");
+        line.append(s.releaseName.empty() ? s.fileName : s.releaseName);
+        state.modalLines.push_back(std::move(line));
+    }
+    if (state.modalLines.empty()) {
+        state.modalLines.push_back("No subtitles found (press G for local Whisper ASR)");
+    }
+}
+
+void TuiActions::downloadSubtitle(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.registry == nullptr) || (ctx.fs == nullptr) ||
+        (state.actionIndex >= ctx.subCandidates.size())) {
+        return;
+    }
+    const tfm::scraper::SubtitleResult& cand{ctx.subCandidates[state.actionIndex]};
+    std::shared_ptr<tfm::scraper::IScraperProvider> base{};
+    if (cand.providerId.has_value()) {
+        base = ctx.registry->findById(cand.providerId->view());
+    }
+    const auto sp{std::dynamic_pointer_cast<tfm::scraper::ISubtitleScraper>(base)};
+    if (!sp) {
+        state.statusText = "Subtitle: provider unavailable";
+        return;
+    }
+    std::string payload{};
+    if (sp->downloadSubtitle(cand, payload, nullptr) != tfm::scraper::ScraperError::Ok) {
+        state.statusText = "Subtitle download failed";
+        return;
+    }
+    std::string videoPath{"video.mkv"};
+    if ((ctx.workspace != nullptr) && (state.selectedIdx < ctx.workspace->movies().size()) &&
+        !ctx.workspace->movies()[state.selectedIdx].files.empty()) {
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+        const std::string& rel{ctx.workspace->movies()[state.selectedIdx].files[0U].relativePath};
+        videoPath = root.empty() ? rel : (root + "/" + rel);
+    } else {
+        const std::vector<std::size_t> vis{TuiController::visibleIndices(state)};
+        if ((state.selectedIdx < vis.size()) && !state.items[vis[state.selectedIdx]].filePath.empty()) {
+            videoPath = state.items[vis[state.selectedIdx]].filePath;
+        }
+    }
+    std::string saved{};
+    const tfm::file::FileError fErr{tfm::scraper::SubtitleDownloader::saveSidecar(
+        *ctx.fs, videoPath, cand, payload,
+        tfm::scraper::SubtitleCollisionPolicy::Overwrite,
+        tfm::scraper::HiSuffixPolicy::OmitHi, saved)};
+    state.statusText = (fErr == tfm::file::FileError::Ok)
+                           ? ("Saved subtitle -> " + saved)
+                           : "Subtitle save failed";
+}
+
+void TuiActions::generateSubtitle(TuiState& state, TuiActionContext&) {
+    state.statusText = "Whisper ASR: configure whisper-cli and model via tfm-cli subs generate";
+}
+
+void TuiActions::planSync(TuiState& state, TuiActionContext& ctx) {
+    ctx.hasSyncPlan = false;
+    state.syncRowSkipped.clear();
+    if ((ctx.fs == nullptr) || ctx.syncLocalDir.empty() || ctx.syncRemoteDir.empty()) {
+        return;
+    }
+    const auto nodeId{tfm::sync::NodeId::create("tfm-tui")};
+    if (!nodeId.has_value()) {
+        return;
+    }
+    tfm::sync::LocalFolderConfig folderCfg{};
+    folderCfg.remoteRoot = ctx.syncRemoteDir;
+    tfm::sync::LocalFolderSyncChannel channel{*ctx.fs, std::move(folderCfg)};
+    tfm::sync::SyncConfig cfg{};
+    cfg.variant = ctx.syncVariant;
+    cfg.conflictPolicy = ctx.syncConflict;
+    tfm::sync::SyncEngine engine{*ctx.fs, ctx.syncLocalDir, channel, *nodeId, cfg};
+    std::size_t filtered{0U};
+    if (engine.planOnce(ctx.syncPlan, filtered) != tfm::sync::SyncError::Ok) {
+        state.modalLines = {"Sync planning failed"};
+        return;
+    }
+    ctx.hasSyncPlan = true;
+    state.modalLines.clear();
+    state.syncRowSkipped.assign(ctx.syncPlan.actions.size(), 0U);
+    for (const tfm::sync::SyncAction& act : ctx.syncPlan.actions) {
+        const char* tag{"SYNC"};
+        if (act.kind == tfm::sync::SyncActionKind::PushFile) {
+            tag = "PUSH";
+        } else if (act.kind == tfm::sync::SyncActionKind::PullFile) {
+            tag = "PULL";
+        } else if (act.kind == tfm::sync::SyncActionKind::Conflict) {
+            tag = "CONF";
+        }
+        const std::string relPath{
+            act.localEntry.has_value()
+                ? act.localEntry->path.str()
+                : (act.remoteEntry.has_value() ? act.remoteEntry->path.str() : std::string{})};
+        state.modalLines.push_back(std::string{"[x] ["} + tag + "] " + relPath);
+    }
+    if (state.modalLines.empty()) {
+        state.modalLines.push_back("Folders are already in sync");
+    }
+}
+
+void TuiActions::applySync(TuiState& state, TuiActionContext& ctx) {
+    if (!ctx.hasSyncPlan || (ctx.fs == nullptr) || ctx.syncLocalDir.empty() ||
+        ctx.syncRemoteDir.empty()) {
+        return;
+    }
+    std::vector<tfm::sync::SyncActionOverride> ovrs(
+        ctx.syncPlan.actions.size(), tfm::sync::SyncActionOverride::Default);
+    for (std::size_t i{0U}; (i < state.syncRowSkipped.size()) && (i < ovrs.size()); ++i) {
+        if (state.syncRowSkipped[i] != 0U) {
+            ovrs[i] = tfm::sync::SyncActionOverride::Skip;
+        }
+    }
+    const tfm::sync::SyncPlan effective{
+        tfm::sync::SyncPlanOverrides::applyAll(ctx.syncPlan, ovrs)};
+    const auto nodeId{tfm::sync::NodeId::create("tfm-tui")};
+    if (!nodeId.has_value()) {
+        return;
+    }
+    tfm::sync::LocalFolderConfig folderCfg{};
+    folderCfg.remoteRoot = ctx.syncRemoteDir;
+    tfm::sync::LocalFolderSyncChannel channel{*ctx.fs, std::move(folderCfg)};
+    tfm::sync::SyncConfig cfg{};
+    cfg.variant = ctx.syncVariant;
+    cfg.conflictPolicy = ctx.syncConflict;
+    tfm::sync::SyncEngine engine{*ctx.fs, ctx.syncLocalDir, channel, *nodeId, cfg};
+    tfm::sync::SyncSummary summary{};
+    const tfm::sync::SyncError err{engine.executePlan(effective, summary)};
+    ctx.hasSyncPlan = false;
+    if (err == tfm::sync::SyncError::Ok || err == tfm::sync::SyncError::ConflictPending) {
+        state.syncStatus = "Pushed:" + std::to_string(summary.pushedFiles) +
+                           " Pulled:" + std::to_string(summary.pulledFiles);
+        state.statusText = "Sync complete (" + state.syncStatus + ")";
+    } else {
+        state.statusText = "Sync execution failed";
+    }
+}
+
+bool TuiActions::applyBulkEdit(TuiState& state, TuiActionContext& ctx) {
+    if (ctx.workspace == nullptr) {
+        state.statusText = "Bulk edit: no workspace attached";
+        return false;
+    }
+    tfm::media::BulkEditPatch patch{};
+    if (state.bulkWatchedMode == 1U) {
+        patch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
+    } else if (state.bulkWatchedMode == 2U) {
+        patch.watchedEdit = tfm::media::WatchedEdit::MarkUnwatched;
+    }
+    if (!state.bulkTagInput.empty()) {
+        patch.tagsMode = tfm::media::ListEditMode::Add;
+        patch.tags = tfm::media::BulkMetadataEditor::parseTokenList(state.bulkTagInput);
+    }
+    if (tfm::media::BulkMetadataEditor::isNoOp(patch)) {
+        state.statusText = "Bulk edit: no changes specified";
+        return false;
+    }
+
+    tfm::media::BulkEditReport rep{};
+    if (state.activeTab == TuiTab::Movies) {
+        std::vector<tfm::media::Movie> movies{ctx.workspace->movies()};
+        const auto rows{collectTargetRows(state, movies.size())};
+        rep = tfm::media::BulkMetadataEditor::applyMovies(movies, rows, patch);
+        if (rep.itemsModified > 0U) {
+            ctx.workspace->replaceMovies(movies);
+        }
+    } else if (state.activeTab == TuiTab::TvShows) {
+        std::vector<tfm::media::TvShow> shows{ctx.workspace->shows()};
+        const auto rows{collectTargetRows(state, shows.size())};
+        rep = tfm::media::BulkMetadataEditor::applyShows(shows, rows, patch);
+        if (rep.itemsModified > 0U) {
+            ctx.workspace->replaceShows(shows);
+        }
+    } else if (state.activeTab == TuiTab::Music) {
+        std::vector<tfm::media::Song> songs{ctx.workspace->songs()};
+        const auto rows{collectTargetRows(state, songs.size())};
+        rep = tfm::media::BulkMetadataEditor::applySongs(songs, rows, patch);
+        if (rep.itemsModified > 0U) {
+            ctx.workspace->replaceSongs(songs);
+        }
+    }
+
+    state.multiSelected.clear();
+    state.statusText =
+        "Bulk edit applied (" + std::to_string(rep.itemsModified) + " item(s) modified)";
+    return rep.itemsModified > 0U;
+}
+
+void TuiActions::exportCatalog(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr) || state.exportPath.empty()) {
+        state.statusText = "Export: missing workspace, filesystem, or path";
+        return;
+    }
+    tfm::media::ExportOptions opts{};
+    opts.format = state.exportFormat;
+    std::vector<tfm::media::ExportRow> rows{};
+    if (state.activeTab == TuiTab::Movies) {
+        opts.catalogKind = tfm::media::ExportCatalogKind::Movies;
+        rows = tfm::media::CatalogExporter::fromMovies(ctx.workspace->movies());
+    } else if (state.activeTab == TuiTab::TvShows) {
+        opts.catalogKind = tfm::media::ExportCatalogKind::TvShows;
+        rows = tfm::media::CatalogExporter::fromShows(ctx.workspace->shows());
+    } else if (state.activeTab == TuiTab::Music) {
+        opts.catalogKind = tfm::media::ExportCatalogKind::Music;
+        rows = tfm::media::CatalogExporter::fromSongs(ctx.workspace->songs());
+    } else {
+        opts.catalogKind = tfm::media::ExportCatalogKind::Files;
+        rows = tfm::media::CatalogExporter::fromFiles(ctx.workspace->files());
+    }
+
+    const tfm::file::FileError err{
+        tfm::media::CatalogExporter::exportToFile(*ctx.fs, state.exportPath, rows, opts)};
+    state.statusText = (err == tfm::file::FileError::Ok)
+                           ? ("Exported " + std::to_string(rows.size()) + " row(s) -> " + state.exportPath)
+                           : "Catalog export failed";
+}
+
+void TuiActions::scanMediaDups(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr)) {
+        state.statusText = "Media duplicates: no workspace attached";
+        return;
+    }
+    const std::string movRoot{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+    std::vector<tfm::media::MediaDupCandidate> cands{
+        tfm::media::MediaDuplicateFinder::fromMovies(movRoot, ctx.workspace->movies())};
+    const std::string musRoot{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Music)};
+    std::vector<tfm::media::MediaDupCandidate> songCands{
+        tfm::media::MediaDuplicateFinder::fromSongs(musRoot, ctx.workspace->songs())};
+    cands.insert(cands.end(), songCands.begin(), songCands.end());
+
+    tfm::media::MediaDupOptions opts{};
+    tfm::file::CancelToken cancel{};
+    tfm::media::MediaDupReport rep{};
+    const tfm::file::FileError err{tfm::media::MediaDuplicateFinder::find(
+        *ctx.fs, nullptr, nullptr, cands, opts, cancel, rep)};
+    if (err != tfm::file::FileError::Ok) {
+        state.statusText = "Media duplicate scan failed";
+        return;
+    }
+    state.dupCandidatePaths.clear();
+    state.dupMarked.clear();
+    for (const tfm::media::MediaDupGroup& grp : rep.groups) {
+        for (const tfm::media::MediaDupItem& item : grp.items) {
+            state.dupCandidatePaths.push_back(item.candidate.fullPath);
+            state.dupMarked.push_back(item.recommendedKeep ? 0U : 1U);
+        }
+    }
+    state.dupSummary = "Media Dup Groups: " + std::to_string(rep.groups.size());
+    state.statusText = "Media duplicates: " + std::to_string(rep.groups.size()) + " group(s)";
+}
+
+void TuiActions::deleteMarkedDups(TuiState& state, TuiActionContext& ctx) {
+    if (ctx.fs == nullptr) {
+        state.statusText = "Delete: no filesystem attached";
+        return;
+    }
+    std::size_t deleted{0U};
+    for (std::size_t i{0U};
+         (i < state.dupCandidatePaths.size()) && (i < state.dupMarked.size()); ++i) {
+        if (state.dupMarked[i] != 0U) {
+            if (ctx.fs->removeFile(state.dupCandidatePaths[i]) == tfm::file::FileError::Ok) {
+                ++deleted;
+                state.dupMarked[i] = 0U;
+            }
+        }
+    }
+    state.statusText = "Deleted " + std::to_string(deleted) + " duplicate file(s)";
+}
+
+bool TuiActions::reprobeSelected(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr)) {
+        state.statusText = "Re-probe: no workspace attached";
+        return false;
+    }
+    const tfm::media::CompositeMediaProbe probe{};
+    if ((state.activeTab == TuiTab::Movies) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        std::vector<tfm::media::Movie> movies{ctx.workspace->movies()};
+        tfm::media::Movie& m{movies[state.selectedIdx]};
+        if (m.files.empty()) {
+            state.statusText = "Re-probe: movie has no media file";
+            return false;
+        }
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+        const std::string full{root.empty() ? m.files[0U].relativePath
+                                            : (root + "/" + m.files[0U].relativePath)};
+        tfm::media::TechInfo tech{};
+        if (probe.probe(*ctx.fs, full, tech) == tfm::media::ProbeError::Ok) {
+            m.files[0U].tech = std::move(tech);
+            ctx.workspace->replaceMovies(movies);
+            state.statusText = "Re-probed movie: " + m.title;
+            return true;
+        }
+        state.statusText = "Re-probe failed for movie";
+        return false;
+    }
+    if ((state.activeTab == TuiTab::Music) && (state.selectedIdx < ctx.workspace->songs().size())) {
+        std::vector<tfm::media::Song> songs{ctx.workspace->songs()};
+        tfm::media::Song& s{songs[state.selectedIdx]};
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Music)};
+        const std::string full{root.empty() ? s.file.relativePath
+                                            : (root + "/" + s.file.relativePath)};
+        tfm::media::TechInfo tech{};
+        if (probe.probe(*ctx.fs, full, tech) == tfm::media::ProbeError::Ok) {
+            s.file.tech = std::move(tech);
+            ctx.workspace->replaceSongs(songs);
+            state.statusText = "Re-probed song: " + s.title;
+            return true;
+        }
+        state.statusText = "Re-probe failed for song";
+        return false;
+    }
+    state.statusText = "Re-probe: select a Movie or Song";
+    return false;
+}
+
+void TuiActions::loadNfoPreview(TuiState& state, TuiActionContext& ctx) {
+    state.modalLines.clear();
+    if (ctx.workspace == nullptr) {
+        state.modalLines.push_back("No workspace attached");
+        return;
+    }
+    tfm::media::NfoWriteOpts opts{};
+    opts.dialect = state.nfoDialect;
+    std::string xml{};
+    if ((state.activeTab == TuiTab::Movies) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        xml = tfm::media::NfoCodec::writeMovieNfo(ctx.workspace->movies()[state.selectedIdx], opts);
+    } else if ((state.activeTab == TuiTab::TvShows) &&
+               (state.selectedIdx < ctx.workspace->shows().size())) {
+        xml = tfm::media::NfoCodec::writeTvShowNfo(ctx.workspace->shows()[state.selectedIdx], opts);
+    } else {
+        state.modalLines.push_back("Select a Movie or TV Show to preview NFO");
+        return;
+    }
+
+    state.modalLines.push_back(
+        "Dialect: " + std::string{tfm::media::NfoCodec::dialectSlug(state.nfoDialect)});
+    std::istringstream iss{xml};
+    std::string line{};
+    while (std::getline(iss, line) && (state.modalLines.size() < 40U)) {
+        state.modalLines.push_back(std::move(line));
+    }
+}
+
+void TuiActions::writeNfoFile(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr)) {
+        state.statusText = "NFO write: no workspace or filesystem";
+        return;
+    }
+    if ((state.activeTab != TuiTab::Movies) || (state.selectedIdx >= ctx.workspace->movies().size())) {
+        state.statusText = "NFO write: select a Movie";
+        return;
+    }
+    const tfm::media::Movie& m{ctx.workspace->movies()[state.selectedIdx]};
+    if (m.files.empty()) {
+        state.statusText = "NFO write: movie has no file";
+        return;
+    }
+    tfm::media::NfoWriteOpts opts{};
+    opts.dialect = state.nfoDialect;
+    const std::string xml{tfm::media::NfoCodec::writeMovieNfo(m, opts)};
+    const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+    const std::string rel{m.files[0U].relativePath};
+    const std::string dir{root.empty() ? parentDir(rel) : (root + "/" + parentDir(rel))};
+    const std::string outPath{dir + "/" + fileStem(rel) + ".nfo"};
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(xml.size());
+    for (const char ch : xml) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    const tfm::file::FileError err{ctx.fs->writeAtomic(outPath, bytes)};
+    state.statusText = (err == tfm::file::FileError::Ok) ? ("Wrote NFO -> " + outPath)
+                                                         : "NFO write failed";
+}
+
+void TuiActions::runDoctor(TuiState& state, TuiActionContext&) {
+    state.modalLines = {
+        std::string{"ffmpeg      : "} + (probeToolAvailable("ffmpeg") ? "OK" : "missing"),
+        std::string{"gst-launch  : "} + (probeToolAvailable("gst-launch-1.0") ? "OK" : "missing"),
+        std::string{"whisper-cli : "} + (probeToolAvailable("whisper-cli") ? "OK" : "missing"),
+        std::string{"yt-dlp      : "} + (probeToolAvailable("yt-dlp") ? "OK" : "missing"),
+        "Press Enter or Esc to close"
+    };
+    state.statusText = "Diagnostics complete";
+}
+
+void TuiActions::applyFacetFilter(TuiState& state, TuiActionContext& ctx) {
+    if ((ctx.workspace == nullptr) || !hasFacetSyntax(state.filterText)) {
+        return;
+    }
+    tfm::media::MediaFilterCriteria crit{};
+    tfm::media::MediaFilter::parseQueryExpr(state.filterText, crit);
+    std::size_t matched{0U};
+    if (state.activeTab == TuiTab::Movies) {
+        for (const tfm::media::Movie& m : ctx.workspace->movies()) {
+            if (tfm::media::MediaFilter::matchesMovie(m, crit)) {
+                ++matched;
+            }
+        }
+        state.statusText = "Facet filter: " + std::to_string(matched) + " movie(s) matched";
+    } else if (state.activeTab == TuiTab::TvShows) {
+        for (const tfm::media::TvShow& s : ctx.workspace->shows()) {
+            if (tfm::media::MediaFilter::matchesShow(s, crit)) {
+                ++matched;
+            }
+        }
+        state.statusText = "Facet filter: " + std::to_string(matched) + " show(s) matched";
+    }
+}
+
+void TuiActions::saveSettings(TuiState& state, TuiActionContext& ctx) {
+    if (ctx.workspace == nullptr) {
+        return;
+    }
+    ctx.workspace->setScanSettings(state.scanSettings);
+    ctx.workspace->setMediaScanSettings(state.mediaScanSettings);
+    tfm::media::MoviesConfig mc{ctx.workspace->moduleConfigs().movies};
+    mc.nfoFormat = std::string{tfm::media::NfoCodec::dialectSlug(state.nfoDialect)};
+    ctx.workspace->setMoviesConfig(mc);
+}
+
+} // namespace tfm::tui

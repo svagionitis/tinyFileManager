@@ -3,6 +3,7 @@ add_executable(TestCliTui
     TestCliApp.cpp
     TestVirtualScreen.cpp
     TestTuiApp.cpp
+    TestTuiParity.cpp
 )
 
 target_link_libraries(TestCliTui

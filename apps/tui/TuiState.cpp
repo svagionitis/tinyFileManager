@@ -55,6 +55,7 @@ void handleFilterKey(TuiState& state, const KeyEvent& ev) {
             ? "Filter cleared"
             : ("Filter: " + state.filterText);
         clampSelection(state);
+        state.pendingAction = TuiPendingAction::ApplyFilter;
         return;
     }
     if (ev.kind == KeyKind::Backspace) {
@@ -281,9 +282,168 @@ void handleScrapeModalKey(TuiState& state, const KeyEvent& ev) {
     }
 }
 
+void refreshExportLines(TuiState& state) {
+    const char* fmtName{"CSV"};
+    if (state.exportFormat == tfm::media::ExportFormat::Html) {
+        fmtName = "HTML";
+    } else if (state.exportFormat == tfm::media::ExportFormat::Markdown) {
+        fmtName = "Markdown";
+    } else if (state.exportFormat == tfm::media::ExportFormat::Json) {
+        fmtName = "JSON";
+    }
+    state.modalLines = {
+        std::string{"Format (Tab): "} + fmtName,
+        "Output: " + state.exportPath + "_",
+        "Enter=Export  Tab=Format  Esc=Cancel"
+    };
+    state.modalIdx = 1U;
+}
+
+void refreshBulkLines(TuiState& state) {
+    const char* watchLabel{"NoChange"};
+    if (state.bulkWatchedMode == 1U) {
+        watchLabel = "MarkWatched";
+    } else if (state.bulkWatchedMode == 2U) {
+        watchLabel = "MarkUnwatched";
+    }
+    state.modalLines = {
+        std::string{"Watched (Tab): "} + watchLabel,
+        "Add Tag/Genre: " + state.bulkTagInput + "_",
+        "Enter=Apply  Tab=Watched  Esc=Cancel"
+    };
+    state.modalIdx = 1U;
+}
+
 void handleModalKey(TuiState& state, const KeyEvent& ev) {
     if (state.modal == TuiModalKind::ScrapePicker) {
         handleScrapeModalKey(state, ev);
+        return;
+    }
+    if (state.modal == TuiModalKind::ExportCatalog) {
+        if (ev.kind == KeyKind::Escape) {
+            state.modal = TuiModalKind::None;
+            state.statusText = "Cancelled";
+            return;
+        }
+        if (ev.kind == KeyKind::Tab) {
+            const std::uint8_t next{
+                static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.exportFormat) + 1U) % 4U)};
+            state.exportFormat = static_cast<tfm::media::ExportFormat>(next);
+            refreshExportLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Backspace) {
+            if (!state.exportPath.empty()) {
+                state.exportPath.pop_back();
+            }
+            refreshExportLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Enter) {
+            state.modal = TuiModalKind::None;
+            state.pendingAction = TuiPendingAction::ExportRun;
+            return;
+        }
+        if ((ev.kind == KeyKind::Char) && (ev.ch >= 0x20) && (ev.ch <= 0x7E) &&
+            (state.exportPath.size() < 256U)) {
+            state.exportPath.push_back(ev.ch);
+            refreshExportLines(state);
+        }
+        return;
+    }
+    if (state.modal == TuiModalKind::BulkEdit) {
+        if (ev.kind == KeyKind::Escape) {
+            state.modal = TuiModalKind::None;
+            state.statusText = "Cancelled";
+            return;
+        }
+        if (ev.kind == KeyKind::Tab) {
+            state.bulkWatchedMode = static_cast<std::uint8_t>((state.bulkWatchedMode + 1U) % 3U);
+            refreshBulkLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Backspace) {
+            if (!state.bulkTagInput.empty()) {
+                state.bulkTagInput.pop_back();
+            }
+            refreshBulkLines(state);
+            return;
+        }
+        if (ev.kind == KeyKind::Enter) {
+            state.modal = TuiModalKind::None;
+            state.pendingAction = TuiPendingAction::BulkApply;
+            return;
+        }
+        if ((ev.kind == KeyKind::Char) && (ev.ch >= 0x20) && (ev.ch <= 0x7E) &&
+            (state.bulkTagInput.size() < 64U)) {
+            state.bulkTagInput.push_back(ev.ch);
+            refreshBulkLines(state);
+        }
+        return;
+    }
+    if (state.modal == TuiModalKind::ConfirmDelete) {
+        if (ev.kind == KeyKind::Escape) {
+            state.modal = TuiModalKind::None;
+            state.statusText = "Delete cancelled";
+            return;
+        }
+        if ((ev.kind == KeyKind::Enter) ||
+            ((ev.kind == KeyKind::Char) && (tfm::file::toLowerAscii(ev.ch) == 'y'))) {
+            state.modal = TuiModalKind::None;
+            state.pendingAction = TuiPendingAction::DeleteDups;
+            return;
+        }
+        if ((ev.kind == KeyKind::Char) && (tfm::file::toLowerAscii(ev.ch) == 'n')) {
+            state.modal = TuiModalKind::None;
+            state.statusText = "Delete cancelled";
+        }
+        return;
+    }
+    if (state.modal == TuiModalKind::NfoView) {
+        if (ev.kind == KeyKind::Escape || ev.kind == KeyKind::Enter) {
+            state.modal = TuiModalKind::None;
+            return;
+        }
+        if (ev.kind == KeyKind::Tab) {
+            const std::uint8_t next{
+                static_cast<std::uint8_t>((static_cast<std::uint8_t>(state.nfoDialect) + 1U) % 5U)};
+            state.nfoDialect = static_cast<tfm::media::NfoDialect>(next);
+            state.pendingAction = TuiPendingAction::NfoLoad;
+            return;
+        }
+        if ((ev.kind == KeyKind::Char) && (tfm::file::toLowerAscii(ev.ch) == 'w')) {
+            state.pendingAction = TuiPendingAction::NfoWrite;
+            return;
+        }
+        if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+            --state.modalIdx;
+        } else if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.modalLines.size())) {
+            ++state.modalIdx;
+        }
+        return;
+    }
+    if (state.modal == TuiModalKind::Doctor) {
+        if (ev.kind == KeyKind::Escape || ev.kind == KeyKind::Enter) {
+            state.modal = TuiModalKind::None;
+        }
+        return;
+    }
+    if ((state.modal == TuiModalKind::SubtitlePicker) &&
+        (ev.kind == KeyKind::Char) && (ev.ch == 'G')) {
+        state.modal = TuiModalKind::None;
+        state.pendingAction = TuiPendingAction::SubGenerate;
+        return;
+    }
+    if ((state.modal == TuiModalKind::ConflictResolver) &&
+        (ev.kind == KeyKind::Char) && (ev.ch == ' ')) {
+        if (state.modalIdx < state.syncRowSkipped.size()) {
+            state.syncRowSkipped[state.modalIdx] =
+                (state.syncRowSkipped[state.modalIdx] == 0U) ? 1U : 0U;
+            if (state.modalIdx < state.modalLines.size() && state.modalLines[state.modalIdx].size() >= 4U) {
+                state.modalLines[state.modalIdx][1U] =
+                    (state.syncRowSkipped[state.modalIdx] != 0U) ? 'S' : 'x';
+            }
+        }
         return;
     }
     if (ev.kind == KeyKind::Escape) {
@@ -301,14 +461,21 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
     }
     if (ev.kind == KeyKind::Enter) {
         if (state.modal == TuiModalKind::RenamePreview) {
+            state.pendingAction = TuiPendingAction::RenameApply;
             state.statusText = "Rename applied";
         } else if (state.modal == TuiModalKind::ScrapePicker) {
             state.statusText = "Scrape candidate selected";
         } else if (state.modal == TuiModalKind::ConflictResolver) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::SyncApply;
             state.statusText = "Conflict policy applied";
         } else if (state.modal == TuiModalKind::SubtitlePicker) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::SubDownload;
             state.statusText = "Subtitle candidate selected";
         } else if (state.modal == TuiModalKind::ArtworkPicker) {
+            state.actionIndex = state.modalIdx;
+            state.pendingAction = TuiPendingAction::ArtSave;
             state.statusText = "Artwork/trailer candidate selected";
         } else if (state.modal == TuiModalKind::ScanSettings) {
             if (state.modalIdx == 0U) {
@@ -323,10 +490,21 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
             } else if (state.modalIdx == 3U) {
                 state.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::AutoByDevice;
                 state.statusText = "Scan threads: AutoByDevice";
-            } else {
+            } else if (state.modalIdx == 4U) {
                 state.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
                 state.statusText = "Scan threads: Fixed";
+            } else if (state.modalIdx == 5U) {
+                state.mediaScanSettings.probeMediaOnScan = !state.mediaScanSettings.probeMediaOnScan;
+                state.statusText = state.mediaScanSettings.probeMediaOnScan
+                                       ? "Probe on scan: ON"
+                                       : "Probe on scan: OFF";
+            } else {
+                const std::uint8_t next{static_cast<std::uint8_t>(
+                    (static_cast<std::uint8_t>(state.nfoDialect) + 1U) % 5U)};
+                state.nfoDialect = static_cast<tfm::media::NfoDialect>(next);
+                state.statusText = "NFO dialect updated";
             }
+            state.pendingAction = TuiPendingAction::SaveSettings;
         }
         state.modal = TuiModalKind::None;
     }
@@ -432,12 +610,64 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
                                                                   : TuiGlyphMode::Utf8;
         state.statusText =
             (state.glyphMode == TuiGlyphMode::Utf8) ? "UI mode: UTF-8" : "UI mode: ASCII";
+    } else if (ev.ch == ' ') {
+        if (state.activeTab == TuiTab::Duplicates) {
+            if (state.selectedIdx < state.dupMarked.size()) {
+                state.dupMarked[state.selectedIdx] =
+                    (state.dupMarked[state.selectedIdx] == 0U) ? 1U : 0U;
+                state.statusText = "Toggled duplicate deletion mark";
+            }
+        } else if ((state.activeTab == TuiTab::Movies) ||
+                   (state.activeTab == TuiTab::TvShows) ||
+                   (state.activeTab == TuiTab::Music)) {
+            const std::vector<std::size_t> vis{visibleIndices(state)};
+            if (state.multiSelected.size() < vis.size()) {
+                state.multiSelected.resize(vis.size(), 0U);
+            }
+            if (state.selectedIdx < state.multiSelected.size()) {
+                state.multiSelected[state.selectedIdx] =
+                    (state.multiSelected[state.selectedIdx] == 0U) ? 1U : 0U;
+                state.statusText = "Toggled selection";
+            }
+        }
     } else if ((low == 'x') && (state.activeTab == TuiTab::Duplicates)) {
         state.pendingAction = TuiPendingAction::ScanExactDups;
         state.statusText = "Scanning exact duplicates...";
+    } else if ((low == 'm') && (state.activeTab == TuiTab::Duplicates)) {
+        state.pendingAction = TuiPendingAction::ScanMediaDups;
+        state.statusText = "Scanning perceptual media duplicates...";
+    } else if ((low == 'd') && (state.activeTab == TuiTab::Duplicates)) {
+        state.modal = TuiModalKind::ConfirmDelete;
+        state.modalIdx = 0U;
+        state.modalLines = {"Delete marked duplicate file(s)?", "y/Enter=Confirm  n/Esc=Cancel"};
     } else if ((low == 'k') && (state.activeTab == TuiTab::Tasks)) {
         state.pendingAction = TuiPendingAction::CancelTasks;
         state.statusText = "Cancelling active tasks...";
+    } else if (low == 'b') {
+        state.modal = TuiModalKind::BulkEdit;
+        state.bulkWatchedMode = 0U;
+        state.bulkTagInput.clear();
+        refreshBulkLines(state);
+        state.statusText = "Bulk Edit (Tab:Watched Enter:Apply Esc:Cancel)";
+    } else if (low == 'e') {
+        state.modal = TuiModalKind::ExportCatalog;
+        refreshExportLines(state);
+        state.statusText = "Export Catalog (Tab:Format Enter:Export Esc:Cancel)";
+    } else if (low == 'p') {
+        state.pendingAction = TuiPendingAction::ReprobeItem;
+        state.statusText = "Probing selected media...";
+    } else if (low == 'n') {
+        state.modal = TuiModalKind::NfoView;
+        state.modalIdx = 0U;
+        state.modalLines = {"Loading NFO preview..."};
+        state.pendingAction = TuiPendingAction::NfoLoad;
+    } else if (low == 'w') {
+        state.pendingAction = TuiPendingAction::ToggleAutoWatch;
+    } else if (ev.ch == 'D') {
+        state.modal = TuiModalKind::Doctor;
+        state.modalIdx = 0U;
+        state.modalLines = {"Checking external tools..."};
+        state.pendingAction = TuiPendingAction::RunDoctor;
     } else if (low == 'r') {
         state.modal = TuiModalKind::RenamePreview;
         state.modalIdx = 0U;
@@ -486,7 +716,10 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
             "Compare: File Size Only",
             "Compare: File Content (SHA-256)",
             "Threads: Auto by Device",
-            "Threads: Fixed"};
+            "Threads: Fixed",
+            std::string{"Probe Media on Scan: "} +
+                (state.mediaScanSettings.probeMediaOnScan ? "ON" : "OFF"),
+            "Cycle NFO Dialect (Kodi17/Kodi16/Jellyfin/Plex/MediaPortal)"};
     }
 }
 
