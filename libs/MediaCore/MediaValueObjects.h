@@ -72,6 +72,38 @@ enum class DiscFormat : std::uint8_t {
     IsoImage   ///< Optical disc image file (ISO 9660 / UDF).
 };
 
+/// @enum MediaSource
+/// @brief Physical or digital release source classification for media entities.
+enum class MediaSource : std::uint8_t {
+    Unknown = 0U,
+    BluRay,
+    UhdBluRay,
+    Dvd,
+    WebDl,
+    WebRip,
+    Hdtv,
+    Vhs,
+    LaserDisc,
+    Cam,
+    DiscStub
+};
+
+/// @enum MediaEdition
+/// @brief Special cut or release edition classification for movies.
+enum class MediaEdition : std::uint8_t {
+    None = 0U,
+    DirectorsCut,
+    Extended,
+    Unrated,
+    Theatrical,
+    Imax,
+    Remastered,
+    SpecialEdition,
+    UltimateEdition,
+    CollectorsEdition,
+    Custom
+};
+
 /// @enum DataSourceKind
 /// @brief Media library type assigned to a configured root data source.
 enum class DataSourceKind : std::uint8_t {
@@ -259,5 +291,20 @@ struct ExternalId final {
 /// @param[in] slug HDR slug string.
 /// @return Matching HdrFormat (defaults to HdrFormat::Sdr).
 [[nodiscard]] HdrFormat parseHdrFormat(std::string_view slug) noexcept;
+
+/// @brief Convert MediaSource enum to canonical lowercase ASCII slug (zero-heap).
+[[nodiscard]] std::string_view mediaSourceSlug(MediaSource src) noexcept;
+
+/// @brief Parse a MediaSource slug case-insensitively (zero-heap).
+[[nodiscard]] MediaSource parseMediaSource(std::string_view slug) noexcept;
+
+/// @brief Convert MediaEdition enum to canonical lowercase ASCII slug (zero-heap).
+[[nodiscard]] std::string_view mediaEditionSlug(MediaEdition ed) noexcept;
+
+/// @brief Parse a MediaEdition slug case-insensitively (zero-heap).
+[[nodiscard]] MediaEdition parseMediaEdition(std::string_view slug) noexcept;
+
+/// @brief Validate an ISO-8601 calendar date `YYYY-MM-DD` (year 1888..2150, zero-heap).
+[[nodiscard]] bool isValidIsoDate(std::string_view text) noexcept;
 
 } // namespace tfm::media

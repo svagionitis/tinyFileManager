@@ -451,6 +451,23 @@ bool CatalogSnapshotCodec::encode(const SourceCatalogSnapshot& snap,
                 return false;
             }
         }
+        // v3 rich movie fields.
+        if (!w.writeStr(m.certification) || !w.writeStrList(m.studios) ||
+            !w.writeStrList(m.countries) || !w.writeStrList(m.spokenLanguages) ||
+            !w.writeStr(m.premiered) || !w.writeStr(m.dateAdded) ||
+            !w.writeStr(m.customEdition) || !w.writeStrList(m.writers) ||
+            !w.writeStrList(m.producers) || !w.writeStr(m.trailerUrl) ||
+            !w.writeStr(m.note)) {
+            return false;
+        }
+        w.writeU8(static_cast<std::uint8_t>(m.edition));
+        w.writeU8(static_cast<std::uint8_t>(m.mediaSource));
+        w.writeU16(m.top250);
+        const std::uint8_t flags{
+            static_cast<std::uint8_t>((m.lockData ? 1U : 0U) |
+                                      (m.is3D ? 2U : 0U) |
+                                      (m.isOffline ? 4U : 0U))};
+        w.writeU8(flags);
     }
 
     // 3. TV Shows
@@ -488,6 +505,14 @@ bool CatalogSnapshotCodec::encode(const SourceCatalogSnapshot& snap,
                 }
             }
         }
+        // v3 rich TV show fields.
+        if (!w.writeStr(s.certification) || !w.writeStrList(s.studios) ||
+            !w.writeStrList(s.countries) || !w.writeStrList(s.spokenLanguages) ||
+            !w.writeStr(s.premiered) || !w.writeStr(s.dateAdded) ||
+            !w.writeStr(s.trailerUrl) || !w.writeStr(s.note)) {
+            return false;
+        }
+        w.writeU8(s.lockData ? 1U : 0U);
     }
 
     // 4. Songs
@@ -545,7 +570,7 @@ bool CatalogSnapshotCodec::decode(const std::vector<std::uint8_t>& bytes,
     std::uint32_t ver{0U};
     std::uint64_t srcId{0U};
     std::uint8_t kindRaw{0U};
-    if (!r.readU32(ver) || ver != kFormatVersion || !r.readU64(srcId) ||
+    if (!r.readU32(ver) || (ver < 2U) || (ver > kFormatVersion) || !r.readU64(srcId) ||
         !r.readU8(kindRaw) || !r.readI64(outSnap.savedEpochMs)) {
         return false;
     }
@@ -614,6 +639,29 @@ bool CatalogSnapshotCodec::decode(const std::vector<std::uint8_t>& bytes,
             }
             m.files.push_back(std::move(mf));
         }
+        if (ver >= 3U) {
+            std::uint8_t edRaw{0U};
+            std::uint8_t srcRaw{0U};
+            std::uint8_t flags{0U};
+            if (!r.readStr(m.certification) || !r.readStrList(m.studios) ||
+                !r.readStrList(m.countries) || !r.readStrList(m.spokenLanguages) ||
+                !r.readStr(m.premiered) || !r.readStr(m.dateAdded) ||
+                !r.readStr(m.customEdition) || !r.readStrList(m.writers) ||
+                !r.readStrList(m.producers) || !r.readStr(m.trailerUrl) ||
+                !r.readStr(m.note) || !r.readU8(edRaw) || !r.readU8(srcRaw) ||
+                !r.readU16(m.top250) || !r.readU8(flags)) {
+                return false;
+            }
+            if (edRaw <= static_cast<std::uint8_t>(MediaEdition::Custom)) {
+                m.edition = static_cast<MediaEdition>(edRaw);
+            }
+            if (srcRaw <= static_cast<std::uint8_t>(MediaSource::DiscStub)) {
+                m.mediaSource = static_cast<MediaSource>(srcRaw);
+            }
+            m.lockData = (flags & 1U) != 0U;
+            m.is3D = (flags & 2U) != 0U;
+            m.isOffline = (flags & 4U) != 0U;
+        }
         outSnap.movies.push_back(std::move(m));
     }
 
@@ -667,6 +715,16 @@ bool CatalogSnapshotCodec::decode(const std::vector<std::uint8_t>& bytes,
                 sea.episodes.push_back(std::move(ep));
             }
             s.seasons.push_back(std::move(sea));
+        }
+        if (ver >= 3U) {
+            std::uint8_t lockRaw{0U};
+            if (!r.readStr(s.certification) || !r.readStrList(s.studios) ||
+                !r.readStrList(s.countries) || !r.readStrList(s.spokenLanguages) ||
+                !r.readStr(s.premiered) || !r.readStr(s.dateAdded) ||
+                !r.readStr(s.trailerUrl) || !r.readStr(s.note) || !r.readU8(lockRaw)) {
+                return false;
+            }
+            s.lockData = (lockRaw != 0U);
         }
         outSnap.shows.push_back(std::move(s));
     }

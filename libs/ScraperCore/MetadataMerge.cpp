@@ -334,6 +334,15 @@ bool ScrapeFieldMask::setByKey(std::string_view key, bool enabled) noexcept {
     if (key == "albumTitle") { albumTitle = enabled; return true; }
     if (key == "lyrics") { lyrics = enabled; return true; }
     if (key == "trackNumber") { trackNumber = enabled; return true; }
+    if (key == "certification") { certification = enabled; return true; }
+    if (key == "studios") { studios = enabled; return true; }
+    if (key == "countries") { countries = enabled; return true; }
+    if (key == "spokenLanguages") { spokenLanguages = enabled; return true; }
+    if (key == "premiered") { premiered = enabled; return true; }
+    if (key == "writers") { writers = enabled; return true; }
+    if (key == "producers") { producers = enabled; return true; }
+    if (key == "trailerUrl") { trailerUrl = enabled; return true; }
+    if (key == "top250") { top250 = enabled; return true; }
     return false;
 }
 
@@ -358,6 +367,15 @@ bool ScrapeFieldMask::getByKey(std::string_view key) const noexcept {
     if (key == "albumTitle") { return albumTitle; }
     if (key == "lyrics") { return lyrics; }
     if (key == "trackNumber") { return trackNumber; }
+    if (key == "certification") { return certification; }
+    if (key == "studios") { return studios; }
+    if (key == "countries") { return countries; }
+    if (key == "spokenLanguages") { return spokenLanguages; }
+    if (key == "premiered") { return premiered; }
+    if (key == "writers") { return writers; }
+    if (key == "producers") { return producers; }
+    if (key == "trailerUrl") { return trailerUrl; }
+    if (key == "top250") { return top250; }
     return false;
 }
 
@@ -366,6 +384,10 @@ MergeReport MetadataMerge::mergeMovie(tfm::media::Movie& target,
                                       const ScrapeFieldMask& mask,
                                       OverwriteMode mode) {
     MergeReport report{};
+    if (target.lockData) {
+        report.fieldsPreserved = mask.selectedCount();
+        return report;
+    }
     mergeStringField(mask.title, target.title, scraped.title, mode, report);
     mergeStringField(mask.originalTitle, target.originalTitle, scraped.originalTitle, mode, report);
     mergeStringField(mask.sortTitle, target.sortTitle, scraped.sortTitle, mode, report);
@@ -381,6 +403,24 @@ MergeReport MetadataMerge::mergeMovie(tfm::media::Movie& target,
     mergeStringVec(mask.directors, target.directors, scraped.directors, mode, report);
     mergeVectorField(mask.cast, target.cast, scraped.cast, mode, report);
     mergeVectorField(mask.artwork, target.artwork, scraped.artwork, mode, report);
+    mergeStringField(mask.certification, target.certification, scraped.certification, mode, report);
+    mergeStringVec(mask.studios, target.studios, scraped.studios, mode, report);
+    mergeStringVec(mask.countries, target.countries, scraped.countries, mode, report);
+    mergeStringVec(mask.spokenLanguages, target.spokenLanguages, scraped.spokenLanguages, mode, report);
+    mergeStringField(mask.premiered, target.premiered, scraped.premiered, mode, report);
+    mergeStringVec(mask.writers, target.writers, scraped.writers, mode, report);
+    mergeStringVec(mask.producers, target.producers, scraped.producers, mode, report);
+    mergeStringField(mask.trailerUrl, target.trailerUrl, scraped.trailerUrl, mode, report);
+    if (mask.top250) {
+        if (scraped.top250 == 0U || scraped.top250 > 250U) {
+            ++report.fieldsSkippedEmpty;
+        } else if (mode == OverwriteMode::FillEmptyOnly && target.top250 != 0U) {
+            ++report.fieldsPreserved;
+        } else if (target.top250 != scraped.top250) {
+            target.top250 = scraped.top250;
+            ++report.fieldsUpdated;
+        }
+    }
     return report;
 }
 
@@ -389,6 +429,10 @@ MergeReport MetadataMerge::mergeTvShow(tfm::media::TvShow& target,
                                        const ScrapeFieldMask& mask,
                                        OverwriteMode mode) {
     MergeReport report{};
+    if (target.lockData) {
+        report.fieldsPreserved = mask.selectedCount();
+        return report;
+    }
     mergeStringField(mask.title, target.title, scraped.title, mode, report);
     mergeStringField(mask.originalTitle, target.originalTitle, scraped.originalTitle, mode, report);
     mergeStringField(mask.plot, target.plot, scraped.plot, mode, report);
@@ -400,6 +444,12 @@ MergeReport MetadataMerge::mergeTvShow(tfm::media::TvShow& target,
     mergeRatings(mask.ratings, target.ratings, scraped.ratings, mode, report);
     mergeVectorField(mask.cast, target.cast, scraped.cast, mode, report);
     mergeVectorField(mask.artwork, target.artwork, scraped.artwork, mode, report);
+    mergeStringField(mask.certification, target.certification, scraped.certification, mode, report);
+    mergeStringVec(mask.studios, target.studios, scraped.studios, mode, report);
+    mergeStringVec(mask.countries, target.countries, scraped.countries, mode, report);
+    mergeStringVec(mask.spokenLanguages, target.spokenLanguages, scraped.spokenLanguages, mode, report);
+    mergeStringField(mask.premiered, target.premiered, scraped.premiered, mode, report);
+    mergeStringField(mask.trailerUrl, target.trailerUrl, scraped.trailerUrl, mode, report);
     return report;
 }
 

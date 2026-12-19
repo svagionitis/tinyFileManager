@@ -174,4 +174,179 @@ HdrFormat parseHdrFormat(std::string_view slug) noexcept {
     return HdrFormat::Sdr;
 }
 
+std::string_view mediaSourceSlug(MediaSource src) noexcept {
+    switch (src) {
+        case MediaSource::Unknown:
+            return "unknown";
+        case MediaSource::BluRay:
+            return "bluray";
+        case MediaSource::UhdBluRay:
+            return "uhd-bluray";
+        case MediaSource::Dvd:
+            return "dvd";
+        case MediaSource::WebDl:
+            return "web-dl";
+        case MediaSource::WebRip:
+            return "webrip";
+        case MediaSource::Hdtv:
+            return "hdtv";
+        case MediaSource::Vhs:
+            return "vhs";
+        case MediaSource::LaserDisc:
+            return "laserdisc";
+        case MediaSource::Cam:
+            return "cam";
+        case MediaSource::DiscStub:
+            return "disc-stub";
+    }
+    return "unknown";
+}
+
+MediaSource parseMediaSource(std::string_view slug) noexcept {
+    if (tfm::file::equalsIgnoreCase(slug, "uhd-bluray") ||
+        tfm::file::equalsIgnoreCase(slug, "uhd bluray") ||
+        tfm::file::equalsIgnoreCase(slug, "4k bluray") ||
+        tfm::file::equalsIgnoreCase(slug, "uhd")) {
+        return MediaSource::UhdBluRay;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "bluray") ||
+        tfm::file::equalsIgnoreCase(slug, "blu-ray") ||
+        tfm::file::equalsIgnoreCase(slug, "bdrip") ||
+        tfm::file::equalsIgnoreCase(slug, "bdremux")) {
+        return MediaSource::BluRay;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "web-dl") ||
+        tfm::file::equalsIgnoreCase(slug, "webdl")) {
+        return MediaSource::WebDl;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "webrip") ||
+        tfm::file::equalsIgnoreCase(slug, "web-rip")) {
+        return MediaSource::WebRip;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "dvd") ||
+        tfm::file::equalsIgnoreCase(slug, "dvdrip")) {
+        return MediaSource::Dvd;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "hdtv")) {
+        return MediaSource::Hdtv;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "vhs")) {
+        return MediaSource::Vhs;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "laserdisc")) {
+        return MediaSource::LaserDisc;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "cam")) {
+        return MediaSource::Cam;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "disc-stub") ||
+        tfm::file::equalsIgnoreCase(slug, "disc") ||
+        tfm::file::equalsIgnoreCase(slug, "offline")) {
+        return MediaSource::DiscStub;
+    }
+    return MediaSource::Unknown;
+}
+
+std::string_view mediaEditionSlug(MediaEdition ed) noexcept {
+    switch (ed) {
+        case MediaEdition::None:
+            return "";
+        case MediaEdition::DirectorsCut:
+            return "directors-cut";
+        case MediaEdition::Extended:
+            return "extended";
+        case MediaEdition::Unrated:
+            return "unrated";
+        case MediaEdition::Theatrical:
+            return "theatrical";
+        case MediaEdition::Imax:
+            return "imax";
+        case MediaEdition::Remastered:
+            return "remastered";
+        case MediaEdition::SpecialEdition:
+            return "special-edition";
+        case MediaEdition::UltimateEdition:
+            return "ultimate-edition";
+        case MediaEdition::CollectorsEdition:
+            return "collectors-edition";
+        case MediaEdition::Custom:
+            return "custom";
+    }
+    return "";
+}
+
+MediaEdition parseMediaEdition(std::string_view slug) noexcept {
+    if (slug.empty() || tfm::file::equalsIgnoreCase(slug, "none")) {
+        return MediaEdition::None;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "directors-cut") ||
+        tfm::file::equalsIgnoreCase(slug, "director's cut") ||
+        tfm::file::equalsIgnoreCase(slug, "directors cut")) {
+        return MediaEdition::DirectorsCut;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "extended") ||
+        tfm::file::equalsIgnoreCase(slug, "extended cut") ||
+        tfm::file::equalsIgnoreCase(slug, "extended edition")) {
+        return MediaEdition::Extended;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "unrated")) {
+        return MediaEdition::Unrated;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "theatrical") ||
+        tfm::file::equalsIgnoreCase(slug, "theatrical cut")) {
+        return MediaEdition::Theatrical;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "imax")) {
+        return MediaEdition::Imax;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "remastered")) {
+        return MediaEdition::Remastered;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "special-edition") ||
+        tfm::file::equalsIgnoreCase(slug, "special edition")) {
+        return MediaEdition::SpecialEdition;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "ultimate-edition") ||
+        tfm::file::equalsIgnoreCase(slug, "ultimate edition")) {
+        return MediaEdition::UltimateEdition;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "collectors-edition") ||
+        tfm::file::equalsIgnoreCase(slug, "collector's edition") ||
+        tfm::file::equalsIgnoreCase(slug, "collectors edition")) {
+        return MediaEdition::CollectorsEdition;
+    }
+    return MediaEdition::Custom;
+}
+
+bool isValidIsoDate(std::string_view text) noexcept {
+    if (text.size() != 10U || text[4U] != '-' || text[7U] != '-') {
+        return false;
+    }
+    auto parseDigits = [&](std::size_t off, std::size_t len, std::uint16_t& out) -> bool {
+        std::uint16_t val{0U};
+        for (std::size_t i{0U}; i < len; ++i) {
+            const char ch{text[off + i]};
+            if (!tfm::file::isAsciiDigit(ch)) {
+                return false;
+            }
+            val = static_cast<std::uint16_t>(val * 10U + static_cast<std::uint16_t>(ch - '0'));
+        }
+        out = val;
+        return true;
+    };
+    std::uint16_t year{0U};
+    std::uint16_t month{0U};
+    std::uint16_t day{0U};
+    if (!parseDigits(0U, 4U, year) || !parseDigits(5U, 2U, month) || !parseDigits(8U, 2U, day)) {
+        return false;
+    }
+    if ((year < ReleaseYear::kMinYear) || (year > ReleaseYear::kMaxYear)) {
+        return false;
+    }
+    if ((month < 1U) || (month > 12U) || (day < 1U) || (day > 31U)) {
+        return false;
+    }
+    return true;
+}
+
 } // namespace tfm::media

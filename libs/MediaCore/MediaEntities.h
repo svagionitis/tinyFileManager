@@ -138,8 +138,25 @@ struct Movie final {
     std::vector<Person> cast{};                 ///< Ordered cast credits.
     std::vector<ArtworkRef> artwork{};          ///< Associated artwork references.
     std::vector<MediaFile> files{};             ///< Primary video + sidecars.
+    std::string certification{};                ///< MPAA / FSK / BBFC rating (e.g. "PG-13").
+    std::vector<std::string> studios{};         ///< Production studios / distributors.
+    std::vector<std::string> countries{};       ///< Production countries.
+    std::vector<std::string> spokenLanguages{}; ///< Spoken languages.
+    std::string premiered{};                    ///< Premiere / release date (YYYY-MM-DD).
+    std::string dateAdded{};                    ///< Catalog date added (YYYY-MM-DD[ HH:MM:SS]).
+    MediaEdition edition{MediaEdition::None};   ///< Release cut / edition classification.
+    std::string customEdition{};                ///< Custom edition label when edition == Custom.
+    MediaSource mediaSource{MediaSource::Unknown}; ///< Physical/digital media source.
+    std::vector<std::string> writers{};         ///< Screenplay / writing credits.
+    std::vector<std::string> producers{};       ///< Producer credits.
+    std::string trailerUrl{};                   ///< Primary trailer URL or plugin URI.
+    std::uint16_t top250{0U};                   ///< IMDb Top 250 rank (0 = unranked, 1..250).
+    std::string note{};                         ///< Personal user note.
     std::uint32_t playCount{0U};                ///< Number of times watched.
     bool watched{false};                        ///< Watched flag.
+    bool lockData{false};                       ///< Prevent automated scrape overwrites (<lockdata>).
+    bool is3D{false};                           ///< Stereoscopic 3D release flag.
+    bool isOffline{false};                      ///< True for offline / *.disc stub entries.
 };
 
 /// @struct Episode
@@ -153,9 +170,14 @@ struct Episode final {
     std::optional<RatingScore> rating{};        ///< Episode rating.
     std::vector<ExternalId> externalIds{};      ///< External IDs.
     std::vector<MediaFile> files{};             ///< Primary video + sidecars.
+    std::vector<std::string> directors{};       ///< Episode directors.
+    std::vector<std::string> writers{};         ///< Episode writers / credits.
+    std::string dateAdded{};                    ///< Catalog date added.
+    MediaSource mediaSource{MediaSource::Unknown}; ///< Episode media source.
     std::uint16_t seasonNumber{0U};             ///< Season number (0 = Specials).
     std::uint16_t episodeNumber{0U};            ///< Episode number.
     bool watched{false};                        ///< Watched flag.
+    bool lockData{false};                       ///< Prevent automated scrape overwrites.
 };
 
 /// @struct Season
@@ -184,6 +206,15 @@ struct TvShow final {
     std::vector<Season> seasons{};              ///< Season hierarchy.
     std::vector<std::string> tags{};            ///< Custom user tags.
     std::vector<RatingEntry> ratings{};         ///< Multi-provider ratings.
+    std::string certification{};                ///< TV certification (e.g. "TV-MA").
+    std::vector<std::string> studios{};         ///< Broadcast networks / studios.
+    std::vector<std::string> countries{};       ///< Production countries.
+    std::vector<std::string> spokenLanguages{}; ///< Spoken languages.
+    std::string premiered{};                    ///< First air date (YYYY-MM-DD).
+    std::string dateAdded{};                    ///< Catalog date added.
+    std::string trailerUrl{};                   ///< Series trailer URL.
+    std::string note{};                         ///< Personal user note.
+    bool lockData{false};                       ///< Prevent automated scrape overwrites (<lockdata>).
 };
 
 /// @struct Song

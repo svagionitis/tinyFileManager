@@ -42,6 +42,15 @@ struct ScrapeFieldMask final {
     bool albumTitle{true};
     bool lyrics{true};
     bool trackNumber{true};
+    bool certification{true};
+    bool studios{true};
+    bool countries{true};
+    bool spokenLanguages{true};
+    bool premiered{true};
+    bool writers{true};
+    bool producers{true};
+    bool trailerUrl{true};
+    bool top250{true};
 
     /// @brief Return a mask with all scrapable fields enabled.
     [[nodiscard]] static constexpr ScrapeFieldMask all() noexcept {
@@ -71,6 +80,15 @@ struct ScrapeFieldMask final {
         m.albumTitle = false;
         m.lyrics = false;
         m.trackNumber = false;
+        m.certification = false;
+        m.studios = false;
+        m.countries = false;
+        m.spokenLanguages = false;
+        m.premiered = false;
+        m.writers = false;
+        m.producers = false;
+        m.trailerUrl = false;
+        m.top250 = false;
         return m;
     }
 
@@ -102,6 +120,15 @@ struct ScrapeFieldMask final {
         count += albumTitle ? 1U : 0U;
         count += lyrics ? 1U : 0U;
         count += trackNumber ? 1U : 0U;
+        count += certification ? 1U : 0U;
+        count += studios ? 1U : 0U;
+        count += countries ? 1U : 0U;
+        count += spokenLanguages ? 1U : 0U;
+        count += premiered ? 1U : 0U;
+        count += writers ? 1U : 0U;
+        count += producers ? 1U : 0U;
+        count += trailerUrl ? 1U : 0U;
+        count += top250 ? 1U : 0U;
         return count;
     }
 

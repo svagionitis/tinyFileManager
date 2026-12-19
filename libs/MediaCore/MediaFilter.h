@@ -60,6 +60,13 @@ struct MediaFilterCriteria final {
     HdrFilter hdr{HdrFilter::Any};                       ///< Dynamic range filter.
     std::string videoCodec{};                            ///< Canonical video codec ("HEVC", "AVC", etc.).
     std::string audioCodec{};                            ///< Canonical audio codec ("Atmos", "TrueHD", etc.).
+    TriFilter isLocked{TriFilter::Any};                  ///< `<lockdata>` filter.
+    TriFilter is3D{TriFilter::Any};                      ///< Stereoscopic 3D filter.
+    TriFilter isOffline{TriFilter::Any};                 ///< Offline / `*.disc` stub filter.
+    std::string certification{};                         ///< MPAA / certification substring filter.
+    std::string studio{};                                ///< Studio / network substring filter.
+    MediaSource mediaSource{MediaSource::Unknown};       ///< MediaSource filter (Unknown = Any).
+    MediaEdition edition{MediaEdition::None};            ///< MediaEdition filter (None = Any).
 
     /// @brief Check whether no facet or text filter is active.
     [[nodiscard]] bool isDefault() const noexcept;

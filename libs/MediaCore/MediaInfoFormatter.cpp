@@ -343,6 +343,39 @@ std::string MediaInfoFormatter::formatMovieDetails(const Movie& movie) {
     if (!movie.tags.empty()) {
         lines.push_back("Tags: " + joinStrings(movie.tags, ", "));
     }
+    if (!movie.certification.empty()) {
+        lines.push_back("Certification: " + movie.certification);
+    }
+    if (!movie.studios.empty()) {
+        lines.push_back("Studios: " + joinStrings(movie.studios, ", "));
+    }
+    if (!movie.premiered.empty()) {
+        lines.push_back("Premiered: " + movie.premiered);
+    }
+    if (movie.edition != MediaEdition::None) {
+        const std::string ed{(movie.edition == MediaEdition::Custom && !movie.customEdition.empty())
+                                 ? movie.customEdition
+                                 : std::string{mediaEditionSlug(movie.edition)}};
+        lines.push_back("Edition: " + ed);
+    }
+    if (movie.mediaSource != MediaSource::Unknown) {
+        lines.push_back("Source: " + std::string{mediaSourceSlug(movie.mediaSource)});
+    }
+    if ((movie.top250 > 0U) && (movie.top250 <= 250U)) {
+        lines.push_back("Top 250: #" + std::to_string(movie.top250));
+    }
+    if (movie.is3D) {
+        lines.push_back("3D: Yes");
+    }
+    if (movie.isOffline) {
+        lines.push_back("Offline Disc Stub: Yes");
+    }
+    if (movie.lockData) {
+        lines.push_back("Locked: Yes");
+    }
+    if (!movie.note.empty()) {
+        lines.push_back("Note: " + movie.note);
+    }
     if (!movie.plot.empty()) {
         lines.push_back("Plot: " + movie.plot);
     }

@@ -454,7 +454,7 @@ void writeMovieSet(XmlNode& root, const std::string& setName, NfoDialect dialect
 }
 
 void writeLockData(XmlNode& root, const NfoWriteOpts& opts) {
-    if (opts.dialect == NfoDialect::Jellyfin) {
+    if (opts.dialect == NfoDialect::Jellyfin || opts.lockData) {
         root.children.push_back(makeTextNode("lockdata", opts.lockData ? "true" : "false"));
     }
 }
@@ -679,6 +679,84 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
             }
         } else if (child.tag == "watched") {
             outMovie.watched = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
+        } else if ((child.tag == "mpaa") || (child.tag == "certification")) {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.certification = std::string{v};
+            }
+        } else if (child.tag == "studio") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.studios.emplace_back(v);
+            }
+        } else if (child.tag == "country") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.countries.emplace_back(v);
+            }
+        } else if (child.tag == "languages") {
+            std::string_view rem{trimWs(child.text)};
+            while (!rem.empty()) {
+                const std::size_t comma{rem.find(',')};
+                const std::string_view tok{
+                    trimWs((comma == std::string_view::npos) ? rem : rem.substr(0U, comma))};
+                if (!tok.empty()) {
+                    outMovie.spokenLanguages.emplace_back(tok);
+                }
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                rem.remove_prefix(comma + 1U);
+            }
+        } else if (child.tag == "premiered") {
+            outMovie.premiered = std::string{trimWs(child.text)};
+        } else if (child.tag == "dateadded") {
+            outMovie.dateAdded = std::string{trimWs(child.text)};
+        } else if (child.tag == "edition") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.edition = parseMediaEdition(v);
+                if (outMovie.edition == MediaEdition::Custom) {
+                    outMovie.customEdition = std::string{v};
+                }
+            }
+        } else if (child.tag == "source") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.mediaSource = parseMediaSource(v);
+            }
+        } else if ((child.tag == "credits") || (child.tag == "writer")) {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outMovie.writers.emplace_back(v);
+            }
+        } else if (child.tag == "producer") {
+            if (const XmlNode* n{child.findChild("name")}; n != nullptr) {
+                const std::string_view v{trimWs(n->text)};
+                if (!v.empty()) {
+                    outMovie.producers.emplace_back(v);
+                }
+            } else {
+                const std::string_view v{trimWs(child.text)};
+                if (!v.empty()) {
+                    outMovie.producers.emplace_back(v);
+                }
+            }
+        } else if (child.tag == "trailer") {
+            outMovie.trailerUrl = std::string{trimWs(child.text)};
+        } else if (child.tag == "top250") {
+            std::uint32_t rank{0U};
+            if (parseU32(child.text, rank) && (rank <= 250U)) {
+                outMovie.top250 = static_cast<std::uint16_t>(rank);
+            }
+        } else if (child.tag == "lockdata") {
+            outMovie.lockData = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
+        } else if (child.tag == "is3d") {
+            outMovie.is3D = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
+        } else if (child.tag == "note") {
+            outMovie.note = std::string{trimWs(child.text)};
+        } else if (child.tag == "offline") {
+            outMovie.isOffline = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
         } else if (child.tag == "fileinfo") {
             parseFileInfo(child, outMovie.files);
         }
@@ -722,9 +800,64 @@ std::string NfoCodec::writeMovieNfo(const Movie& movie, const NfoWriteOpts& opts
     for (const std::string& d : movie.directors) {
         addTextIfNotEmpty(root, "director", d);
     }
+    for (const std::string& w : movie.writers) {
+        addTextIfNotEmpty(root, "credits", w);
+    }
+    for (const std::string& p : movie.producers) {
+        if (!p.empty()) {
+            XmlNode prodNode{};
+            prodNode.tag = "producer";
+            prodNode.children.push_back(makeTextNode("name", p));
+            root.children.push_back(std::move(prodNode));
+        }
+    }
+    addTextIfNotEmpty(root, "mpaa", movie.certification);
+    for (const std::string& st : movie.studios) {
+        addTextIfNotEmpty(root, "studio", st);
+    }
+    for (const std::string& co : movie.countries) {
+        addTextIfNotEmpty(root, "country", co);
+    }
+    if (!movie.spokenLanguages.empty()) {
+        std::string langs{};
+        for (std::size_t i{0U}; i < movie.spokenLanguages.size(); ++i) {
+            if (i > 0U) {
+                langs.append(", ");
+            }
+            langs.append(movie.spokenLanguages[i]);
+        }
+        addTextIfNotEmpty(root, "languages", langs);
+    }
+    addTextIfNotEmpty(root, "premiered", movie.premiered);
+    addTextIfNotEmpty(root, "dateadded", movie.dateAdded);
+    if (movie.edition != MediaEdition::None) {
+        const std::string edStr{
+            (movie.edition == MediaEdition::Custom && !movie.customEdition.empty())
+                ? movie.customEdition
+                : std::string{mediaEditionSlug(movie.edition)}};
+        addTextIfNotEmpty(root, "edition", edStr);
+    }
+    if (movie.mediaSource != MediaSource::Unknown) {
+        addTextIfNotEmpty(root, "source", std::string{mediaSourceSlug(movie.mediaSource)});
+    }
+    addTextIfNotEmpty(root, "trailer", movie.trailerUrl);
+    if ((movie.top250 > 0U) && (movie.top250 <= 250U)) {
+        root.children.push_back(makeTextNode("top250", std::to_string(movie.top250)));
+    }
+    addTextIfNotEmpty(root, "note", movie.note);
+    if (movie.is3D) {
+        root.children.push_back(makeTextNode("is3d", "true"));
+    }
+    if (movie.isOffline) {
+        root.children.push_back(makeTextNode("offline", "true"));
+    }
     writeMovieSet(root, movie.setName, opts.dialect);
     writeActors(root, movie.cast);
-    writeLockData(root, opts);
+    NfoWriteOpts effOpts{opts};
+    if (movie.lockData) {
+        effOpts.lockData = true;
+    }
+    writeLockData(root, effOpts);
     root.children.push_back(makeTextNode("playcount", std::to_string(movie.playCount)));
     root.children.push_back(makeTextNode("watched", movie.watched ? "true" : "false"));
     if (opts.includeStreamDetails) {
@@ -776,6 +909,42 @@ XmlError NfoCodec::parseTvShowNfo(std::string_view xml, TvShow& outShow) {
             }
         } else if (child.tag == "actor") {
             parseActor(child, outShow.cast);
+        } else if ((child.tag == "mpaa") || (child.tag == "certification")) {
+            outShow.certification = std::string{trimWs(child.text)};
+        } else if ((child.tag == "studio") || (child.tag == "network")) {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outShow.studios.emplace_back(v);
+            }
+        } else if (child.tag == "country") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outShow.countries.emplace_back(v);
+            }
+        } else if (child.tag == "languages") {
+            std::string_view rem{trimWs(child.text)};
+            while (!rem.empty()) {
+                const std::size_t comma{rem.find(',')};
+                const std::string_view tok{
+                    trimWs((comma == std::string_view::npos) ? rem : rem.substr(0U, comma))};
+                if (!tok.empty()) {
+                    outShow.spokenLanguages.emplace_back(tok);
+                }
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                rem.remove_prefix(comma + 1U);
+            }
+        } else if (child.tag == "premiered") {
+            outShow.premiered = std::string{trimWs(child.text)};
+        } else if (child.tag == "dateadded") {
+            outShow.dateAdded = std::string{trimWs(child.text)};
+        } else if (child.tag == "trailer") {
+            outShow.trailerUrl = std::string{trimWs(child.text)};
+        } else if (child.tag == "note") {
+            outShow.note = std::string{trimWs(child.text)};
+        } else if (child.tag == "lockdata") {
+            outShow.lockData = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
         }
     }
     return XmlError::Ok;
@@ -800,7 +969,32 @@ std::string NfoCodec::writeTvShowNfo(const TvShow& show, const NfoWriteOpts& opt
         addTextIfNotEmpty(root, "genre", g);
     }
     writeActors(root, show.cast);
-    writeLockData(root, opts);
+    addTextIfNotEmpty(root, "mpaa", show.certification);
+    for (const std::string& st : show.studios) {
+        addTextIfNotEmpty(root, "studio", st);
+    }
+    for (const std::string& co : show.countries) {
+        addTextIfNotEmpty(root, "country", co);
+    }
+    if (!show.spokenLanguages.empty()) {
+        std::string langs{};
+        for (std::size_t i{0U}; i < show.spokenLanguages.size(); ++i) {
+            if (i > 0U) {
+                langs.append(", ");
+            }
+            langs.append(show.spokenLanguages[i]);
+        }
+        addTextIfNotEmpty(root, "languages", langs);
+    }
+    addTextIfNotEmpty(root, "premiered", show.premiered);
+    addTextIfNotEmpty(root, "dateadded", show.dateAdded);
+    addTextIfNotEmpty(root, "trailer", show.trailerUrl);
+    addTextIfNotEmpty(root, "note", show.note);
+    NfoWriteOpts effOpts{opts};
+    if (show.lockData) {
+        effOpts.lockData = true;
+    }
+    writeLockData(root, effOpts);
     return XmlLite::serialize(root);
 }
 
@@ -847,6 +1041,22 @@ XmlError NfoCodec::parseEpisodeNfo(std::string_view xml, Episode& outEp) {
             parseNamedId(child.text, ExternalProvider::Tmdb, false, outEp.externalIds);
         } else if (child.tag == "tvdbid") {
             parseNamedId(child.text, ExternalProvider::Tvdb, true, outEp.externalIds);
+        } else if (child.tag == "director") {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outEp.directors.emplace_back(v);
+            }
+        } else if ((child.tag == "credits") || (child.tag == "writer")) {
+            const std::string_view v{trimWs(child.text)};
+            if (!v.empty()) {
+                outEp.writers.emplace_back(v);
+            }
+        } else if (child.tag == "dateadded") {
+            outEp.dateAdded = std::string{trimWs(child.text)};
+        } else if (child.tag == "source") {
+            outEp.mediaSource = parseMediaSource(trimWs(child.text));
+        } else if (child.tag == "lockdata") {
+            outEp.lockData = tfm::file::equalsIgnoreCase(trimWs(child.text), "true");
         } else if (child.tag == "fileinfo") {
             parseFileInfo(child, outEp.files);
         }
@@ -870,7 +1080,21 @@ std::string NfoCodec::writeEpisodeNfo(const Episode& ep, const NfoWriteOpts& opt
         root.children.push_back(makeTextNode("rating", formatFloat1(ep.rating->value())));
     }
     writeExternalIds(root, ep.externalIds, opts.dialect, true);
-    writeLockData(root, opts);
+    for (const std::string& d : ep.directors) {
+        addTextIfNotEmpty(root, "director", d);
+    }
+    for (const std::string& w : ep.writers) {
+        addTextIfNotEmpty(root, "credits", w);
+    }
+    addTextIfNotEmpty(root, "dateadded", ep.dateAdded);
+    if (ep.mediaSource != MediaSource::Unknown) {
+        addTextIfNotEmpty(root, "source", std::string{mediaSourceSlug(ep.mediaSource)});
+    }
+    NfoWriteOpts effOpts{opts};
+    if (ep.lockData) {
+        effOpts.lockData = true;
+    }
+    writeLockData(root, effOpts);
     if (opts.includeStreamDetails) {
         writeFileInfo(root, ep.files, opts.dialect);
     }

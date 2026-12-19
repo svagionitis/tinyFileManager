@@ -169,7 +169,32 @@ TEST(TestScrapeMatch, MaskZeroHeapAndKeyLookup) {
     }
 
     const ScrapeFieldMask allMask{ScrapeFieldMask::all()};
-    EXPECT_EQ(allMask.selectedCount(), 20U);
+    EXPECT_EQ(allMask.selectedCount(), 29U);
+}
+
+TEST(TestScrapeMatch, LockDataBlocksOverwriteAndRichFieldsMergeWhenUnlocked) {
+    Movie locked{};
+    locked.title = "Keep Me";
+    locked.lockData = true;
+
+    Movie scraped{};
+    scraped.title = "Overwritten";
+    scraped.certification = "R";
+    scraped.studios = {"A24"};
+    scraped.top250 = 42U;
+
+    const MergeReport lockedRep{
+        MetadataMerge::mergeMovie(locked, scraped, ScrapeFieldMask::all(), OverwriteMode::OverwriteAll)};
+    EXPECT_EQ(lockedRep.fieldsUpdated, 0U);
+    EXPECT_EQ(locked.title, "Keep Me");
+    EXPECT_TRUE(locked.certification.empty());
+
+    locked.lockData = false;
+    const MergeReport unlockedRep{
+        MetadataMerge::mergeMovie(locked, scraped, ScrapeFieldMask::all(), OverwriteMode::OverwriteAll)};
+    EXPECT_GE(unlockedRep.fieldsUpdated, 4U);
+    EXPECT_EQ(locked.certification, "R");
+    EXPECT_EQ(locked.top250, 42U);
 }
 
 TEST(TestScrapeMatch, MergeMovieOverwriteVsFillEmptyAndPreservesLocalState) {

@@ -300,6 +300,93 @@ bool stemMatchesSidecar(std::string_view baseStem, std::string_view sidecarName)
     return false;
 }
 
+[[nodiscard]] bool containsTokenCi(std::string_view hay, std::string_view needle) noexcept {
+    if (needle.empty() || (needle.size() > hay.size())) {
+        return false;
+    }
+    auto isSep = [](char ch) noexcept -> bool {
+        return !tfm::file::isAsciiAlpha(ch) && !tfm::file::isAsciiDigit(ch);
+    };
+    for (std::size_t i{0U}; (i + needle.size()) <= hay.size(); ++i) {
+        if ((i > 0U) && !isSep(hay[i - 1U])) {
+            continue;
+        }
+        const std::size_t end{i + needle.size()};
+        if ((end < hay.size()) && !isSep(hay[end])) {
+            continue;
+        }
+        bool match{true};
+        for (std::size_t j{0U}; j < needle.size(); ++j) {
+            if (tfm::file::toLowerAscii(hay[i + j]) != tfm::file::toLowerAscii(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void detectMovieTokens(std::string_view relPath, Movie& movie) noexcept {
+    const std::string_view ext{tfm::file::FileClassifier::extensionOf(relPath)};
+    if (tfm::file::equalsIgnoreCase(ext, "disc")) {
+        movie.isOffline = true;
+        if (movie.mediaSource == MediaSource::Unknown) {
+            movie.mediaSource = MediaSource::DiscStub;
+        }
+    }
+    if (movie.mediaSource == MediaSource::Unknown) {
+        if ((containsTokenCi(relPath, "uhd") || containsTokenCi(relPath, "2160p")) &&
+            (containsTokenCi(relPath, "bluray") || containsTokenCi(relPath, "blu-ray") ||
+             containsTokenCi(relPath, "remux"))) {
+            movie.mediaSource = MediaSource::UhdBluRay;
+        } else if (containsTokenCi(relPath, "bluray") || containsTokenCi(relPath, "blu-ray") ||
+                   containsTokenCi(relPath, "bdrip") || containsTokenCi(relPath, "bdremux")) {
+            movie.mediaSource = MediaSource::BluRay;
+        } else if (containsTokenCi(relPath, "web-dl") || containsTokenCi(relPath, "webdl")) {
+            movie.mediaSource = MediaSource::WebDl;
+        } else if (containsTokenCi(relPath, "webrip") || containsTokenCi(relPath, "web-rip")) {
+            movie.mediaSource = MediaSource::WebRip;
+        } else if (containsTokenCi(relPath, "dvdrip") || containsTokenCi(relPath, "dvd")) {
+            movie.mediaSource = MediaSource::Dvd;
+        } else if (containsTokenCi(relPath, "hdtv")) {
+            movie.mediaSource = MediaSource::Hdtv;
+        }
+    }
+    if (movie.edition == MediaEdition::None) {
+        if (containsTokenCi(relPath, "director's cut") ||
+            containsTokenCi(relPath, "directors.cut") ||
+            containsTokenCi(relPath, "directors cut")) {
+            movie.edition = MediaEdition::DirectorsCut;
+        } else if (containsTokenCi(relPath, "extended")) {
+            movie.edition = MediaEdition::Extended;
+        } else if (containsTokenCi(relPath, "unrated")) {
+            movie.edition = MediaEdition::Unrated;
+        } else if (containsTokenCi(relPath, "imax")) {
+            movie.edition = MediaEdition::Imax;
+        } else if (containsTokenCi(relPath, "remastered")) {
+            movie.edition = MediaEdition::Remastered;
+        } else if (containsTokenCi(relPath, "special.edition") ||
+                   containsTokenCi(relPath, "special edition")) {
+            movie.edition = MediaEdition::SpecialEdition;
+        } else if (containsTokenCi(relPath, "ultimate.edition") ||
+                   containsTokenCi(relPath, "ultimate edition")) {
+            movie.edition = MediaEdition::UltimateEdition;
+        } else if (containsTokenCi(relPath, "theatrical")) {
+            movie.edition = MediaEdition::Theatrical;
+        }
+    }
+    if (!movie.is3D) {
+        if (containsTokenCi(relPath, "3d") || containsTokenCi(relPath, "hsbs") ||
+            containsTokenCi(relPath, "hou") || containsTokenCi(relPath, "htab") ||
+            containsTokenCi(relPath, "mvc")) {
+            movie.is3D = true;
+        }
+    }
+}
+
 } // namespace
 
 std::vector<Movie> MediaLibraryIndexer::indexMovies(
@@ -477,6 +564,9 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
                 }
             }
 
+            if (!movie.files.empty()) {
+                detectMovieTokens(movie.files[0U].relativePath, movie);
+            }
             movies.push_back(std::move(movie));
         }
     }

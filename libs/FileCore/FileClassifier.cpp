@@ -90,8 +90,8 @@ bool FileClassifier::isSampleStem(std::string_view stem) noexcept {
 }
 
 MediaFileKind FileClassifier::classify(std::string_view fileName) noexcept {
-    static constexpr std::array<std::string_view, 11> kVideoExts{
-        "mkv", "mp4", "m4v", "avi", "mov", "wmv", "ts", "m2ts", "webm", "mpg", "mpeg"
+    static constexpr std::array<std::string_view, 12> kVideoExts{
+        "mkv", "mp4", "m4v", "avi", "mov", "wmv", "ts", "m2ts", "webm", "mpg", "mpeg", "disc"
     };
     static constexpr std::array<std::string_view, 7> kAudioExts{
         "flac", "mp3", "aac", "ogg", "opus", "wav", "m4a"

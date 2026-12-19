@@ -161,7 +161,14 @@ bool MediaFilterCriteria::isDefault() const noexcept {
            resolution == ResolutionFilter::Any &&
            hdr == HdrFilter::Any &&
            videoCodec.empty() &&
-           audioCodec.empty();
+           audioCodec.empty() &&
+           isLocked == TriFilter::Any &&
+           is3D == TriFilter::Any &&
+           isOffline == TriFilter::Any &&
+           certification.empty() &&
+           studio.empty() &&
+           mediaSource == MediaSource::Unknown &&
+           edition == MediaEdition::None;
 }
 
 bool MediaFilter::parseResFilter(std::string_view slug, ResolutionFilter& outFilter) noexcept {
@@ -321,7 +328,40 @@ bool MediaFilter::matchesMovie(const Movie& movie,
     }
     const MediaFacetSummary s{summarizeMovie(movie, isDuplicate)};
     const std::uint16_t yr{movie.year.has_value() ? movie.year->value() : static_cast<std::uint16_t>(0U)};
-    return matchesSummary(s, movie.title, movie.originalTitle, yr, movie.watched, criteria);
+    if (!matchesSummary(s, movie.title, movie.originalTitle, yr, movie.watched, criteria)) {
+        return false;
+    }
+    if (!matchTri(criteria.isLocked, movie.lockData)) {
+        return false;
+    }
+    if (!matchTri(criteria.is3D, movie.is3D)) {
+        return false;
+    }
+    if (!matchTri(criteria.isOffline, movie.isOffline)) {
+        return false;
+    }
+    if (!criteria.certification.empty() && !containsAsciiCI(movie.certification, criteria.certification)) {
+        return false;
+    }
+    if (!criteria.studio.empty()) {
+        bool hitStudio{false};
+        for (const std::string& st : movie.studios) {
+            if (containsAsciiCI(st, criteria.studio)) {
+                hitStudio = true;
+                break;
+            }
+        }
+        if (!hitStudio) {
+            return false;
+        }
+    }
+    if ((criteria.mediaSource != MediaSource::Unknown) && (movie.mediaSource != criteria.mediaSource)) {
+        return false;
+    }
+    if ((criteria.edition != MediaEdition::None) && (movie.edition != criteria.edition)) {
+        return false;
+    }
+    return true;
 }
 
 bool MediaFilter::matchesShow(const TvShow& show,
@@ -343,7 +383,28 @@ bool MediaFilter::matchesShow(const TvShow& show,
         }
     }
     const bool showWatched{hasEpisodes && allWatched};
-    return matchesSummary(s, show.title, show.originalTitle, yr, showWatched, criteria);
+    if (!matchesSummary(s, show.title, show.originalTitle, yr, showWatched, criteria)) {
+        return false;
+    }
+    if (!matchTri(criteria.isLocked, show.lockData)) {
+        return false;
+    }
+    if (!criteria.certification.empty() && !containsAsciiCI(show.certification, criteria.certification)) {
+        return false;
+    }
+    if (!criteria.studio.empty()) {
+        bool hitStudio{false};
+        for (const std::string& st : show.studios) {
+            if (containsAsciiCI(st, criteria.studio)) {
+                hitStudio = true;
+                break;
+            }
+        }
+        if (!hitStudio) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool MediaFilter::isMovieDuplicate(const Movie& movie,
@@ -442,6 +503,49 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
             } else if (tfm::file::equalsIgnoreCase(key, "audio")) {
                 outCriteria.audioCodec = std::string{val};
                 consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "locked")) {
+                if (tfm::file::equalsIgnoreCase(val, "yes") || tfm::file::equalsIgnoreCase(val, "true")) {
+                    outCriteria.isLocked = TriFilter::OnlyYes;
+                    consumed = true;
+                } else if (tfm::file::equalsIgnoreCase(val, "no") || tfm::file::equalsIgnoreCase(val, "false")) {
+                    outCriteria.isLocked = TriFilter::OnlyNo;
+                    consumed = true;
+                }
+            } else if (tfm::file::equalsIgnoreCase(key, "3d")) {
+                if (tfm::file::equalsIgnoreCase(val, "yes") || tfm::file::equalsIgnoreCase(val, "true")) {
+                    outCriteria.is3D = TriFilter::OnlyYes;
+                    consumed = true;
+                } else if (tfm::file::equalsIgnoreCase(val, "no") || tfm::file::equalsIgnoreCase(val, "false")) {
+                    outCriteria.is3D = TriFilter::OnlyNo;
+                    consumed = true;
+                }
+            } else if (tfm::file::equalsIgnoreCase(key, "offline")) {
+                if (tfm::file::equalsIgnoreCase(val, "yes") || tfm::file::equalsIgnoreCase(val, "true")) {
+                    outCriteria.isOffline = TriFilter::OnlyYes;
+                    consumed = true;
+                } else if (tfm::file::equalsIgnoreCase(val, "no") || tfm::file::equalsIgnoreCase(val, "false")) {
+                    outCriteria.isOffline = TriFilter::OnlyNo;
+                    consumed = true;
+                }
+            } else if (tfm::file::equalsIgnoreCase(key, "cert") ||
+                       tfm::file::equalsIgnoreCase(key, "certification")) {
+                outCriteria.certification = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "studio")) {
+                outCriteria.studio = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "source")) {
+                const MediaSource parsedSrc{parseMediaSource(val)};
+                if (parsedSrc != MediaSource::Unknown) {
+                    outCriteria.mediaSource = parsedSrc;
+                    consumed = true;
+                }
+            } else if (tfm::file::equalsIgnoreCase(key, "edition")) {
+                const MediaEdition parsedEd{parseMediaEdition(val)};
+                if (parsedEd != MediaEdition::None) {
+                    outCriteria.edition = parsedEd;
+                    consumed = true;
+                }
             } else if (tfm::file::equalsIgnoreCase(key, "year")) {
                 const std::size_t dots{val.find("..")};
                 if (dots == std::string_view::npos) {

@@ -36,6 +36,22 @@ Root element: `<movie>`
 | `<actor><name>...</name><role>...</role><thumb>...</thumb></actor>` | Repeatable Nested | No | Cast entries |
 | `<set><name>...</name><overview>...</overview></set>` | Nested | No | Movie set membership |
 | `<playcount>` / `<watched>` | `uint32` / `true\|false` | No | Watched status |
+| `<mpaa>` / `<certification>` | String | No | Age certification (e.g. `PG-13`, `R`, `FSK 12`) |
+| `<studio>` | Repeatable String | No | Production studios / distributors |
+| `<country>` | Repeatable String | No | Production countries |
+| `<languages>` | Comma-separated String | No | Spoken languages |
+| `<premiered>` | String (`YYYY-MM-DD`) | No | Release / premiere date |
+| `<dateadded>` | String (`YYYY-MM-DD[ HH:MM:SS]`) | No | Catalog date added |
+| `<edition>` | String | No | Release cut (`directors-cut`, `extended`, `imax`, etc.) |
+| `<source>` | String | No | Media source (`bluray`, `uhd-bluray`, `web-dl`, `dvd`, `disc-stub`) |
+| `<credits>` / `<writer>` | Repeatable String | No | Writing credits |
+| `<producer><name>...</name></producer>` | Repeatable Nested / Flat | No | Producer credits |
+| `<trailer>` | String (URL) | No | Primary trailer URL |
+| `<top250>` | `uint16` `[1, 250]` | No | IMDb Top 250 rank (values `> 250` ignored) |
+| `<lockdata>` | `true\|false` | No | Prevents automated scrape overwrites |
+| `<is3d>` | `true\|false` | No | Stereoscopic 3D release flag |
+| `<note>` | String | No | Personal user note |
+| `<offline>` | `true\|false` | No | Offline / `*.disc` stub flag |
 | `<fileinfo><streamdetails>` | Nested | No | Probed `<video>` (`codec`, `width`, `height`, `durationinseconds`, `hdrtype`, `bitdepth`), `<audio>` (`codec`, `language`, `channels`), and `<subtitle>` (`language`, `codec`) |
 
 ---
@@ -55,6 +71,7 @@ Root element: `<tvshow>`
 | `<fileinfo><streamdetails>` | Nested | No | Optional probed `<video>`, `<audio>`, and `<subtitle>` tracks |
 | `<genre>` | Repeatable String | No | Series genres |
 | `<actor><name>...</name><role>...</role></actor>` | Repeatable Nested | No | Series cast |
+| `<mpaa>` / `<studio>` / `<network>` / `<country>` / `<languages>` / `<premiered>` / `<dateadded>` / `<trailer>` / `<note>` / `<lockdata>` | Rich Fields | No | Parity rich TV show metadata |
 
 ---
 

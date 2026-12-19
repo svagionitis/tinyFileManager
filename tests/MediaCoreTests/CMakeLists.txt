@@ -23,6 +23,7 @@ add_executable(TestMediaCore
     TestAppConfigAndSqliteScan.cpp
     TestModuleConfigs.cpp
     TestLiveSubtitles.cpp
+    TestRichEntityFields.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE
