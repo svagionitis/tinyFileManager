@@ -510,4 +510,76 @@ TEST(TestCliApp, BatchNfoNamesAndDiscPlacementFlagsWorkAndValidateInput) {
     EXPECT_TRUE(fs.exists("/nfo_cli/Alien (1979)/movie.nfo"));
 }
 
+TEST(TestCliApp, TraktAuthStatusSyncAndLogoutCliFlow) {
+    struct StubCliTraktHttp final : public tfm::scraper::IHttpClient {
+        bool get(const tfm::scraper::HttpRequest&, tfm::scraper::HttpResponse& out) override {
+            out = tfm::scraper::HttpResponse{"[]", 0U, 200U};
+            return true;
+        }
+        bool post(const tfm::scraper::HttpRequest& req,
+                  std::string_view,
+                  tfm::scraper::HttpResponse& out) override {
+            if (req.url.find("/oauth/device/code") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"device_code":"d1","user_code":"U1","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":5})",
+                    0U, 200U};
+                return true;
+            }
+            if (req.url.find("/oauth/device/token") != std::string::npos ||
+                req.url.find("/oauth/token") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"access_token":"cli_tok_1234","refresh_token":"cli_ref","created_at":0,"expires_in":0})",
+                    0U, 200U};
+                return true;
+            }
+            out = tfm::scraper::HttpResponse{"{}", 0U, 200U};
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/trakt_lib"), tfm::file::FileError::Ok);
+    StubCliTraktHttp http{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+    app.setHttpClient(&http);
+
+    // Invalid flags return UsageError.
+    EXPECT_EQ(app.run({"trakt", "bogus"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"trakt", "sync", "/trakt_lib", "--direction", "bad"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"trakt", "sync", "/trakt_lib", "--conflict", "bad"}), CliExitCode::UsageError);
+
+    // Status before auth -> authorized:false.
+    out.str("");
+    EXPECT_EQ(app.run({"trakt", "status", "--data-dir", "/trakt_cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"authorized\":false"), std::string::npos);
+
+    // Device code request + poll completes auth and persists trakt_auth.json.
+    out.str("");
+    EXPECT_EQ(app.run({"trakt", "auth", "--client-id", "cid", "--client-secret", "csec",
+                       "--data-dir", "/trakt_cli_cfg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"userCode\":\"U1\""), std::string::npos);
+
+    out.str("");
+    EXPECT_EQ(app.run({"trakt", "auth", "--device-code", "d1",
+                       "--data-dir", "/trakt_cli_cfg", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"authorized\":true"), std::string::npos);
+    EXPECT_NE(out.str().find("****1234"), std::string::npos);
+
+    // Dry-run sync succeeds with JSON summary.
+    out.str("");
+    EXPECT_EQ(app.run({"trakt", "sync", "/trakt_lib", "--data-dir", "/trakt_cli_cfg",
+                       "--direction", "both", "--conflict", "merge", "--dry-run", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"dryRun\":true"), std::string::npos);
+
+    // Logout clears trakt_auth.json.
+    out.str("");
+    EXPECT_EQ(app.run({"trakt", "logout", "--data-dir", "/trakt_cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_FALSE(fs.exists("/trakt_cli_cfg/trakt_auth.json"));
+}
+
 } // namespace

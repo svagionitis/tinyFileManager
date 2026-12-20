@@ -258,6 +258,8 @@ std::string CliParser::usageText() {
         "                [--format jpg|png] [--max-width N] [--max-height N] [--quality 1..100]\n"
         "                [--backend auto|ffmpeg|gstreamer|ffmpeg-cli|gstreamer-cli] [--overwrite] [--ffmpeg <p>] [--gst-launch <p>] [--json]\n"
         "  tfm-cli sources <list|add <dir>|remove <idx>|toggle <idx>|scan> [--kind files|movies|tv|music] [--data-dir <dir>] [--json]\n"
+        "  tfm-cli trakt <status|auth|logout|sync <dir>> [--client-id <id>] [--client-secret <sec>] [--device-code <c>]\n"
+        "                [--direction both|pull|push] [--conflict merge|remote|local] [--no-collection] [--no-watched] [--no-ratings] [--dry-run] [--data-dir <dir>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -312,6 +314,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Export;
     } else if (cmd == "watch") {
         res.request.command = CliCommandKind::Watch;
+    } else if (cmd == "trakt") {
+        res.request.command = CliCommandKind::Trakt;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -344,6 +348,7 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.groupMedia = true;
         } else if (tok == "--dry-run") {
             res.request.applyChanges = false;
+            res.request.traktOpts.dryRun = true;
         } else if (tok == "--apply") {
             res.request.applyChanges = true;
         } else if (tok == "--include-hidden") {
@@ -902,7 +907,11 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (v == nullptr) {
                 return res;
             }
-            if (!parseConflict(*v, res.request.conflictPolicy)) {
+            if (res.request.command == CliCommandKind::Trakt) {
+                if (!tfm::scraper::TraktSyncClient::parseConflict(*v, res.request.traktOpts.conflictPolicy)) {
+                    return usageErr("Invalid Trakt --conflict (expected merge|remote|local): " + *v);
+                }
+            } else if (!parseConflict(*v, res.request.conflictPolicy)) {
                 return usageErr("Invalid --conflict: " + *v);
             }
         } else if (tok == "--node") {
@@ -1159,6 +1168,38 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.ytDlpPath = *v;
         } else if (tok == "--lock-data") {
             res.request.nfoLockData = true;
+        } else if (tok == "--client-id") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.traktClientId = *v;
+        } else if (tok == "--client-secret") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.traktClientSecret = *v;
+        } else if (tok == "--device-code") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.traktDeviceCode = *v;
+        } else if (tok == "--direction") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::scraper::TraktSyncClient::parseDirection(*v, res.request.traktOpts.direction)) {
+                return usageErr("Invalid --direction (expected both|pull|push): " + *v);
+            }
+        } else if (tok == "--no-collection") {
+            res.request.traktOpts.syncCollection = false;
+        } else if (tok == "--no-watched") {
+            res.request.traktOpts.syncWatched = false;
+        } else if (tok == "--no-ratings") {
+            res.request.traktOpts.syncRatings = false;
         } else if (tok == "--quality") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1377,6 +1418,27 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             res.request.targetDir = positionals[0U];
             res.request.scanDirs = positionals;
+            break;
+        case CliCommandKind::Trakt:
+            if (positionals.empty()) {
+                return usageErr("Expected `trakt <status|auth|logout|sync>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "status")) {
+                res.request.traktAction = TraktAction::Status;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "auth")) {
+                res.request.traktAction = TraktAction::Auth;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "logout")) {
+                res.request.traktAction = TraktAction::Logout;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "sync")) {
+                if (positionals.size() < 2U) {
+                    return usageErr("Expected `trakt sync <dir>`");
+                }
+                res.request.traktAction = TraktAction::Sync;
+                res.request.targetDir = positionals[1U];
+            } else {
+                return usageErr("Invalid trakt action (expected status|auth|logout|sync): " +
+                                positionals[0U]);
+            }
             break;
         case CliCommandKind::Help:
         case CliCommandKind::Version:

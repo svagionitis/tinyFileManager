@@ -82,6 +82,7 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
         applyDrainResult(workspace_.loadCatalog(), false);
     }
     loadUiPrefs();
+    loadTraktAuth();
 }
 
 FileManagerController::~FileManagerController()
@@ -214,6 +215,7 @@ void FileManagerController::setDataDir(const QString& dirPath)
     const std::string dirStd { dirPath.trimmed().toUtf8().toStdString() };
     applyDrainResult(workspace_.setDataDir(dirStd), false);
     loadUiPrefs();
+    loadTraktAuth();
 }
 
 QString FileManagerController::dataDir() const
@@ -2173,6 +2175,141 @@ bool FileManagerController::deleteFilterPreset(const QString& name)
     persistUiPrefs();
     emit uiPrefsChanged();
     return true;
+}
+
+QString FileManagerController::traktAuthPath() const
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return QString { };
+    }
+    const std::string full { joinRootRel(dir, "trakt_auth.json") };
+    return QString::fromUtf8(full.c_str(), static_cast<qsizetype>(full.size()));
+}
+
+void FileManagerController::loadTraktAuth()
+{
+    traktCreds_ = tfm::scraper::TraktCredentials { };
+    traktTokens_ = tfm::scraper::TraktTokenSet { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        const std::string path { joinRootRel(dir, "trakt_auth.json") };
+        tfm::scraper::TraktCredentials c { };
+        tfm::scraper::TraktTokenSet t { };
+        if (tfm::scraper::TraktAuthStore::load(fs_, path, c, t) == tfm::file::FileError::Ok) {
+            traktCreds_ = std::move(c);
+            traktTokens_ = std::move(t);
+        }
+    }
+    emit traktAuthChanged(traktTokens_.isValid());
+}
+
+void FileManagerController::persistTraktAuth()
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return;
+    }
+    const std::string path { joinRootRel(dir, "trakt_auth.json") };
+    (void)tfm::scraper::TraktAuthStore::save(fs_, path, traktCreds_, traktTokens_);
+}
+
+tfm::scraper::TraktAuthStatus FileManagerController::requestTraktDeviceCode(
+    const QString& clientId,
+    const QString& clientSecret,
+    tfm::scraper::TraktDeviceCode& outCode,
+    QString& outError)
+{
+    outError.clear();
+    if (httpClient_ == nullptr) {
+        outError = QStringLiteral("No HTTP client configured for Trakt auth");
+        return tfm::scraper::TraktAuthStatus::NetworkError;
+    }
+    traktCreds_.clientId = clientId.trimmed().toUtf8().toStdString();
+    traktCreds_.clientSecret = clientSecret.trimmed().toUtf8().toStdString();
+    tfm::scraper::TraktAuthClient auth { *httpClient_ };
+    const tfm::scraper::TraktAuthStatus st { auth.requestDeviceCode(traktCreds_, outCode) };
+    if (st != tfm::scraper::TraktAuthStatus::Ok) {
+        const std::string_view slug { tfm::scraper::TraktAuthClient::statusSlug(st) };
+        outError = QStringLiteral("Trakt device code failed: %1")
+            .arg(QString::fromUtf8(slug.data(), static_cast<qsizetype>(slug.size())));
+    }
+    return st;
+}
+
+tfm::scraper::TraktAuthStatus FileManagerController::pollTraktDeviceToken(
+    const QString& deviceCode,
+    QString& outError)
+{
+    outError.clear();
+    if (httpClient_ == nullptr) {
+        outError = QStringLiteral("No HTTP client configured for Trakt auth");
+        return tfm::scraper::TraktAuthStatus::NetworkError;
+    }
+    tfm::scraper::TraktAuthClient auth { *httpClient_ };
+    tfm::scraper::TraktTokenSet tokens { };
+    const std::string codeStd { deviceCode.trimmed().toUtf8().toStdString() };
+    const tfm::scraper::TraktAuthStatus st { auth.pollDeviceToken(traktCreds_, codeStd, tokens) };
+    if (st == tfm::scraper::TraktAuthStatus::Ok) {
+        traktTokens_ = std::move(tokens);
+        persistTraktAuth();
+        emit traktAuthChanged(true);
+        emit statusChanged(QStringLiteral("Trakt.tv authorized"));
+    } else if (st != tfm::scraper::TraktAuthStatus::Pending) {
+        const std::string_view slug { tfm::scraper::TraktAuthClient::statusSlug(st) };
+        outError = QStringLiteral("Trakt auth error: %1")
+            .arg(QString::fromUtf8(slug.data(), static_cast<qsizetype>(slug.size())));
+    }
+    return st;
+}
+
+void FileManagerController::disconnectTrakt()
+{
+    if (httpClient_ != nullptr && traktTokens_.isValid()) {
+        tfm::scraper::TraktAuthClient auth { *httpClient_ };
+        (void)auth.revokeToken(traktCreds_, traktTokens_.accessToken);
+    }
+    traktTokens_ = tfm::scraper::TraktTokenSet { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        (void)tfm::scraper::TraktAuthStore::clear(fs_, joinRootRel(dir, "trakt_auth.json"));
+    }
+    emit traktAuthChanged(false);
+    emit statusChanged(QStringLiteral("Disconnected from Trakt.tv"));
+}
+
+bool FileManagerController::runTraktSync(const tfm::scraper::TraktSyncOptions& opts,
+    tfm::scraper::TraktSyncReport& outReport)
+{
+    if (httpClient_ == nullptr) {
+        outReport = tfm::scraper::TraktSyncReport { };
+        outReport.authStatus = tfm::scraper::TraktAuthStatus::NetworkError;
+        outReport.errorMessage = "No HTTP client configured for Trakt sync";
+        return false;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    tfm::file::CancelToken cancel { };
+    tfm::scraper::TraktSyncClient client { *httpClient_ };
+    const bool ok { client.syncLibrary(traktCreds_, traktTokens_, movies, shows, opts, cancel, outReport) };
+    if (outReport.tokenRefreshed) {
+        persistTraktAuth();
+    }
+    if (ok && !opts.dryRun) {
+        if (!workspace_.movies().empty()) {
+            workspace_.replaceMovies(movies);
+        }
+        if (!workspace_.shows().empty()) {
+            workspace_.replaceShows(shows);
+        }
+        movieModel_.setMovies(std::move(movies));
+        tvShowModel_.setShows(std::move(shows));
+    }
+    const std::string summary { ok ? outReport.formatSummary() : outReport.errorMessage };
+    const QString summaryQt { QString::fromUtf8(summary.c_str(), static_cast<qsizetype>(summary.size())) };
+    emit statusChanged(summaryQt);
+    emit traktSyncCompleted(summaryQt);
+    return ok;
 }
 
 } // namespace tfm::qt

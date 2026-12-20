@@ -187,6 +187,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runSources(parsed.request);
         case CliCommandKind::Watch:
             return runWatch(parsed.request);
+        case CliCommandKind::Trakt:
+            return runTrakt(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1618,6 +1620,148 @@ CliExitCode CliApp::runWatch(const CliRequest& req) {
                 return CliExitCode::Ok;
             }
         }
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runTrakt(const CliRequest& req) {
+    const std::string dataDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    const std::string authPath{dataDir.empty() ? std::string{"trakt_auth.json"}
+                                               : (dataDir + "/trakt_auth.json")};
+
+    if (req.traktAction == TraktAction::Status) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (req.jsonOutput) {
+            out_ << "{\"authorized\":" << (tokens.isValid() ? "true" : "false")
+                 << ",\"token\":\"" << CliOutput::escapeJson(tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken))
+                 << "\",\"authPath\":\"" << CliOutput::escapeJson(authPath) << "\"}\n";
+        } else {
+            out_ << "Trakt status: " << (tokens.isValid() ? "authorized" : "not authorized")
+                 << " (" << tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken) << ")\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.traktAction == TraktAction::Logout) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (httpClient_ != nullptr && tokens.isValid()) {
+            tfm::scraper::TraktAuthClient auth{*httpClient_};
+            (void)auth.revokeToken(creds, tokens.accessToken);
+        }
+        (void)tfm::scraper::TraktAuthStore::clear(fs_, authPath);
+        if (req.jsonOutput) {
+            out_ << "{\"status\":\"logged-out\"}\n";
+        } else {
+            out_ << "Trakt disconnected.\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (httpClient_ == nullptr) {
+        err_ << "Error: No HTTP client configured for Trakt network operations\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.traktAction == TraktAction::Auth) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (!req.traktClientId.empty()) {
+            creds.clientId = req.traktClientId;
+        }
+        if (!req.traktClientSecret.empty()) {
+            creds.clientSecret = req.traktClientSecret;
+        }
+        tfm::scraper::TraktAuthClient auth{*httpClient_};
+        if (req.traktDeviceCode.empty()) {
+            tfm::scraper::TraktDeviceCode code{};
+            const tfm::scraper::TraktAuthStatus st{auth.requestDeviceCode(creds, code)};
+            if (st != tfm::scraper::TraktAuthStatus::Ok) {
+                err_ << "Trakt auth error: " << tfm::scraper::TraktAuthClient::statusSlug(st) << "\n";
+                return CliExitCode::RuntimeError;
+            }
+            (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+            if (req.jsonOutput) {
+                out_ << "{\"verificationUrl\":\"" << CliOutput::escapeJson(code.verificationUrl)
+                     << "\",\"userCode\":\"" << CliOutput::escapeJson(code.userCode)
+                     << "\",\"deviceCode\":\"" << CliOutput::escapeJson(code.deviceCode) << "\"}\n";
+            } else {
+                out_ << "Open " << code.verificationUrl << " and enter code: " << code.userCode
+                     << "\nThen run: tfm-cli trakt auth --device-code " << code.deviceCode << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        const tfm::scraper::TraktAuthStatus st{
+            auth.pollDeviceToken(creds, req.traktDeviceCode, tokens)};
+        if (st != tfm::scraper::TraktAuthStatus::Ok) {
+            err_ << "Trakt poll status: " << tfm::scraper::TraktAuthClient::statusSlug(st) << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+        if (req.jsonOutput) {
+            out_ << "{\"authorized\":true,\"token\":\""
+                 << CliOutput::escapeJson(tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken))
+                 << "\"}\n";
+        } else {
+            out_ << "Trakt authorized ("
+                 << tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken) << ")\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    // TraktAction::Sync
+    tfm::scraper::TraktCredentials creds{};
+    tfm::scraper::TraktTokenSet tokens{};
+    (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+    if (!tokens.isValid()) {
+        err_ << "Trakt not authorized. Run `tfm-cli trakt auth` first.\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::file::ScanOptions scanOpts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for Trakt sync root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = false;
+    std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+    std::vector<tfm::media::TvShow> shows{
+        tfm::media::MediaLibraryIndexer::indexTvShows(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+
+    tfm::scraper::TraktSyncClient sync{*httpClient_};
+    tfm::scraper::TraktSyncReport rep{};
+    const bool ok{sync.syncLibrary(creds, tokens, movies, shows, req.traktOpts, cancel, rep)};
+    if (rep.tokenRefreshed) {
+        (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+    }
+    if (!ok) {
+        err_ << "Trakt sync failed: " << rep.errorMessage << "\n";
+        return CliExitCode::RuntimeError;
+    }
+    if (req.jsonOutput) {
+        out_ << "{\"moviesMatched\":" << rep.moviesMatched
+             << ",\"episodesMatched\":" << rep.episodesMatched
+             << ",\"pushedCollection\":" << rep.pushedCollection
+             << ",\"pulledWatched\":" << rep.pulledWatched
+             << ",\"pushedWatched\":" << rep.pushedWatched
+             << ",\"pulledRatings\":" << rep.pulledRatings
+             << ",\"pushedRatings\":" << rep.pushedRatings
+             << ",\"dryRun\":" << (rep.dryRun ? "true" : "false") << "}\n";
+    } else {
+        out_ << rep.formatSummary() << "\n";
     }
     return CliExitCode::Ok;
 }

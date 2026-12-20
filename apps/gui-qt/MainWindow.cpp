@@ -34,6 +34,7 @@
 #include "ScrapeMatchDialog.h"
 #include "SubtitleSearchDialog.h"
 #include "SyncFilterDialog.h"
+#include "TraktSyncDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
@@ -367,6 +368,7 @@ void MainWindow::setupUi() {
     QAction* renameAct{toolbar->addAction(QStringLiteral("Rename Preview..."))};
     QAction* nfoAct{toolbar->addAction(QStringLiteral("NFO Tools..."))};
     QAction* diagAct{toolbar->addAction(QStringLiteral("Diagnostics..."))};
+    QAction* traktAct{toolbar->addAction(QStringLiteral("Trakt Sync..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
@@ -383,6 +385,7 @@ void MainWindow::setupUi() {
     connect(renameAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
     connect(nfoAct, &QAction::triggered, this, &MainWindow::openNfoToolsDialog);
     connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
+    connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
@@ -547,6 +550,11 @@ void MainWindow::openNfoToolsDialog() {
 
 void MainWindow::openDiagnosticsDialog() {
     DiagnosticsDialog dlg{controller_, this};
+    dlg.exec();
+}
+
+void MainWindow::openTraktSyncDialog() {
+    TraktSyncDialog dlg{controller_, this};
     dlg.exec();
 }
 

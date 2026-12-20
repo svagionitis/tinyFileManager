@@ -27,6 +27,8 @@
 #include "MediaFilter.h"
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
+#include "TraktAuth.h"
+#include "TraktSyncClient.h"
 #include "OpenSubtitlesHash.h"
 #include "ProcessPipe.h"
 #include "SubtitleDownloader.h"
@@ -706,6 +708,44 @@ void TuiActions::runDoctor(TuiState& state, TuiActionContext&) {
         "Press Enter or Esc to close"
     };
     state.statusText = "Diagnostics complete";
+}
+
+void TuiActions::runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRun) {
+    state.modalLines.clear();
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr) || (ctx.http == nullptr)) {
+        state.modalLines.push_back("Trakt sync unavailable: missing filesystem/workspace/HTTP seam");
+        state.statusText = "Trakt sync unavailable";
+        return;
+    }
+    const std::string& dir{ctx.workspace->dataDir()};
+    const std::string authPath{dir.empty() ? std::string{"trakt_auth.json"}
+                                           : (dir + "/trakt_auth.json")};
+    tfm::scraper::TraktCredentials creds{};
+    tfm::scraper::TraktTokenSet tokens{};
+    (void)tfm::scraper::TraktAuthStore::load(*ctx.fs, authPath, creds, tokens);
+    if (!tokens.isValid()) {
+        state.modalLines.push_back("Trakt not authorized. Authorize via `tfm-cli trakt auth` or GUI.");
+        state.statusText = "Trakt not authorized";
+        return;
+    }
+    std::vector<tfm::media::Movie> movies{ctx.workspace->movies()};
+    std::vector<tfm::media::TvShow> shows{ctx.workspace->shows()};
+    tfm::scraper::TraktSyncOptions opts{};
+    opts.dryRun = dryRun;
+    tfm::file::CancelToken cancel{};
+    tfm::scraper::TraktSyncClient sync{*ctx.http};
+    tfm::scraper::TraktSyncReport rep{};
+    const bool ok{sync.syncLibrary(creds, tokens, movies, shows, opts, cancel, rep)};
+    if (rep.tokenRefreshed) {
+        (void)tfm::scraper::TraktAuthStore::save(*ctx.fs, authPath, creds, tokens);
+    }
+    if (ok && !dryRun) {
+        ctx.workspace->replaceMovies(movies);
+        ctx.workspace->replaceShows(shows);
+    }
+    const std::string msg{ok ? rep.formatSummary() : ("Trakt sync failed: " + rep.errorMessage)};
+    state.modalLines.push_back(msg);
+    state.statusText = msg;
 }
 
 void TuiActions::applyFacetFilter(TuiState& state, TuiActionContext& ctx) {

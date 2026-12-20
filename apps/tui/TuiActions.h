@@ -96,6 +96,9 @@ public:
     /// @brief Populate Doctor modal with external tool availability (ffmpeg/gst/whisper/yt-dlp).
     static void runDoctor(TuiState& state, TuiActionContext& ctx);
 
+    /// @brief Run Trakt.tv bi-directional sync against workspace movies/shows into modalLines.
+    static void runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRun = false);
+
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);
 

@@ -36,6 +36,7 @@
 #include "ScraperRegistry.h"
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
+#include "TraktSyncDialog.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
@@ -1545,6 +1546,75 @@ TEST(FileManagerQtTest, ConfigurableNfoFilenamesAndDiscPlacement) {
     EXPECT_TRUE(nfoDlg.writeNfo());
     EXPECT_TRUE(fs.exists("/nfo_lib/Alien (1979)/VIDEO_TS/VIDEO_TS.nfo"));
     EXPECT_TRUE(fs.exists("/nfo_lib/Alien (1979)/movie.nfo"));
+}
+
+TEST(FileManagerQtTest, TraktAuthAndBidirectionalSyncControllerAndDialog) {
+    struct StubTraktHttp final : public tfm::scraper::IHttpClient {
+        bool get(const tfm::scraper::HttpRequest& req, tfm::scraper::HttpResponse& out) override {
+            if (req.url.find("/sync/watched/movies") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"([{"plays":3,"movie":{"ids":{"imdb":"tt1160419"}}}])", 0U, 200U};
+                return true;
+            }
+            out = tfm::scraper::HttpResponse{"[]", 0U, 200U};
+            return true;
+        }
+        bool post(const tfm::scraper::HttpRequest& req,
+                  std::string_view,
+                  tfm::scraper::HttpResponse& out) override {
+            if (req.url.find("/oauth/device/code") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"device_code":"dev1","user_code":"CODE-1","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":5})",
+                    0U, 200U};
+                return true;
+            }
+            if (req.url.find("/oauth/device/token") != std::string::npos ||
+                req.url.find("/oauth/token") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"access_token":"qt_tok_9999","refresh_token":"qt_ref","created_at":0,"expires_in":0})",
+                    0U, 200U};
+                return true;
+            }
+            out = tfm::scraper::HttpResponse{"{}", 0U, 200U};
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    StubTraktHttp http{};
+    FileManagerController ctrl{fs};
+    ctrl.setHttpClient(&http);
+    ctrl.setDataDir(QStringLiteral("/trakt_cfg"));
+    EXPECT_FALSE(ctrl.isTraktAuthorized());
+
+    tfm::scraper::TraktDeviceCode code{};
+    QString err{};
+    EXPECT_EQ(ctrl.requestTraktDeviceCode(QStringLiteral("cid"), QStringLiteral("csec"), code, err),
+              tfm::scraper::TraktAuthStatus::Ok);
+    EXPECT_EQ(code.userCode, "CODE-1");
+
+    EXPECT_EQ(ctrl.pollTraktDeviceToken(QStringLiteral("dev1"), err),
+              tfm::scraper::TraktAuthStatus::Ok);
+    EXPECT_TRUE(ctrl.isTraktAuthorized());
+    EXPECT_TRUE(fs.exists("/trakt_cfg/trakt_auth.json"));
+
+    tfm::media::Movie m{};
+    m.title = "Dune";
+    m.externalIds.push_back(tfm::media::ExternalId{"tt1160419", tfm::media::ExternalProvider::Imdb, true});
+    m.watched = false;
+    ctrl.movieModel()->setMovies({m});
+
+    tfm::gui::TraktSyncDialog dlg{ctrl};
+    dlg.setDryRun(false);
+    EXPECT_TRUE(dlg.executeSync());
+    EXPECT_NE(dlg.reportText().toStdString().find("watched(pull=1"), std::string::npos);
+    ASSERT_NE(ctrl.movieModel()->movieAt(0), nullptr);
+    EXPECT_TRUE(ctrl.movieModel()->movieAt(0)->watched);
+    EXPECT_EQ(ctrl.movieModel()->movieAt(0)->playCount, 3U);
+
+    ctrl.disconnectTrakt();
+    EXPECT_FALSE(ctrl.isTraktAuthorized());
+    EXPECT_FALSE(fs.exists("/trakt_cfg/trakt_auth.json"));
 }
 
 } // namespace

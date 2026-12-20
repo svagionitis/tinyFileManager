@@ -95,6 +95,9 @@ public:
     /// @brief Open the modal DiagnosticsDialog (`doctor`) checking external tools.
     void openDiagnosticsDialog();
 
+    /// @brief Open the modal TraktSyncDialog for Trakt.tv OAuth and bi-directional sync.
+    void openTraktSyncDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

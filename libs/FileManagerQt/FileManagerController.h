@@ -54,6 +54,8 @@
 #include "TaskScheduler.h"
 #include "TaskTracker.h"
 #include "TrailerTableModel.h"
+#include "TraktAuth.h"
+#include "TraktSyncClient.h"
 #include "TvShowTableModel.h"
 #include "UiViewPrefs.h"
 
@@ -412,6 +414,31 @@ public:
     /// @brief Delete a named filter preset and persist `ui_prefs.json`.
     [[nodiscard]] bool deleteFilterPreset(const QString& name);
 
+    /// @brief Check whether a Trakt.tv OAuth access token is currently stored.
+    [[nodiscard]] bool isTraktAuthorized() const noexcept { return traktTokens_.isValid(); }
+
+    /// @brief Return the active Trakt auth file path (`trakt_auth.json`).
+    [[nodiscard]] QString traktAuthPath() const;
+
+    /// @brief Request a Trakt.tv OAuth 2.0 device code via the injected IHttpClient.
+    [[nodiscard]] tfm::scraper::TraktAuthStatus requestTraktDeviceCode(
+        const QString& clientId,
+        const QString& clientSecret,
+        tfm::scraper::TraktDeviceCode& outCode,
+        QString& outError);
+
+    /// @brief Poll Trakt.tv for device code approval and persist tokens on Ok.
+    [[nodiscard]] tfm::scraper::TraktAuthStatus pollTraktDeviceToken(
+        const QString& deviceCode,
+        QString& outError);
+
+    /// @brief Revoke (if HTTP client present) and clear stored Trakt.tv tokens.
+    void disconnectTrakt();
+
+    /// @brief Execute Trakt.tv bi-directional sync against current movies and shows.
+    [[nodiscard]] bool runTraktSync(const tfm::scraper::TraktSyncOptions& opts,
+                                    tfm::scraper::TraktSyncReport& outReport);
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -665,6 +692,12 @@ signals:
     /// @brief Emitted when table column layouts or saved filter presets change.
     void uiPrefsChanged();
 
+    /// @brief Emitted when Trakt.tv authorization state changes.
+    void traktAuthChanged(bool authorized);
+
+    /// @brief Emitted after a Trakt.tv sync finishes.
+    void traktSyncCompleted(const QString& summary);
+
 private:
     void refreshTaskModel();
     void onWorkspaceEvents();
@@ -672,6 +705,8 @@ private:
     void syncModelsFromWorkspace();
     void loadUiPrefs();
     void persistUiPrefs();
+    void loadTraktAuth();
+    void persistTraktAuth();
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
@@ -717,6 +752,8 @@ private:
     tfm::file::OsFileWatcher osWatcher_{};
     tfm::file::FolderWatchService watchService_{osWatcher_};
     tfm::media::UiViewPrefs uiPrefs_{};
+    tfm::scraper::TraktCredentials traktCreds_{};
+    tfm::scraper::TraktTokenSet traktTokens_{};
 };
 
 } // namespace tfm::qt

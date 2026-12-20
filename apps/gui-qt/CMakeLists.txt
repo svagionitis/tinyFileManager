@@ -40,6 +40,8 @@ add_library(GuiQtCore STATIC
     NfoToolsDialog.cpp
     DiagnosticsDialog.h
     DiagnosticsDialog.cpp
+    TraktSyncDialog.h
+    TraktSyncDialog.cpp
     resources.qrc
 )
 

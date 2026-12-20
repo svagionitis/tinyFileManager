@@ -8,6 +8,7 @@
 
 #include "CliTypes.h"
 #include "IFileSystem.h"
+#include "IHttpClient.h"
 
 namespace tfm::cli {
 
@@ -25,6 +26,9 @@ public:
     /// @param[in] args Command-line tokens.
     /// @return Deterministic CliExitCode.
     [[nodiscard]] CliExitCode run(const std::vector<std::string>& args);
+
+    /// @brief Inject an optional non-owning IHttpClient for offline Trakt/network tests.
+    void setHttpClient(tfm::scraper::IHttpClient* http) noexcept { httpClient_ = http; }
 
 private:
     [[nodiscard]] CliExitCode runInit(const CliRequest& req);
@@ -46,10 +50,12 @@ private:
     [[nodiscard]] CliExitCode runStill(const CliRequest& req);
     [[nodiscard]] CliExitCode runWatch(const CliRequest& req);
     [[nodiscard]] CliExitCode runSources(const CliRequest& req);
+    [[nodiscard]] CliExitCode runTrakt(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;
     std::ostream& err_;
+    tfm::scraper::IHttpClient* httpClient_{nullptr};
 };
 
 } // namespace tfm::cli

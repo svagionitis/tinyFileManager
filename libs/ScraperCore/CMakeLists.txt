@@ -80,6 +80,10 @@ add_library(ScraperCore STATIC
     TmdbScraper.cpp
     TraktScraper.h
     TraktScraper.cpp
+    TraktAuth.h
+    TraktAuth.cpp
+    TraktSyncClient.h
+    TraktSyncClient.cpp
     TvdbScraper.h
     TvdbScraper.cpp
     TvMazeScraper.h

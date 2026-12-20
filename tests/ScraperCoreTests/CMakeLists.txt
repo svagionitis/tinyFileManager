@@ -10,6 +10,7 @@ add_executable(TestScraperCore
     TestArtworkDownloader.cpp
     TestAdditionalScrapers.cpp
     TestScrapeMatch.cpp
+    TestTraktSync.cpp
 )
 
 target_link_libraries(TestScraperCore PRIVATE

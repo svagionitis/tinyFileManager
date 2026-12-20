@@ -24,6 +24,8 @@
 #include "StillFrameGrabber.h"
 #include "SyncFilter.h"
 #include "SyncTypes.h"
+#include "TraktAuth.h"
+#include "TraktSyncClient.h"
 #include "TreemapLayout.h"
 
 namespace tfm::cli {
@@ -61,8 +63,13 @@ enum class CliCommandKind : std::uint8_t {
     Aspect,
     Still,
     Sources,
-    Watch
+    Watch,
+    Trakt
 };
+
+/// @enum TraktAction
+/// @brief Sub-action for `tfm-cli trakt`.
+enum class TraktAction : std::uint8_t { Status = 0U, Auth, Logout, Sync };
 
 /// @enum SourcesAction
 /// @brief Sub-action for `tfm-cli sources`.
@@ -216,6 +223,13 @@ struct CliRequest final {
     // Selective scrape merge options (`tfm-cli scrape --fields --fill-empty`).
     tfm::scraper::ScrapeFieldMask scrapeMask { tfm::scraper::ScrapeFieldMask::all() };
     tfm::scraper::OverwriteMode scrapeOverwriteMode { tfm::scraper::OverwriteMode::OverwriteAll };
+
+    // Trakt.tv bi-directional sync options (`tfm-cli trakt`).
+    TraktAction traktAction { TraktAction::Status };
+    std::string traktClientId { };
+    std::string traktClientSecret { };
+    std::string traktDeviceCode { };
+    tfm::scraper::TraktSyncOptions traktOpts { };
 };
 
 /// @struct CliParseResult
