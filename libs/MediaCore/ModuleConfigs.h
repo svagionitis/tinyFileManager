@@ -14,6 +14,7 @@
 #include "FileTypes.h"
 #include "IFileSystem.h"
 #include "MediaScanSettings.h"
+#include "NfoNamingPolicy.h"
 #include "ScanSettings.h"
 
 namespace tfm::media {
@@ -63,6 +64,9 @@ struct MoviesConfig final {
 
     std::string nfoFormat{"kodi"};
     std::string nfoFilename{"<stem>.nfo"};
+    std::vector<std::string> nfoFilenames{"<stem>.nfo"};
+    std::string discNfoPlacement{"disc-subfolder"};
+    bool skipGenericNfoMultiMovie{true};
     bool parseNfoOnScan{true};
 
     std::string renamerFolderPattern{"${title} (${year})"};
@@ -93,6 +97,9 @@ struct MoviesConfig final {
 
     /// @brief Build a MediaScanSettings view for MediaLibraryIndexer::indexMovies().
     [[nodiscard]] MediaScanSettings toMediaScanSettings() const;
+
+    /// @brief Build an NfoNamingPolicy from configured NFO filenames and disc placement.
+    [[nodiscard]] NfoNamingPolicy toNfoNamingPolicy() const;
 
     /// @brief Copy relevant grouping/scanner fields from MediaScanSettings.
     void applyMediaScanSettings(const MediaScanSettings& s);

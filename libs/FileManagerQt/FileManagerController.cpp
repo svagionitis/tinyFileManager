@@ -1075,6 +1075,7 @@ void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const Q
     tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
     (void)tfm::media::NfoCodec::parseDialect(workspace_.moduleConfigs().movies.nfoFormat, nfoDialect);
     const tfm::media::NfoWriteOpts nfoOpts { nfoDialect, false, true };
+    const tfm::media::NfoNamingPolicy namingPol { workspace_.moduleConfigs().movies.toNfoNamingPolicy() };
 
     const std::string rootStd { rootDir.toUtf8().constData() };
     const std::uint64_t total { static_cast<std::uint64_t>(selected.size()) };
@@ -1082,7 +1083,7 @@ void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const Q
     emit statusChanged(QStringLiteral("Queued batch NFO write for %1 movie(s)").arg(static_cast<int>(total)));
 
     const auto status { scheduler_.submit(
-        [this, rootStd, selected = std::move(selected), nfoOpts, jobId = job.id, total](
+        [this, rootStd, selected = std::move(selected), nfoOpts, namingPol, jobId = job.id, total](
             const tfm::file::CancelToken& cancel) {
             taskTracker_.markRunning(jobId);
             const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::writeMovieNfos(
@@ -1091,7 +1092,7 @@ void FileManagerController::enqueueBatchNfoWrite(const QString& rootDir, const Q
                     taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
                         std::string { label });
                 },
-                nfoOpts) };
+                nfoOpts, namingPol) };
             if (res.canceled) {
                 taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
             } else if (res.failed > 0U && res.succeeded == 0U) {
@@ -1676,6 +1677,30 @@ QString FileManagerController::renderNfoPreview(int movieRow, tfm::media::NfoDia
     return QString::fromUtf8(xml.c_str(), static_cast<qsizetype>(xml.size()));
 }
 
+QStringList FileManagerController::previewNfoPaths(int movieRow) const
+{
+    QStringList out { };
+    const tfm::media::Movie* m { movieModel_.movieAt(movieRow) };
+    if (m == nullptr || m->files.empty()) {
+        return out;
+    }
+    const std::string targetRoot { tfm::media::NfoNamingPolicy::movieRootDirOf(m->files[0U].relativePath) };
+    std::size_t siblingCount { 0U };
+    for (const tfm::media::Movie& other : movieModel_.movies()) {
+        if (!other.files.empty() &&
+            tfm::media::NfoNamingPolicy::movieRootDirOf(other.files[0U].relativePath) == targetRoot) {
+            ++siblingCount;
+        }
+    }
+    const bool isMultiDir { siblingCount > 1U };
+    const tfm::media::NfoNamingPolicy pol { workspace_.moduleConfigs().movies.toNfoNamingPolicy() };
+    const std::vector<std::string> rels { tfm::media::NfoNamingPolicy::resolveMoviePaths(*m, pol, isMultiDir) };
+    for (const std::string& r : rels) {
+        out.push_back(QString::fromUtf8(r.c_str(), static_cast<qsizetype>(r.size())));
+    }
+    return out;
+}
+
 bool FileManagerController::writeMovieNfo(int movieRow, tfm::media::NfoDialect dialect)
 {
     const tfm::media::Movie* m { movieModel_.movieAt(movieRow) };
@@ -1686,6 +1711,10 @@ bool FileManagerController::writeMovieNfo(int movieRow, tfm::media::NfoDialect d
     if (xmlQt.isEmpty()) {
         return false;
     }
+    const QStringList relPaths { previewNfoPaths(movieRow) };
+    if (relPaths.isEmpty()) {
+        return false;
+    }
     std::string root { };
     for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
         if (src.source.kind == tfm::media::DataSourceKind::Movies) {
@@ -1693,20 +1722,30 @@ bool FileManagerController::writeMovieNfo(int movieRow, tfm::media::NfoDialect d
             break;
         }
     }
-    const std::string& rel { m->files[0U].relativePath };
-    const std::size_t dot { rel.find_last_of('.') };
-    const std::string stemRel { (dot == std::string::npos) ? rel : rel.substr(0U, dot) };
-    const std::string outPath { root.empty() ? (stemRel + ".nfo") : (root + "/" + stemRel + ".nfo") };
     const std::string xmlUtf8 { xmlQt.toUtf8().toStdString() };
     std::vector<std::uint8_t> bytes { };
     bytes.reserve(xmlUtf8.size());
     for (const char ch : xmlUtf8) {
         bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
     }
-    const bool ok { fs_.writeAtomic(outPath, bytes) == tfm::file::FileError::Ok };
-    emit statusChanged(ok ? QStringLiteral("Wrote NFO (%1)").arg(QString::fromUtf8(outPath.c_str()))
-                          : QStringLiteral("Failed to write NFO"));
-    return ok;
+    bool allOk { true };
+    QString firstOut { };
+    for (const QString& relQt : relPaths) {
+        const std::string rel { relQt.toUtf8().toStdString() };
+        const std::string outPath { root.empty() ? rel : joinRootRel(root, rel) };
+        const std::size_t slash { outPath.find_last_of("/\\") };
+        if (slash != std::string::npos && slash > 0U) {
+            (void)fs_.createDirs(outPath.substr(0U, slash));
+        }
+        if (fs_.writeAtomic(outPath, bytes) != tfm::file::FileError::Ok) {
+            allOk = false;
+        } else if (firstOut.isEmpty()) {
+            firstOut = QString::fromUtf8(outPath.c_str(), static_cast<qsizetype>(outPath.size()));
+        }
+    }
+    emit statusChanged(allOk ? QStringLiteral("Wrote %1 NFO file(s) (%2)").arg(relPaths.size()).arg(firstOut)
+                             : QStringLiteral("Failed to write NFO"));
+    return allOk;
 }
 
 QStringList FileManagerController::checkExternalTools() const

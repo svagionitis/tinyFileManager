@@ -1065,6 +1065,42 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!tfm::media::NfoCodec::parseDialect(*v, res.request.nfoDialect)) {
                 return usageErr("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
             }
+        } else if (tok == "--nfo-names") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::vector<tfm::media::MovieNfoFilename> parsedNames{};
+            std::size_t pos{0U};
+            while (pos <= v->size()) {
+                const std::size_t comma{v->find(',', pos)};
+                const std::string_view part{
+                    (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
+                                                 : std::string_view{*v}.substr(pos, comma - pos)};
+                if (!part.empty()) {
+                    tfm::media::MovieNfoFilename fnKind{tfm::media::MovieNfoFilename::FilenameNfo};
+                    if (!tfm::media::NfoNamingPolicy::parseFilenameSlug(part, fnKind)) {
+                        return usageErr("Invalid --nfo-names entry: " + std::string{part});
+                    }
+                    parsedNames.push_back(fnKind);
+                }
+                if (comma == std::string::npos) {
+                    break;
+                }
+                pos = comma + 1U;
+            }
+            if (parsedNames.empty()) {
+                return usageErr("--nfo-names requires at least one valid filename policy");
+            }
+            res.request.nfoNamingPolicy.movieFilenames = std::move(parsedNames);
+        } else if (tok == "--disc-nfo") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (!tfm::media::NfoNamingPolicy::parsePlacement(*v, res.request.nfoNamingPolicy.discPlacement)) {
+                return usageErr("Invalid --disc-nfo (expected disc-subfolder|movie-root): " + *v);
+            }
         } else if (tok == "--debounce-ms") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {

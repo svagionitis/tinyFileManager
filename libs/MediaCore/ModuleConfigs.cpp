@@ -432,6 +432,32 @@ void MoviesConfig::applyMediaScanSettings(const MediaScanSettings& s) {
     probeMediaOnScan = s.probeMediaOnScan;
 }
 
+NfoNamingPolicy MoviesConfig::toNfoNamingPolicy() const {
+    NfoNamingPolicy pol{};
+    pol.movieFilenames.clear();
+    for (const std::string& slug : nfoFilenames) {
+        MovieNfoFilename kind{MovieNfoFilename::FilenameNfo};
+        if (NfoNamingPolicy::parseFilenameSlug(slug, kind)) {
+            pol.movieFilenames.push_back(kind);
+        }
+    }
+    if (pol.movieFilenames.empty() && !nfoFilename.empty()) {
+        MovieNfoFilename kind{MovieNfoFilename::FilenameNfo};
+        if (NfoNamingPolicy::parseFilenameSlug(nfoFilename, kind)) {
+            pol.movieFilenames.push_back(kind);
+        }
+    }
+    if (pol.movieFilenames.empty()) {
+        pol.movieFilenames.push_back(MovieNfoFilename::FilenameNfo);
+    }
+    DiscNfoPlacement placement{DiscNfoPlacement::DiscSubfolder};
+    if (NfoNamingPolicy::parsePlacement(discNfoPlacement, placement)) {
+        pol.discPlacement = placement;
+    }
+    pol.skipGenericForMultiMovieDir = skipGenericNfoMultiMovie;
+    return pol;
+}
+
 std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     std::string out{};
     out.reserve(1024U);
@@ -451,7 +477,13 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.nfoFormat));
     out.append("\",\n  \"nfoFilename\": \"");
     out.append(CatalogExporter::escapeJson(cfg.nfoFilename));
-    out.append("\",\n  \"parseNfoOnScan\": ");
+    out.append("\",\n  \"nfoFilenames\": ");
+    ConfigJsonWriter::appendStringArray(out, cfg.nfoFilenames);
+    out.append(",\n  \"discNfoPlacement\": \"");
+    out.append(CatalogExporter::escapeJson(cfg.discNfoPlacement));
+    out.append("\",\n  \"skipGenericNfoMultiMovie\": ");
+    out.append(cfg.skipGenericNfoMultiMovie ? "true" : "false");
+    out.append(",\n  \"parseNfoOnScan\": ");
     out.append(cfg.parseNfoOnScan ? "true" : "false");
     out.append(",\n  \"renamerFolderPattern\": \"");
     out.append(CatalogExporter::escapeJson(cfg.renamerFolderPattern));
@@ -541,6 +573,18 @@ bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
             }
         } else if (key == "nfoFilename") {
             if (!p.parseString(outCfg.nfoFilename)) {
+                return false;
+            }
+        } else if (key == "nfoFilenames") {
+            if (!p.parseStringArray(outCfg.nfoFilenames)) {
+                return false;
+            }
+        } else if (key == "discNfoPlacement") {
+            if (!p.parseString(outCfg.discNfoPlacement)) {
+                return false;
+            }
+        } else if (key == "skipGenericNfoMultiMovie") {
+            if (!p.parseBool(outCfg.skipGenericNfoMultiMovie)) {
                 return false;
             }
         } else if (key == "parseNfoOnScan") {

@@ -482,4 +482,32 @@ TEST(TestCliApp, SourcesCrudScanPersistenceAndEdgeCasesWorkEndToEnd) {
     EXPECT_NE(out2.str().find("\"remaining\":1"), std::string::npos);
 }
 
+TEST(TestCliApp, BatchNfoNamesAndDiscPlacementFlagsWorkAndValidateInput) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/nfo_cli/Alien (1979)/VIDEO_TS"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/nfo_cli/Alien (1979)/VIDEO_TS/VTS_01_1.VOB", toBytes("vob")),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Invalid flag values return UsageError.
+    EXPECT_EQ(app.run({"batch", "/nfo_cli", "--write-nfo", "--apply", "--nfo-names", "bogus"}),
+              CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"batch", "/nfo_cli", "--write-nfo", "--apply", "--disc-nfo", "bogus"}),
+              CliExitCode::UsageError);
+
+    // Valid multi-filename + movie-root disc placement writes both VIDEO_TS.nfo and movie.nfo in movie root.
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"batch", "/nfo_cli", "--write-nfo", "--apply",
+                       "--nfo-names", "disc,movie.nfo",
+                       "--disc-nfo", "movie-root", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"nfoWritten\":1"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/nfo_cli/Alien (1979)/VIDEO_TS.nfo"));
+    EXPECT_TRUE(fs.exists("/nfo_cli/Alien (1979)/movie.nfo"));
+}
+
 } // namespace

@@ -76,6 +76,8 @@ add_library(MediaCore STATIC
     NativeWhisperGenerator.cpp
     NfoCodec.h
     NfoCodec.cpp
+    NfoNamingPolicy.h
+    NfoNamingPolicy.cpp
     PerceptualHash.h
     PerceptualHash.cpp
     ProcessPipe.h

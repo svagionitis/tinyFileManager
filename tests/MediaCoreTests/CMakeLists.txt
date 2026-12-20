@@ -25,6 +25,7 @@ add_executable(TestMediaCore
     TestLiveSubtitles.cpp
     TestRichEntityFields.cpp
     TestUiViewPrefs.cpp
+    TestNfoNamingPolicy.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE

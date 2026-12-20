@@ -65,6 +65,7 @@ ScanSettingsDialog::ScanSettingsDialog(tfm::qt::FileManagerController& controlle
     tfm::media::NfoDialect d{tfm::media::NfoDialect::Kodi};
     (void)tfm::media::NfoCodec::parseDialect(controller_.moviesConfig().nfoFormat, d);
     loadNfoDialect(d);
+    loadNfoNamingPolicy(controller_.moviesConfig().toNfoNamingPolicy());
 }
 
 void ScanSettingsDialog::setupUi() {
@@ -199,6 +200,24 @@ void ScanSettingsDialog::setupUi() {
     nfoDialectCombo_->addItem(QStringLiteral("Plex (plex)"));
     nfoDialectCombo_->addItem(QStringLiteral("MediaPortal (mediaportal)"));
     tab2Form->addRow(QStringLiteral("NFO Dialect:"), nfoDialectCombo_);
+
+    nfoStemCheck_ = makeCheck(QStringLiteral("<stem>.nfo (movie filename)"));
+    nfoMovieCheck_ = makeCheck(QStringLiteral("movie.nfo (generic root)"));
+    nfoDiscCheck_ = makeCheck(QStringLiteral("Disc NFO (VIDEO_TS.nfo / index.nfo)"));
+    nfoFolderCheck_ = makeCheck(QStringLiteral("<folder>.nfo (movie directory name)"));
+    tab2Form->addRow(QStringLiteral("NFO Filenames:"), nfoStemCheck_);
+    tab2Form->addRow(QString{}, nfoMovieCheck_);
+    tab2Form->addRow(QString{}, nfoDiscCheck_);
+    tab2Form->addRow(QString{}, nfoFolderCheck_);
+
+    auto discPlaceOwner{std::make_unique<QComboBox>(tab2)};
+    discPlacementCombo_ = discPlaceOwner.release();
+    discPlacementCombo_->addItem(QStringLiteral("Inside VIDEO_TS / BDMV (Kodi)"));
+    discPlacementCombo_->addItem(QStringLiteral("Movie Root Folder (Jellyfin/Plex)"));
+    tab2Form->addRow(QStringLiteral("Disc NFO Placement:"), discPlacementCombo_);
+
+    skipMultiMovieCheck_ = makeCheck(QStringLiteral("Skip movie.nfo in multi-movie folders"));
+    tab2Form->addRow(QStringLiteral("Multi-Movie Guard:"), skipMultiMovieCheck_);
 
     auto layoutOwner{std::make_unique<QComboBox>(tab2)};
     musicLayoutCombo_ = layoutOwner.release();
@@ -459,6 +478,69 @@ void ScanSettingsDialog::loadNfoDialect(tfm::media::NfoDialect dialect) {
     nfoDialectCombo_->setCurrentIndex(idx);
 }
 
+tfm::media::NfoNamingPolicy ScanSettingsDialog::currentNfoNamingPolicy() const {
+    tfm::media::NfoNamingPolicy pol{};
+    pol.movieFilenames.clear();
+    if (nfoStemCheck_ != nullptr && nfoStemCheck_->isChecked()) {
+        pol.movieFilenames.push_back(tfm::media::MovieNfoFilename::FilenameNfo);
+    }
+    if (nfoMovieCheck_ != nullptr && nfoMovieCheck_->isChecked()) {
+        pol.movieFilenames.push_back(tfm::media::MovieNfoFilename::MovieNfo);
+    }
+    if (nfoDiscCheck_ != nullptr && nfoDiscCheck_->isChecked()) {
+        pol.movieFilenames.push_back(tfm::media::MovieNfoFilename::DiscFolderNfo);
+    }
+    if (nfoFolderCheck_ != nullptr && nfoFolderCheck_->isChecked()) {
+        pol.movieFilenames.push_back(tfm::media::MovieNfoFilename::DirectoryNfo);
+    }
+    if (pol.movieFilenames.empty()) {
+        pol.movieFilenames.push_back(tfm::media::MovieNfoFilename::FilenameNfo);
+    }
+    pol.discPlacement = (discPlacementCombo_ != nullptr && discPlacementCombo_->currentIndex() == 1)
+                            ? tfm::media::DiscNfoPlacement::MovieRoot
+                            : tfm::media::DiscNfoPlacement::DiscSubfolder;
+    pol.skipGenericForMultiMovieDir =
+        (skipMultiMovieCheck_ == nullptr) || skipMultiMovieCheck_->isChecked();
+    return pol;
+}
+
+void ScanSettingsDialog::loadNfoNamingPolicy(const tfm::media::NfoNamingPolicy& policy) {
+    bool hasStem{false};
+    bool hasMovie{false};
+    bool hasDisc{false};
+    bool hasFolder{false};
+    for (const tfm::media::MovieNfoFilename kind : policy.movieFilenames) {
+        if (kind == tfm::media::MovieNfoFilename::FilenameNfo) {
+            hasStem = true;
+        } else if (kind == tfm::media::MovieNfoFilename::MovieNfo) {
+            hasMovie = true;
+        } else if (kind == tfm::media::MovieNfoFilename::DiscFolderNfo) {
+            hasDisc = true;
+        } else if (kind == tfm::media::MovieNfoFilename::DirectoryNfo) {
+            hasFolder = true;
+        }
+    }
+    if (nfoStemCheck_ != nullptr) {
+        nfoStemCheck_->setChecked(hasStem);
+    }
+    if (nfoMovieCheck_ != nullptr) {
+        nfoMovieCheck_->setChecked(hasMovie);
+    }
+    if (nfoDiscCheck_ != nullptr) {
+        nfoDiscCheck_->setChecked(hasDisc);
+    }
+    if (nfoFolderCheck_ != nullptr) {
+        nfoFolderCheck_->setChecked(hasFolder);
+    }
+    if (discPlacementCombo_ != nullptr) {
+        discPlacementCombo_->setCurrentIndex(
+            (policy.discPlacement == tfm::media::DiscNfoPlacement::MovieRoot) ? 1 : 0);
+    }
+    if (skipMultiMovieCheck_ != nullptr) {
+        skipMultiMovieCheck_->setChecked(policy.skipGenericForMultiMovieDir);
+    }
+}
+
 bool ScanSettingsDialog::autoWatchEnabled() const {
     return (autoWatchCheck_ != nullptr) && autoWatchCheck_->isChecked();
 }
@@ -484,8 +566,18 @@ void ScanSettingsDialog::applyAndAccept() {
     controller_.setAutoWatchDebounceMs(autoWatchDebounceMs());
     controller_.setAutoWatchEnabled(autoWatchEnabled());
     const std::string slug{tfm::media::NfoCodec::dialectSlug(currentNfoDialect())};
+    const tfm::media::NfoNamingPolicy pol{currentNfoNamingPolicy()};
     tfm::media::MoviesConfig mCfg{controller_.moviesConfig()};
     mCfg.nfoFormat = slug;
+    mCfg.nfoFilenames.clear();
+    for (const tfm::media::MovieNfoFilename kind : pol.movieFilenames) {
+        mCfg.nfoFilenames.emplace_back(tfm::media::NfoNamingPolicy::filenameSlug(kind));
+    }
+    if (!mCfg.nfoFilenames.empty()) {
+        mCfg.nfoFilename = mCfg.nfoFilenames.front();
+    }
+    mCfg.discNfoPlacement = std::string{tfm::media::NfoNamingPolicy::placementSlug(pol.discPlacement)};
+    mCfg.skipGenericNfoMultiMovie = pol.skipGenericForMultiMovieDir;
     controller_.updateMoviesConfig(mCfg);
     tfm::media::TvShowsConfig tCfg{controller_.tvShowsConfig()};
     tCfg.nfoFormat = slug;
@@ -497,6 +589,7 @@ void ScanSettingsDialog::resetDefaults() {
     loadFromSettings(tfm::file::ScanSettings{});
     loadMediaSettings(tfm::media::MediaScanSettings{});
     loadNfoDialect(tfm::media::NfoDialect::Kodi);
+    loadNfoNamingPolicy(tfm::media::NfoNamingPolicy{});
     setAutoWatchOptions(false, 3000U);
 }
 

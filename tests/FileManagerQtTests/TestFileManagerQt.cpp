@@ -1500,6 +1500,53 @@ TEST(FileManagerQtTest, ContextMenusColumnCustomizationAndFilterPresets) {
     EXPECT_FALSE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
 }
 
+TEST(FileManagerQtTest, ConfigurableNfoFilenamesAndDiscPlacement) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/nfo_lib/Alien (1979)/VIDEO_TS"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/nfo_lib/Alien (1979)/VIDEO_TS/VTS_01_1.VOB", toBytes("vob")),
+              tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/nfo_cfg"));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/nfo_lib"), tfm::media::DataSourceKind::Movies));
+
+    // Configure multi-filename + DiscSubfolder via ScanSettingsDialog and persist to movies.json.
+    {
+        tfm::gui::ScanSettingsDialog dlg{ctrl};
+        tfm::media::NfoNamingPolicy pol{};
+        pol.movieFilenames = {tfm::media::MovieNfoFilename::DiscFolderNfo,
+                              tfm::media::MovieNfoFilename::MovieNfo};
+        pol.discPlacement = tfm::media::DiscNfoPlacement::DiscSubfolder;
+        pol.skipGenericForMultiMovieDir = true;
+        dlg.loadNfoNamingPolicy(pol);
+        const tfm::media::NfoNamingPolicy readBack{dlg.currentNfoNamingPolicy()};
+        ASSERT_EQ(readBack.movieFilenames.size(), 2U);
+        EXPECT_EQ(readBack.discPlacement, tfm::media::DiscNfoPlacement::DiscSubfolder);
+        dlg.applyAndAccept();
+    }
+
+    tfm::media::Movie dvd{};
+    dvd.title = "Alien";
+    dvd.year = tfm::media::ReleaseYear::create(1979U);
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Alien (1979)/VIDEO_TS/VTS_01_1.VOB";
+    mf.kind = tfm::file::MediaFileKind::Video;
+    dvd.files.push_back(mf);
+    ctrl.movieModel()->setMovies({dvd});
+
+    const QStringList preview{ctrl.previewNfoPaths(0)};
+    ASSERT_EQ(preview.size(), 2);
+    EXPECT_TRUE(preview.contains(QStringLiteral("Alien (1979)/VIDEO_TS/VIDEO_TS.nfo")));
+    EXPECT_TRUE(preview.contains(QStringLiteral("Alien (1979)/movie.nfo")));
+
+    tfm::gui::NfoToolsDialog nfoDlg{ctrl, 0};
+    EXPECT_NE(nfoDlg.targetPathsText().toStdString().find("VIDEO_TS/VIDEO_TS.nfo"), std::string::npos);
+    EXPECT_NE(nfoDlg.targetPathsText().toStdString().find("movie.nfo"), std::string::npos);
+    EXPECT_TRUE(nfoDlg.writeNfo());
+    EXPECT_TRUE(fs.exists("/nfo_lib/Alien (1979)/VIDEO_TS/VIDEO_TS.nfo"));
+    EXPECT_TRUE(fs.exists("/nfo_lib/Alien (1979)/movie.nfo"));
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

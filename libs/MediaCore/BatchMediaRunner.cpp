@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -14,6 +15,7 @@
 #include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 #include "RenamerEngine.h"
 
 namespace tfm::media {
@@ -78,9 +80,28 @@ BatchRunResult BatchMediaRunner::writeMovieNfos(tfm::file::IFileSystem& fs,
                                                 const std::vector<Movie>& movies,
                                                 const tfm::file::CancelToken& cancel,
                                                 const ProgressFn& onProgress,
-                                                const NfoWriteOpts& nfoOpts) {
+                                                const NfoWriteOpts& nfoOpts,
+                                                const NfoNamingPolicy& namingPolicy) {
     BatchRunResult res{};
     res.totalItems = movies.size();
+
+    // Detect flat multi-movie directories so generic movie.nfo writes never clobber siblings.
+    std::map<std::string, std::size_t> rootCounts{};
+    std::vector<std::string> movieRoots(movies.size());
+    for (std::size_t i{0U}; i < movies.size(); ++i) {
+        std::string primary{};
+        for (const MediaFile& f : movies[i].files) {
+            if (f.kind == tfm::file::MediaFileKind::Video && !f.relativePath.empty()) {
+                primary = f.relativePath;
+                break;
+            }
+        }
+        if (primary.empty() && !movies[i].files.empty()) {
+            primary = movies[i].files.front().relativePath;
+        }
+        movieRoots[i] = NfoNamingPolicy::movieRootDirOf(primary);
+        ++rootCounts[movieRoots[i]];
+    }
 
     for (std::size_t i{0U}; i < movies.size(); ++i) {
         if (cancel.isCanceled()) {
@@ -88,13 +109,37 @@ BatchRunResult BatchMediaRunner::writeMovieNfos(tfm::file::IFileSystem& fs,
             break;
         }
         const Movie& movie{movies[i]};
-        const std::string nfoPath{deriveNfoPath(rootDir, movie)};
-        if (nfoPath.empty()) {
-            ++res.failed;
+        const bool isMultiMovieDir{rootCounts[movieRoots[i]] > 1U};
+        std::vector<std::string> targets{
+            NfoNamingPolicy::resolveMoviePaths(movie, namingPolicy, isMultiMovieDir)};
+        if (targets.empty()) {
+            const std::string fallback{deriveNfoPath(rootDir, movie)};
+            if (!fallback.empty()) {
+                const std::string xml{NfoCodec::writeMovieNfo(movie, nfoOpts)};
+                const tfm::file::FileError err{fs.writeAtomic(fallback, toUtf8Bytes(xml))};
+                if (err == tfm::file::FileError::Ok) {
+                    ++res.succeeded;
+                } else {
+                    ++res.failed;
+                }
+            } else {
+                ++res.failed;
+            }
         } else {
             const std::string xml{NfoCodec::writeMovieNfo(movie, nfoOpts)};
-            const tfm::file::FileError err{fs.writeAtomic(nfoPath, toUtf8Bytes(xml))};
-            if (err == tfm::file::FileError::Ok) {
+            const std::vector<std::uint8_t> payload{toUtf8Bytes(xml)};
+            bool allOk{true};
+            for (const std::string& relTarget : targets) {
+                const std::string fullPath{joinRoot(rootDir, relTarget)};
+                const std::size_t slash{fullPath.find_last_of("/\\")};
+                if ((slash != std::string::npos) && (slash > 0U)) {
+                    (void)fs.createDirs(fullPath.substr(0U, slash));
+                }
+                if (fs.writeAtomic(fullPath, payload) != tfm::file::FileError::Ok) {
+                    allOk = false;
+                }
+            }
+            if (allOk) {
                 ++res.succeeded;
             } else {
                 ++res.failed;

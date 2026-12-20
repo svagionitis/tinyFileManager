@@ -16,6 +16,7 @@
 #include "FileManagerController.h"
 #include "MediaScanSettings.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 #include "ScanSettings.h"
 
 namespace tfm::gui {
@@ -55,6 +56,12 @@ public:
     /// @brief Select an NFO dialect in the dialog combo box.
     /// @param[in] dialect Dialect to select.
     void loadNfoDialect(tfm::media::NfoDialect dialect);
+
+    /// @brief Return currently selected NfoNamingPolicy from dialog widgets.
+    [[nodiscard]] tfm::media::NfoNamingPolicy currentNfoNamingPolicy() const;
+
+    /// @brief Load an NfoNamingPolicy into dialog checkboxes and disc placement combo.
+    void loadNfoNamingPolicy(const tfm::media::NfoNamingPolicy& policy);
 
     /// @brief Return whether OS folder auto-watch is checked.
     [[nodiscard]] bool autoWatchEnabled() const;
@@ -100,6 +107,12 @@ private:
     QCheckBox* musicSidecarsCheck_{nullptr};
     QCheckBox* probeOnScanCheck_{nullptr};
     QComboBox* nfoDialectCombo_{nullptr};
+    QCheckBox* nfoStemCheck_{nullptr};
+    QCheckBox* nfoMovieCheck_{nullptr};
+    QCheckBox* nfoDiscCheck_{nullptr};
+    QCheckBox* nfoFolderCheck_{nullptr};
+    QComboBox* discPlacementCombo_{nullptr};
+    QCheckBox* skipMultiMovieCheck_{nullptr};
     QComboBox* musicLayoutCombo_{nullptr};
     QSpinBox* minVideoMbSpin_{nullptr};
     QSpinBox* minAudioKbSpin_{nullptr};

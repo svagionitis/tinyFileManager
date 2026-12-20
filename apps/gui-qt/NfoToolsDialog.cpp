@@ -36,6 +36,11 @@ NfoToolsDialog::NfoToolsDialog(tfm::qt::FileManagerController& controller,
     top->addWidget(dialectCombo_, 1);
     root->addLayout(top);
 
+    auto targetOwner{std::make_unique<QLabel>(this)};
+    targetPathsLabel_ = targetOwner.release();
+    targetPathsLabel_->setWordWrap(true);
+    root->addWidget(targetPathsLabel_);
+
     auto xmlOwner{std::make_unique<QPlainTextEdit>(this)};
     xmlEdit_ = xmlOwner.release();
     xmlEdit_->setReadOnly(true);
@@ -99,7 +104,17 @@ QString NfoToolsDialog::previewXml() const {
     return xmlEdit_ != nullptr ? xmlEdit_->toPlainText() : QString{};
 }
 
+QString NfoToolsDialog::targetPathsText() const {
+    return targetPathsLabel_ != nullptr ? targetPathsLabel_->text() : QString{};
+}
+
 void NfoToolsDialog::refreshPreview() {
+    if (targetPathsLabel_ != nullptr) {
+        const QStringList paths{controller_.previewNfoPaths(movieRow_)};
+        targetPathsLabel_->setText(
+            paths.isEmpty() ? QStringLiteral("Target(s): (none)")
+                            : QStringLiteral("Target(s): %1").arg(paths.join(QStringLiteral(", "))));
+    }
     if (xmlEdit_ != nullptr) {
         xmlEdit_->setPlainText(controller_.renderNfoPreview(movieRow_, selectedDialect()));
     }

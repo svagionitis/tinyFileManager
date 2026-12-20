@@ -27,6 +27,7 @@
 #include "MediaScanSettings.h"
 #include "MediaValueObjects.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 #include "XmlLite.h"
 
 namespace tfm::media {
@@ -429,8 +430,13 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
             const std::string discRoot{(discIdx > 0U) ? joinSegs(segs, discIdx) : std::string{}};
             DirBucket& b{buckets[discRoot]};
             b.isDiscFolder = true;
-            if (e.kind == tfm::file::MediaFileKind::Video) {
+            const std::string_view discExt{tfm::file::FileClassifier::extensionOf(e.path.fileName())};
+            if ((e.kind == tfm::file::MediaFileKind::Video) ||
+                tfm::file::equalsIgnoreCase(discExt, "vob")) {
                 b.moviesByKey["__disc__"].push_back(VideoPart{&e, 0U, discRoot});
+            } else if (e.kind == tfm::file::MediaFileKind::Nfo) {
+                // Preserve disc-folder NFOs (VIDEO_TS/VIDEO_TS.nfo, BDMV/index.nfo) for parsing.
+                b.sidecars.push_back(AttachedSidecar{&e, tfm::file::MediaFileKind::Nfo});
             } else {
                 b.sidecars.push_back(AttachedSidecar{&e, tfm::file::MediaFileKind::DiscStructure});
             }
@@ -512,7 +518,7 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
             }
 
             const std::string& baseStem{parts[0U].baseStem};
-            std::string nfoRelPath{};
+            std::vector<std::string> candidateNfos{};
 
             for (const AttachedSidecar& sc : bucket.sidecars) {
                 const bool attach{singleMovieDir ||
@@ -525,10 +531,13 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
                 if (sc.kind == tfm::file::MediaFileKind::Artwork) {
                     movie.artwork.push_back(ArtworkRef{
                         sc.entry->path.str(), classifyArtworkKind(sc.entry->path.fileName())});
-                } else if (sc.kind == tfm::file::MediaFileKind::Nfo && nfoRelPath.empty()) {
-                    nfoRelPath = sc.entry->path.str();
+                } else if (sc.kind == tfm::file::MediaFileKind::Nfo) {
+                    candidateNfos.push_back(sc.entry->path.str());
                 }
             }
+
+            const std::string nfoRelPath{NfoNamingPolicy::selectPrimaryNfo(
+                candidateNfos, movie, NfoNamingPolicy{})};
 
             // Optional NFO XML hydration (preserving physical files and artwork).
             if (settings.parseNfoOnScan && !nfoRelPath.empty()) {

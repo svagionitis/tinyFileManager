@@ -13,6 +13,7 @@
 #include "IFileSystem.h"
 #include "MediaEntities.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 
 namespace tfm::media {
 
@@ -53,7 +54,8 @@ public:
         const std::vector<Movie>& movies,
         const tfm::file::CancelToken& cancel,
         const ProgressFn& onProgress = {},
-        const NfoWriteOpts& nfoOpts = {});
+        const NfoWriteOpts& nfoOpts = {},
+        const NfoNamingPolicy& namingPolicy = {});
 
     /// @brief Build and optionally apply RenamerEngine plans across a batch of movies.
     /// @param[in,out] fs Filesystem seam.

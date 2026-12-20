@@ -1246,7 +1246,7 @@ CliExitCode CliApp::runBatch(const CliRequest& req) {
     if (req.batchWriteNfo && req.applyChanges) {
         const tfm::media::NfoWriteOpts nfoOpts{req.nfoDialect, req.nfoLockData, true};
         const tfm::media::BatchRunResult nfoRes{tfm::media::BatchMediaRunner::writeMovieNfos(
-            fs_, req.targetDir, movies, cancel, {}, nfoOpts)};
+            fs_, req.targetDir, movies, cancel, {}, nfoOpts, req.nfoNamingPolicy)};
         nfoWritten = nfoRes.succeeded;
     }
 

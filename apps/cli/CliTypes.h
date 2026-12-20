@@ -18,6 +18,7 @@
 #include "MediaValueObjects.h"
 #include "MetadataMerge.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
 #include "StillFrameGrabber.h"
@@ -180,6 +181,7 @@ struct CliRequest final {
     tfm::media::BulkEditPatch batchPatch { };
     bool batchWriteNfo { false };
     tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
+    tfm::media::NfoNamingPolicy nfoNamingPolicy { };
     bool nfoLockData { false };
 
     // Catalog export options (`tfm-cli export`).

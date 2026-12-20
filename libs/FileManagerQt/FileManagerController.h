@@ -240,6 +240,9 @@ public:
     [[nodiscard]] Q_INVOKABLE QString renderNfoPreview(int movieRow,
                                                        tfm::media::NfoDialect dialect) const;
 
+    /// @brief Preview resolved relative NFO output path(s) for movieRow per MoviesConfig policy.
+    [[nodiscard]] Q_INVOKABLE QStringList previewNfoPaths(int movieRow) const;
+
     /// @brief Write NFO XML atomically alongside the selected Movie in the requested NfoDialect.
     [[nodiscard]] Q_INVOKABLE bool writeMovieNfo(int movieRow, tfm::media::NfoDialect dialect);
 

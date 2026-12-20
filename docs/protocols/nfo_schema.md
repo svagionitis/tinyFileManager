@@ -135,3 +135,21 @@ Root element: `<episodedetails>`
 - Duplicate `(provider, id)` pairs across `<uniqueid>`, `<id>`, `<imdbid>`, `<imdb>`, `<tmdbid>`, `<tvdbid>`, and `<musicBrainz*ID>` / `<musicbrainz*id>` are deduplicated.
 - When both `<ratings>` and flat `<rating>` appear (Jellyfin/Plex), structured `<ratings>` entries take precedence without duplicating a synthetic `"default"` entry.
 - `NfoCodec::detectDialect(xml)` classifies documents within the same `XmlLite` bounds (`<= 4 MiB`, depth `<= 32`, DTD/XXE rejected).
+
+---
+
+## 7. Configurable NFO Filenames & Optical-Disc Placement
+
+`NfoNamingPolicy` (`libs/MediaCore/NfoNamingPolicy.{h,cpp}`) resolves one or more validated POSIX relative NFO paths per movie from `MoviesConfig` (`movies.json`):
+
+| Policy (`MovieNfoFilename`) | Slug(s) | Regular / Stacked Movie | DVD (`VIDEO_TS/`) | Blu-ray (`BDMV/`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `FilenameNfo` (default) | `<stem>.nfo`, `filename`, `stem` | `<dir>/<cleanStem>.nfo` (strips `CD1`/`Part 1`/`Disc 1`) | `VIDEO_TS/VIDEO_TS.nfo` (`disc-subfolder`) or `<movieDir>/VIDEO_TS.nfo` (`movie-root`) | `BDMV/index.nfo` (`disc-subfolder`) or `<movieDir>/index.nfo` (`movie-root`) |
+| `MovieNfo` | `movie.nfo`, `movie` | `<movieDir>/movie.nfo` | `<movieDir>/movie.nfo` | `<movieDir>/movie.nfo` |
+| `DiscFolderNfo` | `disc`, `VIDEO_TS.nfo`, `index.nfo` | `<dir>/<cleanStem>.nfo` | `VIDEO_TS/VIDEO_TS.nfo` or `<movieDir>/VIDEO_TS.nfo` | `BDMV/index.nfo` or `<movieDir>/index.nfo` |
+| `DirectoryNfo` | `<folder>.nfo`, `folder`, `directory` | `<movieDir>/<folderName>.nfo` | `<movieDir>/<folderName>.nfo` | `<movieDir>/<folderName>.nfo` |
+
+### Safety & Precedence Rules
+- **Multi-Movie Directory Guard:** When `skipGenericForMultiMovieDir` is `true` (default) and multiple movies share the same parent folder, `movie.nfo` and `<folder>.nfo` are omitted and `<stem>.nfo` is used as a fallback so sibling movies never clobber each other.
+- **Path Validation & Deduplication:** Every resolved path is validated via `RelativePath::create()` (rejects `..` and NUL bytes) and deduplicated case-insensitively.
+- **Scan Discovery Precedence:** `MediaLibraryIndexer` preserves `MediaFileKind::Nfo` inside `VIDEO_TS/` and `BDMV/` subtrees and selects the authoritative NFO via `NfoNamingPolicy::selectPrimaryNfo()`.

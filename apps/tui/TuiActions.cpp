@@ -26,6 +26,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFilter.h"
 #include "NfoCodec.h"
+#include "NfoNamingPolicy.h"
 #include "OpenSubtitlesHash.h"
 #include "ProcessPipe.h"
 #include "SubtitleDownloader.h"
@@ -663,17 +664,37 @@ void TuiActions::writeNfoFile(TuiState& state, TuiActionContext& ctx) {
     opts.dialect = state.nfoDialect;
     const std::string xml{tfm::media::NfoCodec::writeMovieNfo(m, opts)};
     const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
-    const std::string rel{m.files[0U].relativePath};
-    const std::string dir{root.empty() ? parentDir(rel) : (root + "/" + parentDir(rel))};
-    const std::string outPath{dir + "/" + fileStem(rel) + ".nfo"};
+    const std::string targetRoot{tfm::media::NfoNamingPolicy::movieRootDirOf(m.files[0U].relativePath)};
+    std::size_t siblings{0U};
+    for (const tfm::media::Movie& other : ctx.workspace->movies()) {
+        if (!other.files.empty() &&
+            tfm::media::NfoNamingPolicy::movieRootDirOf(other.files[0U].relativePath) == targetRoot) {
+            ++siblings;
+        }
+    }
+    const tfm::media::NfoNamingPolicy pol{ctx.workspace->moduleConfigs().movies.toNfoNamingPolicy()};
+    const std::vector<std::string> targets{
+        tfm::media::NfoNamingPolicy::resolveMoviePaths(m, pol, siblings > 1U)};
     std::vector<std::uint8_t> bytes{};
     bytes.reserve(xml.size());
     for (const char ch : xml) {
         bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
     }
-    const tfm::file::FileError err{ctx.fs->writeAtomic(outPath, bytes)};
-    state.statusText = (err == tfm::file::FileError::Ok) ? ("Wrote NFO -> " + outPath)
-                                                         : "NFO write failed";
+    bool allOk{!targets.empty()};
+    std::string firstOut{};
+    for (const std::string& relTarget : targets) {
+        const std::string outPath{root.empty() ? relTarget : (root + "/" + relTarget)};
+        const std::size_t slash{outPath.find_last_of("/\\")};
+        if ((slash != std::string::npos) && (slash > 0U)) {
+            (void)ctx.fs->createDirs(outPath.substr(0U, slash));
+        }
+        if (ctx.fs->writeAtomic(outPath, bytes) != tfm::file::FileError::Ok) {
+            allOk = false;
+        } else if (firstOut.empty()) {
+            firstOut = outPath;
+        }
+    }
+    state.statusText = allOk ? ("Wrote NFO -> " + firstOut) : "NFO write failed";
 }
 
 void TuiActions::runDoctor(TuiState& state, TuiActionContext&) {
