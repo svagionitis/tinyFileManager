@@ -190,6 +190,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runWatch(parsed.request);
         case CliCommandKind::Trakt:
             return runTrakt(parsed.request);
+        case CliCommandKind::PostProcess:
+            return runPostProcess(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -1810,6 +1812,93 @@ CliExitCode CliApp::runTrakt(const CliRequest& req) {
         out_ << rep.formatSummary() << "\n";
     }
     return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runPostProcess(const CliRequest& req) {
+    const std::string dataDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    const std::string storePath{dataDir.empty() ? std::string{"post_process.json"}
+                                                : (dataDir + "/post_process.json")};
+
+    tfm::media::PostProcessStore store{};
+    if (tfm::media::PostProcessStore::load(fs_, storePath, store) != tfm::file::FileError::Ok) {
+        err_ << "Failed to load post_process.json from: " << storePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.postProcessAction == PostProcessCliAction::List) {
+        if (req.jsonOutput) {
+            out_ << "{\"count\":" << store.actions.size() << ",\"actions\":[";
+            for (std::size_t i{0U}; i < store.actions.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"name\":\"" << CliOutput::escapeJson(store.actions[i].name)
+                     << "\",\"mode\":\"" << tfm::media::PostProcessRunner::modeSlug(store.actions[i].mode)
+                     << "\",\"trigger\":\"" << tfm::media::PostProcessRunner::triggerSlug(store.actions[i].trigger)
+                     << "\",\"enabled\":" << (store.actions[i].enabled ? "true" : "false") << "}";
+            }
+            out_ << "]}\n";
+        } else {
+            out_ << "Post-process actions (" << store.actions.size() << "):\n";
+            for (const tfm::media::PostProcessAction& a : store.actions) {
+                out_ << "  " << a.name << " [" << tfm::media::PostProcessRunner::modeSlug(a.mode)
+                     << ", " << tfm::media::PostProcessRunner::triggerSlug(a.trigger) << "]\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    const tfm::media::PostProcessAction* act{store.findAction(req.postProcessName)};
+    if (act == nullptr) {
+        err_ << "Unknown post-process action: " << req.postProcessName << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::file::ScanOptions scanOpts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for postprocess root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = false;
+    const std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+
+    tfm::media::SystemProcessRunner defaultRunner{};
+    tfm::media::IProcessRunner& runner{
+        (processRunner_ != nullptr) ? *processRunner_
+                                    : static_cast<tfm::media::IProcessRunner&>(defaultRunner)};
+    const bool dryRun{!req.applyChanges};
+    std::size_t succeeded{0U};
+    std::size_t failed{0U};
+    for (const tfm::media::Movie& m : movies) {
+        const tfm::media::PostProcessContext ctx{
+            tfm::media::PostProcessContext::fromMovie(req.targetDir, m)};
+        const tfm::media::PostProcessResult res{
+            tfm::media::PostProcessRunner::execute(runner, *act, ctx, cancel, dryRun)};
+        if (res.status == tfm::media::DecodeError::Ok) {
+            ++succeeded;
+        } else {
+            ++failed;
+        }
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"action\":\"" << CliOutput::escapeJson(act->name)
+             << "\",\"dryRun\":" << (dryRun ? "true" : "false")
+             << ",\"succeeded\":" << succeeded
+             << ",\"failed\":" << failed << "}\n";
+    } else {
+        out_ << "Post-process '" << act->name << "': succeeded=" << succeeded
+             << " failed=" << failed << "\n";
+    }
+    return (failed == 0U) ? CliExitCode::Ok : CliExitCode::RuntimeError;
 }
 
 } // namespace tfm::cli

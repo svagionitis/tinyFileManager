@@ -613,4 +613,61 @@ TEST(TestCliApp, ArtworkActorsCachesHeadshotsOffline) {
     EXPECT_TRUE(fs.exists("/art_lib/Dune (2021)/.actors/Timothee_Chalamet.jpg"));
 }
 
+TEST(TestCliApp, PostProcessListRunAndDryRunCliFlow) {
+    struct StubCliProcRunner final : public tfm::media::IProcessRunner {
+        std::vector<std::vector<std::string>> calls{};
+        tfm::media::DecodeError run(const std::vector<std::string>& argv,
+                                    const tfm::media::ProcessPipeOpts&,
+                                    const tfm::file::CancelToken&,
+                                    std::vector<std::uint8_t>& outBytes) override {
+            calls.push_back(argv);
+            outBytes.clear();
+            return tfm::media::DecodeError::Ok;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/pp_cli_lib/Dune (2021)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/pp_cli_lib/Dune (2021)/Dune (2021).mkv", toBytes("mkv")),
+              tfm::file::FileError::Ok);
+
+    tfm::media::PostProcessStore store{};
+    tfm::media::PostProcessAction act{};
+    act.name = "EchoTitle";
+    act.command = "echo";
+    act.args = {"${title}"};
+    ASSERT_TRUE(store.upsertAction(act));
+    ASSERT_EQ(tfm::media::PostProcessStore::save(fs, "/pp_cli_cfg/post_process.json", store),
+              tfm::file::FileError::Ok);
+
+    StubCliProcRunner runner{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+    app.setProcessRunner(&runner);
+
+    EXPECT_EQ(app.run({"postprocess", "bogus"}), CliExitCode::UsageError);
+
+    out.str("");
+    EXPECT_EQ(app.run({"postprocess", "list", "--data-dir", "/pp_cli_cfg", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"EchoTitle\""), std::string::npos);
+
+    // Dry-run does not invoke runner.
+    out.str("");
+    EXPECT_EQ(app.run({"postprocess", "run", "EchoTitle", "/pp_cli_lib",
+                       "--data-dir", "/pp_cli_cfg", "--dry-run", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"dryRun\":true"), std::string::npos);
+    EXPECT_TRUE(runner.calls.empty());
+
+    // Apply invokes runner with rendered movie title.
+    out.str("");
+    EXPECT_EQ(app.run({"postprocess", "run", "EchoTitle", "/pp_cli_lib",
+                       "--data-dir", "/pp_cli_cfg", "--apply", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"succeeded\":1"), std::string::npos);
+    ASSERT_EQ(runner.calls.size(), 1U);
+    EXPECT_EQ(runner.calls[0U][1U], "Dune");
+}
+
 } // namespace

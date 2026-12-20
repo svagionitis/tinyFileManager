@@ -260,6 +260,7 @@ std::string CliParser::usageText() {
         "  tfm-cli sources <list|add <dir>|remove <idx>|toggle <idx>|scan> [--kind files|movies|tv|music] [--data-dir <dir>] [--json]\n"
         "  tfm-cli trakt <status|auth|logout|sync <dir>> [--client-id <id>] [--client-secret <sec>] [--device-code <c>]\n"
         "                [--direction both|pull|push] [--conflict merge|remote|local] [--no-collection] [--no-watched] [--no-ratings] [--dry-run] [--data-dir <dir>] [--json]\n"
+        "  tfm-cli postprocess <list|run <name> <dir>> [--dry-run] [--data-dir <dir>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -316,6 +317,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Watch;
     } else if (cmd == "trakt") {
         res.request.command = CliCommandKind::Trakt;
+    } else if (cmd == "postprocess") {
+        res.request.command = CliCommandKind::PostProcess;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -1440,6 +1443,24 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.targetDir = positionals[1U];
             } else {
                 return usageErr("Invalid trakt action (expected status|auth|logout|sync): " +
+                                positionals[0U]);
+            }
+            break;
+        case CliCommandKind::PostProcess:
+            if (positionals.empty()) {
+                return usageErr("Expected `postprocess <list|run <name> <dir>>`");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "list")) {
+                res.request.postProcessAction = PostProcessCliAction::List;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "run")) {
+                if (positionals.size() < 3U) {
+                    return usageErr("Expected `postprocess run <name> <dir>`");
+                }
+                res.request.postProcessAction = PostProcessCliAction::Run;
+                res.request.postProcessName = positionals[1U];
+                res.request.targetDir = positionals[2U];
+            } else {
+                return usageErr("Invalid postprocess action (expected list|run): " +
                                 positionals[0U]);
             }
             break;

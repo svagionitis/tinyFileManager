@@ -82,6 +82,8 @@ add_library(MediaCore STATIC
     PerceptualHash.cpp
     ProcessPipe.h
     ProcessPipe.cpp
+    PostProcessRunner.h
+    PostProcessRunner.cpp
     SqliteCatalogStore.h
     SqliteCatalogStore.cpp
     SrtCodec.h

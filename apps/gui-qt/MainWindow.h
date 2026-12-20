@@ -98,6 +98,9 @@ public:
     /// @brief Open the modal TraktSyncDialog for Trakt.tv OAuth and bi-directional sync.
     void openTraktSyncDialog();
 
+    /// @brief Open the modal PostProcessDialog for managing and running post-processing scripts.
+    void openPostProcessDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

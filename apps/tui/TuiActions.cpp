@@ -814,4 +814,52 @@ void TuiActions::saveSettings(TuiState& state, TuiActionContext& ctx) {
     ctx.workspace->setMoviesConfig(mc);
 }
 
+void TuiActions::runPostProcess(TuiState& state,
+                                TuiActionContext& ctx,
+                                std::string_view actionName,
+                                tfm::media::IProcessRunner* runner,
+                                bool dryRun) {
+    state.modalLines.clear();
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr)) {
+        state.statusText = "Post-process unavailable: missing filesystem/workspace";
+        return;
+    }
+    const std::string& dir{ctx.workspace->dataDir()};
+    const std::string path{dir.empty() ? std::string{"post_process.json"}
+                                       : (dir + "/post_process.json")};
+    tfm::media::PostProcessStore store{};
+    (void)tfm::media::PostProcessStore::load(*ctx.fs, path, store);
+    const tfm::media::PostProcessAction* act{store.findAction(actionName)};
+    if (act == nullptr) {
+        state.statusText = "Unknown post-process action";
+        return;
+    }
+    tfm::media::PostProcessContext ppCtx{};
+    if ((state.activeTab == TuiTab::Movies) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+        ppCtx = tfm::media::PostProcessContext::fromMovie(root, ctx.workspace->movies()[state.selectedIdx]);
+    } else if ((state.activeTab == TuiTab::TvShows) &&
+               (state.selectedIdx < ctx.workspace->shows().size())) {
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::TvShows)};
+        ppCtx = tfm::media::PostProcessContext::fromTvShow(root, ctx.workspace->shows()[state.selectedIdx]);
+    } else if ((state.activeTab == TuiTab::Music) &&
+               (state.selectedIdx < ctx.workspace->songs().size())) {
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Music)};
+        ppCtx = tfm::media::PostProcessContext::fromSong(root, ctx.workspace->songs()[state.selectedIdx]);
+    } else {
+        state.statusText = "Post-process: select a Movie, TV Show, or Song";
+        return;
+    }
+    tfm::media::SystemProcessRunner defaultRunner{};
+    tfm::media::IProcessRunner& activeRunner{
+        (runner != nullptr) ? *runner : static_cast<tfm::media::IProcessRunner&>(defaultRunner)};
+    tfm::file::CancelToken cancel{};
+    const tfm::media::PostProcessResult res{
+        tfm::media::PostProcessRunner::execute(activeRunner, *act, ppCtx, cancel, dryRun)};
+    state.modalLines.push_back(res.output.empty() ? "Post-process finished" : res.output);
+    state.statusText = (res.status == tfm::media::DecodeError::Ok)
+                           ? ("Post-process OK: " + act->name)
+                           : ("Post-process failed: " + res.errorMessage);
+}
+
 } // namespace tfm::tui

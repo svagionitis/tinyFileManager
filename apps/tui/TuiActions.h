@@ -4,11 +4,13 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "LibraryWorkspace.h"
+#include "PostProcessRunner.h"
 #include "RenamerEngine.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
@@ -101,6 +103,13 @@ public:
 
     /// @brief Cache `.actors/` headshots for the selected Movie or TvShow.
     static void cacheSelectedActors(TuiState& state, TuiActionContext& ctx, bool overwrite = false);
+
+    /// @brief Run a named post-process action against the selected workspace entity.
+    static void runPostProcess(TuiState& state,
+                               TuiActionContext& ctx,
+                               std::string_view actionName,
+                               tfm::media::IProcessRunner* runner = nullptr,
+                               bool dryRun = false);
 
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);

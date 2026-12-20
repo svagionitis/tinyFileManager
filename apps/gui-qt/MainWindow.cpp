@@ -30,6 +30,7 @@
 #include "CatalogExportDialog.h"
 #include "DiagnosticsDialog.h"
 #include "NfoToolsDialog.h"
+#include "PostProcessDialog.h"
 #include "RenamePreviewDialog.h"
 #include "ScrapeMatchDialog.h"
 #include "SubtitleSearchDialog.h"
@@ -369,6 +370,7 @@ void MainWindow::setupUi() {
     QAction* nfoAct{toolbar->addAction(QStringLiteral("NFO Tools..."))};
     QAction* diagAct{toolbar->addAction(QStringLiteral("Diagnostics..."))};
     QAction* traktAct{toolbar->addAction(QStringLiteral("Trakt Sync..."))};
+    QAction* postAct{toolbar->addAction(QStringLiteral("Post-Process..."))};
     QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
     QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
@@ -386,6 +388,7 @@ void MainWindow::setupUi() {
     connect(nfoAct, &QAction::triggered, this, &MainWindow::openNfoToolsDialog);
     connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
     connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
+    connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
@@ -558,6 +561,24 @@ void MainWindow::openTraktSyncDialog() {
     dlg.exec();
 }
 
+void MainWindow::openPostProcessDialog() {
+    tfm::media::PostProcessScope scope{tfm::media::PostProcessScope::Movies};
+    int sourceRow{0};
+    const int page{currentPage()};
+    if (page == 1 && movieView_ != nullptr && movieView_->currentIndex().isValid()) {
+        scope = tfm::media::PostProcessScope::Movies;
+        sourceRow = movieProxy_.mapToSource(movieView_->currentIndex()).row();
+    } else if (page == 2 && tvShowView_ != nullptr && tvShowView_->currentIndex().isValid()) {
+        scope = tfm::media::PostProcessScope::TvShows;
+        sourceRow = tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
+    } else if (page == 3 && musicView_ != nullptr && musicView_->currentIndex().isValid()) {
+        scope = tfm::media::PostProcessScope::Music;
+        sourceRow = musicProxy_.mapToSource(musicView_->currentIndex()).row();
+    }
+    PostProcessDialog dlg{controller_, scope, sourceRow, this};
+    dlg.exec();
+}
+
 void MainWindow::openSyncFilterDialog() {
     SyncFilterDialog dlg{controller_, this};
     dlg.exec();
@@ -724,6 +745,7 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         QAction* aspectAct{menu->addAction(QStringLiteral("Detect Aspect"))};
         QAction* stillAct{menu->addAction(QStringLiteral("Grab Still"))};
         QAction* actorsAct{menu->addAction(QStringLiteral("Cache Actor Headshots"))};
+        QAction* postAct{menu->addAction(QStringLiteral("Post-Process..."))};
         menu->addSeparator();
         QAction* expAct{menu->addAction(QStringLiteral("Export Catalog..."))};
         connect(scrapeAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
@@ -736,6 +758,7 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
         connect(stillAct, &QAction::triggered, this, &MainWindow::grabSelectedStill);
         connect(actorsAct, &QAction::triggered, this, &MainWindow::cacheSelectedActors);
+        connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
         connect(expAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     } else if (page == 2) {
         QAction* scrapeAct{menu->addAction(QStringLiteral("Scrape && Match..."))};

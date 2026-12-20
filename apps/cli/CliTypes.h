@@ -19,6 +19,7 @@
 #include "MetadataMerge.h"
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
+#include "PostProcessRunner.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
 #include "StillFrameGrabber.h"
@@ -64,8 +65,13 @@ enum class CliCommandKind : std::uint8_t {
     Still,
     Sources,
     Watch,
-    Trakt
+    Trakt,
+    PostProcess
 };
+
+/// @enum PostProcessCliAction
+/// @brief Sub-action for `tfm-cli postprocess`.
+enum class PostProcessCliAction : std::uint8_t { List = 0U, Run };
 
 /// @enum TraktAction
 /// @brief Sub-action for `tfm-cli trakt`.
@@ -230,6 +236,10 @@ struct CliRequest final {
     std::string traktClientSecret { };
     std::string traktDeviceCode { };
     tfm::scraper::TraktSyncOptions traktOpts { };
+
+    // Custom post-processing options (`tfm-cli postprocess`).
+    PostProcessCliAction postProcessAction { PostProcessCliAction::List };
+    std::string postProcessName { };
 };
 
 /// @struct CliParseResult

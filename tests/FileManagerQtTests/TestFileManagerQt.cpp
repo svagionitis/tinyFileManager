@@ -31,6 +31,7 @@
 #include "IScraper.h"
 #include "MainWindow.h"
 #include "NfoToolsDialog.h"
+#include "PostProcessDialog.h"
 #include "RenamePreviewDialog.h"
 #include "ScrapeMatchDialog.h"
 #include "ScraperRegistry.h"
@@ -1655,6 +1656,59 @@ TEST(FileManagerQtTest, LocalActorsHeadshotCachingControllerAndContextMenu) {
         }
     }
     EXPECT_TRUE(hasActorsAct);
+}
+
+TEST(FileManagerQtTest, PostProcessStoreDialogAndAfterNfoHook) {
+    struct StubProcRunner final : public tfm::media::IProcessRunner {
+        std::vector<std::vector<std::string>> calls{};
+        tfm::media::DecodeError run(const std::vector<std::string>& argv,
+                                    const tfm::media::ProcessPipeOpts&,
+                                    const tfm::file::CancelToken&,
+                                    std::vector<std::uint8_t>& outBytes) override {
+            calls.push_back(argv);
+            outBytes = toBytes("hook-ok");
+            return tfm::media::DecodeError::Ok;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/pp_lib/Dune (2021)"), tfm::file::FileError::Ok);
+    StubProcRunner runner{};
+    FileManagerController ctrl{fs};
+    ctrl.setProcessRunner(&runner);
+    ctrl.setDataDir(QStringLiteral("/pp_cfg"));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/pp_lib"), tfm::media::DataSourceKind::Movies));
+
+    tfm::media::Movie m{};
+    m.title = "Dune";
+    m.year = tfm::media::ReleaseYear::create(2021U);
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Dune (2021)/Dune (2021).mkv";
+    mf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(mf);
+    ctrl.movieModel()->setMovies({m});
+
+    // Configure an AfterNfoWrite action via PostProcessDialog and persist to post_process.json.
+    tfm::gui::PostProcessDialog dlg{ctrl, tfm::media::PostProcessScope::Movies, 0};
+    tfm::media::PostProcessAction act{};
+    act.name = "OnNfo";
+    act.mode = tfm::media::PostProcessMode::DirectCommand;
+    act.trigger = tfm::media::PostProcessTrigger::AfterNfoWrite;
+    act.scope = tfm::media::PostProcessScope::Movies;
+    act.command = "notify-tool";
+    act.args = {"${title}", "${year}"};
+    dlg.loadAction(act);
+    EXPECT_TRUE(dlg.runSelected(true));  // Dry-run does not invoke runner.
+    EXPECT_TRUE(runner.calls.empty());
+    EXPECT_NE(dlg.outputText().toStdString().find("notify-tool"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/pp_cfg/post_process.json"));
+
+    // Writing movie NFO automatically fires the AfterNfoWrite hook!
+    EXPECT_TRUE(ctrl.writeMovieNfo(0, tfm::media::NfoDialect::Kodi));
+    ASSERT_EQ(runner.calls.size(), 1U);
+    ASSERT_EQ(runner.calls[0U].size(), 3U);
+    EXPECT_EQ(runner.calls[0U][1U], "Dune");
+    EXPECT_EQ(runner.calls[0U][2U], "2021");
 }
 
 } // namespace

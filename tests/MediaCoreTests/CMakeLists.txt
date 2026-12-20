@@ -26,6 +26,7 @@ add_executable(TestMediaCore
     TestRichEntityFields.cpp
     TestUiViewPrefs.cpp
     TestNfoNamingPolicy.cpp
+    TestPostProcessRunner.cpp
 )
 
 target_link_libraries(TestMediaCore PRIVATE

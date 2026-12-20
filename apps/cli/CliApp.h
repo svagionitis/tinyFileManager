@@ -9,6 +9,7 @@
 #include "CliTypes.h"
 #include "IFileSystem.h"
 #include "IHttpClient.h"
+#include "PostProcessRunner.h"
 
 namespace tfm::cli {
 
@@ -29,6 +30,9 @@ public:
 
     /// @brief Inject an optional non-owning IHttpClient for offline Trakt/network tests.
     void setHttpClient(tfm::scraper::IHttpClient* http) noexcept { httpClient_ = http; }
+
+    /// @brief Inject an optional non-owning IProcessRunner for offline post-process tests.
+    void setProcessRunner(tfm::media::IProcessRunner* runner) noexcept { processRunner_ = runner; }
 
 private:
     [[nodiscard]] CliExitCode runInit(const CliRequest& req);
@@ -51,11 +55,13 @@ private:
     [[nodiscard]] CliExitCode runWatch(const CliRequest& req);
     [[nodiscard]] CliExitCode runSources(const CliRequest& req);
     [[nodiscard]] CliExitCode runTrakt(const CliRequest& req);
+    [[nodiscard]] CliExitCode runPostProcess(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;
     std::ostream& err_;
     tfm::scraper::IHttpClient* httpClient_{nullptr};
+    tfm::media::IProcessRunner* processRunner_{nullptr};
 };
 
 } // namespace tfm::cli

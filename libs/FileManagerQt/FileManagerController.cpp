@@ -83,6 +83,7 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
     }
     loadUiPrefs();
     loadTraktAuth();
+    loadPostProcess();
 }
 
 FileManagerController::~FileManagerController()
@@ -216,6 +217,7 @@ void FileManagerController::setDataDir(const QString& dirPath)
     applyDrainResult(workspace_.setDataDir(dirStd), false);
     loadUiPrefs();
     loadTraktAuth();
+    loadPostProcess();
 }
 
 QString FileManagerController::dataDir() const
@@ -1747,6 +1749,10 @@ bool FileManagerController::writeMovieNfo(int movieRow, tfm::media::NfoDialect d
     }
     emit statusChanged(allOk ? QStringLiteral("Wrote %1 NFO file(s) (%2)").arg(relPaths.size()).arg(firstOut)
                              : QStringLiteral("Failed to write NFO"));
+    if (allOk) {
+        runPostProcessHooks(tfm::media::PostProcessTrigger::AfterNfoWrite,
+                            tfm::media::PostProcessScope::Movies, movieRow);
+    }
     return allOk;
 }
 
@@ -2368,6 +2374,136 @@ int FileManagerController::cacheShowActors(int showRow, bool overwrite)
             .arg(static_cast<int>(rep.downloaded))
             .arg(static_cast<int>(rep.skippedExisting)));
     return static_cast<int>(rep.downloaded);
+}
+
+void FileManagerController::loadPostProcess()
+{
+    postProcessStore_ = tfm::media::PostProcessStore { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        const std::string path { joinRootRel(dir, "post_process.json") };
+        tfm::media::PostProcessStore loaded { };
+        if (tfm::media::PostProcessStore::load(fs_, path, loaded) == tfm::file::FileError::Ok) {
+            postProcessStore_ = std::move(loaded);
+        }
+    }
+}
+
+void FileManagerController::persistPostProcess()
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return;
+    }
+    const std::string path { joinRootRel(dir, "post_process.json") };
+    (void)tfm::media::PostProcessStore::save(fs_, path, postProcessStore_);
+}
+
+bool FileManagerController::savePostProcess(const tfm::media::PostProcessAction& action)
+{
+    if (!postProcessStore_.upsertAction(action)) {
+        return false;
+    }
+    persistPostProcess();
+    return true;
+}
+
+bool FileManagerController::removePostProcess(const QString& name)
+{
+    const std::string nameStd { name.trimmed().toUtf8().toStdString() };
+    if (!postProcessStore_.removeAction(nameStd)) {
+        return false;
+    }
+    persistPostProcess();
+    return true;
+}
+
+bool FileManagerController::runPostProcess(const QString& name,
+                                           tfm::media::PostProcessScope scope,
+                                           int row,
+                                           bool dryRun,
+                                           tfm::media::PostProcessResult& outResult)
+{
+    outResult = tfm::media::PostProcessResult { };
+    const std::string nameStd { name.trimmed().toUtf8().toStdString() };
+    const tfm::media::PostProcessAction* act { postProcessStore_.findAction(nameStd) };
+    if (act == nullptr) {
+        outResult.status = tfm::media::DecodeError::MalformedStream;
+        outResult.errorMessage = "Unknown post-process action";
+        return false;
+    }
+
+    tfm::media::PostProcessContext ctx { };
+    if (scope == tfm::media::PostProcessScope::Movies) {
+        const tfm::media::Movie* m { movieModel_.movieAt(row) };
+        if (m == nullptr) {
+            outResult.status = tfm::media::DecodeError::MalformedStream;
+            outResult.errorMessage = "Invalid movie row";
+            return false;
+        }
+        std::string root { };
+        for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+            if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+                root = src.source.rootPath;
+                break;
+            }
+        }
+        ctx = tfm::media::PostProcessContext::fromMovie(root, *m);
+    } else if (scope == tfm::media::PostProcessScope::TvShows) {
+        const tfm::media::TvShow* s { tvShowModel_.showAt(row) };
+        if (s == nullptr) {
+            outResult.status = tfm::media::DecodeError::MalformedStream;
+            outResult.errorMessage = "Invalid TV show row";
+            return false;
+        }
+        std::string root { };
+        for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+            if (src.source.kind == tfm::media::DataSourceKind::TvShows) {
+                root = src.source.rootPath;
+                break;
+            }
+        }
+        ctx = tfm::media::PostProcessContext::fromTvShow(root, *s);
+    } else if (scope == tfm::media::PostProcessScope::Music) {
+        const tfm::media::Song* song { musicModel_.songAt(row) };
+        if (song == nullptr) {
+            outResult.status = tfm::media::DecodeError::MalformedStream;
+            outResult.errorMessage = "Invalid song row";
+            return false;
+        }
+        std::string root { };
+        for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+            if (src.source.kind == tfm::media::DataSourceKind::Music) {
+                root = src.source.rootPath;
+                break;
+            }
+        }
+        ctx = tfm::media::PostProcessContext::fromSong(root, *song);
+    }
+
+    tfm::media::IProcessRunner& runner {
+        (processRunner_ != nullptr) ? *processRunner_ : static_cast<tfm::media::IProcessRunner&>(defaultProcessRunner_)
+    };
+    tfm::file::CancelToken cancel { };
+    outResult = tfm::media::PostProcessRunner::execute(runner, *act, ctx, cancel, dryRun);
+    const bool ok { outResult.status == tfm::media::DecodeError::Ok };
+    emit statusChanged(ok ? QStringLiteral("Post-process '%1' succeeded").arg(name.trimmed())
+                          : QStringLiteral("Post-process '%1' failed").arg(name.trimmed()));
+    return ok;
+}
+
+void FileManagerController::runPostProcessHooks(tfm::media::PostProcessTrigger trigger,
+                                                tfm::media::PostProcessScope scope,
+                                                int row)
+{
+    for (const tfm::media::PostProcessAction& act : postProcessStore_.actions) {
+        if (!tfm::media::PostProcessRunner::matchesAction(act, trigger, scope)) {
+            continue;
+        }
+        tfm::media::PostProcessResult res { };
+        (void)runPostProcess(QString::fromUtf8(act.name.c_str(), static_cast<qsizetype>(act.name.size())),
+                             scope, row, false, res);
+    }
 }
 
 } // namespace tfm::qt

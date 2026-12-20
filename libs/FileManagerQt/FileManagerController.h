@@ -38,6 +38,7 @@
 #include "MovieTableModel.h"
 #include "NfoCodec.h"
 #include "OsFileWatcher.h"
+#include "PostProcessRunner.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "IHttpClient.h"
@@ -448,6 +449,27 @@ public:
     /// @return Number of headshots downloaded.
     [[nodiscard]] Q_INVOKABLE int cacheShowActors(int showRow, bool overwrite = false);
 
+    /// @brief Inject an optional non-owning IProcessRunner for offline post-process tests.
+    void setProcessRunner(tfm::media::IProcessRunner* runner) noexcept { processRunner_ = runner; }
+
+    /// @brief Access saved custom post-processing actions (`post_process.json`).
+    [[nodiscard]] const std::vector<tfm::media::PostProcessAction>& postProcessActions() const noexcept {
+        return postProcessStore_.actions;
+    }
+
+    /// @brief Insert or update a custom post-processing action and persist `post_process.json`.
+    [[nodiscard]] bool savePostProcess(const tfm::media::PostProcessAction& action);
+
+    /// @brief Remove a named post-processing action and persist `post_process.json`.
+    [[nodiscard]] bool removePostProcess(const QString& name);
+
+    /// @brief Run (or dry-run) a named post-processing action against a catalog row.
+    [[nodiscard]] bool runPostProcess(const QString& name,
+                                      tfm::media::PostProcessScope scope,
+                                      int row,
+                                      bool dryRun,
+                                      tfm::media::PostProcessResult& outResult);
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -716,6 +738,11 @@ private:
     void persistUiPrefs();
     void loadTraktAuth();
     void persistTraktAuth();
+    void loadPostProcess();
+    void persistPostProcess();
+    void runPostProcessHooks(tfm::media::PostProcessTrigger trigger,
+                             tfm::media::PostProcessScope scope,
+                             int row);
 
     tfm::file::IFileSystem& fs_;
     tfm::file::ScanSettings scanSettings_{};
@@ -763,6 +790,9 @@ private:
     tfm::media::UiViewPrefs uiPrefs_{};
     tfm::scraper::TraktCredentials traktCreds_{};
     tfm::scraper::TraktTokenSet traktTokens_{};
+    tfm::media::PostProcessStore postProcessStore_{};
+    tfm::media::SystemProcessRunner defaultProcessRunner_{};
+    tfm::media::IProcessRunner* processRunner_{nullptr};
 };
 
 } // namespace tfm::qt

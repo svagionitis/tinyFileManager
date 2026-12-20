@@ -42,6 +42,8 @@ add_library(GuiQtCore STATIC
     DiagnosticsDialog.cpp
     TraktSyncDialog.h
     TraktSyncDialog.cpp
+    PostProcessDialog.h
+    PostProcessDialog.cpp
     resources.qrc
 )
 
