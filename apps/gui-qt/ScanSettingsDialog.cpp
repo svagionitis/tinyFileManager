@@ -66,6 +66,7 @@ ScanSettingsDialog::ScanSettingsDialog(tfm::qt::FileManagerController& controlle
     (void)tfm::media::NfoCodec::parseDialect(controller_.moviesConfig().nfoFormat, d);
     loadNfoDialect(d);
     loadNfoNamingPolicy(controller_.moviesConfig().toNfoNamingPolicy());
+    setCacheActorThumbs(controller_.moviesConfig().cacheActorThumbs);
 }
 
 void ScanSettingsDialog::setupUi() {
@@ -218,6 +219,9 @@ void ScanSettingsDialog::setupUi() {
 
     skipMultiMovieCheck_ = makeCheck(QStringLiteral("Skip movie.nfo in multi-movie folders"));
     tab2Form->addRow(QStringLiteral("Multi-Movie Guard:"), skipMultiMovieCheck_);
+
+    cacheActorsCheck_ = makeCheck(QStringLiteral("Cache actor headshots locally (.actors/)"));
+    tab2Form->addRow(QStringLiteral("Actor Headshots:"), cacheActorsCheck_);
 
     auto layoutOwner{std::make_unique<QComboBox>(tab2)};
     musicLayoutCombo_ = layoutOwner.release();
@@ -541,6 +545,16 @@ void ScanSettingsDialog::loadNfoNamingPolicy(const tfm::media::NfoNamingPolicy& 
     }
 }
 
+bool ScanSettingsDialog::cacheActorThumbs() const {
+    return (cacheActorsCheck_ != nullptr) && cacheActorsCheck_->isChecked();
+}
+
+void ScanSettingsDialog::setCacheActorThumbs(bool enabled) {
+    if (cacheActorsCheck_ != nullptr) {
+        cacheActorsCheck_->setChecked(enabled);
+    }
+}
+
 bool ScanSettingsDialog::autoWatchEnabled() const {
     return (autoWatchCheck_ != nullptr) && autoWatchCheck_->isChecked();
 }
@@ -578,9 +592,11 @@ void ScanSettingsDialog::applyAndAccept() {
     }
     mCfg.discNfoPlacement = std::string{tfm::media::NfoNamingPolicy::placementSlug(pol.discPlacement)};
     mCfg.skipGenericNfoMultiMovie = pol.skipGenericForMultiMovieDir;
+    mCfg.cacheActorThumbs = cacheActorThumbs();
     controller_.updateMoviesConfig(mCfg);
     tfm::media::TvShowsConfig tCfg{controller_.tvShowsConfig()};
     tCfg.nfoFormat = slug;
+    tCfg.cacheActorThumbs = cacheActorThumbs();
     controller_.updateTvShowsConfig(tCfg);
     accept();
 }
@@ -590,6 +606,7 @@ void ScanSettingsDialog::resetDefaults() {
     loadMediaSettings(tfm::media::MediaScanSettings{});
     loadNfoDialect(tfm::media::NfoDialect::Kodi);
     loadNfoNamingPolicy(tfm::media::NfoNamingPolicy{});
+    setCacheActorThumbs(false);
     setAutoWatchOptions(false, 3000U);
 }
 

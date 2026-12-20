@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "ActorThumbCache.h"
 #include "ArtworkDownloader.h"
 #include "BulkMetadataEditor.h"
 #include "CancelToken.h"
@@ -746,6 +747,36 @@ void TuiActions::runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRu
     const std::string msg{ok ? rep.formatSummary() : ("Trakt sync failed: " + rep.errorMessage)};
     state.modalLines.push_back(msg);
     state.statusText = msg;
+}
+
+void TuiActions::cacheSelectedActors(TuiState& state, TuiActionContext& ctx, bool overwrite) {
+    if ((ctx.fs == nullptr) || (ctx.workspace == nullptr) || (ctx.http == nullptr)) {
+        state.statusText = "Actor cache unavailable: missing filesystem/workspace/HTTP seam";
+        return;
+    }
+    tfm::scraper::ActorCacheOptions opts{};
+    opts.overwriteExisting = overwrite;
+    tfm::file::CancelToken cancel{};
+    tfm::scraper::ActorCacheReport rep{};
+    if ((state.activeTab == TuiTab::Movies) && (state.selectedIdx < ctx.workspace->movies().size())) {
+        std::vector<tfm::media::Movie> movies{ctx.workspace->movies()};
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::Movies)};
+        rep = tfm::scraper::ActorThumbCache::cacheMovieActors(
+            *ctx.http, *ctx.fs, root, movies[state.selectedIdx], opts, cancel);
+    } else if ((state.activeTab == TuiTab::TvShows) &&
+               (state.selectedIdx < ctx.workspace->shows().size())) {
+        std::vector<tfm::media::TvShow> shows{ctx.workspace->shows()};
+        const std::string root{resolveSourceRoot(ctx.workspace, tfm::media::DataSourceKind::TvShows)};
+        const std::string showDir{root.empty() ? shows[state.selectedIdx].title
+                                               : (root + "/" + shows[state.selectedIdx].title)};
+        rep = tfm::scraper::ActorThumbCache::cacheTvShowActors(
+            *ctx.http, *ctx.fs, showDir, shows[state.selectedIdx], opts, cancel);
+    } else {
+        state.statusText = "Actor cache: select a Movie or TV Show";
+        return;
+    }
+    state.statusText = "Actors cached: " + std::to_string(rep.downloaded) +
+                       " downloaded, " + std::to_string(rep.skippedExisting) + " skipped";
 }
 
 void TuiActions::applyFacetFilter(TuiState& state, TuiActionContext& ctx) {

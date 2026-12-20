@@ -244,7 +244,7 @@ std::string CliParser::usageText() {
         "               [--model <ggml.bin>] [--translate] [--backend auto|whisper|whisper-cli] [--chunk-sec N] [--json]\n"
         "  tfm-cli doctor [--json]\n"
         "  tfm-cli probe <file> [--json]\n"
-        "  tfm-cli artwork <search|save> <dir> [--art-kind poster|fanart|clearlogo|banner|thumb|discart] [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
+        "  tfm-cli artwork <search|save|actors> <dir> [--art-kind poster|fanart|clearlogo|banner|thumb|discart] [--url <url>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli trailer <search|save> <dir> [--url <url>] [--mode strm|direct|yt-dlp] [--yt-dlp <p>] [--stem <name>] [--template <tpl>] [--overwrite] [--json]\n"
         "  tfm-cli filter <dir> [--missing nfo|artwork|subs] [--watched yes|no] [--year-min Y] [--year-max Y]\n"
         "               [--res 4k|1440p|1080p|720p|sd] [--codec <c>] [--hdr <h>] [--duplicates] [--query <dsl>] [--probe] [--json]\n"
@@ -1334,8 +1334,11 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 if (res.request.artworkUrl.empty()) {
                     return usageErr("Missing required --url <url>");
                 }
+            } else if ((res.request.command == CliCommandKind::Artwork) &&
+                       tfm::file::equalsIgnoreCase(positionals[0U], "actors")) {
+                res.request.artworkAction = ArtworkAction::Actors;
             } else {
-                return usageErr("Invalid action (expected search|save): " + positionals[0U]);
+                return usageErr("Invalid action (expected search|save|actors): " + positionals[0U]);
             }
             res.request.targetDir = positionals[1U];
             break;

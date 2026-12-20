@@ -15,6 +15,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "ActorThumbCache.h"
 #include "ArtworkCache.h"
 #include "ArtworkChooserModel.h"
 #include "ArtworkDownloader.h"
@@ -438,6 +439,14 @@ public:
     /// @brief Execute Trakt.tv bi-directional sync against current movies and shows.
     [[nodiscard]] bool runTraktSync(const tfm::scraper::TraktSyncOptions& opts,
                                     tfm::scraper::TraktSyncReport& outReport);
+
+    /// @brief Download and cache `.actors/` headshots for a Movie row.
+    /// @return Number of headshots downloaded (0 if none or no HTTP client).
+    [[nodiscard]] Q_INVOKABLE int cacheMovieActors(int movieRow, bool overwrite = false);
+
+    /// @brief Download and cache `.actors/` headshots for a TvShow row.
+    /// @return Number of headshots downloaded.
+    [[nodiscard]] Q_INVOKABLE int cacheShowActors(int showRow, bool overwrite = false);
 
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.

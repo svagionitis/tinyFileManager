@@ -2312,4 +2312,62 @@ bool FileManagerController::runTraktSync(const tfm::scraper::TraktSyncOptions& o
     return ok;
 }
 
+int FileManagerController::cacheMovieActors(int movieRow, bool overwrite)
+{
+    if (httpClient_ == nullptr) {
+        emit statusChanged(QStringLiteral("No HTTP client configured for actor headshot caching"));
+        return 0;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return 0;
+    }
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    tfm::scraper::ActorCacheOptions opts { };
+    opts.overwriteExisting = overwrite;
+    tfm::file::CancelToken cancel { };
+    const tfm::scraper::ActorCacheReport rep { tfm::scraper::ActorThumbCache::cacheMovieActors(
+        *httpClient_, fs_, root, movies[static_cast<std::size_t>(movieRow)], opts, cancel) };
+    emit statusChanged(QStringLiteral("Actor headshots: %1 downloaded, %2 skipped")
+            .arg(static_cast<int>(rep.downloaded))
+            .arg(static_cast<int>(rep.skippedExisting)));
+    return static_cast<int>(rep.downloaded);
+}
+
+int FileManagerController::cacheShowActors(int showRow, bool overwrite)
+{
+    if (httpClient_ == nullptr) {
+        emit statusChanged(QStringLiteral("No HTTP client configured for actor headshot caching"));
+        return 0;
+    }
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return 0;
+    }
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.kind == tfm::media::DataSourceKind::TvShows) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    const tfm::media::TvShow& show { shows[static_cast<std::size_t>(showRow)] };
+    const std::string showDir { joinRootRel(root, show.title) };
+    tfm::scraper::ActorCacheOptions opts { };
+    opts.overwriteExisting = overwrite;
+    tfm::file::CancelToken cancel { };
+    const tfm::scraper::ActorCacheReport rep { tfm::scraper::ActorThumbCache::cacheTvShowActors(
+        *httpClient_, fs_, showDir, shows[static_cast<std::size_t>(showRow)], opts, cancel) };
+    emit statusChanged(QStringLiteral("Actor headshots: %1 downloaded, %2 skipped")
+            .arg(static_cast<int>(rep.downloaded))
+            .arg(static_cast<int>(rep.skippedExisting)));
+    return static_cast<int>(rep.downloaded);
+}
+
 } // namespace tfm::qt

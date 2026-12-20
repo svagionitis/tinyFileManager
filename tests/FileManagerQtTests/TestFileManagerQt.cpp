@@ -1617,6 +1617,46 @@ TEST(FileManagerQtTest, TraktAuthAndBidirectionalSyncControllerAndDialog) {
     EXPECT_FALSE(fs.exists("/trakt_cfg/trakt_auth.json"));
 }
 
+TEST(FileManagerQtTest, LocalActorsHeadshotCachingControllerAndContextMenu) {
+    struct StubActorHttp final : public tfm::scraper::IHttpClient {
+        bool get(const tfm::scraper::HttpRequest&, tfm::scraper::HttpResponse& out) override {
+            out = tfm::scraper::HttpResponse{
+                std::string{"\xFF\xD8\xFF\xE0\x00\x10JFIF", 10U}, 0U, 200U};
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/act_lib/Dune (2021)"), tfm::file::FileError::Ok);
+    StubActorHttp http{};
+    FileManagerController ctrl{fs};
+    ctrl.setHttpClient(&http);
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/act_lib"), tfm::media::DataSourceKind::Movies));
+
+    tfm::media::Movie m{};
+    m.title = "Dune";
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Dune (2021)/Dune (2021).mkv";
+    mf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(mf);
+    m.cast.push_back(tfm::media::Person{"Denis Villeneuve", "Director", "https://img.example/d.jpg"});
+    ctrl.movieModel()->setMovies({m});
+
+    EXPECT_EQ(ctrl.cacheMovieActors(0, false), 1);
+    EXPECT_TRUE(fs.exists("/act_lib/Dune (2021)/.actors/Denis_Villeneuve.jpg"));
+
+    MainWindow win{ctrl};
+    auto menu{win.buildRowContextMenu(1)};
+    ASSERT_NE(menu, nullptr);
+    bool hasActorsAct{false};
+    for (QAction* act : menu->actions()) {
+        if (act->text().contains(QStringLiteral("Actor Headshots"))) {
+            hasActorsAct = true;
+        }
+    }
+    EXPECT_TRUE(hasActorsAct);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

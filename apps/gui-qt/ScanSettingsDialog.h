@@ -63,6 +63,12 @@ public:
     /// @brief Load an NfoNamingPolicy into dialog checkboxes and disc placement combo.
     void loadNfoNamingPolicy(const tfm::media::NfoNamingPolicy& policy);
 
+    /// @brief Return whether local `.actors/` headshot caching is checked.
+    [[nodiscard]] bool cacheActorThumbs() const;
+
+    /// @brief Set local `.actors/` headshot caching checkbox.
+    void setCacheActorThumbs(bool enabled);
+
     /// @brief Return whether OS folder auto-watch is checked.
     [[nodiscard]] bool autoWatchEnabled() const;
 
@@ -113,6 +119,7 @@ private:
     QCheckBox* nfoFolderCheck_{nullptr};
     QComboBox* discPlacementCombo_{nullptr};
     QCheckBox* skipMultiMovieCheck_{nullptr};
+    QCheckBox* cacheActorsCheck_{nullptr};
     QComboBox* musicLayoutCombo_{nullptr};
     QSpinBox* minVideoMbSpin_{nullptr};
     QSpinBox* minAudioKbSpin_{nullptr};

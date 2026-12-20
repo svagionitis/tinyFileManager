@@ -582,4 +582,35 @@ TEST(TestCliApp, TraktAuthStatusSyncAndLogoutCliFlow) {
     EXPECT_FALSE(fs.exists("/trakt_cli_cfg/trakt_auth.json"));
 }
 
+TEST(TestCliApp, ArtworkActorsCachesHeadshotsOffline) {
+    struct StubActorCliHttp final : public tfm::scraper::IHttpClient {
+        bool get(const tfm::scraper::HttpRequest&, tfm::scraper::HttpResponse& out) override {
+            out = tfm::scraper::HttpResponse{
+                std::string{"\xFF\xD8\xFF\xE0\x00\x10JFIF", 10U}, 0U, 200U};
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/art_lib/Dune (2021)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/art_lib/Dune (2021)/Dune (2021).mkv", toBytes("mkv")),
+              tfm::file::FileError::Ok);
+    const std::string nfoXml{
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><movie><title>Dune</title>"
+        "<actor><name>Timothee Chalamet</name><role>Paul</role>"
+        "<thumb>https://img.example/tc.jpg</thumb></actor></movie>"};
+    ASSERT_EQ(fs.writeAtomic("/art_lib/Dune (2021)/Dune (2021).nfo", toBytes(nfoXml)),
+              tfm::file::FileError::Ok);
+
+    StubActorCliHttp http{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+    app.setHttpClient(&http);
+
+    EXPECT_EQ(app.run({"artwork", "actors", "/art_lib", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"downloaded\":1"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/art_lib/Dune (2021)/.actors/Timothee_Chalamet.jpg"));
+}
+
 } // namespace

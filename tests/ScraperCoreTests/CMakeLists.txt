@@ -11,6 +11,7 @@ add_executable(TestScraperCore
     TestAdditionalScrapers.cpp
     TestScrapeMatch.cpp
     TestTraktSync.cpp
+    TestActorThumbCache.cpp
 )
 
 target_link_libraries(TestScraperCore PRIVATE

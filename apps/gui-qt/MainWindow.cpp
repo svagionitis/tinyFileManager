@@ -675,6 +675,17 @@ void MainWindow::grabSelectedStill() {
     controller_.grabMovieStill(rows, 1U, tfm::media::StillImageFormat::Jpeg);
 }
 
+void MainWindow::cacheSelectedActors() {
+    const int page{currentPage()};
+    if (page == 1 && movieView_ != nullptr && movieView_->currentIndex().isValid()) {
+        const int row{movieProxy_.mapToSource(movieView_->currentIndex()).row()};
+        (void)controller_.cacheMovieActors(row, false);
+    } else if (page == 2 && tvShowView_ != nullptr && tvShowView_->currentIndex().isValid()) {
+        const int row{tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row()};
+        (void)controller_.cacheShowActors(row, false);
+    }
+}
+
 QTableView* MainWindow::tableViewForKey(const QString& key) const noexcept {
     if (key.compare(QStringLiteral("files"), Qt::CaseInsensitive) == 0) {
         return fileView_;
@@ -712,6 +723,7 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         QAction* probeAct{menu->addAction(QStringLiteral("Re-probe Media"))};
         QAction* aspectAct{menu->addAction(QStringLiteral("Detect Aspect"))};
         QAction* stillAct{menu->addAction(QStringLiteral("Grab Still"))};
+        QAction* actorsAct{menu->addAction(QStringLiteral("Cache Actor Headshots"))};
         menu->addSeparator();
         QAction* expAct{menu->addAction(QStringLiteral("Export Catalog..."))};
         connect(scrapeAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
@@ -723,15 +735,18 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         connect(probeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
         connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
         connect(stillAct, &QAction::triggered, this, &MainWindow::grabSelectedStill);
+        connect(actorsAct, &QAction::triggered, this, &MainWindow::cacheSelectedActors);
         connect(expAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     } else if (page == 2) {
         QAction* scrapeAct{menu->addAction(QStringLiteral("Scrape && Match..."))};
         QAction* bulkAct{menu->addAction(QStringLiteral("Bulk Edit..."))};
         QAction* artAct{menu->addAction(QStringLiteral("Artwork && Trailers..."))};
+        QAction* actorsAct{menu->addAction(QStringLiteral("Cache Actor Headshots"))};
         QAction* expAct{menu->addAction(QStringLiteral("Export Catalog..."))};
         connect(scrapeAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
         connect(bulkAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
         connect(artAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
+        connect(actorsAct, &QAction::triggered, this, &MainWindow::cacheSelectedActors);
         connect(expAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     } else if (page == 3) {
         QAction* scrapeAct{menu->addAction(QStringLiteral("Scrape && Match..."))};

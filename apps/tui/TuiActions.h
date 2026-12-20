@@ -99,6 +99,9 @@ public:
     /// @brief Run Trakt.tv bi-directional sync against workspace movies/shows into modalLines.
     static void runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRun = false);
 
+    /// @brief Cache `.actors/` headshots for the selected Movie or TvShow.
+    static void cacheSelectedActors(TuiState& state, TuiActionContext& ctx, bool overwrite = false);
+
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);
 

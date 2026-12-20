@@ -75,6 +75,7 @@ struct MoviesConfig final {
     std::string posterTemplate{"poster.jpg"};
     std::string fanartTemplate{"fanart.jpg"};
     std::string trailerTemplate{"${stem}-trailer.strm"};
+    bool cacheActorThumbs{false};
 
     std::vector<std::string> subtitleLanguages{"en"};
     bool autoDownloadSubtitles{false};
@@ -147,6 +148,7 @@ struct TvShowsConfig final {
 
     std::string posterTemplate{"poster.jpg"};
     std::string fanartTemplate{"fanart.jpg"};
+    bool cacheActorThumbs{false};
 
     std::vector<std::string> subtitleLanguages{"en"};
     bool autoDownloadSubtitles{false};

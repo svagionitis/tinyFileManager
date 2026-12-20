@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "ActorThumbCache.h"
 #include "ArtworkDownloader.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
@@ -1083,6 +1084,51 @@ CliExitCode CliApp::runProbe(const CliRequest& req) {
 }
 
 CliExitCode CliApp::runArtwork(const CliRequest& req) {
+    if (req.artworkAction == ArtworkAction::Actors) {
+        if (httpClient_ == nullptr) {
+            err_ << "Error: No HTTP client configured for actor headshot caching\n";
+            return CliExitCode::RuntimeError;
+        }
+        tfm::file::ScanOptions scanOpts{};
+        tfm::file::CancelToken cancel{};
+        std::vector<tfm::file::ScannedEntry> entries{};
+        if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+            tfm::file::FileError::Ok) {
+            err_ << "Scan failed for artwork actors root: " << req.targetDir << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        tfm::media::MediaScanSettings mCfg{};
+        mCfg.parseNfoOnScan = true;
+        mCfg.probeMediaOnScan = false;
+        std::vector<tfm::media::Movie> movies{
+            tfm::media::MediaLibraryIndexer::indexMovies(
+                fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+        tfm::scraper::ActorCacheOptions opts{};
+        opts.overwriteExisting = req.subsOverwrite;
+        std::size_t totalDownloaded{0U};
+        std::size_t totalSkipped{0U};
+        std::size_t totalFailed{0U};
+        for (tfm::media::Movie& m : movies) {
+            const tfm::scraper::ActorCacheReport rep{
+                tfm::scraper::ActorThumbCache::cacheMovieActors(
+                    *httpClient_, fs_, req.targetDir, m, opts, cancel)};
+            totalDownloaded += rep.downloaded;
+            totalSkipped += rep.skippedExisting;
+            totalFailed += rep.failed;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"movies\":" << movies.size()
+                 << ",\"downloaded\":" << totalDownloaded
+                 << ",\"skipped\":" << totalSkipped
+                 << ",\"failed\":" << totalFailed << "}\n";
+        } else {
+            out_ << "Actor headshots: downloaded=" << totalDownloaded
+                 << " skipped=" << totalSkipped
+                 << " failed=" << totalFailed << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
     tfm::scraper::ArtworkNamingConfig cfg{};
     const std::string tmpl{req.templateStr.empty()
                                ? tfm::scraper::ArtworkDownloader::selectTemplate(

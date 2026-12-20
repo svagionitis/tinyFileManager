@@ -5,6 +5,8 @@ add_library(ScraperCore STATIC
     AniListScraper.cpp
     ArtworkDownloader.h
     ArtworkDownloader.cpp
+    ActorThumbCache.h
+    ActorThumbCache.cpp
     BsPlayerScraper.h
     BsPlayerScraper.cpp
     DeezerScraper.h

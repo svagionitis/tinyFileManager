@@ -116,6 +116,9 @@ public:
     /// @brief Grab thumbnail still(s) for currently selected Movies.
     void grabSelectedStill();
 
+    /// @brief Download and cache local `.actors/` headshots for selected Movie or TV Show.
+    void cacheSelectedActors();
+
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 

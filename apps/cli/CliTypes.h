@@ -77,7 +77,7 @@ enum class SourcesAction : std::uint8_t { List = 0U, Add, Remove, Toggle, Scan }
 
 /// @enum ArtworkAction
 /// @brief Sub-action for `tfm-cli artwork` and `tfm-cli trailer`.
-enum class ArtworkAction : std::uint8_t { Search = 0U, Save };
+enum class ArtworkAction : std::uint8_t { Search = 0U, Save, Actors };
 
 /// @enum SubsAction
 /// @brief Sub-action for `tfm-cli subs`.

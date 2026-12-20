@@ -495,7 +495,9 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.fanartTemplate));
     out.append("\",\n  \"trailerTemplate\": \"");
     out.append(CatalogExporter::escapeJson(cfg.trailerTemplate));
-    out.append("\",\n  \"subtitleLanguages\": ");
+    out.append("\",\n  \"cacheActorThumbs\": ");
+    out.append(cfg.cacheActorThumbs ? "true" : "false");
+    out.append(",\n  \"subtitleLanguages\": ");
     ConfigJsonWriter::appendStringArray(out, cfg.subtitleLanguages);
     out.append(",\n  \"autoDownloadSubtitles\": ");
     out.append(cfg.autoDownloadSubtitles ? "true" : "false");
@@ -607,8 +609,16 @@ bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
             if (!p.parseString(outCfg.fanartTemplate)) {
                 return false;
             }
+        } else if (key == "cacheActorThumbs") {
+            if (!p.parseBool(outCfg.cacheActorThumbs)) {
+                return false;
+            }
         } else if (key == "trailerTemplate") {
             if (!p.parseString(outCfg.trailerTemplate)) {
+                return false;
+            }
+        } else if (key == "cacheActorThumbs") {
+            if (!p.parseBool(outCfg.cacheActorThumbs)) {
                 return false;
             }
         } else if (key == "subtitleLanguages") {
@@ -758,7 +768,9 @@ std::string TvShowsConfig::toJson(const TvShowsConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.posterTemplate));
     out.append("\",\n  \"fanartTemplate\": \"");
     out.append(CatalogExporter::escapeJson(cfg.fanartTemplate));
-    out.append("\",\n  \"subtitleLanguages\": ");
+    out.append("\",\n  \"cacheActorThumbs\": ");
+    out.append(cfg.cacheActorThumbs ? "true" : "false");
+    out.append(",\n  \"subtitleLanguages\": ");
     ConfigJsonWriter::appendStringArray(out, cfg.subtitleLanguages);
     out.append(",\n  \"autoDownloadSubtitles\": ");
     out.append(cfg.autoDownloadSubtitles ? "true" : "false");
@@ -860,6 +872,10 @@ bool TvShowsConfig::fromJson(std::string_view jsonText, TvShowsConfig& outCfg) {
             }
         } else if (key == "fanartTemplate") {
             if (!p.parseString(outCfg.fanartTemplate)) {
+                return false;
+            }
+        } else if (key == "cacheActorThumbs") {
+            if (!p.parseBool(outCfg.cacheActorThumbs)) {
                 return false;
             }
         } else if (key == "subtitleLanguages") {
