@@ -27,7 +27,7 @@ endif()
 
 # 3. Optional Qt6 (strictly isolated to Tier 2/3 when TFM_ENABLE_QT=ON)
 if(TFM_ENABLE_QT)
-    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
+    find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test OPTIONAL_COMPONENTS Svg)
 endif()
 
 # 4. Optional Programmatic Media Decoders & ASR (Tier 1 MediaCore opt-in)

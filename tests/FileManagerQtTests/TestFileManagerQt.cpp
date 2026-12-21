@@ -24,6 +24,7 @@
 #include "CatalogExportDialog.h"
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
+#include "IconFactory.h"
 #include "LocalFileSystem.h"
 #include "MediaFilterProxyModel.h"
 #include "SyncFilterDialog.h"
@@ -1754,6 +1755,43 @@ TEST(FileManagerQtTest, PostProcessStoreDialogAndAfterNfoHook) {
     ASSERT_EQ(runner.calls[0U].size(), 3U);
     EXPECT_EQ(runner.calls[0U][1U], "Dune");
     EXPECT_EQ(runner.calls[0U][2U], "2021");
+}
+
+TEST(FileManagerQtTest, IconFactoryLoadsAllEmbeddedSvgsAndWindowIcon) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::gui::MainWindow win{ctrl};
+    EXPECT_FALSE(win.windowIcon().isNull());
+
+    const tfm::gui::IconId kAllIds[]{
+        tfm::gui::IconId::AppGui,
+        tfm::gui::IconId::Folder,
+        tfm::gui::IconId::Film,
+        tfm::gui::IconId::Tv,
+        tfm::gui::IconId::Music,
+        tfm::gui::IconId::Sync,
+        tfm::gui::IconId::Duplicates,
+        tfm::gui::IconId::Storage,
+        tfm::gui::IconId::Search,
+        tfm::gui::IconId::Image,
+        tfm::gui::IconId::Subtitles,
+        tfm::gui::IconId::Rename,
+        tfm::gui::IconId::Code,
+        tfm::gui::IconId::Sliders,
+        tfm::gui::IconId::Export,
+        tfm::gui::IconId::Wrench,
+        tfm::gui::IconId::Eye,
+        tfm::gui::IconId::Lock,
+        tfm::gui::IconId::Alert,
+        tfm::gui::IconId::PlaceholderPoster,
+        tfm::gui::IconId::PlaceholderFanart,
+        tfm::gui::IconId::PlaceholderActor
+    };
+    for (const tfm::gui::IconId id : kAllIds) {
+        EXPECT_FALSE(tfm::gui::iconResourcePath(id).isEmpty());
+        EXPECT_FALSE(tfm::gui::loadIcon(id, true, tfm::gui::IconTone::Normal).isNull());
+        EXPECT_FALSE(tfm::gui::loadIcon(id, false, tfm::gui::IconTone::Active).isNull());
+    }
 }
 
 } // namespace

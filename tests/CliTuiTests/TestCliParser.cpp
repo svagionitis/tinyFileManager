@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include "CliOutput.h"
 #include "CliParser.h"
 #include "CliTypes.h"
 #include "SyncTypes.h"
@@ -37,6 +38,33 @@ TEST(TestCliParser, ParsesHelpVersionAndInit) {
     EXPECT_EQ(init.request.libraryKind, LibraryKind::Music);
     EXPECT_EQ(init.request.targetDir, "/media/music");
     EXPECT_TRUE(init.request.jsonOutput);
+
+    // TinyFM multi-line banner: plain (0 ANSI), 16-color ANSI, and 24-bit TrueColor.
+    const std::string plain{tfm::cli::CliOutput::formatHeader(false, false)};
+    EXPECT_EQ(plain.find('\x1B'), std::string::npos);
+    EXPECT_NE(plain.find("tinyFileManager CLI 0.1.0"), std::string::npos);
+    EXPECT_NE(plain.find("/____/"), std::string::npos);
+
+    const std::string ansi16{tfm::cli::CliOutput::formatHeader(true, false)};
+    EXPECT_NE(ansi16.find("\x1B[96m"), std::string::npos);
+    EXPECT_NE(ansi16.find("\x1B[1;33m"), std::string::npos);
+
+    const std::string rgb{tfm::cli::CliOutput::formatHeader(true, true)};
+    EXPECT_NE(rgb.find("\x1B[38;2;56;189;248m"), std::string::npos);
+    EXPECT_NE(rgb.find("\x1B[1;38;2;245;158;11m"), std::string::npos);
+
+    // Status prefixes: plain and colorized.
+    EXPECT_EQ(tfm::cli::CliOutput::formatStatus(tfm::cli::CliStatusKind::Ok, "done", false),
+              "[OK] done");
+    EXPECT_EQ(tfm::cli::CliOutput::formatStatus(tfm::cli::CliStatusKind::DryRun, "sim", false),
+              "[DRY] sim");
+    EXPECT_EQ(tfm::cli::CliOutput::formatStatus(tfm::cli::CliStatusKind::Warn, "skip", false),
+              "[WARN] skip");
+    EXPECT_EQ(tfm::cli::CliOutput::formatStatus(tfm::cli::CliStatusKind::Error, "fail", false),
+              "[ERR] fail");
+    EXPECT_NE(tfm::cli::CliOutput::formatStatus(tfm::cli::CliStatusKind::Ok, "done", true)
+                  .find("\x1B[36m[OK]\x1B[0m done"),
+              std::string::npos);
 }
 
 TEST(TestCliParser, ParsesSyncTransportsVariantsAndConflicts) {

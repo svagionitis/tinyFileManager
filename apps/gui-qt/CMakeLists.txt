@@ -44,6 +44,8 @@ add_library(GuiQtCore STATIC
     TraktSyncDialog.cpp
     PostProcessDialog.h
     PostProcessDialog.cpp
+    IconFactory.h
+    IconFactory.cpp
     resources.qrc
 )
 
@@ -56,6 +58,11 @@ target_link_libraries(GuiQtCore
     PUBLIC
         FileManagerQt
 )
+
+if(TARGET Qt6::Svg)
+    target_link_libraries(GuiQtCore PUBLIC Qt6::Svg)
+    target_compile_definitions(GuiQtCore PUBLIC TFM_HAS_QT_SVG=1)
+endif()
 
 apply_compiler_flags(GuiQtCore)
 

@@ -58,3 +58,25 @@ QStatusBar {
     color: #9aa0a6;
     border-top: 1px solid #2d3136;
 }
+
+QListWidget::item {
+    padding: 6px 8px;
+    margin: 2px 4px;
+    border-radius: 6px;
+}
+
+QListWidget::item:selected {
+    background-color: #1e293b;
+    color: #38bdf8;
+    font-weight: 600;
+}
+
+QListWidget::item:hover:!selected {
+    background-color: #262a2f;
+}
+
+QToolBar {
+    spacing: 4px;
+    padding: 2px 4px;
+    border-bottom: 1px solid #2d3136;
+}

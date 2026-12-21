@@ -184,6 +184,46 @@ inline constexpr std::array<std::string_view, 4U> kAsciiSpinner{"|", "/", "-", "
     return out;
 }
 
+/// @brief Return a single-cell icon glyph for a TUI navigation tab (zero-heap, noexcept).
+/// @param[in] tabIndex 0-based tab index (0=Files .. 7=Storage).
+/// @param[in] mode Active TuiGlyphMode.
+/// @return 1-column UTF-8 or 7-bit ASCII tab glyph.
+[[nodiscard]] constexpr std::string_view tabGlyph(std::uint8_t tabIndex,
+                                                  TuiGlyphMode mode) noexcept {
+    constexpr std::array<std::string_view, 8U> kUtf8{
+        "\xE2\x96\xA4", // 0: Files (U+25A4)
+        "\xE2\x96\xB6", // 1: Movies (U+25B6)
+        "\xE2\x96\xA3", // 2: TV Shows (U+25A3)
+        "\xE2\x99\xAA", // 3: Music (U+266A)
+        "\xE2\x87\x84", // 4: Sync (U+21C4)
+        "\xE2\x9A\x99", // 5: Tasks (U+2699)
+        "\xE2\xA7\x89", // 6: Duplicates (U+29C9)
+        "\xE2\x96\xA6"  // 7: Storage (U+25A6)
+    };
+    constexpr std::array<std::string_view, 8U> kAscii{"F", "M", "T", "A", "S", "K", "D", "U"};
+    const std::size_t idx{(tabIndex < 8U) ? static_cast<std::size_t>(tabIndex) : 0U};
+    return (mode == TuiGlyphMode::Utf8) ? kUtf8[idx] : kAscii[idx];
+}
+
+/// @brief Return a single-cell watched/unwatched indicator glyph (zero-heap, noexcept).
+/// @param[in] watched True if item is watched.
+/// @param[in] mode Active TuiGlyphMode.
+/// @return 1-column UTF-8 or ASCII glyph.
+[[nodiscard]] constexpr std::string_view watchedGlyph(bool watched,
+                                                      TuiGlyphMode mode) noexcept {
+    if (mode == TuiGlyphMode::Utf8) {
+        return watched ? kBadgeDot : kBadgeOpen;
+    }
+    return watched ? "*" : "-";
+}
+
+/// @brief Return a single-cell locked (`<lockdata>`) indicator glyph (zero-heap, noexcept).
+/// @param[in] mode Active TuiGlyphMode.
+/// @return 1-column UTF-8 or ASCII glyph.
+[[nodiscard]] constexpr std::string_view lockedGlyph(TuiGlyphMode mode) noexcept {
+    return (mode == TuiGlyphMode::Utf8) ? "\xE2\x97\x86" : "L";
+}
+
 } // namespace symbols
 
 } // namespace tfm::tui

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -11,6 +12,7 @@
 #include "Color.h"
 #include "UtfSymbols.h"
 #include "VirtualScreen.h"
+#include "ZeroHeapGuard.h"
 
 namespace {
 
@@ -120,6 +122,30 @@ TEST(TestVirtualScreen, DecodesUtf8SanitizesMalformedAndHandlesWideGlyphBoundari
     EXPECT_EQ(braille.size(), 9U); // 3 Braille cells * 3 UTF-8 bytes
     EXPECT_EQ(asciiSpark.size(), 5U);
     EXPECT_EQ(tfm::tui::symbols::renderBrailleSparkline({}, tfm::tui::TuiGlyphMode::Utf8), "");
+}
+
+TEST(TestVirtualScreen, TabAndStatusGlyphHelpersAreZeroHeapNoexcept) {
+    static_assert(noexcept(tfm::tui::symbols::tabGlyph(0U, tfm::tui::TuiGlyphMode::Utf8)),
+                  "tabGlyph must be noexcept");
+    static_assert(noexcept(tfm::tui::symbols::watchedGlyph(true, tfm::tui::TuiGlyphMode::Utf8)),
+                  "watchedGlyph must be noexcept");
+    static_assert(noexcept(tfm::tui::symbols::lockedGlyph(tfm::tui::TuiGlyphMode::Utf8)),
+                  "lockedGlyph must be noexcept");
+
+    tfm::test::ZeroHeapGuard guard{};
+    for (std::uint8_t t{0U}; t < 8U; ++t) {
+        const std::string_view u{tfm::tui::symbols::tabGlyph(t, tfm::tui::TuiGlyphMode::Utf8)};
+        const std::string_view a{tfm::tui::symbols::tabGlyph(t, tfm::tui::TuiGlyphMode::Ascii)};
+        EXPECT_FALSE(u.empty());
+        EXPECT_EQ(a.size(), 1U);
+    }
+    // Out-of-bounds tab index clamps cleanly to tab 0 without UB.
+    EXPECT_EQ(tfm::tui::symbols::tabGlyph(99U, tfm::tui::TuiGlyphMode::Ascii), "F");
+    EXPECT_EQ(tfm::tui::symbols::watchedGlyph(true, tfm::tui::TuiGlyphMode::Ascii), "*");
+    EXPECT_EQ(tfm::tui::symbols::watchedGlyph(false, tfm::tui::TuiGlyphMode::Ascii), "-");
+    EXPECT_EQ(tfm::tui::symbols::lockedGlyph(tfm::tui::TuiGlyphMode::Ascii), "L");
+    EXPECT_FALSE(tfm::tui::symbols::lockedGlyph(tfm::tui::TuiGlyphMode::Utf8).empty());
+    EXPECT_EQ(guard.allocCount(), 0U);
 }
 
 } // namespace

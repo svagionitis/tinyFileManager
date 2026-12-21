@@ -2,4 +2,28 @@
     <qresource prefix="/themes">
         <file alias="ThemeDark.qss">resources/ThemeDark.qss</file>
     </qresource>
+    <qresource prefix="/icons">
+        <file alias="tfm-gui.svg">resources/icons/tfm-gui.svg</file>
+        <file alias="folder.svg">resources/icons/folder.svg</file>
+        <file alias="film.svg">resources/icons/film.svg</file>
+        <file alias="tv.svg">resources/icons/tv.svg</file>
+        <file alias="music.svg">resources/icons/music.svg</file>
+        <file alias="sync.svg">resources/icons/sync.svg</file>
+        <file alias="duplicates.svg">resources/icons/duplicates.svg</file>
+        <file alias="storage.svg">resources/icons/storage.svg</file>
+        <file alias="search.svg">resources/icons/search.svg</file>
+        <file alias="image.svg">resources/icons/image.svg</file>
+        <file alias="subtitles.svg">resources/icons/subtitles.svg</file>
+        <file alias="rename.svg">resources/icons/rename.svg</file>
+        <file alias="code.svg">resources/icons/code.svg</file>
+        <file alias="sliders.svg">resources/icons/sliders.svg</file>
+        <file alias="export.svg">resources/icons/export.svg</file>
+        <file alias="wrench.svg">resources/icons/wrench.svg</file>
+        <file alias="status-eye.svg">resources/icons/status-eye.svg</file>
+        <file alias="status-lock.svg">resources/icons/status-lock.svg</file>
+        <file alias="status-alert.svg">resources/icons/status-alert.svg</file>
+        <file alias="placeholder-poster.svg">resources/icons/placeholder-poster.svg</file>
+        <file alias="placeholder-fanart.svg">resources/icons/placeholder-fanart.svg</file>
+        <file alias="placeholder-actor.svg">resources/icons/placeholder-actor.svg</file>
+    </qresource>
 </RCC>

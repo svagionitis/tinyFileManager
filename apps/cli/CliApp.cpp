@@ -135,6 +135,11 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
 
     switch (parsed.request.command) {
         case CliCommandKind::Help:
+            if (CliOutput::isInteractiveTty()) {
+                const bool color{CliOutput::shouldUseColor()};
+                out_ << CliOutput::formatHeader(color, color && CliOutput::supportsTrueColor())
+                     << "\n";
+            }
             out_ << CliParser::usageText();
             return CliExitCode::Ok;
         case CliCommandKind::Version:

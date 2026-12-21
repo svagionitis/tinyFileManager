@@ -105,9 +105,13 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
     for (std::uint8_t t{0U}; t < 8U; ++t) {
         const TuiTab cur{static_cast<TuiTab>(t)};
         if (cur == state.activeTab) {
-            tabs.append(" [");
+            tabs.push_back(' ');
+            if (state.glyphMode == TuiGlyphMode::Utf8) {
+                tabs.append(symbols::tabGlyph(t, state.glyphMode));
+            }
+            tabs.push_back('[');
             tabs.append(tabLabel(cur));
-            tabs.append("]");
+            tabs.push_back(']');
         } else {
             tabs.push_back(' ');
             tabs.append(tabLabel(cur));

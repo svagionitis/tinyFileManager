@@ -15,10 +15,12 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QListWidgetItem>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPoint>
 #include <QPushButton>
+#include <QSize>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTreeView>
@@ -29,6 +31,7 @@
 #include "BulkEditDialog.h"
 #include "CatalogExportDialog.h"
 #include "DiagnosticsDialog.h"
+#include "IconFactory.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
 #include "RenamePreviewDialog.h"
@@ -84,14 +87,19 @@ void MainWindow::setupUi() {
     // Left navigation rail.
     auto railOwner{std::make_unique<QListWidget>(mainSplitter_)};
     navRail_ = railOwner.release();
-    navRail_->addItem(QStringLiteral("Files"));
-    navRail_->addItem(QStringLiteral("Movies"));
-    navRail_->addItem(QStringLiteral("TV Shows"));
-    navRail_->addItem(QStringLiteral("Music"));
-    navRail_->addItem(QStringLiteral("Sync Conflicts"));
-    navRail_->addItem(QStringLiteral("Duplicates"));
-    navRail_->addItem(QStringLiteral("Storage Map"));
-    navRail_->setMaximumWidth(180);
+    navRail_->setIconSize(QSize{18, 18});
+    auto addNav = [this](IconId iconId, const QString& label) {
+        auto item{std::make_unique<QListWidgetItem>(loadIcon(iconId), label)};
+        navRail_->addItem(item.release());
+    };
+    addNav(IconId::Folder, QStringLiteral("Files"));
+    addNav(IconId::Film, QStringLiteral("Movies"));
+    addNav(IconId::Tv, QStringLiteral("TV Shows"));
+    addNav(IconId::Music, QStringLiteral("Music"));
+    addNav(IconId::Sync, QStringLiteral("Sync Conflicts"));
+    addNav(IconId::Duplicates, QStringLiteral("Duplicates"));
+    addNav(IconId::Storage, QStringLiteral("Storage Map"));
+    navRail_->setMaximumWidth(190);
     mainSplitter_->addWidget(navRail_);
 
     // Center pane: FacetFilterBar + stacked table views with proxy filtering.
@@ -366,24 +374,26 @@ void MainWindow::setupUi() {
     statusBar()->showMessage(QStringLiteral("Ready"));
 
     // Top toolbar for multi-source management and scanning.
+    setWindowIcon(loadIcon(IconId::AppGui));
     QToolBar* toolbar{addToolBar(QStringLiteral("Library"))};
-    QAction* sourcesAct{toolbar->addAction(QStringLiteral("Data Sources..."))};
-    QAction* scanAllAct{toolbar->addAction(QStringLiteral("Scan All Sources"))};
-    QAction* settingsAct{toolbar->addAction(QStringLiteral("Scan Settings..."))};
-    QAction* artworkAct{toolbar->addAction(QStringLiteral("Artwork && Trailers..."))};
-    QAction* scrapeMatchAct{toolbar->addAction(QStringLiteral("Scrape && Match..."))};
-    QAction* subsAct{toolbar->addAction(QStringLiteral("Subtitles..."))};
-    QAction* renameAct{toolbar->addAction(QStringLiteral("Rename Preview..."))};
-    QAction* nfoAct{toolbar->addAction(QStringLiteral("NFO Tools..."))};
-    QAction* diagAct{toolbar->addAction(QStringLiteral("Diagnostics..."))};
-    QAction* traktAct{toolbar->addAction(QStringLiteral("Trakt Sync..."))};
-    QAction* postAct{toolbar->addAction(QStringLiteral("Post-Process..."))};
-    QAction* syncFilterAct{toolbar->addAction(QStringLiteral("Sync Filters..."))};
-    QAction* bulkEditAct{toolbar->addAction(QStringLiteral("Bulk Edit..."))};
-    QAction* exportAct{toolbar->addAction(QStringLiteral("Export Catalog..."))};
-    QAction* reprobeAct{toolbar->addAction(QStringLiteral("Re-probe Media"))};
-    QAction* aspectAct{toolbar->addAction(QStringLiteral("Detect Aspect"))};
-    QAction* stillAct{toolbar->addAction(QStringLiteral("Grab Still"))};
+    toolbar->setIconSize(QSize{16, 16});
+    QAction* sourcesAct{toolbar->addAction(loadIcon(IconId::Folder), QStringLiteral("Data Sources..."))};
+    QAction* scanAllAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Scan All Sources"))};
+    QAction* settingsAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Scan Settings..."))};
+    QAction* artworkAct{toolbar->addAction(loadIcon(IconId::Image), QStringLiteral("Artwork && Trailers..."))};
+    QAction* scrapeMatchAct{toolbar->addAction(loadIcon(IconId::Search), QStringLiteral("Scrape && Match..."))};
+    QAction* subsAct{toolbar->addAction(loadIcon(IconId::Subtitles), QStringLiteral("Subtitles..."))};
+    QAction* renameAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Rename Preview..."))};
+    QAction* nfoAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("NFO Tools..."))};
+    QAction* diagAct{toolbar->addAction(loadIcon(IconId::Wrench), QStringLiteral("Diagnostics..."))};
+    QAction* traktAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Trakt Sync..."))};
+    QAction* postAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("Post-Process..."))};
+    QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Sync Filters..."))};
+    QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Bulk Edit..."))};
+    QAction* exportAct{toolbar->addAction(loadIcon(IconId::Export), QStringLiteral("Export Catalog..."))};
+    QAction* reprobeAct{toolbar->addAction(loadIcon(IconId::Film), QStringLiteral("Re-probe Media"))};
+    QAction* aspectAct{toolbar->addAction(loadIcon(IconId::Film), QStringLiteral("Detect Aspect"))};
+    QAction* stillAct{toolbar->addAction(loadIcon(IconId::Image), QStringLiteral("Grab Still"))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);

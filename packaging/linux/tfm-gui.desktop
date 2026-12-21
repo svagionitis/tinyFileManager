@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=tinyFileManager
+Comment=Cross-platform file, media library, scraper, and sync manager
+Exec=tfm-gui
+Icon=tfm-gui
+Terminal=false
+Categories=AudioVideo;FileManager;Qt;
+Keywords=media;movies;tv;music;nfo;sync;files;

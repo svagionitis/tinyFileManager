@@ -1,13 +1,49 @@
 /// @file CliOutput.cpp
-/// @brief Implementation of CliOutput JSON escaper.
+/// @brief Implementation of CliOutput JSON escaper, TinyFM banner, and status helpers.
 #include "CliOutput.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
+#include <array>
 #include <string>
 #include <string_view>
 
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "AsciiUtils.h"
+
 namespace tfm::cli {
+namespace {
+
+struct BannerRow final {
+    std::string_view left{};
+    std::string_view right{};
+    std::string_view note{};
+    std::string_view trueColorLeft{};
+};
+
+constexpr std::array<BannerRow, 6U> kBannerRows{{
+    {"  ______ _            ", " ______ __  __ ", "", "\x1B[38;2;56;189;248m"},
+    {" /_  __/(_)___  __  __", "/ ____//  |/  /", "", "\x1B[38;2;53;194;237m"},
+    {"  / /  / / __ \\/ / / ", "/ /_   / /|_/ / ", "  tinyFileManager CLI 0.1.0", "\x1B[38;2;50;199;225m"},
+    {" / /  / / / / / /_/ /", " __/  / /  / /  ", "  Files | Media | Scrapers | Sync", "\x1B[38;2;48;204;214m"},
+    {"/_/  /_/_/ /_/\\__, /", "/_/    /_/  /_/   ", "", "\x1B[38;2;46;208;202m"},
+    {"             /____/   ", "", "", "\x1B[38;2;45;212;191m"}
+}};
+
+[[nodiscard]] std::string_view envView(const char* name) noexcept {
+    const char* val{std::getenv(name)};
+    return (val != nullptr) ? std::string_view{val} : std::string_view{};
+}
+
+} // namespace
 
 std::string CliOutput::escapeJson(std::string_view raw) {
     static constexpr char kHex[]{"0123456789abcdef"};
@@ -49,6 +85,105 @@ std::string CliOutput::escapeJson(std::string_view raw) {
                 break;
             }
         }
+    }
+    return out;
+}
+
+bool CliOutput::isInteractiveTty() noexcept {
+#if defined(_WIN32)
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
+bool CliOutput::shouldUseColor() noexcept {
+    if (!isInteractiveTty()) {
+        return false;
+    }
+    if (!envView("NO_COLOR").empty()) {
+        return false;
+    }
+    if (tfm::file::equalsIgnoreCase(envView("TERM"), "dumb")) {
+        return false;
+    }
+    return true;
+}
+
+bool CliOutput::supportsTrueColor() noexcept {
+    const std::string_view ct{envView("COLORTERM")};
+    if (ct.empty()) {
+        return false;
+    }
+    return tfm::file::equalsIgnoreCase(ct, "truecolor") ||
+           tfm::file::equalsIgnoreCase(ct, "24bit");
+}
+
+std::string CliOutput::formatHeader(bool useColor, bool useTrueColor) {
+    std::string out{};
+    out.reserve(512U);
+
+    for (const BannerRow& row : kBannerRows) {
+        if (useColor) {
+            out.append(useTrueColor ? row.trueColorLeft : std::string_view{"\x1B[96m"});
+            out.append(row.left);
+            if (!row.right.empty()) {
+                out.append(useTrueColor ? std::string_view{"\x1B[1;38;2;245;158;11m"}
+                                        : std::string_view{"\x1B[1;33m"});
+                out.append(row.right);
+            }
+            if (!row.note.empty()) {
+                out.append(useTrueColor ? std::string_view{"\x1B[0;38;2;148;163;184m"}
+                                        : std::string_view{"\x1B[0;90m"});
+                out.append(row.note);
+            }
+            out.append("\x1B[0m\n");
+        } else {
+            out.append(row.left);
+            out.append(row.right);
+            out.append(row.note);
+            out.push_back('\n');
+        }
+    }
+    return out;
+}
+
+std::string CliOutput::formatStatus(CliStatusKind kind,
+                                    std::string_view msg,
+                                    bool useColor) {
+    std::string_view tag{"[OK]"};
+    std::string_view ansi{"\x1B[36m"};
+    switch (kind) {
+        case CliStatusKind::Ok:
+            tag = "[OK]";
+            ansi = "\x1B[36m";
+            break;
+        case CliStatusKind::DryRun:
+            tag = "[DRY]";
+            ansi = "\x1B[96m";
+            break;
+        case CliStatusKind::Warn:
+            tag = "[WARN]";
+            ansi = "\x1B[33m";
+            break;
+        case CliStatusKind::Error:
+            tag = "[ERR]";
+            ansi = "\x1B[31m";
+            break;
+    }
+
+    std::string out{};
+    out.reserve(tag.size() + msg.size() + 16U);
+    if (useColor) {
+        out.append(ansi);
+        out.append(tag);
+        out.append("\x1B[0m");
+    } else {
+        out.append(tag);
+    }
+    if (!msg.empty()) {
+        out.push_back(' ');
+        out.append(msg);
     }
     return out;
 }
