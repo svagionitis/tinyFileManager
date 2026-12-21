@@ -1069,6 +1069,21 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             res.request.filterCriteria.movieSet = *v;
+        } else if (tok == "--recover") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.doctorRecover = true;
+            if (tfm::file::equalsIgnoreCase(*v, "rollback")) {
+                res.request.doctorRecoverMode = tfm::file::JournalRecoveryMode::Rollback;
+            } else if (tfm::file::equalsIgnoreCase(*v, "resume")) {
+                res.request.doctorRecoverMode = tfm::file::JournalRecoveryMode::Resume;
+            } else {
+                return usageErr("Invalid --recover (expected rollback|resume): " + *v);
+            }
+        } else if (tok == "--clean-temp") {
+            res.request.doctorCleanTemp = true;
         } else if (tok == "--duplicates") {
             res.request.filterCriteria.isDuplicate = tfm::media::TriFilter::OnlyYes;
         } else if (tok == "--query") {

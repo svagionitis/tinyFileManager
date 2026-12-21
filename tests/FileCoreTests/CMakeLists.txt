@@ -17,6 +17,7 @@ add_executable(TestFileCore
     TestLogZeroHeap.cpp
     TestLogConcurrency.cpp
     TestFolderWatcher.cpp
+    TestPowerCutProtection.cpp
 )
 
 target_link_libraries(TestFileCore PRIVATE

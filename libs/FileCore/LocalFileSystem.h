@@ -63,6 +63,12 @@ public:
     /// @copydoc IFileSystem::removeFile
     [[nodiscard]] FileError removeFile(std::string_view path) override;
 
+    /// @copydoc IFileSystem::syncFile
+    [[nodiscard]] FileError syncFile(std::string_view path) override;
+
+    /// @copydoc IFileSystem::syncDir
+    [[nodiscard]] FileError syncDir(std::string_view dirPath) override;
+
     /// @copydoc IFileSystem::createDirs
     [[nodiscard]] FileError createDirs(std::string_view path) override;
 

@@ -35,6 +35,71 @@ void MockFileSystem::setNextError(tfm::file::FileError err) noexcept {
     }
 }
 
+void MockFileSystem::setNextSyncFileError(tfm::file::FileError err) noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        nextSyncFileErr_ = err;
+    } catch (...) {
+    }
+}
+
+void MockFileSystem::setNextSyncDirError(tfm::file::FileError err) noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        nextSyncDirErr_ = err;
+    } catch (...) {
+    }
+}
+
+void MockFileSystem::setRenameFailAfter(std::size_t okCount, tfm::file::FileError err) noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        hasRenameLimit_ = true;
+        renameOkRemaining_ = okCount;
+        renameLimitErr_ = err;
+    } catch (...) {
+    }
+}
+
+void MockFileSystem::clearRenameFail() noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        hasRenameLimit_ = false;
+        renameOkRemaining_ = 0U;
+    } catch (...) {
+    }
+}
+
+std::size_t MockFileSystem::syncFileCount() const noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return syncFileCount_;
+    } catch (...) {
+        return 0U;
+    }
+}
+
+std::size_t MockFileSystem::syncDirCount() const noexcept {
+    try {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return syncDirCount_;
+    } catch (...) {
+        return 0U;
+    }
+}
+
+std::vector<std::string> MockFileSystem::barrierLog() const {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return barrierLog_;
+}
+
+void MockFileSystem::clearBarrierLog() {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    syncFileCount_ = 0U;
+    syncDirCount_ = 0U;
+    barrierLog_.clear();
+}
+
 void MockFileSystem::setDeviceRoot(std::string_view prefix, tfm::file::DeviceRootInfo info) {
     std::string norm{};
     if (!normalizePath(prefix, norm)) {
@@ -367,12 +432,30 @@ tfm::file::FileError MockFileSystem::writeAtomic(std::string_view path,
         return tfm::file::FileError::NotFound;
     }
 
+    barrierLog_.push_back("writeTemp:" + norm);
+    if (nextSyncFileErr_ != tfm::file::FileError::Ok) {
+        const tfm::file::FileError err{nextSyncFileErr_};
+        nextSyncFileErr_ = tfm::file::FileError::Ok;
+        return err;
+    }
+    ++syncFileCount_;
+    barrierLog_.push_back("syncFile:" + norm);
+
     FileNode node{};
     node.data = data;
     node.mtimeMs = clockMs_;
     node.deviceId = 1U;
     node.fileId = nextFileId_++;
     files_[norm] = node;
+    barrierLog_.push_back("replace:" + norm);
+
+    if (nextSyncDirErr_ != tfm::file::FileError::Ok) {
+        const tfm::file::FileError err{nextSyncDirErr_};
+        nextSyncDirErr_ = tfm::file::FileError::Ok;
+        return err;
+    }
+    ++syncDirCount_;
+    barrierLog_.push_back("syncDir:" + parent);
     return tfm::file::FileError::Ok;
 }
 
@@ -382,6 +465,12 @@ tfm::file::FileError MockFileSystem::renameFile(std::string_view fromPath,
     const tfm::file::FileError injected{consumeInjectedError()};
     if (injected != tfm::file::FileError::Ok) {
         return injected;
+    }
+    if (hasRenameLimit_) {
+        if (renameOkRemaining_ == 0U) {
+            return renameLimitErr_;
+        }
+        --renameOkRemaining_;
     }
 
     std::string normFrom{};
@@ -403,6 +492,9 @@ tfm::file::FileError MockFileSystem::renameFile(std::string_view fromPath,
     FileNode moved{srcIt->second};
     files_.erase(srcIt);
     files_[normTo] = moved;
+    barrierLog_.push_back("rename:" + normFrom + "->" + normTo);
+    ++syncDirCount_;
+    barrierLog_.push_back("syncDir:" + dstParent);
     return tfm::file::FileError::Ok;
 }
 
@@ -421,6 +513,46 @@ tfm::file::FileError MockFileSystem::removeFile(std::string_view path) {
     if (files_.erase(norm) == 0U) {
         return tfm::file::FileError::NotFound;
     }
+    ++syncDirCount_;
+    barrierLog_.push_back("syncDir:" + parentDir(norm));
+    return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError MockFileSystem::syncFile(std::string_view path) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    if (files_.find(norm) == files_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+    if (nextSyncFileErr_ != tfm::file::FileError::Ok) {
+        const tfm::file::FileError err{nextSyncFileErr_};
+        nextSyncFileErr_ = tfm::file::FileError::Ok;
+        return err;
+    }
+    ++syncFileCount_;
+    barrierLog_.push_back("syncFile:" + norm);
+    return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError MockFileSystem::syncDir(std::string_view dirPath) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    std::string norm{};
+    if (!normalizePath(dirPath, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    if (dirs_.find(norm) == dirs_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+    if (nextSyncDirErr_ != tfm::file::FileError::Ok) {
+        const tfm::file::FileError err{nextSyncDirErr_};
+        nextSyncDirErr_ = tfm::file::FileError::Ok;
+        return err;
+    }
+    ++syncDirCount_;
+    barrierLog_.push_back("syncDir:" + norm);
     return tfm::file::FileError::Ok;
 }
 

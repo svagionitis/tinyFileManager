@@ -107,7 +107,7 @@ bool loadCheckpoint(const IFileSystem& fs, std::string_view metaPath, PartCheckp
     return cp.expectedSize > 0U;
 }
 
-void saveCheckpoint(IFileSystem& fs, std::string_view metaPath, const PartCheckpoint& cp) {
+FileError saveCheckpoint(IFileSystem& fs, std::string_view metaPath, const PartCheckpoint& cp) {
     const std::string text{
         "size=" + std::to_string(cp.expectedSize) + "\n" +
         "mtime=" + std::to_string(cp.srcMtimeMs) + "\n" +
@@ -118,7 +118,7 @@ void saveCheckpoint(IFileSystem& fs, std::string_view metaPath, const PartCheckp
     for (char ch : text) {
         bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
     }
-    (void)fs.writeAtomic(metaPath, bytes);
+    return fs.writeAtomic(metaPath, bytes);
 }
 
 std::size_t clampChunkBytes(std::size_t requested) noexcept {
@@ -208,7 +208,7 @@ StreamCopyResult StreamingCopier::copyFile(const IFileSystem& srcFs,
     std::vector<std::uint8_t> chunk{};
     while (offset < srcStat.sizeBytes) {
         if (cancel.isCanceled()) {
-            saveCheckpoint(dstFs, metaPath, cp);
+            (void)saveCheckpoint(dstFs, metaPath, cp);
             res.error = CopyError::Canceled;
             return res;
         }
@@ -217,7 +217,7 @@ StreamCopyResult StreamingCopier::copyFile(const IFileSystem& srcFs,
                                      ? static_cast<std::size_t>(remain)
                                      : chunkSz};
         if (srcFs.readRange(srcPath, offset, toRead, chunk) != FileError::Ok || chunk.empty()) {
-            saveCheckpoint(dstFs, metaPath, cp);
+            (void)saveCheckpoint(dstFs, metaPath, cp);
             res.error = CopyError::IoError;
             return res;
         }
@@ -225,7 +225,7 @@ StreamCopyResult StreamingCopier::copyFile(const IFileSystem& srcFs,
         limiter.throttle(chunk.size(), opts.clockFn, opts.sleepFn);
 
         if (dstFs.writeRange(partPath, offset, chunk, firstWrite) != FileError::Ok) {
-            saveCheckpoint(dstFs, metaPath, cp);
+            (void)saveCheckpoint(dstFs, metaPath, cp);
             res.error = CopyError::IoError;
             return res;
         }
@@ -234,7 +234,10 @@ StreamCopyResult StreamingCopier::copyFile(const IFileSystem& srcFs,
         res.transferredBytes += static_cast<std::uint64_t>(chunk.size());
         ++res.chunksTransferred;
         cp.writtenBytes = offset;
-        saveCheckpoint(dstFs, metaPath, cp);
+        if (saveCheckpoint(dstFs, metaPath, cp) != FileError::Ok) {
+            res.error = CopyError::IoError;
+            return res;
+        }
 
         if (progress) {
             progress(offset, srcStat.sizeBytes);
@@ -261,6 +264,12 @@ StreamCopyResult StreamingCopier::copyFile(const IFileSystem& srcFs,
             res.error = CopyError::HashMismatch;
             return res;
         }
+    }
+
+    // Power-cut barrier: flush staged .tfm-part data to non-volatile storage before promotion.
+    if (dstFs.syncFile(partPath) != FileError::Ok) {
+        res.error = CopyError::IoError;
+        return res;
     }
 
     // Atomic commit: rename .tfm-part -> final destination and remove checkpoint sidecar.

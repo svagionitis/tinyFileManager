@@ -84,6 +84,8 @@ namespace {
             return "InvalidPath";
         case tfm::file::FileError::IoError:
             return "IoError";
+        case tfm::file::FileError::SyncFailed:
+            return "SyncFailed";
     }
     return "IoError";
 }

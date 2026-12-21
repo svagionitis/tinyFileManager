@@ -17,7 +17,8 @@ enum class FileError : std::uint8_t {
     PermissionDenied,  ///< Insufficient permissions for operation.
     AlreadyExists,     ///< Destination path already exists.
     InvalidPath,       ///< Path failed validation (e.g. traversal or NUL byte).
-    IoError            ///< Underlying OS or storage I/O failure.
+    IoError,           ///< Underlying OS or storage I/O failure.
+    SyncFailed         ///< Disk durability barrier (fsync / FlushFileBuffers) failed.
 };
 
 /// @struct FileStat

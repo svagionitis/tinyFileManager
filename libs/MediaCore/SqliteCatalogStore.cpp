@@ -70,7 +70,7 @@ CatalogError SqliteCatalogStore::open(std::string_view dbPath) {
         return CatalogError::IoError;
     }
 
-    const char* const pragmas{"PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;"};
+    const char* const pragmas{"PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;"};
     if (sqlite3_exec(db_, pragmas, nullptr, nullptr, nullptr) != SQLITE_OK) {
         close();
         return CatalogError::IoError;

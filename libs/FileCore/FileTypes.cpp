@@ -22,6 +22,8 @@ std::string_view fileErrorName(FileError err) noexcept {
             return "InvalidPath";
         case FileError::IoError:
             return "IoError";
+        case FileError::SyncFailed:
+            return "SyncFailed";
     }
     return "Unknown";
 }

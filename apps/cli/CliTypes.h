@@ -20,6 +20,7 @@
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
 #include "PostProcessRunner.h"
+#include "RenameJournal.h"
 #include "ScanSettings.h"
 #include "ScraperTypes.h"
 #include "StillFrameGrabber.h"
@@ -218,6 +219,11 @@ struct CliRequest final {
 
     // Multi-source workspace options (`tfm-cli sources`).
     SourcesAction sourcesAction { SourcesAction::List };
+
+    // Power-cut recovery options (`tfm-cli doctor`).
+    bool doctorRecover { false };
+    tfm::file::JournalRecoveryMode doctorRecoverMode { tfm::file::JournalRecoveryMode::Rollback };
+    bool doctorCleanTemp { false };
     std::string dataDir { };
     std::size_t sourceIndex { 0U };
 

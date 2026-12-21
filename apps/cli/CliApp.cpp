@@ -46,7 +46,9 @@
 #include "OpenSubtitlesHash.h"
 #include "OsFileWatcher.h"
 #include "ProcessPipe.h"
+#include "RenameJournal.h"
 #include "RenamerEngine.h"
+#include "TempFileCleaner.h"
 #include "AspectRatioDetector.h"
 #include "CompositeMediaProbe.h"
 #include "StillFrameGrabber.h"
@@ -999,6 +1001,24 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
     const bool hasWhisperCli{tfm::media::findExecutableInPath("whisper-cli", whisperBin)};
     const bool hasYtDlpCli{tfm::media::findExecutableInPath("yt-dlp", ytDlpBin)};
 
+    bool pendingJournal{false};
+    tfm::file::RecoveryReport recRep{};
+    tfm::file::SweepReport sweepRep{};
+    if (!req.dataDir.empty()) {
+        const std::string jPath{joinPath(req.dataDir, "rename_journal.json")};
+        pendingJournal = fs_.exists(jPath);
+        if (req.doctorRecover && pendingJournal) {
+            recRep = tfm::file::RenameJournalStore::recover(fs_, jPath, req.doctorRecoverMode);
+            pendingJournal = fs_.exists(jPath);
+        }
+        if (req.doctorCleanTemp) {
+            const std::int64_t nowMs{
+                static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch()).count())};
+            sweepRep = tfm::file::TempFileCleaner::sweep(fs_, req.dataDir, nowMs, 0);
+        }
+    }
+
     if (req.jsonOutput) {
         out_ << "{\"native\":{\"sqlite3\":" << (hasSqlite ? "true" : "false")
              << ",\"ffmpeg\":" << (hasFfmpegNative ? "true" : "false")
@@ -1007,7 +1027,11 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
              << "},\"cli\":{\"ffmpeg\":" << (hasFfmpegCli ? "true" : "false")
              << ",\"gstreamer\":" << (hasGstCli ? "true" : "false")
              << ",\"whisper\":" << (hasWhisperCli ? "true" : "false")
-             << ",\"yt-dlp\":" << (hasYtDlpCli ? "true" : "false") << "}}\n";
+             << ",\"yt-dlp\":" << (hasYtDlpCli ? "true" : "false")
+             << "},\"durability\":{\"pendingJournal\":" << (pendingJournal ? "true" : "false")
+             << ",\"reverted\":" << recRep.reverted
+             << ",\"resumed\":" << recRep.resumed
+             << ",\"cleanedTempFiles\":" << sweepRep.removedFiles << "}}\n";
         return CliExitCode::Ok;
     }
 

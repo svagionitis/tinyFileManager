@@ -50,6 +50,8 @@ add_library(FileCore STATIC
     RotatingFileSink.cpp
     PlatformPaths.h
     PlatformPaths.cpp
+    RenameJournal.h
+    RenameJournal.cpp
     RenamerEngine.h
     RenamerEngine.cpp
     ScanSettings.h
@@ -60,6 +62,8 @@ add_library(FileCore STATIC
     TaskScheduler.cpp
     TaskTracker.h
     TaskTracker.cpp
+    TempFileCleaner.h
+    TempFileCleaner.cpp
     WatchDebouncer.h
     WatchDebouncer.cpp
 )

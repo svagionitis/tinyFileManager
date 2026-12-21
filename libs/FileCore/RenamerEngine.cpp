@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "RenameJournal.h"
 #include "FileClassifier.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
@@ -340,11 +341,26 @@ RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem&
     return plan;
 }
 
-RenameResult RenamerEngine::applyPlan(const RenamePlan& plan, IFileSystem& fs) {
+RenameResult RenamerEngine::applyPlan(const RenamePlan& plan,
+                                      IFileSystem& fs,
+                                      std::string_view journalPath) {
     RenameResult result{};
     if (plan.error != RenameError::Ok) {
         result.error = plan.error;
         return result;
+    }
+
+    const bool useJournal{!journalPath.empty() && !plan.items.empty()};
+    if (useJournal) {
+        RenameJournal journal{};
+        journal.moves.reserve(plan.items.size());
+        for (const RenameItem& item : plan.items) {
+            journal.moves.push_back(RenameJournalEntry{item.fromPath, item.toPath});
+        }
+        if (RenameJournalStore::save(fs, journalPath, journal) != FileError::Ok) {
+            result.error = RenameError::IoError;
+            return result;
+        }
     }
 
     std::vector<RenameItem> completed{};
@@ -383,16 +399,25 @@ RenameResult RenamerEngine::applyPlan(const RenamePlan& plan, IFileSystem& fs) {
     }
 
     if (result.error != RenameError::Ok) {
-        // Roll back completed moves in reverse order.
+        // Roll back completed moves in reverse order; keep journal if rollback is incomplete.
+        bool allReverted{true};
         for (std::size_t idx{completed.size()}; idx > 0U; --idx) {
             const RenameItem& done{completed[idx - 1U]};
-            (void)fs.renameFile(done.toPath, done.fromPath);
+            if (fs.renameFile(done.toPath, done.fromPath) != FileError::Ok) {
+                allReverted = false;
+            }
+        }
+        if (useJournal && allReverted) {
+            (void)fs.removeFile(journalPath);
         }
         result.appliedCount = 0U;
-        result.rolledBack = !completed.empty();
+        result.rolledBack = !completed.empty() && allReverted;
         return result;
     }
 
+    if (useJournal) {
+        (void)fs.removeFile(journalPath);
+    }
     result.appliedCount = completed.size();
     return result;
 }

@@ -730,4 +730,33 @@ TEST(TestCliApp, ExtendedFacetFilterFlagsQuotedQueryAndValidation) {
     EXPECT_NE(out.str().find("\"The Matrix\""), std::string::npos);
 }
 
+TEST(TestCliApp, DoctorRecoversPendingRenameJournalAndCleansOrphanTempFiles) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/doc_cfg"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/doc_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/doc_lib/renamed.mkv", {1U, 2U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/doc_cfg/.tfm-tmp-12345-1", {3U, 4U, 5U}), tfm::file::FileError::Ok);
+    const std::string jText{"TFM_RENAME_JOURNAL_V1\nCREATED=1\nMOVE\t/doc_lib/orig.mkv\t/doc_lib/renamed.mkv\n"};
+    ASSERT_EQ(fs.writeAtomic("/doc_cfg/rename_journal.json",
+                             std::vector<std::uint8_t>(jText.begin(), jText.end())),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    EXPECT_EQ(app.run({"doctor", "--recover", "bogus"}), CliExitCode::UsageError);
+
+    out.str("");
+    EXPECT_EQ(app.run({"doctor", "--data-dir", "/doc_cfg", "--recover", "rollback",
+                       "--clean-temp", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"pendingJournal\":false"), std::string::npos);
+    EXPECT_NE(out.str().find("\"reverted\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"cleanedTempFiles\":1"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/doc_lib/orig.mkv"));
+    EXPECT_FALSE(fs.exists("/doc_lib/renamed.mkv"));
+    EXPECT_FALSE(fs.exists("/doc_cfg/.tfm-tmp-12345-1"));
+}
+
 } // namespace

@@ -154,6 +154,16 @@ public:
     /// @return FileError::Ok on success, or an error code on failure.
     [[nodiscard]] virtual FileError removeFile(std::string_view path) = 0;
 
+    /// @brief Flush file data and metadata to non-volatile storage (fsync / FlushFileBuffers).
+    /// @param[in] path Existing file path to synchronize.
+    /// @return FileError::Ok on success, FileError::SyncFailed on barrier failure, or error.
+    [[nodiscard]] virtual FileError syncFile(std::string_view path) = 0;
+
+    /// @brief Flush directory entries to non-volatile storage (POSIX fsync on O_DIRECTORY).
+    /// @param[in] dirPath Existing directory path to synchronize.
+    /// @return FileError::Ok on success, FileError::SyncFailed on barrier failure, or error.
+    [[nodiscard]] virtual FileError syncDir(std::string_view dirPath) = 0;
+
     /// @brief Recursively create directories for the given path.
     /// @param[in] path Directory path to create.
     /// @return FileError::Ok on success, or an error code on failure.

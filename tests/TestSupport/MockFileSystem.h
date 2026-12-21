@@ -31,6 +31,30 @@ public:
     /// @param[in] err Error code to inject (FileError::Ok clears injection).
     void setNextError(tfm::file::FileError err) noexcept;
 
+    /// @brief Inject a failure code for the next syncFile() or writeAtomic() file barrier.
+    void setNextSyncFileError(tfm::file::FileError err) noexcept;
+
+    /// @brief Inject a failure code for the next syncDir() or writeAtomic() dir barrier.
+    void setNextSyncDirError(tfm::file::FileError err) noexcept;
+
+    /// @brief Fail renameFile() after `okCount` successful renames (simulates mid-batch power cut).
+    void setRenameFailAfter(std::size_t okCount, tfm::file::FileError err) noexcept;
+
+    /// @brief Clear rename fault injection.
+    void clearRenameFail() noexcept;
+
+    /// @brief Return total successful syncFile() barrier invocations recorded.
+    [[nodiscard]] std::size_t syncFileCount() const noexcept;
+
+    /// @brief Return total successful syncDir() barrier invocations recorded.
+    [[nodiscard]] std::size_t syncDirCount() const noexcept;
+
+    /// @brief Return ordered durability operation log ("write:<p>", "syncFile:<p>", "rename:<f>-><t>", "syncDir:<d>").
+    [[nodiscard]] std::vector<std::string> barrierLog() const;
+
+    /// @brief Clear recorded barrier counts and log.
+    void clearBarrierLog();
+
     /// @brief Map a path prefix to a simulated physical device root.
     /// @param[in] prefix Directory prefix (normalized to POSIX '/').
     /// @param[in] info Simulated DeviceRootInfo returned by resolveDeviceRoot().
@@ -107,6 +131,12 @@ public:
     /// @copydoc tfm::file::IFileSystem::removeFile
     [[nodiscard]] tfm::file::FileError removeFile(std::string_view path) override;
 
+    /// @copydoc tfm::file::IFileSystem::syncFile
+    [[nodiscard]] tfm::file::FileError syncFile(std::string_view path) override;
+
+    /// @copydoc tfm::file::IFileSystem::syncDir
+    [[nodiscard]] tfm::file::FileError syncDir(std::string_view dirPath) override;
+
     /// @copydoc tfm::file::IFileSystem::createDirs
     [[nodiscard]] tfm::file::FileError createDirs(std::string_view path) override;
 
@@ -165,6 +195,14 @@ private:
     std::uint32_t listDirDelayMs_{0U};
     std::int64_t clockMs_{1700000000000};
     tfm::file::FileError injectedError_{tfm::file::FileError::Ok};
+    tfm::file::FileError nextSyncFileErr_{tfm::file::FileError::Ok};
+    tfm::file::FileError nextSyncDirErr_{tfm::file::FileError::Ok};
+    bool hasRenameLimit_{false};
+    std::size_t renameOkRemaining_{0U};
+    tfm::file::FileError renameLimitErr_{tfm::file::FileError::IoError};
+    std::size_t syncFileCount_{0U};
+    std::size_t syncDirCount_{0U};
+    std::vector<std::string> barrierLog_{};
 };
 
 } // namespace tfm::test

@@ -108,11 +108,14 @@ public:
     /// @return Immutable RenamePlan (performs zero filesystem mutations).
     [[nodiscard]] static RenamePlan buildPlan(const RenameRequest& req, const IFileSystem& fs);
 
-    /// @brief Execute a validated RenamePlan atomically with reverse rollback on failure.
+    /// @brief Execute a validated RenamePlan atomically with optional persistent crash journal.
     /// @param[in] plan Dry-run plan produced by buildPlan().
     /// @param[in,out] fs Filesystem seam to mutate.
+    /// @param[in] journalPath Optional durable journal path persisted before moves and removed on clean finish.
     /// @return RenameResult indicating success or rollback status.
-    [[nodiscard]] static RenameResult applyPlan(const RenamePlan& plan, IFileSystem& fs);
+    [[nodiscard]] static RenameResult applyPlan(const RenamePlan& plan,
+                                                IFileSystem& fs,
+                                                std::string_view journalPath = {});
 };
 
 } // namespace tfm::file
