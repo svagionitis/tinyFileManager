@@ -336,6 +336,10 @@ SyncError SyncEngine::execPull(const SyncEntry& entry, SyncSummary& summary) {
             }
         }
 
+        if (localFs_.syncFile(partPath) != tfm::file::FileError::Ok) {
+            return SyncError::IoError;
+        }
+
         if (localFs_.exists(dstFull)) {
             const SyncError archErr{archiveLocal(entry.path, summary)};
             if (archErr != SyncError::Ok) {

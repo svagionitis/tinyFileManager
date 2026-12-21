@@ -363,6 +363,10 @@ SyncError LocalFolderSyncChannel::pushChunk(const tfm::file::RelativePath& relPa
         }
     }
 
+    if (fs_.syncFile(partPath) != tfm::file::FileError::Ok) {
+        return SyncError::IoError;
+    }
+
     if (fs_.exists(dstFull) && (config_.deletionPolicy == DeletionPolicy::Versioning)) {
         const SyncError archErr{archiveVersion(relPath)};
         if (archErr != SyncError::Ok) {

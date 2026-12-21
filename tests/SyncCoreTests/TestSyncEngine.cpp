@@ -330,4 +330,56 @@ TEST(SyncEngineTests, DirectoryLockBlocksFreshReclaimsStaleAndReleasesOnSpaceFai
     EXPECT_FALSE(fs.exists("/remote/.tfm.lock"));
 }
 
+TEST(SyncEngineTests, StreamingSyncEnforcesSyncFileBarrierBeforePartPromotion) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/loc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/rem"), tfm::file::FileError::Ok);
+
+    // Payload > chunkBytes so streaming push and pull paths execute.
+    const std::vector<std::uint8_t> payload(8192U, static_cast<std::uint8_t>('Z'));
+    ASSERT_EQ(fs.writeAtomic("/loc/push_big.mkv", payload), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/rem/pull_big.mkv", payload), tfm::file::FileError::Ok);
+
+    LocalFolderConfig chCfg{};
+    chCfg.remoteRoot = "/rem";
+    LocalFolderSyncChannel channel{fs, chCfg};
+
+    SyncConfig cfg{};
+    cfg.maxInlineFileBytes = 1024U;
+    cfg.enableResume = true;
+    cfg.streamChunkBytes = 4096U;
+    cfg.enableLockfiles = false;
+    cfg.enableFreeSpaceCheck = false;
+
+    fs.clearBarrierLog();
+    SyncEngine engine{fs, "/loc", channel, NodeId::create("nodeA").value(), cfg};
+    SyncSummary summary{};
+    ASSERT_EQ(engine.syncOnce(summary), SyncError::Ok);
+    EXPECT_EQ(summary.pushedFiles, 1U);
+    EXPECT_EQ(summary.pulledFiles, 1U);
+
+    // Verify syncFile(.tfm-part) occurred BEFORE rename(.tfm-part -> dst) for both push and pull.
+    const std::vector<std::string> log{fs.barrierLog()};
+    bool pushSyncSeen{false};
+    bool pushRenameAfterSync{false};
+    bool pullSyncSeen{false};
+    bool pullRenameAfterSync{false};
+    for (const std::string& e : log) {
+        if (e == "syncFile:/rem/push_big.mkv.tfm-part") {
+            pushSyncSeen = true;
+        } else if (pushSyncSeen && (e == "rename:/rem/push_big.mkv.tfm-part->/rem/push_big.mkv")) {
+            pushRenameAfterSync = true;
+        }
+        if (e == "syncFile:/loc/pull_big.mkv.tfm-part") {
+            pullSyncSeen = true;
+        } else if (pullSyncSeen && (e == "rename:/loc/pull_big.mkv.tfm-part->/loc/pull_big.mkv")) {
+            pullRenameAfterSync = true;
+        }
+    }
+    EXPECT_TRUE(pushSyncSeen);
+    EXPECT_TRUE(pushRenameAfterSync);
+    EXPECT_TRUE(pullSyncSeen);
+    EXPECT_TRUE(pullRenameAfterSync);
+}
+
 } // namespace
