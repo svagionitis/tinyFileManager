@@ -1247,6 +1247,8 @@ CliExitCode CliApp::runFilter(const CliRequest& req) {
              << ",\"missingNfo\":" << counts.missingNfo
              << ",\"missingArtwork\":" << counts.missingArtwork
              << ",\"missingSubtitles\":" << counts.missingSubtitles
+             << ",\"missingTrailer\":" << counts.missingTrailer
+             << ",\"inMovieSet\":" << counts.inMovieSet
              << ",\"unwatched\":" << counts.unwatched
              << ",\"items\":[";
         for (std::size_t i{0U}; i < matched.size(); ++i) {

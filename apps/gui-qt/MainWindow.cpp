@@ -351,9 +351,16 @@ void MainWindow::setupUi() {
     });
     connect(&controller_, &tfm::qt::FileManagerController::uiPrefsChanged,
             this, &MainWindow::syncFilterPresets);
+    connect(controller_.movieModel(), &QAbstractItemModel::modelReset,
+            this, &MainWindow::syncFacetOptions);
+    connect(controller_.tvShowModel(), &QAbstractItemModel::modelReset,
+            this, &MainWindow::syncFacetOptions);
+    connect(controller_.dataSourceModel(), &QAbstractItemModel::modelReset,
+            this, &MainWindow::syncFacetOptions);
 
     applyAllTableLayouts();
     syncFilterPresets();
+    syncFacetOptions();
 
     navRail_->setCurrentRow(0);
     statusBar()->showMessage(QStringLiteral("Ready"));
@@ -409,6 +416,8 @@ void MainWindow::setupUi() {
 void MainWindow::selectPage(int index) {
     if ((centerStack_ != nullptr) && (index >= 0) && (index < centerStack_->count())) {
         centerStack_->setCurrentIndex(index);
+        syncFacetOptions();
+        applyFacetFilter();
     }
 }
 
@@ -435,8 +444,24 @@ void MainWindow::applyFacetFilter() {
     movieProxy_.setCriteria(crit);
     tvShowProxy_.setCriteria(crit);
     if (facetBar_ != nullptr) {
-        facetBar_->updateMatchCount(movieProxy_.rowCount(), controller_.movieModel()->rowCount());
+        if (currentPage() == 2) {
+            facetBar_->updateMatchCount(tvShowProxy_.rowCount(), controller_.tvShowModel()->rowCount());
+        } else {
+            facetBar_->updateMatchCount(movieProxy_.rowCount(), controller_.movieModel()->rowCount());
+        }
     }
+}
+
+void MainWindow::syncFacetOptions() {
+    if (facetBar_ == nullptr) {
+        return;
+    }
+    if (currentPage() == 2) {
+        facetBar_->setFacetOptions(controller_.showFacetOptions());
+    } else {
+        facetBar_->setFacetOptions(controller_.movieFacetOptions());
+    }
+    facetBar_->setDataSources(controller_.dataSourceChoices());
 }
 
 bool MainWindow::applyDarkTheme() {

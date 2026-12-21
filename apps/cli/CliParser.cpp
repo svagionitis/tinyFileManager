@@ -957,8 +957,13 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                        tfm::file::equalsIgnoreCase(*v, "subs") ||
                        tfm::file::equalsIgnoreCase(*v, "subtitles")) {
                 res.request.filterCriteria.hasSubtitles = tfm::media::TriFilter::OnlyNo;
+            } else if (tfm::file::equalsIgnoreCase(*v, "trailer")) {
+                res.request.filterCriteria.hasTrailer = tfm::media::TriFilter::OnlyNo;
+            } else if (tfm::file::equalsIgnoreCase(*v, "set") ||
+                       tfm::file::equalsIgnoreCase(*v, "movieset")) {
+                res.request.filterCriteria.hasMovieSet = tfm::media::TriFilter::OnlyNo;
             } else {
-                return usageErr("Invalid --missing (expected nfo|artwork|subs): " + *v);
+                return usageErr("Invalid --missing (expected nfo|artwork|subs|trailer|set): " + *v);
             }
         } else if (tok == "--watched") {
             const std::string* v{needVal(tok)};
@@ -1014,6 +1019,56 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 return res;
             }
             res.request.filterCriteria.videoCodec = *v;
+        } else if (tok == "--genre") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.genre = *v;
+        } else if (tok == "--tag") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.tag = *v;
+        } else if (tok == "--cert") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.certification = *v;
+        } else if (tok == "--studio") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.studio = *v;
+        } else if (tok == "--source") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            const tfm::media::MediaSource ms{tfm::media::parseMediaSource(*v)};
+            if (ms == tfm::media::MediaSource::Unknown) {
+                return usageErr("Invalid --source: " + *v);
+            }
+            res.request.filterCriteria.mediaSource = ms;
+        } else if (tok == "--datasource") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            std::uint32_t dsId{0U};
+            if (!parseBoundedU32(*v, 1U, 1000000000U, dsId)) {
+                return usageErr("Invalid --datasource (expected >= 1): " + *v);
+            }
+            res.request.filterCriteria.dataSourceId = static_cast<std::uint64_t>(dsId);
+        } else if (tok == "--set") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.filterCriteria.movieSet = *v;
         } else if (tok == "--duplicates") {
             res.request.filterCriteria.isDuplicate = tfm::media::TriFilter::OnlyYes;
         } else if (tok == "--query") {

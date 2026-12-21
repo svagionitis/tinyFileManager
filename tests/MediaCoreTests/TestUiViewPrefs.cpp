@@ -140,6 +140,32 @@ TEST(UiViewPrefsTest, FormatCriteriaQueryRoundTripsThroughParseQueryExpr) {
     EXPECT_EQ(parsed.minYear, 2015U);
     EXPECT_EQ(parsed.maxYear, 2025U);
     EXPECT_EQ(parsed.textQuery, "Dune");
+
+    // Extended facets including multi-word quoted values round-trip losslessly.
+    MediaFilterCriteria ext{};
+    ext.hasTrailer = TriFilter::OnlyNo;
+    ext.hasMovieSet = TriFilter::OnlyYes;
+    ext.genre = "Sci-Fi";
+    ext.tag = "Must Watch";
+    ext.certification = "PG-13";
+    ext.studio = "Warner Bros.";
+    ext.movieSet = "The Matrix Collection";
+    ext.dataSourceId = 7U;
+    ext.mediaSource = tfm::media::MediaSource::UhdBluRay;
+
+    const std::string extExpr{UiViewPrefs::formatCriteriaQuery(ext)};
+    MediaFilterCriteria extParsed{};
+    MediaFilter::parseQueryExpr(extExpr, extParsed);
+
+    EXPECT_EQ(extParsed.hasTrailer, TriFilter::OnlyNo);
+    EXPECT_EQ(extParsed.hasMovieSet, TriFilter::OnlyYes);
+    EXPECT_EQ(extParsed.genre, "Sci-Fi");
+    EXPECT_EQ(extParsed.tag, "Must Watch");
+    EXPECT_EQ(extParsed.certification, "PG-13");
+    EXPECT_EQ(extParsed.studio, "Warner Bros.");
+    EXPECT_EQ(extParsed.movieSet, "The Matrix Collection");
+    EXPECT_EQ(extParsed.dataSourceId, 7U);
+    EXPECT_EQ(extParsed.mediaSource, tfm::media::MediaSource::UhdBluRay);
 }
 
 TEST(UiViewPrefsTest, JsonSaveLoadRoundTripAndCorruptRejection) {

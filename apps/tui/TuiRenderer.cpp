@@ -200,6 +200,11 @@ void TuiRenderer::render(const TuiState& state, VirtualScreen& screen) {
             screen.drawText(static_cast<std::uint16_t>(modX + 2U),
                             static_cast<std::uint16_t>(modY + 2U),
                             "/" + state.filterText + "_");
+            if (modH > 5U) {
+                screen.drawText(static_cast<std::uint16_t>(modX + 2U),
+                                static_cast<std::uint16_t>(modY + 4U),
+                                "genre: tag: cert: studio: source: set: missing:trailer");
+            }
         } else if (state.modal == TuiModalKind::AddSource) {
             screen.drawText(static_cast<std::uint16_t>(modX + 2U),
                             static_cast<std::uint16_t>(modY + 2U),

@@ -2183,6 +2183,30 @@ bool FileManagerController::deleteFilterPreset(const QString& name)
     return true;
 }
 
+tfm::media::MediaFacetOptions FileManagerController::movieFacetOptions() const
+{
+    return tfm::media::MediaFilter::collectMovieFacets(movieModel_.movies());
+}
+
+tfm::media::MediaFacetOptions FileManagerController::showFacetOptions() const
+{
+    return tfm::media::MediaFilter::collectShowFacets(tvShowModel_.shows());
+}
+
+QVector<QPair<std::uint64_t, QString>> FileManagerController::dataSourceChoices() const
+{
+    QVector<QPair<std::uint64_t, QString>> out { };
+    for (const tfm::media::ManagedDataSource& mds : workspace_.sources()) {
+        if (!mds.source.id.isValid()) {
+            continue;
+        }
+        const std::string& labelStr { mds.source.name.empty() ? mds.source.rootPath : mds.source.name };
+        const QString label { QString::fromUtf8(labelStr.c_str(), static_cast<qsizetype>(labelStr.size())) };
+        out.push_back(QPair<std::uint64_t, QString> { mds.source.id.value(), label });
+    }
+    return out;
+}
+
 QString FileManagerController::traktAuthPath() const
 {
     const std::string& dir { workspace_.dataDir() };

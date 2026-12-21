@@ -67,6 +67,12 @@ struct MediaFilterCriteria final {
     std::string studio{};                                ///< Studio / network substring filter.
     MediaSource mediaSource{MediaSource::Unknown};       ///< MediaSource filter (Unknown = Any).
     MediaEdition edition{MediaEdition::None};            ///< MediaEdition filter (None = Any).
+    std::string genre{};                                 ///< Genre substring filter.
+    std::string tag{};                                   ///< Tag substring filter.
+    std::uint64_t dataSourceId{0U};                      ///< DataSource ID filter (0 = Any).
+    TriFilter hasTrailer{TriFilter::Any};                ///< Trailer URL or sidecar filter.
+    TriFilter hasMovieSet{TriFilter::Any};               ///< Movie set membership filter (Movie-only).
+    std::string movieSet{};                              ///< Movie set name substring filter (Movie-only).
 
     /// @brief Check whether no facet or text filter is active.
     [[nodiscard]] bool isDefault() const noexcept;
@@ -84,6 +90,7 @@ struct MediaFacetSummary final {
     bool hasNfo{false};
     bool hasArtwork{false};
     bool hasSubtitles{false};
+    bool hasTrailer{false};
     bool isDuplicate{false};
 };
 
@@ -94,10 +101,23 @@ struct FacetCounts final {
     std::size_t missingNfo{0U};
     std::size_t missingArtwork{0U};
     std::size_t missingSubtitles{0U};
+    std::size_t missingTrailer{0U};
+    std::size_t inMovieSet{0U};
     std::size_t unwatched{0U};
     std::size_t uhd4k{0U};
     std::size_t fhd1080p{0U};
     std::size_t duplicates{0U};
+};
+
+/// @struct MediaFacetOptions
+/// @brief Sorted, deduplicated distinct facet values collected from a library for UI dropdowns.
+struct MediaFacetOptions final {
+    static constexpr std::size_t kMaxValuesPerFacet{512U};
+    std::vector<std::string> genres{};
+    std::vector<std::string> tags{};
+    std::vector<std::string> certifications{};
+    std::vector<std::string> studios{};
+    std::vector<std::string> movieSets{};
 };
 
 /// @class MediaFilter
@@ -191,6 +211,18 @@ public:
     [[nodiscard]] static FacetCounts computeMovieCounts(
         const std::vector<Movie>& movies,
         const std::set<std::string>& dupPaths = {});
+
+    /// @brief Collect sorted, deduplicated distinct facet values from a Movie list.
+    /// @param[in] movies Movie list to inspect.
+    /// @return Populated MediaFacetOptions capped at kMaxValuesPerFacet per facet.
+    [[nodiscard]] static MediaFacetOptions collectMovieFacets(
+        const std::vector<Movie>& movies);
+
+    /// @brief Collect sorted, deduplicated distinct facet values from a TvShow list.
+    /// @param[in] shows TvShow list to inspect.
+    /// @return Populated MediaFacetOptions capped at kMaxValuesPerFacet per facet.
+    [[nodiscard]] static MediaFacetOptions collectShowFacets(
+        const std::vector<TvShow>& shows);
 };
 
 } // namespace tfm::media

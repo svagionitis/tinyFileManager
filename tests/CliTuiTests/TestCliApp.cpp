@@ -670,4 +670,64 @@ TEST(TestCliApp, PostProcessListRunAndDryRunCliFlow) {
     EXPECT_EQ(runner.calls[0U][1U], "Dune");
 }
 
+TEST(TestCliApp, ExtendedFacetFilterFlagsQuotedQueryAndValidation) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ef_lib/Matrix (1999)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/ef_lib/Indie (2022)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ef_lib/Matrix (1999)/Matrix.1999.UHD.BluRay.mkv", {1U, 2U}),
+              tfm::file::FileError::Ok);
+    const std::string matrixNfo{
+        "<movie>"
+        "<title>The Matrix</title>"
+        "<year>1999</year>"
+        "<genre>Sci-Fi</genre>"
+        "<tag>Cyberpunk</tag>"
+        "<mpaa>R</mpaa>"
+        "<studio>Warner Bros.</studio>"
+        "<set><name>The Matrix Collection</name></set>"
+        "<trailer>https://example.invalid/trailer</trailer>"
+        "</movie>"};
+    ASSERT_EQ(fs.writeAtomic("/ef_lib/Matrix (1999)/Matrix.1999.UHD.BluRay.nfo",
+                             std::vector<std::uint8_t>(matrixNfo.begin(), matrixNfo.end())),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ef_lib/Indie (2022)/Indie.2022.WEB-DL.mkv", {3U, 4U}),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Validation errors for invalid --source, --datasource, and --missing.
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--source", "bogus"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--datasource", "0"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--missing", "bogus"}), CliExitCode::UsageError);
+
+    // Explicit extended flags match Matrix only.
+    out.str("");
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--genre", "sci-fi", "--tag", "cyber",
+                       "--cert", "R", "--studio", "Warner Bros.", "--set", "Matrix Collection",
+                       "--source", "uhd-bluray", "--datasource", "1", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"total\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"matched\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"missingTrailer\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"inMovieSet\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"The Matrix\""), std::string::npos);
+
+    // --missing trailer & --missing set match Indie only.
+    out.str("");
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--missing", "trailer", "--missing", "set", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"matched\":1"), std::string::npos);
+    EXPECT_EQ(out.str().find("\"The Matrix\""), std::string::npos);
+
+    // Quoted multi-word --query expression matches Matrix.
+    out.str("");
+    EXPECT_EQ(app.run({"filter", "/ef_lib", "--query",
+                       "studio:\"Warner Bros.\" set:\"The Matrix Collection\"", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"matched\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"The Matrix\""), std::string::npos);
+}
+
 } // namespace

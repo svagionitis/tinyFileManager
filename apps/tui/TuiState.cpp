@@ -66,7 +66,7 @@ void handleFilterKey(TuiState& state, const KeyEvent& ev) {
         return;
     }
     if ((ev.kind == KeyKind::Char) && (ev.ch >= 32) && (ev.ch <= 126)) {
-        if (state.filterText.size() < 64U) {
+        if (state.filterText.size() < 128U) {
             state.filterText.push_back(ev.ch);
             clampSelection(state);
         }

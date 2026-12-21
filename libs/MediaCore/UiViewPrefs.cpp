@@ -42,6 +42,33 @@ void appendToken(std::string& out, std::string_view tok) {
     out.append(tok);
 }
 
+void appendKeyVal(std::string& out, std::string_view key, std::string_view val) {
+    if (val.empty()) {
+        return;
+    }
+    bool needsQuotes{false};
+    for (const char ch : val) {
+        if (ch == ' ' || ch == '\t') {
+            needsQuotes = true;
+            break;
+        }
+    }
+    std::string tok{key};
+    tok.push_back(':');
+    if (needsQuotes) {
+        tok.push_back('"');
+    }
+    for (const char ch : val) {
+        if (ch != '"') {
+            tok.push_back(ch);
+        }
+    }
+    if (needsQuotes) {
+        tok.push_back('"');
+    }
+    appendToken(out, tok);
+}
+
 [[nodiscard]] bool parseU16Array(ConfigJsonReader& reader,
                                  std::vector<std::uint16_t>& out,
                                  std::size_t maxItems) {
@@ -321,6 +348,16 @@ std::string UiViewPrefs::formatCriteriaQuery(const MediaFilterCriteria& crit) {
     } else if (crit.hasSubtitles == TriFilter::OnlyYes) {
         appendToken(out, "has:subtitles");
     }
+    if (crit.hasTrailer == TriFilter::OnlyNo) {
+        appendToken(out, "missing:trailer");
+    } else if (crit.hasTrailer == TriFilter::OnlyYes) {
+        appendToken(out, "has:trailer");
+    }
+    if (crit.hasMovieSet == TriFilter::OnlyNo) {
+        appendToken(out, "missing:set");
+    } else if (crit.hasMovieSet == TriFilter::OnlyYes) {
+        appendToken(out, "has:set");
+    }
     if (crit.watched == TriFilter::OnlyYes) {
         appendToken(out, "watched:yes");
     } else if (crit.watched == TriFilter::OnlyNo) {
@@ -384,10 +421,22 @@ std::string UiViewPrefs::formatCriteriaQuery(const MediaFilterCriteria& crit) {
         appendToken(out, "offline:no");
     }
     if (!crit.certification.empty()) {
-        appendToken(out, "cert:" + crit.certification);
+        appendKeyVal(out, "cert", crit.certification);
     }
     if (!crit.studio.empty()) {
-        appendToken(out, "studio:" + crit.studio);
+        appendKeyVal(out, "studio", crit.studio);
+    }
+    if (!crit.genre.empty()) {
+        appendKeyVal(out, "genre", crit.genre);
+    }
+    if (!crit.tag.empty()) {
+        appendKeyVal(out, "tag", crit.tag);
+    }
+    if (!crit.movieSet.empty()) {
+        appendKeyVal(out, "set", crit.movieSet);
+    }
+    if (crit.dataSourceId > 0U) {
+        appendToken(out, "datasource:" + std::to_string(crit.dataSourceId));
     }
     if (crit.mediaSource != MediaSource::Unknown) {
         appendToken(out, "source:" + std::string{mediaSourceSlug(crit.mediaSource)});

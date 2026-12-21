@@ -362,4 +362,39 @@ TEST(TestTuiParity, DuplicateSafeDeleteNfoConvertSettingsAutoWatchAndDoctor) {
     EXPECT_FALSE(ws.mediaScanSettings().probeMediaOnScan);
 }
 
+TEST(TestTuiParity, ExtendedFacetFilterWithQuotedDsl) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ef_tui/Matrix"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ef_tui/Matrix/Matrix.1999.mkv", {0x1AU, 0x45U, 0xDFU, 0xA3U}),
+              tfm::file::FileError::Ok);
+    const std::string nfo{
+        "<movie><title>The Matrix</title><genre>Sci-Fi</genre>"
+        "<studio>Warner Bros.</studio><set><name>The Matrix Collection</name></set></movie>"};
+    ASSERT_EQ(fs.writeAtomic("/ef_tui/Matrix/Matrix.1999.nfo",
+                             std::vector<std::uint8_t>(nfo.begin(), nfo.end())),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, ""};
+    ASSERT_TRUE(ws.addSource("/ef_tui", tfm::media::DataSourceKind::Movies));
+    ASSERT_EQ(ws.scanAllSources(), 1U);
+    ws.waitIdle();
+    static_cast<void>(ws.drainCompleted());
+    ASSERT_EQ(ws.movies().size(), 1U);
+
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, '2'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, '/'});
+    const std::string query{"studio:\"Warner Bros.\" set:\"The Matrix Collection\" missing:trailer"};
+    for (const char ch : query) {
+        term.keys.push_back(KeyEvent{KeyKind::Char, ch});
+    }
+    term.keys.push_back(KeyEvent{KeyKind::Enter, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    EXPECT_EQ(app.run(128U), 0);
+    EXPECT_NE(app.state().statusText.find("1 movie(s) matched"), std::string::npos);
+}
+
 } // namespace

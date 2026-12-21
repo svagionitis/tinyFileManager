@@ -152,6 +152,7 @@ private:
     void setupTableMenus(QTableView* view, const QString& tableKey, int page);
     void applyAllTableLayouts();
     void syncFilterPresets();
+    void syncFacetOptions();
 
     bool applyingLayout_{false};
     tfm::qt::FileManagerController& controller_;

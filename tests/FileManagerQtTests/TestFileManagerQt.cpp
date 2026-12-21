@@ -1498,6 +1498,51 @@ TEST(FileManagerQtTest, ContextMenusColumnCustomizationAndFilterPresets) {
     EXPECT_EQ(applied.resolution, tfm::media::ResolutionFilter::Uhd4K);
     EXPECT_EQ(applied.minYear, 2010U);
 
+    // 4. Extended Facet Filters: dynamic options, auto-expand on preset load, and round-trip.
+    tfm::media::MediaFilterCriteria extCrit{};
+    extCrit.hasTrailer = tfm::media::TriFilter::OnlyNo;
+    extCrit.genre = "Sci-Fi";
+    extCrit.tag = "Must Watch";
+    extCrit.certification = "PG-13";
+    extCrit.studio = "Warner Bros.";
+    extCrit.mediaSource = tfm::media::MediaSource::UhdBluRay;
+    extCrit.dataSourceId = 7U;
+    extCrit.movieSet = "The Matrix Collection";
+
+    EXPECT_TRUE(ctrl.saveFilterPreset(QStringLiteral("Extended Preset"), extCrit));
+    tfm::media::MediaFilterCriteria extLoaded{};
+    ASSERT_TRUE(ctrl.loadFilterPreset(QStringLiteral("Extended Preset"), extLoaded));
+
+    bar->setExtendedVisible(false);
+    EXPECT_FALSE(bar->isExtendedVisible());
+    QSignalSpy extSpy{bar, &tfm::gui::FacetFilterBar::criteriaChanged};
+    bar->applyCriteria(extLoaded);
+    EXPECT_EQ(extSpy.count(), 1);
+    EXPECT_TRUE(bar->isExtendedVisible());
+
+    const tfm::media::MediaFilterCriteria extApplied{bar->currentCriteria()};
+    EXPECT_EQ(extApplied.hasTrailer, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(extApplied.genre, "Sci-Fi");
+    EXPECT_EQ(extApplied.tag, "Must Watch");
+    EXPECT_EQ(extApplied.certification, "PG-13");
+    EXPECT_EQ(extApplied.studio, "Warner Bros.");
+    EXPECT_EQ(extApplied.mediaSource, tfm::media::MediaSource::UhdBluRay);
+    EXPECT_EQ(extApplied.dataSourceId, 7U);
+    EXPECT_EQ(extApplied.movieSet, "The Matrix Collection");
+
+    // Refreshing options preserves active selection without emitting criteriaChanged.
+    tfm::media::MediaFacetOptions refreshOpts{};
+    refreshOpts.genres = {"Action", "Sci-Fi"};
+    refreshOpts.studios = {"A24", "Warner Bros."};
+    bar->setFacetOptions(refreshOpts);
+    EXPECT_EQ(extSpy.count(), 1);
+    EXPECT_EQ(bar->currentCriteria().genre, "Sci-Fi");
+    EXPECT_EQ(bar->currentCriteria().studio, "Warner Bros.");
+
+    bar->clearFilters();
+    EXPECT_TRUE(bar->currentCriteria().isDefault());
+
+    EXPECT_TRUE(ctrl.deleteFilterPreset(QStringLiteral("Extended Preset")));
     EXPECT_TRUE(ctrl.deleteFilterPreset(QStringLiteral("4K Unwatched")));
     EXPECT_FALSE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
 }

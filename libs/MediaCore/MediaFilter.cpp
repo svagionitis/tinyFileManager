@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
+#include <limits>
 #include <set>
 #include <string>
 #include <string_view>
@@ -41,6 +43,61 @@ bool containsAsciiCI(std::string_view haystack, std::string_view needle) noexcep
         }
     }
     return false;
+}
+
+bool anyContainsAsciiCI(const std::vector<std::string>& items, std::string_view needle) noexcept {
+    for (const std::string& item : items) {
+        if (containsAsciiCI(item, needle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool lessAsciiCI(std::string_view a, std::string_view b) noexcept {
+    const std::size_t n{(a.size() < b.size()) ? a.size() : b.size()};
+    for (std::size_t i{0U}; i < n; ++i) {
+        const char ca{tfm::file::toLowerAscii(a[i])};
+        const char cb{tfm::file::toLowerAscii(b[i])};
+        if (ca != cb) {
+            return static_cast<unsigned char>(ca) < static_cast<unsigned char>(cb);
+        }
+    }
+    return a.size() < b.size();
+}
+
+std::string_view trimAsciiView(std::string_view sv) noexcept {
+    std::size_t lo{0U};
+    while ((lo < sv.size()) && (sv[lo] == ' ' || sv[lo] == '\t' || sv[lo] == '\r' || sv[lo] == '\n')) {
+        ++lo;
+    }
+    std::size_t hi{sv.size()};
+    while ((hi > lo) &&
+           (sv[hi - 1U] == ' ' || sv[hi - 1U] == '\t' || sv[hi - 1U] == '\r' || sv[hi - 1U] == '\n')) {
+        --hi;
+    }
+    return sv.substr(lo, hi - lo);
+}
+
+void addUniqueFacet(std::vector<std::string>& dest, std::string_view raw) {
+    if (dest.size() >= MediaFacetOptions::kMaxValuesPerFacet) {
+        return;
+    }
+    const std::string_view trimmed{trimAsciiView(raw)};
+    if (trimmed.empty()) {
+        return;
+    }
+    for (const std::string& existing : dest) {
+        if (tfm::file::equalsIgnoreCase(existing, trimmed)) {
+            return;
+        }
+    }
+    dest.emplace_back(trimmed);
+}
+
+void sortFacetList(std::vector<std::string>& list) {
+    std::sort(list.begin(), list.end(),
+              [](const std::string& a, const std::string& b) { return lessAsciiCI(a, b); });
 }
 
 bool matchTri(TriFilter filter, bool actual) noexcept {
@@ -114,6 +171,26 @@ bool parseU16(std::string_view sv, std::uint16_t& out) noexcept {
     return true;
 }
 
+bool parseU64(std::string_view sv, std::uint64_t& out) noexcept {
+    if (sv.empty() || sv.size() > 20U) {
+        return false;
+    }
+    std::uint64_t acc{0U};
+    constexpr std::uint64_t kMaxU64{std::numeric_limits<std::uint64_t>::max()};
+    for (const char ch : sv) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return false;
+        }
+        const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+        if (acc > ((kMaxU64 - digit) / 10U)) {
+            return false;
+        }
+        acc = (acc * 10U) + digit;
+    }
+    out = acc;
+    return true;
+}
+
 void inspectMediaFiles(const std::vector<MediaFile>& files, MediaFacetSummary& s) noexcept {
     for (const MediaFile& mf : files) {
         if (mf.kind == tfm::file::MediaFileKind::Nfo) {
@@ -122,6 +199,8 @@ void inspectMediaFiles(const std::vector<MediaFile>& files, MediaFacetSummary& s
             s.hasArtwork = true;
         } else if (mf.kind == tfm::file::MediaFileKind::Subtitle) {
             s.hasSubtitles = true;
+        } else if (mf.kind == tfm::file::MediaFileKind::Trailer) {
+            s.hasTrailer = true;
         }
         if (!mf.tech.subtitleStreams.empty()) {
             s.hasSubtitles = true;
@@ -168,7 +247,13 @@ bool MediaFilterCriteria::isDefault() const noexcept {
            certification.empty() &&
            studio.empty() &&
            mediaSource == MediaSource::Unknown &&
-           edition == MediaEdition::None;
+           edition == MediaEdition::None &&
+           genre.empty() &&
+           tag.empty() &&
+           dataSourceId == 0U &&
+           hasTrailer == TriFilter::Any &&
+           hasMovieSet == TriFilter::Any &&
+           movieSet.empty();
 }
 
 bool MediaFilter::parseResFilter(std::string_view slug, ResolutionFilter& outFilter) noexcept {
@@ -233,6 +318,7 @@ MediaFacetSummary MediaFilter::summarizeMovie(const Movie& movie, bool isDuplica
     MediaFacetSummary s{};
     s.isDuplicate = isDuplicate;
     s.hasArtwork = !movie.artwork.empty();
+    s.hasTrailer = !movie.trailerUrl.empty();
     inspectMediaFiles(movie.files, s);
     return s;
 }
@@ -241,6 +327,7 @@ MediaFacetSummary MediaFilter::summarizeShow(const TvShow& show, bool isDuplicat
     MediaFacetSummary s{};
     s.isDuplicate = isDuplicate;
     s.hasArtwork = !show.artwork.empty();
+    s.hasTrailer = !show.trailerUrl.empty();
     for (const Season& season : show.seasons) {
         if (!season.artwork.empty()) {
             s.hasArtwork = true;
@@ -275,6 +362,9 @@ bool MediaFilter::matchesSummary(const MediaFacetSummary& summary,
         return false;
     }
     if (!matchTri(criteria.hasSubtitles, summary.hasSubtitles)) {
+        return false;
+    }
+    if (!matchTri(criteria.hasTrailer, summary.hasTrailer)) {
         return false;
     }
     if (!matchTri(criteria.isDuplicate, summary.isDuplicate)) {
@@ -343,22 +433,29 @@ bool MediaFilter::matchesMovie(const Movie& movie,
     if (!criteria.certification.empty() && !containsAsciiCI(movie.certification, criteria.certification)) {
         return false;
     }
-    if (!criteria.studio.empty()) {
-        bool hitStudio{false};
-        for (const std::string& st : movie.studios) {
-            if (containsAsciiCI(st, criteria.studio)) {
-                hitStudio = true;
-                break;
-            }
-        }
-        if (!hitStudio) {
-            return false;
-        }
+    if (!criteria.studio.empty() && !anyContainsAsciiCI(movie.studios, criteria.studio)) {
+        return false;
+    }
+    if (!criteria.genre.empty() && !anyContainsAsciiCI(movie.genres, criteria.genre)) {
+        return false;
+    }
+    if (!criteria.tag.empty() && !anyContainsAsciiCI(movie.tags, criteria.tag)) {
+        return false;
+    }
+    if ((criteria.dataSourceId != 0U) && (movie.sourceId.value() != criteria.dataSourceId)) {
+        return false;
     }
     if ((criteria.mediaSource != MediaSource::Unknown) && (movie.mediaSource != criteria.mediaSource)) {
         return false;
     }
     if ((criteria.edition != MediaEdition::None) && (movie.edition != criteria.edition)) {
+        return false;
+    }
+    const bool inSet{!movie.setName.empty() || movie.setId.isValid()};
+    if (!matchTri(criteria.hasMovieSet, inSet)) {
+        return false;
+    }
+    if (!criteria.movieSet.empty() && !containsAsciiCI(movie.setName, criteria.movieSet)) {
         return false;
     }
     return true;
@@ -392,15 +489,32 @@ bool MediaFilter::matchesShow(const TvShow& show,
     if (!criteria.certification.empty() && !containsAsciiCI(show.certification, criteria.certification)) {
         return false;
     }
-    if (!criteria.studio.empty()) {
-        bool hitStudio{false};
-        for (const std::string& st : show.studios) {
-            if (containsAsciiCI(st, criteria.studio)) {
-                hitStudio = true;
+    if (!criteria.studio.empty() && !anyContainsAsciiCI(show.studios, criteria.studio)) {
+        return false;
+    }
+    if (!criteria.genre.empty() && !anyContainsAsciiCI(show.genres, criteria.genre)) {
+        return false;
+    }
+    if (!criteria.tag.empty() && !anyContainsAsciiCI(show.tags, criteria.tag)) {
+        return false;
+    }
+    if ((criteria.dataSourceId != 0U) && (show.sourceId.value() != criteria.dataSourceId)) {
+        return false;
+    }
+    if (criteria.mediaSource != MediaSource::Unknown) {
+        bool hitSource{false};
+        for (const Season& season : show.seasons) {
+            for (const Episode& ep : season.episodes) {
+                if (ep.mediaSource == criteria.mediaSource) {
+                    hitSource = true;
+                    break;
+                }
+            }
+            if (hitSource) {
                 break;
             }
         }
-        if (!hitStudio) {
+        if (!hitSource) {
             return false;
         }
     }
@@ -448,7 +562,14 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
             break;
         }
         std::size_t end{pos};
-        while (end < expr.size() && expr[end] != ' ' && expr[end] != '\t') {
+        bool inQuotes{false};
+        while (end < expr.size()) {
+            const char ch{expr[end]};
+            if (ch == '"') {
+                inQuotes = !inQuotes;
+            } else if (!inQuotes && (ch == ' ' || ch == '\t')) {
+                break;
+            }
             ++end;
         }
         const std::string_view tok{expr.substr(pos, end - pos)};
@@ -458,9 +579,17 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
         bool consumed{false};
         if (colon != std::string_view::npos && colon > 0U && (colon + 1U) < tok.size()) {
             const std::string_view key{tok.substr(0U, colon)};
-            const std::string_view val{tok.substr(colon + 1U)};
+            std::string_view val{tok.substr(colon + 1U)};
+            if (!val.empty() && val.front() == '"') {
+                val.remove_prefix(1U);
+                if (!val.empty() && val.back() == '"') {
+                    val.remove_suffix(1U);
+                }
+            }
 
-            if (tfm::file::equalsIgnoreCase(key, "missing") || tfm::file::equalsIgnoreCase(key, "has")) {
+            if (val.empty()) {
+                consumed = false;
+            } else if (tfm::file::equalsIgnoreCase(key, "missing") || tfm::file::equalsIgnoreCase(key, "has")) {
                 const TriFilter tf{tfm::file::equalsIgnoreCase(key, "missing")
                                        ? TriFilter::OnlyNo
                                        : TriFilter::OnlyYes};
@@ -475,6 +604,13 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
                            tfm::file::equalsIgnoreCase(val, "subs") ||
                            tfm::file::equalsIgnoreCase(val, "subtitles")) {
                     outCriteria.hasSubtitles = tf;
+                    consumed = true;
+                } else if (tfm::file::equalsIgnoreCase(val, "trailer")) {
+                    outCriteria.hasTrailer = tf;
+                    consumed = true;
+                } else if (tfm::file::equalsIgnoreCase(val, "set") ||
+                           tfm::file::equalsIgnoreCase(val, "movieset")) {
+                    outCriteria.hasMovieSet = tf;
                     consumed = true;
                 }
             } else if (tfm::file::equalsIgnoreCase(key, "watched")) {
@@ -534,6 +670,23 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
             } else if (tfm::file::equalsIgnoreCase(key, "studio")) {
                 outCriteria.studio = std::string{val};
                 consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "genre")) {
+                outCriteria.genre = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "tag")) {
+                outCriteria.tag = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "set") ||
+                       tfm::file::equalsIgnoreCase(key, "movieset")) {
+                outCriteria.movieSet = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "datasource") ||
+                       tfm::file::equalsIgnoreCase(key, "ds")) {
+                std::uint64_t dsId{0U};
+                if (parseU64(val, dsId) && dsId > 0U) {
+                    outCriteria.dataSourceId = dsId;
+                    consumed = true;
+                }
             } else if (tfm::file::equalsIgnoreCase(key, "source")) {
                 const MediaSource parsedSrc{parseMediaSource(val)};
                 if (parsedSrc != MediaSource::Unknown) {
@@ -596,6 +749,12 @@ FacetCounts MediaFilter::computeMovieCounts(const std::vector<Movie>& movies,
         if (!s.hasSubtitles) {
             ++c.missingSubtitles;
         }
+        if (!s.hasTrailer) {
+            ++c.missingTrailer;
+        }
+        if (!m.setName.empty() || m.setId.isValid()) {
+            ++c.inMovieSet;
+        }
         if (!m.watched) {
             ++c.unwatched;
         }
@@ -610,6 +769,50 @@ FacetCounts MediaFilter::computeMovieCounts(const std::vector<Movie>& movies,
         }
     }
     return c;
+}
+
+MediaFacetOptions MediaFilter::collectMovieFacets(const std::vector<Movie>& movies) {
+    MediaFacetOptions opts{};
+    for (const Movie& m : movies) {
+        for (const std::string& g : m.genres) {
+            addUniqueFacet(opts.genres, g);
+        }
+        for (const std::string& t : m.tags) {
+            addUniqueFacet(opts.tags, t);
+        }
+        addUniqueFacet(opts.certifications, m.certification);
+        for (const std::string& st : m.studios) {
+            addUniqueFacet(opts.studios, st);
+        }
+        addUniqueFacet(opts.movieSets, m.setName);
+    }
+    sortFacetList(opts.genres);
+    sortFacetList(opts.tags);
+    sortFacetList(opts.certifications);
+    sortFacetList(opts.studios);
+    sortFacetList(opts.movieSets);
+    return opts;
+}
+
+MediaFacetOptions MediaFilter::collectShowFacets(const std::vector<TvShow>& shows) {
+    MediaFacetOptions opts{};
+    for (const TvShow& s : shows) {
+        for (const std::string& g : s.genres) {
+            addUniqueFacet(opts.genres, g);
+        }
+        for (const std::string& t : s.tags) {
+            addUniqueFacet(opts.tags, t);
+        }
+        addUniqueFacet(opts.certifications, s.certification);
+        for (const std::string& st : s.studios) {
+            addUniqueFacet(opts.studios, st);
+        }
+    }
+    sortFacetList(opts.genres);
+    sortFacetList(opts.tags);
+    sortFacetList(opts.certifications);
+    sortFacetList(opts.studios);
+    return opts;
 }
 
 } // namespace tfm::media

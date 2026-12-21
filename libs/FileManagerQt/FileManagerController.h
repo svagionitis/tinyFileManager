@@ -12,8 +12,10 @@
 
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 #include "ActorThumbCache.h"
 #include "ArtworkCache.h"
@@ -415,6 +417,15 @@ public:
 
     /// @brief Delete a named filter preset and persist `ui_prefs.json`.
     [[nodiscard]] bool deleteFilterPreset(const QString& name);
+
+    /// @brief Collect sorted distinct facet options (genre/tag/cert/studio/set) for Movies.
+    [[nodiscard]] tfm::media::MediaFacetOptions movieFacetOptions() const;
+
+    /// @brief Collect sorted distinct facet options (genre/tag/cert/studio) for TV Shows.
+    [[nodiscard]] tfm::media::MediaFacetOptions showFacetOptions() const;
+
+    /// @brief Return `(sourceId, label)` pairs for all configured workspace DataSources.
+    [[nodiscard]] QVector<QPair<std::uint64_t, QString>> dataSourceChoices() const;
 
     /// @brief Check whether a Trakt.tv OAuth access token is currently stored.
     [[nodiscard]] bool isTraktAuthorized() const noexcept { return traktTokens_.isValid(); }
