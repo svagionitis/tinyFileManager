@@ -754,7 +754,7 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
         const bool remColl{(rem != nullptr) && rem->inCollection};
         const bool remWatched{(rem != nullptr) && rem->watched};
         const std::uint32_t remPlays{(rem != nullptr) ? rem->plays : 0U};
-        const std::uint8_t remRating{(rem != nullptr) ? rem->rating : 0U};
+        const std::uint8_t remRating{(rem != nullptr) ? rem->rating : std::uint8_t{0U}};
 
         if (opts.syncCollection && allowPush && !remColl) {
             pushCollMovies.push_back(PushMovieItem{ids, 0U});

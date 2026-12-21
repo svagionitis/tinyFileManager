@@ -621,7 +621,7 @@ void TuiApp::executeScrapeAction(TuiPendingAction action) {
         state_.scrapeFieldKeys.clear();
         state_.scrapeFieldChecked.clear();
         for (const tfm::scraper::FieldDiffRow& d : diffs) {
-            const std::uint8_t chk{!d.scrapedEmpty ? 1U : 0U};
+            const std::uint8_t chk{!d.scrapedEmpty ? std::uint8_t{1U} : std::uint8_t{0U}};
             state_.scrapeFieldKeys.push_back(d.fieldKey);
             state_.scrapeFieldChecked.push_back(chk);
             std::string row{chk != 0U ? "[x] " : "[ ] "};
