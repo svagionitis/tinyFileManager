@@ -20,6 +20,7 @@
 #include "CancelToken.h"
 #include "CatalogExporter.h"
 #include "CompositeMediaProbe.h"
+#include "DisplayFormat.h"
 #include "ExternalWhisperGenerator.h"
 #include "FileValueObjects.h"
 #include "IScraper.h"
@@ -29,6 +30,7 @@
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
 #include "RenameJournal.h"
+#include "TempFileCleaner.h"
 #include "TraktAuth.h"
 #include "TraktSyncClient.h"
 #include "OpenSubtitlesHash.h"
@@ -691,15 +693,60 @@ void TuiActions::writeNfoFile(TuiState& state, TuiActionContext& ctx) {
     state.statusText = allOk ? ("Wrote NFO -> " + firstOut) : "NFO write failed";
 }
 
-void TuiActions::runDoctor(TuiState& state, TuiActionContext&) {
+void TuiActions::runDoctor(TuiState& state, TuiActionContext& ctx) {
+    const std::string pendingPath{
+        (ctx.workspace != nullptr) ? ctx.workspace->pendingRenameJournalPath() : std::string{}};
+    state.pendingRenameJournal = !pendingPath.empty();
+    const std::string journalLine{
+        pendingPath.empty() ? std::string{"journal     : OK (none)"}
+                            : ("journal     : PENDING (" + pendingPath + ")")};
     state.modalLines = {
         std::string{"ffmpeg      : "} + (probeToolAvailable("ffmpeg") ? "OK" : "missing"),
         std::string{"gst-launch  : "} + (probeToolAvailable("gst-launch-1.0") ? "OK" : "missing"),
         std::string{"whisper-cli : "} + (probeToolAvailable("whisper-cli") ? "OK" : "missing"),
         std::string{"yt-dlp      : "} + (probeToolAvailable("yt-dlp") ? "OK" : "missing"),
-        "Press Enter or Esc to close"
+        journalLine,
+        "r=Rollback  R=Resume  c=CleanTemp  Enter/Esc=Close"
     };
-    state.statusText = "Diagnostics complete";
+    state.statusText = state.pendingRenameJournal
+                           ? "Diagnostics: pending rename journal detected"
+                           : "Diagnostics complete";
+}
+
+void TuiActions::recoverRenameJournal(TuiState& state,
+                                      TuiActionContext& ctx,
+                                      tfm::file::JournalRecoveryMode mode) {
+    if (ctx.workspace == nullptr) {
+        state.statusText = "Recovery unavailable: workspace not attached";
+        return;
+    }
+    const tfm::file::RecoveryReport rep{ctx.workspace->recoverRenameJournal(mode)};
+    state.pendingRenameJournal = !ctx.workspace->pendingRenameJournalPath().empty();
+    if (state.modal == TuiModalKind::Doctor) {
+        runDoctor(state, ctx);
+    }
+    if (!rep.foundJournal) {
+        state.statusText = "No pending rename journal found";
+        return;
+    }
+    state.statusText = std::string{"Journal recovery "} + (rep.ok ? "complete" : "incomplete") +
+                       " (reverted: " + std::to_string(rep.reverted) +
+                       ", resumed: " + std::to_string(rep.resumed) +
+                       ", conflicts: " + std::to_string(rep.conflicts) + ")";
+}
+
+void TuiActions::cleanTempFiles(TuiState& state, TuiActionContext& ctx) {
+    if (ctx.workspace == nullptr) {
+        state.statusText = "Temp cleanup unavailable: workspace not attached";
+        return;
+    }
+    const tfm::file::SweepReport rep{ctx.workspace->sweepOrphanTempFiles(0, 0)};
+    if (state.modal == TuiModalKind::Doctor) {
+        runDoctor(state, ctx);
+    }
+    state.statusText = "Cleaned " + std::to_string(rep.removedFiles) +
+                       " orphan temp file(s) (" +
+                       tfm::file::formatFileSize(rep.reclaimedBytes) + ")";
 }
 
 void TuiActions::runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRun) {

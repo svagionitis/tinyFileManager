@@ -63,15 +63,16 @@ flowchart TD
   - [libs/MediaCore/BatchMediaRunner.cpp](../libs/MediaCore/BatchMediaRunner.cpp#L200)
 - **Resolution:** Added `RenameJournalStore::defaultPath(dataDir)` (`<dataDir>/rename_journal.json`), auto-creation of missing parent directories in `RenameJournalStore::save()`, an unrecovered-journal collision guard (`RenameError::Collision`) in `RenamerEngine::applyPlan()`, and wired `journalPath` across `BatchMediaRunner::renameMovies()`, `FileManagerController::applyRename()` / `enqueueBatchRename()`, `CliApp::runRename()` (aligned with `runDoctor()`), and `TuiActions::applyRenamePlan()`. Detailed plan: [batch_rename_journal_wiring_plan.md](batch_rename_journal_wiring_plan.md).
 
-### 2.2 Startup Recovery & Temp Sweep Not Wired (`§3.7` of Plan)
+### 2.2 Startup Recovery & Temp Sweep Not Wired (`§3.7` of Plan) — *Resolved*
 
 - **Locations:**
   - [libs/MediaCore/LibraryWorkspace.cpp](../libs/MediaCore/LibraryWorkspace.cpp)
   - [libs/FileManagerQt/FileManagerController.cpp](../libs/FileManagerQt/FileManagerController.cpp)
+  - [apps/gui-qt/MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)
+  - [apps/gui-qt/DiagnosticsDialog.cpp](../apps/gui-qt/DiagnosticsDialog.cpp)
   - [apps/tui/TuiApp.cpp](../apps/tui/TuiApp.cpp)
-- **Defect:** `LibraryWorkspace` does not expose `pendingRenameJournalPath()` / `recoverRenameJournal()` or run `TempFileCleaner::sweep()` on `dataDir` during initialization. GUI and TUI clients do not detect or surface pending journals on startup.
-- **Impact:** Recovery only works if a user manually invokes `tfm-cli doctor --recover` / `--clean-temp`.
-- **Remediation:** Implement workspace startup sweep + journal inspection APIs and surface pending recovery in GUI (`MainWindow`) and TUI (`TuiApp`).
+  - [apps/tui/TuiActions.cpp](../apps/tui/TuiActions.cpp)
+- **Resolution:** Added `LibraryWorkspace::pendingRenameJournalPath()`, `recoverRenameJournal()`, and `sweepOrphanTempFiles()` wired into `loadCatalog()` (sweeping both `dataDir_` and distinct `configDir_` and populating `WorkspaceDrainResult`). Wired `FileManagerController` recovery APIs/signals, `MainWindow` non-blocking inline recovery banner, `DiagnosticsDialog` Rollback/Resume/Clean-Temp buttons, and `TuiApp` startup warning + `Doctor` modal (`r`/`R`/`c`) recovery controls. Detailed plan: [startup_recovery_temp_sweep_plan.md](startup_recovery_temp_sweep_plan.md).
 
 ### 2.3 Win32 `renameFile()` Not Write-Through
 

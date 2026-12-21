@@ -164,7 +164,19 @@ void FileManagerController::applyDrainResult(const tfm::media::WorkspaceDrainRes
                 .arg(groups)
                 .arg(QString::fromStdString(tfm::file::formatFileSize(rep.totalWastedBytes))));
     }
-    if (!res.recoveredConfigs.empty()) {
+    const bool hasPending { !res.pendingRenameJournal.empty() };
+    emit pendingJournalChanged(hasPending);
+    if (hasPending) {
+        const QString jPath { QString::fromUtf8(res.pendingRenameJournal.c_str(),
+            static_cast<qsizetype>(res.pendingRenameJournal.size())) };
+        emit pendingJournalDetected(jPath);
+    }
+
+    if (!res.pendingRenameJournal.empty() && !res.recoveredConfigs.empty()) {
+        emit statusChanged(QStringLiteral("Recovered corrupt config(s); pending rename journal requires recovery"));
+    } else if (!res.pendingRenameJournal.empty()) {
+        emit statusChanged(QStringLiteral("Pending rename journal detected - recover before renaming"));
+    } else if (!res.recoveredConfigs.empty()) {
         QString joined { };
         for (std::size_t i { 0U }; i < res.recoveredConfigs.size(); ++i) {
             if (i > 0U) {
@@ -1775,12 +1787,56 @@ QStringList FileManagerController::checkExternalTools() const
         }
         return QStringLiteral("%1 : missing").arg(QString::fromLatin1(name));
     };
+    const std::string pendingPath { workspace_.pendingRenameJournalPath() };
+    const QString journalLine { pendingPath.empty()
+            ? QStringLiteral("rename_journal: OK (none)")
+            : QStringLiteral("rename_journal: PENDING (%1)")
+                  .arg(QString::fromUtf8(pendingPath.c_str(), static_cast<qsizetype>(pendingPath.size()))) };
     return QStringList {
         probe("ffmpeg"),
         probe("gst-launch-1.0"),
         probe("whisper-cli"),
-        probe("yt-dlp")
+        probe("yt-dlp"),
+        journalLine
     };
+}
+
+bool FileManagerController::hasPendingRenameJournal() const
+{
+    return !workspace_.pendingRenameJournalPath().empty();
+}
+
+QString FileManagerController::pendingRenameJournalPath() const
+{
+    const std::string path { workspace_.pendingRenameJournalPath() };
+    return QString::fromUtf8(path.c_str(), static_cast<qsizetype>(path.size()));
+}
+
+QString FileManagerController::recoverRenameJournal(tfm::file::JournalRecoveryMode mode)
+{
+    const tfm::file::RecoveryReport rep { workspace_.recoverRenameJournal(mode) };
+    emit pendingJournalChanged(hasPendingRenameJournal());
+    if (!rep.foundJournal) {
+        const QString msg { QStringLiteral("No pending rename journal found") };
+        emit statusChanged(msg);
+        return msg;
+    }
+    const QString msg { QStringLiteral("Journal recovery %1 (reverted: %2, resumed: %3, conflicts: %4)")
+            .arg(rep.ok ? QStringLiteral("complete") : QStringLiteral("incomplete"))
+            .arg(static_cast<qulonglong>(rep.reverted))
+            .arg(static_cast<qulonglong>(rep.resumed))
+            .arg(static_cast<qulonglong>(rep.conflicts)) };
+    emit statusChanged(msg);
+    return msg;
+}
+
+int FileManagerController::cleanOrphanTempFiles()
+{
+    const tfm::file::SweepReport rep { workspace_.sweepOrphanTempFiles(0, 0) };
+    emit statusChanged(QStringLiteral("Cleaned %1 orphan temp file(s) (%2 reclaimed)")
+            .arg(static_cast<qulonglong>(rep.removedFiles))
+            .arg(QString::fromStdString(tfm::file::formatFileSize(rep.reclaimedBytes))));
+    return static_cast<int>(rep.removedFiles);
 }
 
 QStringList FileManagerController::availableScrapers(tfm::scraper::ScraperMediaKind kind) const

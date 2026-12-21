@@ -15,7 +15,9 @@
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
+#include "RenameJournal.h"
 #include "TaskTracker.h"
+#include "TempFileCleaner.h"
 
 namespace {
 
@@ -247,6 +249,68 @@ TEST(TestLibraryWorkspace, FailedScanNotifiesAndReportsStatusAndTildeExpansion) 
     EXPECT_NE(drained.statusText.find("Scan failed"), std::string::npos);
     EXPECT_NE(drained.statusText.find("/missing_source_root"), std::string::npos);
     EXPECT_NE(drained.statusText.find("NotFound"), std::string::npos);
+}
+
+TEST(TestLibraryWorkspace, StartupSweepsStaleTempFilesAndRecoversPendingJournal) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ws_rec/data"), FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/ws_rec_lib"), FileError::Ok);
+
+    // Seed stale temp orphans in both configDir and dataDir (mtime = 1000 ms, > 1h old vs now).
+    fs.setClockMs(1000);
+    writeFile(fs, "/ws_rec", "/ws_rec/.tfm-tmp-999991-1", "stale_cfg_tmp");
+    writeFile(fs, "/ws_rec/data", "/ws_rec/data/.tfm-tmp-999992-2", "stale_data_tmp");
+    writeFile(fs, "/ws_rec/data", "/ws_rec/data/.tmmignore", "keep_me");
+
+    // Seed an interrupted batch rename: file 1 already moved, file 2 not yet moved.
+    writeFile(fs, "/ws_rec_lib", "/ws_rec_lib/new1.mkv", "m1");
+    writeFile(fs, "/ws_rec_lib", "/ws_rec_lib/old2.mkv", "m2");
+    tfm::file::RenameJournal pending{};
+    pending.moves.push_back(tfm::file::RenameJournalEntry{"/ws_rec_lib/old1.mkv", "/ws_rec_lib/new1.mkv"});
+    pending.moves.push_back(tfm::file::RenameJournalEntry{"/ws_rec_lib/old2.mkv", "/ws_rec_lib/new2.mkv"});
+    const std::string jPath{tfm::file::RenameJournalStore::defaultPath("/ws_rec/data")};
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, jPath, pending), FileError::Ok);
+
+    // Persistence-disabled workspace returns empty journal and zero-op sweep.
+    LibraryWorkspace emptyWs{fs, ""};
+    EXPECT_TRUE(emptyWs.pendingRenameJournalPath().empty());
+    EXPECT_EQ(emptyWs.sweepOrphanTempFiles().removedFiles, 0U);
+    const tfm::file::RecoveryReport noJournal{
+        emptyWs.recoverRenameJournal(tfm::file::JournalRecoveryMode::Rollback)};
+    EXPECT_FALSE(noJournal.foundJournal);
+    EXPECT_FALSE(noJournal.ok);
+
+    // Startup loadCatalog() sweeps both stale temp files and detects the pending journal.
+    LibraryWorkspace ws{fs, "/ws_rec"};
+    const WorkspaceDrainResult loaded{ws.loadCatalog()};
+    EXPECT_EQ(loaded.sweptTempFiles, 2U);
+    EXPECT_EQ(loaded.sweptTempBytes, 27U);
+    EXPECT_FALSE(fs.exists("/ws_rec/.tfm-tmp-999991-1"));
+    EXPECT_FALSE(fs.exists("/ws_rec/data/.tfm-tmp-999992-2"));
+    EXPECT_TRUE(fs.exists("/ws_rec/data/.tmmignore"));
+    EXPECT_EQ(loaded.pendingRenameJournal, jPath);
+    EXPECT_EQ(ws.pendingRenameJournalPath(), jPath);
+    EXPECT_NE(loaded.statusText.find("Pending rename journal"), std::string::npos);
+
+    // Rollback via LibraryWorkspace restores old1.mkv and removes the journal.
+    const tfm::file::RecoveryReport rolled{
+        ws.recoverRenameJournal(tfm::file::JournalRecoveryMode::Rollback)};
+    EXPECT_TRUE(rolled.ok);
+    EXPECT_TRUE(rolled.foundJournal);
+    EXPECT_EQ(rolled.reverted, 1U);
+    EXPECT_EQ(rolled.conflicts, 0U);
+    EXPECT_TRUE(ws.pendingRenameJournalPath().empty());
+    EXPECT_TRUE(fs.exists("/ws_rec_lib/old1.mkv"));
+    EXPECT_FALSE(fs.exists("/ws_rec_lib/new1.mkv"));
+
+    // Conflict preservation: if both from and to exist during Resume, journal stays on disk.
+    writeFile(fs, "/ws_rec_lib", "/ws_rec_lib/new2.mkv", "collision");
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, jPath, pending), FileError::Ok);
+    const tfm::file::RecoveryReport conflicted{
+        ws.recoverRenameJournal(tfm::file::JournalRecoveryMode::Resume)};
+    EXPECT_FALSE(conflicted.ok);
+    EXPECT_EQ(conflicted.conflicts, 1U);
+    EXPECT_EQ(ws.pendingRenameJournalPath(), jPath);
 }
 
 } // namespace

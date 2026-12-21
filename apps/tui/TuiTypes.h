@@ -77,6 +77,9 @@ enum class TuiPendingAction : std::uint8_t {
     NfoWrite,
     ToggleAutoWatch,
     RunDoctor,
+    RecoverRollback,
+    RecoverResume,
+    CleanTempFiles,
     ApplyFilter,
     SaveSettings
 };
@@ -146,6 +149,7 @@ struct TuiState final {
     std::vector<std::uint8_t> dupMarked { };
     std::vector<std::uint8_t> syncRowSkipped { };
     bool autoWatchActive { false };
+    bool pendingRenameJournal { false };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };
 };

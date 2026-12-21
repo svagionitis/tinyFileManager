@@ -1,6 +1,7 @@
 /// @file TestFileManagerQt.cpp
 /// @brief Headless offscreen Qt6 tests for FileManagerQt models, controller, and MainWindow.
 #include <cstdint>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -33,6 +34,7 @@
 #include "MainWindow.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
+#include "RenameJournal.h"
 #include "RenamePreviewDialog.h"
 #include "ScrapeMatchDialog.h"
 #include "ScraperRegistry.h"
@@ -1818,6 +1820,60 @@ TEST(FileManagerQtTest, ApplyRenamePassesWorkspaceJournalAndBlocksWhenPending) {
               1);
     EXPECT_TRUE(fs.exists("/qt_ren_lib/Dune (2021).mkv"));
     EXPECT_FALSE(fs.exists("/qt_ren_cfg/rename_journal.json"));
+}
+
+TEST(FileManagerQtTest, StartupRecoveryBannerDiagnosticsAndTempSweep) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/qt_rec_cfg"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/qt_rec_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/qt_rec_lib/new.mkv", toBytes("mkv")), tfm::file::FileError::Ok);
+
+    // Seed an orphan temp file (5s old -> survives 1h startup sweep, removed by explicit clean).
+    const auto nowMs{std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count()};
+    fs.setClockMs(static_cast<std::int64_t>(nowMs) - 5000);
+    ASSERT_EQ(fs.writeAtomic("/qt_rec_cfg/.tfm-tmp-777777-1", toBytes("orphan")),
+              tfm::file::FileError::Ok);
+
+    tfm::file::RenameJournal pending{};
+    pending.moves.push_back(
+        tfm::file::RenameJournalEntry{"/qt_rec_lib/orig.mkv", "/qt_rec_lib/new.mkv"});
+    const std::string jPath{tfm::file::RenameJournalStore::defaultPath("/qt_rec_cfg")};
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, jPath, pending), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+    ASSERT_NE(win.recoveryBanner(), nullptr);
+    EXPECT_TRUE(win.recoveryBanner()->isHidden());
+
+    QSignalSpy detectedSpy{&ctrl, &FileManagerController::pendingJournalDetected};
+    QSignalSpy changedSpy{&ctrl, &FileManagerController::pendingJournalChanged};
+    ctrl.setDataDir(QStringLiteral("/qt_rec_cfg"));
+
+    EXPECT_TRUE(ctrl.hasPendingRenameJournal());
+    EXPECT_EQ(ctrl.pendingRenameJournalPath(), QString::fromStdString(jPath));
+    EXPECT_EQ(detectedSpy.count(), 1);
+    EXPECT_GE(changedSpy.count(), 1);
+    EXPECT_FALSE(win.recoveryBanner()->isHidden());
+
+    tfm::gui::DiagnosticsDialog diag{ctrl};
+    EXPECT_TRUE(diag.reportText().contains(QStringLiteral("PENDING")));
+
+    // Rollback clears journal, hides banner, and updates DiagnosticsDialog report.
+    const QString summary{ctrl.recoverRenameJournal(tfm::file::JournalRecoveryMode::Rollback)};
+    EXPECT_TRUE(summary.contains(QStringLiteral("reverted: 1")));
+    EXPECT_FALSE(ctrl.hasPendingRenameJournal());
+    EXPECT_TRUE(win.recoveryBanner()->isHidden());
+    EXPECT_TRUE(fs.exists("/qt_rec_lib/orig.mkv"));
+    EXPECT_FALSE(fs.exists("/qt_rec_lib/new.mkv"));
+
+    diag.refreshReport();
+    EXPECT_TRUE(diag.reportText().contains(QStringLiteral("OK (none)")));
+
+    // Explicit temp cleanup sweeps remaining non-live-PID temp file.
+    EXPECT_EQ(ctrl.cleanOrphanTempFiles(), 1);
+    EXPECT_FALSE(fs.exists("/qt_rec_cfg/.tfm-tmp-777777-1"));
 }
 
 } // namespace

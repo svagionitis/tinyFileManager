@@ -20,10 +20,12 @@
 #include "MediaEntities.h"
 #include "MediaScanSettings.h"
 #include "ModuleConfigs.h"
+#include "RenameJournal.h"
 #include "ScanSettings.h"
 #include "SqliteCatalogStore.h"
 #include "TaskScheduler.h"
 #include "TaskTracker.h"
+#include "TempFileCleaner.h"
 
 namespace tfm::media {
 
@@ -36,6 +38,9 @@ struct WorkspaceDrainResult final {
     bool storageChanged{false};
     std::string statusText{};
     std::vector<std::string> recoveredConfigs{};
+    std::string pendingRenameJournal{};
+    std::size_t sweptTempFiles{0U};
+    std::uint64_t sweptTempBytes{0U};
 };
 
 /// @class LibraryWorkspace
@@ -231,6 +236,24 @@ public:
 
     /// @brief Return path to catalog.sqlite (empty if persistence disabled).
     [[nodiscard]] const std::string& catalogDbPath() const noexcept { return catalogDbPath_; }
+
+    /// @brief Return canonical rename_journal.json path if an unrecovered journal exists on disk.
+    /// @return Journal path when present in dataDir; empty string otherwise.
+    [[nodiscard]] std::string pendingRenameJournalPath() const;
+
+    /// @brief Recover an interrupted batch rename journal in dataDir via Rollback or Resume.
+    /// @param[in] mode Recovery direction (Rollback or Resume).
+    /// @return Deterministic RecoveryReport (foundJournal=false if no journal exists).
+    [[nodiscard]] tfm::file::RecoveryReport recoverRenameJournal(
+        tfm::file::JournalRecoveryMode mode);
+
+    /// @brief Sweep orphaned `.tfm-tmp-*` files in dataDir (and distinct configDir).
+    /// @param[in] nowEpochMs Reference UTC epoch ms (<= 0 uses current system clock).
+    /// @param[in] minAgeMs Minimum age in ms before a temp file is eligible for removal.
+    /// @return Aggregated SweepReport across swept directories.
+    [[nodiscard]] tfm::file::SweepReport sweepOrphanTempFiles(
+        std::int64_t nowEpochMs = 0,
+        std::int64_t minAgeMs = tfm::file::TempFileCleaner::kDefaultMinAgeMs);
 
 private:
     struct CompletedScan final {

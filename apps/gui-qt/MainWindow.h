@@ -5,6 +5,8 @@
 #include <memory>
 
 #include <QComboBox>
+#include <QFrame>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
@@ -125,6 +127,9 @@ public:
     /// @brief Access the FacetFilterBar widget for Movies/TV Shows faceted filtering.
     [[nodiscard]] FacetFilterBar* facetFilterBar() noexcept { return facetBar_; }
 
+    /// @brief Access the inline pending-rename recovery banner widget.
+    [[nodiscard]] QFrame* recoveryBanner() noexcept { return recoveryBanner_; }
+
     /// @brief Access the Pre-Sync Comparison Grid widget on the Sync page.
     [[nodiscard]] SyncComparisonWidget* syncComparison() noexcept { return syncComparison_; }
 
@@ -153,6 +158,7 @@ private:
     void applyAllTableLayouts();
     void syncFilterPresets();
     void syncFacetOptions();
+    void updateRecoveryBanner(bool pending);
 
     bool applyingLayout_{false};
     tfm::qt::FileManagerController& controller_;
@@ -161,6 +167,8 @@ private:
     tfm::qt::MediaFilterProxyModel tvShowProxy_{this};
     QSortFilterProxyModel musicProxy_{this};
 
+    QFrame* recoveryBanner_{nullptr};
+    QLabel* recoveryLabel_{nullptr};
     QSplitter* mainSplitter_{nullptr};
     QListWidget* navRail_{nullptr};
     QLineEdit* filterEdit_{nullptr};

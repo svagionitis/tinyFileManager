@@ -41,6 +41,7 @@
 #include "NfoCodec.h"
 #include "OsFileWatcher.h"
 #include "PostProcessRunner.h"
+#include "RenameJournal.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "IHttpClient.h"
@@ -252,8 +253,23 @@ public:
     /// @brief Write NFO XML atomically alongside the selected Movie in the requested NfoDialect.
     [[nodiscard]] Q_INVOKABLE bool writeMovieNfo(int movieRow, tfm::media::NfoDialect dialect);
 
-    /// @brief Probe external CLI tools (`ffmpeg`, `gst-launch-1.0`, `whisper-cli`, `yt-dlp`).
+    /// @brief Probe external CLI tools (`ffmpeg`, `gst-launch-1.0`, `whisper-cli`, `yt-dlp`) and journal status.
     [[nodiscard]] Q_INVOKABLE QStringList checkExternalTools() const;
+
+    /// @brief Return true if an unrecovered rename_journal.json exists in dataDir.
+    [[nodiscard]] Q_INVOKABLE bool hasPendingRenameJournal() const;
+
+    /// @brief Return the canonical path to the pending rename_journal.json (empty if none).
+    [[nodiscard]] Q_INVOKABLE QString pendingRenameJournalPath() const;
+
+    /// @brief Recover an interrupted rename journal via Rollback or Resume.
+    /// @param[in] mode Recovery direction (Rollback or Resume).
+    /// @return Human-readable recovery summary.
+    [[nodiscard]] Q_INVOKABLE QString recoverRenameJournal(tfm::file::JournalRecoveryMode mode);
+
+    /// @brief Sweep orphaned `.tfm-tmp-*` files in dataDir (and distinct configDir).
+    /// @return Number of temp files removed.
+    [[nodiscard]] Q_INVOKABLE int cleanOrphanTempFiles();
 
     /// @brief Access bounded ArtworkCache.
     [[nodiscard]] ArtworkCache& artworkCache() noexcept { return artworkCache_; }
@@ -739,6 +755,12 @@ signals:
 
     /// @brief Emitted after a Trakt.tv sync finishes.
     void traktSyncCompleted(const QString& summary);
+
+    /// @brief Emitted when startup catalog load detects an unrecovered rename_journal.json.
+    void pendingJournalDetected(const QString& journalPath);
+
+    /// @brief Emitted whenever pending rename journal presence changes.
+    void pendingJournalChanged(bool pending);
 
 private:
     void refreshTaskModel();

@@ -16,6 +16,7 @@
 #include "ITerminal.h"
 #include "LibraryWorkspace.h"
 #include "MockFileSystem.h"
+#include "RenameJournal.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "TuiApp.h"
@@ -399,6 +400,42 @@ TEST(TestTuiParity, ExtendedFacetFilterWithQuotedDsl) {
     app.setFileSystem(&fs);
     EXPECT_EQ(app.run(128U), 0);
     EXPECT_NE(app.state().statusText.find("1 movie(s) matched"), std::string::npos);
+}
+
+TEST(TestTuiParity, StartupDetectsPendingJournalAndDoctorRecoversAndCleansTemp) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/tui_rec/data"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/tui_rec_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tui_rec_lib/renamed.mkv", {1U, 2U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tui_rec/data/.tfm-tmp-888888-1", {3U, 4U, 5U}),
+              tfm::file::FileError::Ok);
+
+    tfm::file::RenameJournal pending{};
+    pending.moves.push_back(
+        tfm::file::RenameJournalEntry{"/tui_rec_lib/orig.mkv", "/tui_rec_lib/renamed.mkv"});
+    const std::string jPath{tfm::file::RenameJournalStore::defaultPath("/tui_rec/data")};
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, jPath, pending), tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, "/tui_rec"};
+    // Construct TuiApp directly: must detect pending journal on startup.
+    ParityMockTerminal term{};
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'D'}); // Open Doctor modal
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'r'}); // Rollback journal
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'c'}); // Clean orphan temp files
+    term.keys.push_back(KeyEvent{KeyKind::Escape, '\0'});
+    term.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+
+    TuiApp app{term, TuiState{}, &ws};
+    app.setFileSystem(&fs);
+    EXPECT_TRUE(app.state().pendingRenameJournal);
+    EXPECT_NE(app.state().statusText.find("Pending rename journal"), std::string::npos);
+
+    EXPECT_EQ(app.run(64U), 0);
+    EXPECT_FALSE(app.state().pendingRenameJournal);
+    EXPECT_TRUE(fs.exists("/tui_rec_lib/orig.mkv"));
+    EXPECT_FALSE(fs.exists("/tui_rec_lib/renamed.mkv"));
+    EXPECT_FALSE(fs.exists(jPath));
+    EXPECT_FALSE(fs.exists("/tui_rec/data/.tfm-tmp-888888-1"));
 }
 
 } // namespace

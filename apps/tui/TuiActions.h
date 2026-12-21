@@ -11,6 +11,7 @@
 #include "IHttpClient.h"
 #include "LibraryWorkspace.h"
 #include "PostProcessRunner.h"
+#include "RenameJournal.h"
 #include "RenamerEngine.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
@@ -95,8 +96,16 @@ public:
     /// @brief Write the previewed NFO atomically alongside the selected entity.
     static void writeNfoFile(TuiState& state, TuiActionContext& ctx);
 
-    /// @brief Populate Doctor modal with external tool availability (ffmpeg/gst/whisper/yt-dlp).
+    /// @brief Populate Doctor modal with external tool availability and pending rename journal status.
     static void runDoctor(TuiState& state, TuiActionContext& ctx);
+
+    /// @brief Recover a pending rename journal via workspace (Rollback or Resume) and refresh Doctor lines.
+    static void recoverRenameJournal(TuiState& state,
+                                     TuiActionContext& ctx,
+                                     tfm::file::JournalRecoveryMode mode);
+
+    /// @brief Sweep orphaned `.tfm-tmp-*` files in workspace dataDir/configDir and update status.
+    static void cleanTempFiles(TuiState& state, TuiActionContext& ctx);
 
     /// @brief Run Trakt.tv bi-directional sync against workspace movies/shows into modalLines.
     static void runTraktSync(TuiState& state, TuiActionContext& ctx, bool dryRun = false);

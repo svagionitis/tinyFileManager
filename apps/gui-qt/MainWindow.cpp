@@ -65,6 +65,11 @@ MainWindow::MainWindow(tfm::qt::FileManagerController& controller, QWidget* pare
                     taskBar_->updateStatus(remaining, pct, headline);
                 }
             });
+    connect(&controller_, &tfm::qt::FileManagerController::pendingJournalChanged,
+            this, [this](bool pending) {
+                updateRecoveryBanner(pending);
+            });
+    updateRecoveryBanner(controller_.hasPendingRenameJournal());
 }
 
 void MainWindow::setupUi() {
@@ -74,6 +79,41 @@ void MainWindow::setupUi() {
 
     auto rootLayoutOwner{std::make_unique<QVBoxLayout>(central)};
     QVBoxLayout* rootLayout{rootLayoutOwner.release()};
+
+    // Non-blocking inline recovery banner for interrupted batch rename journals.
+    auto bannerOwner{std::make_unique<QFrame>(central)};
+    recoveryBanner_ = bannerOwner.release();
+    recoveryBanner_->setFrameShape(QFrame::StyledPanel);
+    recoveryBanner_->setVisible(false);
+    auto bannerLayoutOwner{std::make_unique<QHBoxLayout>(recoveryBanner_)};
+    QHBoxLayout* bannerLayout{bannerLayoutOwner.release()};
+    bannerLayout->setContentsMargins(8, 4, 8, 4);
+    auto recLabelOwner{std::make_unique<QLabel>(
+        QStringLiteral("Interrupted batch rename detected (rename_journal.json)."), recoveryBanner_)};
+    recoveryLabel_ = recLabelOwner.release();
+    auto rollbackBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Rollback"), recoveryBanner_)};
+    QPushButton* rollbackBtn{rollbackBtnOwner.release()};
+    auto resumeBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Resume"), recoveryBanner_)};
+    QPushButton* resumeBtn{resumeBtnOwner.release()};
+    auto dismissBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Dismiss"), recoveryBanner_)};
+    QPushButton* dismissBtn{dismissBtnOwner.release()};
+    bannerLayout->addWidget(recoveryLabel_, 1);
+    bannerLayout->addWidget(rollbackBtn);
+    bannerLayout->addWidget(resumeBtn);
+    bannerLayout->addWidget(dismissBtn);
+    rootLayout->addWidget(recoveryBanner_);
+
+    connect(rollbackBtn, &QPushButton::clicked, this, [this]() {
+        static_cast<void>(controller_.recoverRenameJournal(tfm::file::JournalRecoveryMode::Rollback));
+    });
+    connect(resumeBtn, &QPushButton::clicked, this, [this]() {
+        static_cast<void>(controller_.recoverRenameJournal(tfm::file::JournalRecoveryMode::Resume));
+    });
+    connect(dismissBtn, &QPushButton::clicked, this, [this]() {
+        if (recoveryBanner_ != nullptr) {
+            recoveryBanner_->setVisible(false);
+        }
+    });
 
     auto filterOwner{std::make_unique<QLineEdit>(central)};
     filterEdit_ = filterOwner.release();
@@ -1011,6 +1051,18 @@ void MainWindow::applyAllTableLayouts() {
 void MainWindow::syncFilterPresets() {
     if (facetBar_ != nullptr) {
         facetBar_->setPresetNames(controller_.filterPresetNames());
+    }
+}
+
+void MainWindow::updateRecoveryBanner(bool pending) {
+    if (recoveryBanner_ == nullptr) {
+        return;
+    }
+    recoveryBanner_->setVisible(pending);
+    if (pending && (recoveryLabel_ != nullptr)) {
+        const QString path{controller_.pendingRenameJournalPath()};
+        recoveryLabel_->setText(
+            QStringLiteral("Interrupted batch rename detected (%1).").arg(path));
     }
 }
 

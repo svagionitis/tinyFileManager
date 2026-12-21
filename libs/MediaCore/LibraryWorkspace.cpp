@@ -20,6 +20,8 @@
 #include "ICatalogStore.h"
 #include "MediaLibraryIndexer.h"
 #include "MediaValueObjects.h"
+#include "RenameJournal.h"
+#include "TempFileCleaner.h"
 
 namespace tfm::media {
 
@@ -68,6 +70,12 @@ namespace {
     }
     return std::string{raw};
 #endif
+}
+
+[[nodiscard]] std::int64_t currentUtcEpochMs() noexcept {
+    const auto now{std::chrono::system_clock::now().time_since_epoch()};
+    return static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
 [[nodiscard]] std::string_view fileErrorLabel(tfm::file::FileError err) noexcept {
@@ -151,6 +159,11 @@ WorkspaceDrainResult LibraryWorkspace::loadCatalog() {
         return res;
     }
 
+    const tfm::file::SweepReport sweep{sweepOrphanTempFiles()};
+    res.sweptTempFiles = sweep.removedFiles;
+    res.sweptTempBytes = sweep.reclaimedBytes;
+    res.pendingRenameJournal = pendingRenameJournalPath();
+
     const std::string backupDir{dataDir_.empty() ? std::string{} : (dataDir_ + "/backup")};
     ModuleLoadReport report{};
     ModuleConfigStore::loadAll(fs_, configDir_, backupDir, moduleConfigs_, report);
@@ -199,7 +212,11 @@ WorkspaceDrainResult LibraryWorkspace::loadCatalog() {
     res.catalogChanged = true;
     res.storageChanged = true;
     res.recoveredConfigs = std::move(report.recoveredFiles);
-    if (!res.recoveredConfigs.empty()) {
+    if (!res.pendingRenameJournal.empty() && !res.recoveredConfigs.empty()) {
+        res.statusText = "Recovered corrupt config(s); pending rename journal requires recovery";
+    } else if (!res.pendingRenameJournal.empty()) {
+        res.statusText = "Pending rename journal detected - recover before renaming";
+    } else if (!res.recoveredConfigs.empty()) {
         res.statusText = "Recovered corrupt config(s) to defaults";
     } else if (!sourceRegistry_.sources().empty()) {
         res.statusText = "Loaded " + std::to_string(sourceRegistry_.sources().size()) +
@@ -208,6 +225,47 @@ WorkspaceDrainResult LibraryWorkspace::loadCatalog() {
         res.statusText = "Ready (press 'o' to add sources)";
     }
     return res;
+}
+
+std::string LibraryWorkspace::pendingRenameJournalPath() const {
+    const std::string path{tfm::file::RenameJournalStore::defaultPath(dataDir_)};
+    if (path.empty() || !fs_.exists(path)) {
+        return {};
+    }
+    return path;
+}
+
+tfm::file::RecoveryReport LibraryWorkspace::recoverRenameJournal(
+    tfm::file::JournalRecoveryMode mode) {
+    const std::string path{pendingRenameJournalPath()};
+    if (path.empty()) {
+        return tfm::file::RecoveryReport{};
+    }
+    return tfm::file::RenameJournalStore::recover(fs_, path, mode);
+}
+
+tfm::file::SweepReport LibraryWorkspace::sweepOrphanTempFiles(std::int64_t nowEpochMs,
+                                                              std::int64_t minAgeMs) {
+    tfm::file::SweepReport total{};
+    if (configDir_.empty() && dataDir_.empty()) {
+        return total;
+    }
+    const std::int64_t nowMs{(nowEpochMs > 0) ? nowEpochMs : currentUtcEpochMs()};
+    auto mergeDir = [this, nowMs, minAgeMs, &total](std::string_view dir) {
+        if (dir.empty() || !fs_.exists(dir)) {
+            return;
+        }
+        const tfm::file::SweepReport part{
+            tfm::file::TempFileCleaner::sweep(fs_, dir, nowMs, minAgeMs)};
+        total.removedFiles += part.removedFiles;
+        total.skippedActive += part.skippedActive;
+        total.reclaimedBytes += part.reclaimedBytes;
+    };
+    mergeDir(dataDir_);
+    if (configDir_ != dataDir_) {
+        mergeDir(configDir_);
+    }
+    return total;
 }
 
 std::string LibraryWorkspace::expandHomePath(std::string_view path, std::string_view homeDir) {

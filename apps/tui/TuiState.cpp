@@ -425,6 +425,12 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
     if (state.modal == TuiModalKind::Doctor) {
         if (ev.kind == KeyKind::Escape || ev.kind == KeyKind::Enter) {
             state.modal = TuiModalKind::None;
+        } else if ((ev.kind == KeyKind::Char) && (ev.ch == 'r')) {
+            state.pendingAction = TuiPendingAction::RecoverRollback;
+        } else if ((ev.kind == KeyKind::Char) && (ev.ch == 'R')) {
+            state.pendingAction = TuiPendingAction::RecoverResume;
+        } else if ((ev.kind == KeyKind::Char) && (tfm::file::toLowerAscii(ev.ch) == 'c')) {
+            state.pendingAction = TuiPendingAction::CleanTempFiles;
         }
         return;
     }

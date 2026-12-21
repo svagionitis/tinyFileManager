@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QObject>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QString>
 #include <QWidget>
 
@@ -31,6 +32,8 @@ public:
 private:
     tfm::qt::FileManagerController& controller_;
     QPlainTextEdit* reportEdit_{nullptr};
+    QPushButton* rollbackBtn_{nullptr};
+    QPushButton* resumeBtn_{nullptr};
 };
 
 } // namespace tfm::gui

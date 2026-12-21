@@ -91,6 +91,10 @@ TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, tfm::media::LibraryWo
         state_.scanSettings = workspace_->scanSettings();
         state_.mediaScanSettings = workspace_->mediaScanSettings();
         refreshAllTabs();
+        if (!workspace_->pendingRenameJournalPath().empty()) {
+            state_.pendingRenameJournal = true;
+            state_.statusText = "Pending rename journal - press 'D' to Rollback/Resume";
+        }
     }
 }
 
@@ -180,6 +184,9 @@ void TuiApp::executePendingAction() {
         (action == TuiPendingAction::NfoWrite) ||
         (action == TuiPendingAction::ToggleAutoWatch) ||
         (action == TuiPendingAction::RunDoctor) ||
+        (action == TuiPendingAction::RecoverRollback) ||
+        (action == TuiPendingAction::RecoverResume) ||
+        (action == TuiPendingAction::CleanTempFiles) ||
         (action == TuiPendingAction::ApplyFilter) ||
         (action == TuiPendingAction::SaveSettings)) {
         executeParityAction(action);
@@ -771,6 +778,12 @@ void TuiApp::executeParityAction(TuiPendingAction action) {
         toggleAutoWatch();
     } else if (action == TuiPendingAction::RunDoctor) {
         TuiActions::runDoctor(state_, actionCtx_);
+    } else if (action == TuiPendingAction::RecoverRollback) {
+        TuiActions::recoverRenameJournal(state_, actionCtx_, tfm::file::JournalRecoveryMode::Rollback);
+    } else if (action == TuiPendingAction::RecoverResume) {
+        TuiActions::recoverRenameJournal(state_, actionCtx_, tfm::file::JournalRecoveryMode::Resume);
+    } else if (action == TuiPendingAction::CleanTempFiles) {
+        TuiActions::cleanTempFiles(state_, actionCtx_);
     } else if (action == TuiPendingAction::ApplyFilter) {
         TuiActions::applyFacetFilter(state_, actionCtx_);
     } else if (action == TuiPendingAction::SaveSettings) {
