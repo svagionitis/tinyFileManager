@@ -74,12 +74,10 @@ flowchart TD
   - [apps/tui/TuiActions.cpp](../apps/tui/TuiActions.cpp)
 - **Resolution:** Added `LibraryWorkspace::pendingRenameJournalPath()`, `recoverRenameJournal()`, and `sweepOrphanTempFiles()` wired into `loadCatalog()` (sweeping both `dataDir_` and distinct `configDir_` and populating `WorkspaceDrainResult`). Wired `FileManagerController` recovery APIs/signals, `MainWindow` non-blocking inline recovery banner, `DiagnosticsDialog` Rollback/Resume/Clean-Temp buttons, and `TuiApp` startup warning + `Doctor` modal (`r`/`R`/`c`) recovery controls. Detailed plan: [startup_recovery_temp_sweep_plan.md](startup_recovery_temp_sweep_plan.md).
 
-### 2.3 Win32 `renameFile()` Not Write-Through
+### 2.3 Win32 `renameFile()` Not Write-Through — *Resolved*
 
-- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L878)
-- **Defect:** `LocalFileSystem::renameFile()` calls `std::filesystem::rename()` on Windows instead of `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)` (unlike `atomicReplace()` at [LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L94)).
-- **Impact:** On Windows, file promotions and renames in `StreamingCopier`, `SyncEngine`, `LocalFolderSyncChannel`, and `RenamerEngine` bypass write-through durability.
-- **Remediation:** Route Win32 `renameFile()` through `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
+- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L866-L915)
+- **Resolution:** Routed `_WIN32` `LocalFileSystem::renameFile()` through `::MoveFileExW()` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` for regular files and `MOVEFILE_WRITE_THROUGH` for directories, mapping errors via `mapWin32Error(::GetLastError())` (also extended for `ERROR_INVALID_NAME`/`ERROR_BAD_PATHNAME` and shared with `atomicReplace()`). Detailed plan: [win32_rename_writethrough_plan.md](win32_rename_writethrough_plan.md).
 
 ### 2.4 POSIX `createDirs()` Missing Directory Sync
 

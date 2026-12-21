@@ -89,6 +89,24 @@ std::uint64_t currentPid() noexcept {
 #endif
 }
 
+#if defined(_WIN32)
+FileError mapWin32Error(DWORD err) noexcept {
+    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+        return FileError::NotFound;
+    }
+    if (err == ERROR_ACCESS_DENIED) {
+        return FileError::PermissionDenied;
+    }
+    if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
+        return FileError::AlreadyExists;
+    }
+    if (err == ERROR_INVALID_NAME || err == ERROR_BAD_PATHNAME) {
+        return FileError::InvalidPath;
+    }
+    return FileError::IoError;
+}
+#endif
+
 FileError atomicReplace(const fs::path& src, const fs::path& dst) noexcept {
 #if defined(_WIN32)
     const BOOL ok{::MoveFileExW(
@@ -96,7 +114,7 @@ FileError atomicReplace(const fs::path& src, const fs::path& dst) noexcept {
         dst.c_str(),
         MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)};
     if (ok == 0) {
-        return FileError::IoError;
+        return mapWin32Error(::GetLastError());
     }
     return FileError::Ok;
 #else
@@ -165,19 +183,6 @@ std::int64_t fileTimeToEpochMs(const FILETIME& ft) noexcept {
         return 0;
     }
     return static_cast<std::int64_t>((ticks - kEpochDiff100Ns) / 10000ULL);
-}
-
-FileError mapWin32Error(DWORD err) noexcept {
-    if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
-        return FileError::NotFound;
-    }
-    if (err == ERROR_ACCESS_DENIED) {
-        return FileError::PermissionDenied;
-    }
-    if (err == ERROR_FILE_EXISTS || err == ERROR_ALREADY_EXISTS) {
-        return FileError::AlreadyExists;
-    }
-    return FileError::IoError;
 }
 
 StorageKind queryWinSeekPenalty(const std::wstring& volRoot) noexcept {
@@ -875,12 +880,21 @@ FileError LocalFileSystem::renameFile(std::string_view fromPath, std::string_vie
         return FileError::NotFound;
     }
 
+#if defined(_WIN32)
+    const bool srcIsDir{fs::is_directory(src, ec) && !ec};
+    const DWORD flags{srcIsDir
+                          ? static_cast<DWORD>(MOVEFILE_WRITE_THROUGH)
+                          : static_cast<DWORD>(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)};
+    if (::MoveFileExW(src.c_str(), dst.c_str(), flags) == 0) {
+        return mapWin32Error(::GetLastError());
+    }
+    return FileError::Ok;
+#else
     fs::rename(src, dst, ec);
     if (ec) {
         return mapErrorCode(ec);
     }
 
-#if !defined(_WIN32)
     const fs::path dstParent{dst.parent_path()};
     const std::string dstParentUtf8{dstParent.empty() ? std::string{"."} : dstParent.u8string()};
     const FileError dstSyncErr{syncDir(dstParentUtf8)};
@@ -895,8 +909,8 @@ FileError LocalFileSystem::renameFile(std::string_view fromPath, std::string_vie
             return srcSyncErr;
         }
     }
-#endif
     return FileError::Ok;
+#endif
 }
 
 FileError LocalFileSystem::removeFile(std::string_view path) {

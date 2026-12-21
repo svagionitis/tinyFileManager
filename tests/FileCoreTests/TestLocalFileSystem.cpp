@@ -250,4 +250,60 @@ TEST(LocalFileSystemTests, CreateFileExclusiveAndQueryFreeSpace) {
               tfm::file::FileError::NotFound);
 }
 
+TEST(LocalFileSystemTests, RenameFileWriteThroughOverwriteCrossDirAndErrors) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    // 1. Atomic overwrite of existing destination preserves source payload bytes.
+    const std::string srcFile{tmp.utf8() + "/src.bin"};
+    const std::string dstFile{tmp.utf8() + "/dst.bin"};
+    const std::vector<std::uint8_t> newPayload{0xAAU, 0xBBU, 0xCCU};
+    const std::vector<std::uint8_t> oldPayload{0x11U};
+    ASSERT_EQ(lfs.writeAtomic(srcFile, newPayload), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.writeAtomic(dstFile, oldPayload), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.renameFile(srcFile, dstFile), tfm::file::FileError::Ok);
+    EXPECT_FALSE(lfs.exists(srcFile));
+    std::vector<std::uint8_t> readBack{};
+    ASSERT_EQ(lfs.readBytes(dstFile, readBack), tfm::file::FileError::Ok);
+    EXPECT_EQ(readBack, newPayload);
+
+    // 2. Cross-directory move between sibling folders.
+    const std::string dirA{tmp.utf8() + "/dirA"};
+    const std::string dirB{tmp.utf8() + "/dirB"};
+    ASSERT_EQ(lfs.createDirs(dirA), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.createDirs(dirB), tfm::file::FileError::Ok);
+    const std::string inA{dirA + "/moved.mkv"};
+    const std::string inB{dirB + "/moved.mkv"};
+    ASSERT_EQ(lfs.renameFile(dstFile, inA), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.renameFile(inA, inB), tfm::file::FileError::Ok);
+    EXPECT_FALSE(lfs.exists(inA));
+    EXPECT_TRUE(lfs.exists(inB));
+
+    // 3. Non-ASCII UTF-8 filenames ("Amelie" -> "Cafe").
+    const std::string utf8Src{dirB + "/Am\xC3\xA9lie.nfo"};
+    const std::string utf8Dst{dirB + "/Caf\xC3\xA9.nfo"};
+    ASSERT_EQ(lfs.renameFile(inB, utf8Src), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.renameFile(utf8Src, utf8Dst), tfm::file::FileError::Ok);
+    EXPECT_FALSE(lfs.exists(utf8Src));
+    EXPECT_TRUE(lfs.exists(utf8Dst));
+
+    // 4. Directory rename (Win32 MoveFileExW must omit MOVEFILE_REPLACE_EXISTING for directories).
+    const std::string dirRenamed{tmp.utf8() + "/dirB_renamed"};
+    ASSERT_EQ(lfs.renameFile(dirB, dirRenamed), tfm::file::FileError::Ok);
+    EXPECT_FALSE(lfs.exists(dirB));
+    EXPECT_TRUE(lfs.exists(dirRenamed + "/Caf\xC3\xA9.nfo"));
+
+    // 5. Error boundaries: missing source, missing destination parent, invalid/NUL paths.
+    EXPECT_EQ(lfs.renameFile(tmp.utf8() + "/no_such.bin", tmp.utf8() + "/out.bin"),
+              tfm::file::FileError::NotFound);
+    EXPECT_EQ(lfs.renameFile(dirRenamed + "/Caf\xC3\xA9.nfo",
+                             tmp.utf8() + "/no_such_parent/out.nfo"),
+              tfm::file::FileError::NotFound);
+    EXPECT_EQ(lfs.renameFile("", tmp.utf8() + "/x"), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(lfs.renameFile(dirRenamed + "/Caf\xC3\xA9.nfo", ""),
+              tfm::file::FileError::InvalidPath);
+    const std::string withNul{"bad\0path", 8U};
+    EXPECT_EQ(lfs.renameFile(withNul, tmp.utf8() + "/x"), tfm::file::FileError::InvalidPath);
+}
+
 } // namespace
