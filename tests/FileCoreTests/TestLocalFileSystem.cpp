@@ -306,4 +306,44 @@ TEST(LocalFileSystemTests, RenameFileWriteThroughOverwriteCrossDirAndErrors) {
     EXPECT_EQ(lfs.renameFile(withNul, tmp.utf8() + "/x"), tfm::file::FileError::InvalidPath);
 }
 
+TEST(LocalFileSystemTests, CreateDirsNestedTrailingSlashIdempotentAndErrors) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    // 1. Deep nested directory creation (4 levels).
+    const std::string deepDir{tmp.utf8() + "/a/b/c/d"};
+    ASSERT_EQ(lfs.createDirs(deepDir), tfm::file::FileError::Ok);
+    EXPECT_TRUE(lfs.exists(deepDir));
+    tfm::file::FileStat st{};
+    ASSERT_EQ(lfs.stat(deepDir, st), tfm::file::FileError::Ok);
+    EXPECT_TRUE(st.isDirectory);
+
+    // 2. Idempotent re-creation of an existing directory.
+    EXPECT_EQ(lfs.createDirs(deepDir), tfm::file::FileError::Ok);
+
+    // 3. Trailing slash normalization.
+    const std::string trailDir{tmp.utf8() + "/trail/sub/"};
+    ASSERT_EQ(lfs.createDirs(trailDir), tfm::file::FileError::Ok);
+    EXPECT_TRUE(lfs.exists(tmp.utf8() + "/trail/sub"));
+
+    // 4. Non-ASCII UTF-8 directory names.
+    const std::string utf8Dir{tmp.utf8() + "/Caf\xC3\xA9/Am\xC3\xA9lie"};
+    ASSERT_EQ(lfs.createDirs(utf8Dir), tfm::file::FileError::Ok);
+    EXPECT_TRUE(lfs.exists(utf8Dir));
+
+    // 5. Existing regular file collision must fail without overwriting the file.
+    const std::string filePath{tmp.utf8() + "/existing_file.bin"};
+    const std::vector<std::uint8_t> payload{0x42U, 0x43U};
+    ASSERT_EQ(lfs.writeAtomic(filePath, payload), tfm::file::FileError::Ok);
+    EXPECT_NE(lfs.createDirs(filePath), tfm::file::FileError::Ok);
+    std::vector<std::uint8_t> readBack{};
+    ASSERT_EQ(lfs.readBytes(filePath, readBack), tfm::file::FileError::Ok);
+    EXPECT_EQ(readBack, payload);
+
+    // 6. Invalid paths: empty and embedded NUL.
+    EXPECT_EQ(lfs.createDirs(""), tfm::file::FileError::InvalidPath);
+    const std::string withNul{"dir\0bad", 7U};
+    EXPECT_EQ(lfs.createDirs(withNul), tfm::file::FileError::InvalidPath);
+}
+
 } // namespace

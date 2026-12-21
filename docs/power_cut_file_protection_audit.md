@@ -79,12 +79,10 @@ flowchart TD
 - **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L866-L915)
 - **Resolution:** Routed `_WIN32` `LocalFileSystem::renameFile()` through `::MoveFileExW()` with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` for regular files and `MOVEFILE_WRITE_THROUGH` for directories, mapping errors via `mapWin32Error(::GetLastError())` (also extended for `ERROR_INVALID_NAME`/`ERROR_BAD_PATHNAME` and shared with `atomicReplace()`). Detailed plan: [win32_rename_writethrough_plan.md](win32_rename_writethrough_plan.md).
 
-### 2.4 POSIX `createDirs()` Missing Directory Sync
+### 2.4 POSIX `createDirs()` Missing Directory Sync — *Resolved*
 
-- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L1002)
-- **Defect:** `LocalFileSystem::createDirs()` calls `fs::create_directories()` without calling `syncDir()` on newly created directories and their parent.
-- **Impact:** After power loss on POSIX filesystems, a newly created directory entry can disappear even when files created inside it were `fsync()`ed.
-- **Remediation:** On POSIX, `syncDir()` each newly created directory component and its parent.
+- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L1010-L1068)
+- **Resolution:** Updated POSIX `LocalFileSystem::createDirs()` to normalize trailing separators, iteratively collect missing directory components (bounded `<= 256` levels) up to the pre-existing parent, create the chain via `std::filesystem::create_directories()`, and call `syncDir()` on the pre-existing parent followed by each newly created directory from shallowest to deepest. Detailed plan: [posix_createdirs_sync_plan.md](posix_createdirs_sync_plan.md).
 
 ---
 

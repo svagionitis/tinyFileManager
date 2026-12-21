@@ -1013,8 +1013,56 @@ FileError LocalFileSystem::createDirs(std::string_view path) {
     }
 
     std::error_code ec{};
+#if defined(_WIN32)
     (void)fs::create_directories(toFsPath(path), ec);
     return mapErrorCode(ec);
+#else
+    fs::path target{toFsPath(path).lexically_normal()};
+    while (!target.empty() && !target.has_filename() && (target != target.root_path())) {
+        const fs::path parent{target.parent_path()};
+        if (parent == target) {
+            break;
+        }
+        target = parent;
+    }
+
+    constexpr std::size_t kMaxDepth{256U};
+    std::vector<fs::path> createdDirs{};
+    fs::path cur{target};
+    while (!cur.empty() && (createdDirs.size() < kMaxDepth)) {
+        std::error_code existEc{};
+        if (fs::exists(cur, existEc) || existEc) {
+            break;
+        }
+        createdDirs.push_back(cur);
+        const fs::path parent{cur.parent_path()};
+        if (parent == cur) {
+            cur.clear();
+            break;
+        }
+        cur = parent;
+    }
+
+    (void)fs::create_directories(target, ec);
+    if (ec) {
+        return mapErrorCode(ec);
+    }
+
+    if (!createdDirs.empty()) {
+        const std::string parentUtf8{cur.empty() ? std::string{"."} : cur.u8string()};
+        const FileError parentSyncErr{syncDir(parentUtf8)};
+        if (parentSyncErr != FileError::Ok) {
+            return parentSyncErr;
+        }
+        for (std::size_t i{createdDirs.size()}; i > 0U; --i) {
+            const FileError dirSyncErr{syncDir(createdDirs[i - 1U].u8string())};
+            if (dirSyncErr != FileError::Ok) {
+                return dirSyncErr;
+            }
+        }
+    }
+    return FileError::Ok;
+#endif
 }
 
 FileError LocalFileSystem::listDir(std::string_view dirPath,
