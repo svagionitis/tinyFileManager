@@ -41,24 +41,6 @@
 namespace tfm::tui {
 namespace {
 
-[[nodiscard]] std::string parentDir(std::string_view path) {
-    const std::size_t pos{path.find_last_of("/\\")};
-    if (pos == std::string_view::npos) {
-        return ".";
-    }
-    return std::string{path.substr(0U, pos)};
-}
-
-[[nodiscard]] std::string fileStem(std::string_view path) {
-    const std::size_t slash{path.find_last_of("/\\")};
-    const std::string_view name{(slash == std::string_view::npos) ? path : path.substr(slash + 1U)};
-    const std::size_t dot{name.find_last_of('.')};
-    if (dot == std::string_view::npos || dot == 0U) {
-        return std::string{name};
-    }
-    return std::string{name.substr(0U, dot)};
-}
-
 [[nodiscard]] std::string resolveSourceRoot(const tfm::media::LibraryWorkspace* ws,
                                             tfm::media::DataSourceKind kind) {
     if (ws == nullptr) {
