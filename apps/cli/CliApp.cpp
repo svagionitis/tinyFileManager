@@ -456,6 +456,10 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
         return CliExitCode::Ok;
     }
 
+    const std::string renameDataDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    const std::string journalPath{tfm::file::RenameJournalStore::defaultPath(renameDataDir)};
+
     std::size_t totalPlanned{0U};
     std::size_t totalApplied{0U};
     for (const tfm::file::MediaGroup& grp : groups) {
@@ -483,10 +487,17 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
         totalPlanned += plan.items.size();
 
         if (req.applyChanges) {
-            const tfm::file::RenameResult res{tfm::file::RenamerEngine::applyPlan(plan, fs_)};
+            const tfm::file::RenameResult res{
+                tfm::file::RenamerEngine::applyPlan(plan, fs_, journalPath)};
             if (res.error != tfm::file::RenameError::Ok) {
-                err_ << "Rename apply failed (rolledBack=" << (res.rolledBack ? "true" : "false")
-                     << ")\n";
+                if ((res.error == tfm::file::RenameError::Collision) &&
+                    !journalPath.empty() && fs_.exists(journalPath)) {
+                    err_ << "Rename blocked: pending recovery journal at " << journalPath
+                         << " (run `tfm-cli doctor --recover`)\n";
+                } else {
+                    err_ << "Rename apply failed (rolledBack=" << (res.rolledBack ? "true" : "false")
+                         << ")\n";
+                }
                 return CliExitCode::RuntimeError;
             }
             totalApplied += res.appliedCount;
@@ -1004,8 +1015,13 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
     bool pendingJournal{false};
     tfm::file::RecoveryReport recRep{};
     tfm::file::SweepReport sweepRep{};
-    if (!req.dataDir.empty()) {
-        const std::string jPath{joinPath(req.dataDir, "rename_journal.json")};
+    const std::string doctorDataDir{
+        (!req.dataDir.empty())
+            ? req.dataDir
+            : ((req.doctorRecover || req.doctorCleanTemp) ? tfm::file::PlatformPaths::configDir()
+                                                          : std::string{})};
+    if (!doctorDataDir.empty()) {
+        const std::string jPath{tfm::file::RenameJournalStore::defaultPath(doctorDataDir)};
         pendingJournal = fs_.exists(jPath);
         if (req.doctorRecover && pendingJournal) {
             recRep = tfm::file::RenameJournalStore::recover(fs_, jPath, req.doctorRecoverMode);
@@ -1015,7 +1031,7 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
             const std::int64_t nowMs{
                 static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count())};
-            sweepRep = tfm::file::TempFileCleaner::sweep(fs_, req.dataDir, nowMs, 0);
+            sweepRep = tfm::file::TempFileCleaner::sweep(fs_, doctorDataDir, nowMs, 0);
         }
     }
 

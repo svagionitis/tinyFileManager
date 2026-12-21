@@ -352,6 +352,11 @@ RenameResult RenamerEngine::applyPlan(const RenamePlan& plan,
 
     const bool useJournal{!journalPath.empty() && !plan.items.empty()};
     if (useJournal) {
+        // Never overwrite an unrecovered crash journal from an earlier interrupted batch.
+        if (fs.exists(journalPath)) {
+            result.error = RenameError::Collision;
+            return result;
+        }
         RenameJournal journal{};
         journal.moves.reserve(plan.items.size());
         for (const RenameItem& item : plan.items) {

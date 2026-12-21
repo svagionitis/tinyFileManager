@@ -688,7 +688,7 @@ TEST(TestCliApp, ExtendedFacetFilterFlagsQuotedQueryAndValidation) {
         "<trailer>https://example.invalid/trailer</trailer>"
         "</movie>"};
     ASSERT_EQ(fs.writeAtomic("/ef_lib/Matrix (1999)/Matrix.1999.UHD.BluRay.nfo",
-                             std::vector<std::uint8_t>(matrixNfo.begin(), matrixNfo.end())),
+                             toBytes(matrixNfo)),
               tfm::file::FileError::Ok);
     ASSERT_EQ(fs.writeAtomic("/ef_lib/Indie (2022)/Indie.2022.WEB-DL.mkv", {3U, 4U}),
               tfm::file::FileError::Ok);
@@ -737,8 +737,7 @@ TEST(TestCliApp, DoctorRecoversPendingRenameJournalAndCleansOrphanTempFiles) {
     ASSERT_EQ(fs.writeAtomic("/doc_lib/renamed.mkv", {1U, 2U}), tfm::file::FileError::Ok);
     ASSERT_EQ(fs.writeAtomic("/doc_cfg/.tfm-tmp-12345-1", {3U, 4U, 5U}), tfm::file::FileError::Ok);
     const std::string jText{"TFM_RENAME_JOURNAL_V1\nCREATED=1\nMOVE\t/doc_lib/orig.mkv\t/doc_lib/renamed.mkv\n"};
-    ASSERT_EQ(fs.writeAtomic("/doc_cfg/rename_journal.json",
-                             std::vector<std::uint8_t>(jText.begin(), jText.end())),
+    ASSERT_EQ(fs.writeAtomic("/doc_cfg/rename_journal.json", toBytes(jText)),
               tfm::file::FileError::Ok);
 
     std::ostringstream out{};
@@ -757,6 +756,43 @@ TEST(TestCliApp, DoctorRecoversPendingRenameJournalAndCleansOrphanTempFiles) {
     EXPECT_TRUE(fs.exists("/doc_lib/orig.mkv"));
     EXPECT_FALSE(fs.exists("/doc_lib/renamed.mkv"));
     EXPECT_FALSE(fs.exists("/doc_cfg/.tfm-tmp-12345-1"));
+}
+
+TEST(TestCliApp, RenameUsesDurableJournalBlocksOnPendingAndDoctorRecovers) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ren_j_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ren_j_lib/old.mkv", toBytes("mkv")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/ren_j_cfg"), tfm::file::FileError::Ok);
+
+    // Seed an unrecovered crash journal: CLI rename --apply must refuse instead of clobbering it.
+    tfm::file::RenameJournal pending{};
+    pending.moves.push_back(tfm::file::RenameJournalEntry{"/ren_j_lib/a.mkv", "/ren_j_lib/b.mkv"});
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, "/ren_j_cfg/rename_journal.json", pending),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+    EXPECT_EQ(app.run({"rename", "/ren_j_lib", "--template", "${title} (${year})",
+                       "--title", "Dune", "--year", "2021", "--apply", "--data-dir", "/ren_j_cfg"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(err.str().find("pending recovery journal"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/ren_j_lib/old.mkv"));
+
+    // Recovering via `doctor --recover` removes the journal, allowing rename to succeed.
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"doctor", "--data-dir", "/ren_j_cfg", "--recover", "rollback", "--json"}),
+              CliExitCode::Ok);
+    EXPECT_FALSE(fs.exists("/ren_j_cfg/rename_journal.json"));
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"rename", "/ren_j_lib", "--template", "${title} (${year})",
+                       "--title", "Dune", "--year", "2021", "--apply", "--data-dir", "/ren_j_cfg"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/ren_j_lib/Dune (2021).mkv"));
+    EXPECT_FALSE(fs.exists("/ren_j_cfg/rename_journal.json"));
 }
 
 } // namespace

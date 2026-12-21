@@ -54,6 +54,11 @@ struct RecoveryReport final {
 /// @brief Serializer, validator, and power-cut recovery engine for RenameJournal.
 class RenameJournalStore final {
 public:
+    static constexpr std::string_view kDefaultFileName{"rename_journal.json"};
+
+    /// @brief Build the canonical `<dataDir>/rename_journal.json` path (empty if dataDir empty).
+    [[nodiscard]] static std::string defaultPath(std::string_view dataDir);
+
     /// @brief Serialize a RenameJournal to compact UTF-8 text.
     [[nodiscard]] static std::string serialize(const RenameJournal& journal);
 

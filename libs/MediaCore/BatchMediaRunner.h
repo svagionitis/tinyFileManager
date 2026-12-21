@@ -73,7 +73,8 @@ public:
         std::string_view tmpl,
         bool applyChanges,
         const tfm::file::CancelToken& cancel,
-        const ProgressFn& onProgress = {});
+        const ProgressFn& onProgress = {},
+        std::string_view journalPath = {});
 };
 
 } // namespace tfm::media

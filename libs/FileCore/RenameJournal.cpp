@@ -62,6 +62,19 @@ namespace {
 
 } // namespace
 
+std::string RenameJournalStore::defaultPath(std::string_view dataDir) {
+    while (!dataDir.empty() && ((dataDir.back() == '/') || (dataDir.back() == '\\'))) {
+        dataDir.remove_suffix(1U);
+    }
+    if (dataDir.empty()) {
+        return std::string{};
+    }
+    std::string out{dataDir};
+    out.push_back('/');
+    out.append(kDefaultFileName);
+    return out;
+}
+
 std::string RenameJournalStore::serialize(const RenameJournal& journal) {
     std::string out{};
     out.reserve(64U + (journal.moves.size() * 96U));
@@ -158,6 +171,10 @@ FileError RenameJournalStore::save(IFileSystem& fs,
     bytes.reserve(text.size());
     for (const char ch : text) {
         bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    const std::size_t slash{journalPath.find_last_of("/\\")};
+    if ((slash != std::string_view::npos) && (slash > 0U)) {
+        (void)fs.createDirs(journalPath.substr(0U, slash));
     }
     return fs.writeAtomic(journalPath, bytes);
 }

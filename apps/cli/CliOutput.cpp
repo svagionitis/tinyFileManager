@@ -38,9 +38,25 @@ constexpr std::array<BannerRow, 6U> kBannerRows{{
     {"             /____/   ", "", "", "\x1B[38;2;45;212;191m"}
 }};
 
-[[nodiscard]] std::string_view envView(const char* name) noexcept {
+[[nodiscard]] bool readEnv(const char* name, std::array<char, 64U>& buf, std::string_view& out) noexcept {
+    out = std::string_view{};
+#ifdef _WIN32
+    std::size_t required{0U};
+    if ((getenv_s(&required, buf.data(), buf.size(), name) != 0) || (required <= 1U)) {
+        return false;
+    }
+    const std::size_t len{required - 1U};
+    out = std::string_view{buf.data(), (len < buf.size()) ? len : (buf.size() - 1U)};
+    return true;
+#else
+    (void)buf;
     const char* val{std::getenv(name)};
-    return (val != nullptr) ? std::string_view{val} : std::string_view{};
+    if ((val == nullptr) || (*val == '\0')) {
+        return false;
+    }
+    out = std::string_view{val};
+    return true;
+#endif
 }
 
 } // namespace
@@ -101,18 +117,21 @@ bool CliOutput::shouldUseColor() noexcept {
     if (!isInteractiveTty()) {
         return false;
     }
-    if (!envView("NO_COLOR").empty()) {
+    std::array<char, 64U> buf{};
+    std::string_view val{};
+    if (readEnv("NO_COLOR", buf, val)) {
         return false;
     }
-    if (tfm::file::equalsIgnoreCase(envView("TERM"), "dumb")) {
+    if (readEnv("TERM", buf, val) && tfm::file::equalsIgnoreCase(val, "dumb")) {
         return false;
     }
     return true;
 }
 
 bool CliOutput::supportsTrueColor() noexcept {
-    const std::string_view ct{envView("COLORTERM")};
-    if (ct.empty()) {
+    std::array<char, 64U> buf{};
+    std::string_view ct{};
+    if (!readEnv("COLORTERM", buf, ct)) {
         return false;
     }
     return tfm::file::equalsIgnoreCase(ct, "truecolor") ||

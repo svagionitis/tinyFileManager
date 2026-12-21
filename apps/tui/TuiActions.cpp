@@ -28,6 +28,7 @@
 #include "MediaFilter.h"
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
+#include "RenameJournal.h"
 #include "TraktAuth.h"
 #include "TraktSyncClient.h"
 #include "OpenSubtitlesHash.h"
@@ -139,10 +140,18 @@ void TuiActions::applyRenamePlan(TuiState& state, TuiActionContext& ctx) {
         (ctx.renamePlan.error != tfm::file::RenameError::Ok)) {
         return;
     }
-    const tfm::file::RenameResult res{tfm::file::RenamerEngine::applyPlan(ctx.renamePlan, *ctx.fs)};
+    const std::string journalPath{
+        (ctx.workspace != nullptr)
+            ? tfm::file::RenameJournalStore::defaultPath(ctx.workspace->dataDir())
+            : std::string{}};
+    const tfm::file::RenameResult res{
+        tfm::file::RenamerEngine::applyPlan(ctx.renamePlan, *ctx.fs, journalPath)};
     if (res.error == tfm::file::RenameError::Ok) {
         state.statusText =
             "Rename applied (" + std::to_string(res.appliedCount) + " file(s))";
+    } else if ((res.error == tfm::file::RenameError::Collision) &&
+               !journalPath.empty() && ctx.fs->exists(journalPath)) {
+        state.statusText = "Rename blocked: pending recovery journal exists";
     } else {
         state.statusText = "Rename failed (rolled back)";
     }

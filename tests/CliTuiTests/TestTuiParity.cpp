@@ -370,8 +370,12 @@ TEST(TestTuiParity, ExtendedFacetFilterWithQuotedDsl) {
     const std::string nfo{
         "<movie><title>The Matrix</title><genre>Sci-Fi</genre>"
         "<studio>Warner Bros.</studio><set><name>The Matrix Collection</name></set></movie>"};
-    ASSERT_EQ(fs.writeAtomic("/ef_tui/Matrix/Matrix.1999.nfo",
-                             std::vector<std::uint8_t>(nfo.begin(), nfo.end())),
+    std::vector<std::uint8_t> nfoBytes{};
+    nfoBytes.reserve(nfo.size());
+    for (const char ch : nfo) {
+        nfoBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    ASSERT_EQ(fs.writeAtomic("/ef_tui/Matrix/Matrix.1999.nfo", nfoBytes),
               tfm::file::FileError::Ok);
 
     tfm::media::LibraryWorkspace ws{fs, ""};

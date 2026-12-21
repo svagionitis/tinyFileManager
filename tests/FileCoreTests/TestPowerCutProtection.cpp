@@ -280,4 +280,41 @@ TEST(TestPowerCutProtection, LocalFileSystemRealOsBarriersSucceedCleanly) {
     fs::remove_all(root, ec);
 }
 
+TEST(PowerCutProtectionTests, RenameJournalDefaultPathAutoCreateDirsAndCollisionGuard) {
+    EXPECT_EQ(RenameJournalStore::defaultPath(""), "");
+    EXPECT_EQ(RenameJournalStore::defaultPath("/"), "");
+    EXPECT_EQ(RenameJournalStore::defaultPath("/cfg"), "/cfg/rename_journal.json");
+    EXPECT_EQ(RenameJournalStore::defaultPath("/cfg/"), "/cfg/rename_journal.json");
+    EXPECT_EQ(RenameJournalStore::defaultPath("C:\\cfg\\"), "C:\\cfg/rename_journal.json");
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib"), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/a.mkv", {1U, 2U}), FileError::Ok);
+
+    // 1. save() auto-creates missing parent directory /new_cfg.
+    RenameJournal j{};
+    j.moves.push_back(RenameJournalEntry{"/lib/a.mkv", "/lib/b.mkv"});
+    const std::string jPath{RenameJournalStore::defaultPath("/new_cfg")};
+    EXPECT_EQ(RenameJournalStore::save(fs, jPath, j), FileError::Ok);
+    EXPECT_TRUE(fs.exists(jPath));
+
+    // 2. applyPlan() refuses with RenameError::Collision when unrecovered journal exists.
+    RenamePlan plan{};
+    plan.items.push_back(RenameItem{"/lib/a.mkv", "/lib/c.mkv"});
+    const RenameResult blocked{RenamerEngine::applyPlan(plan, fs, jPath)};
+    EXPECT_EQ(blocked.error, RenameError::Collision);
+    EXPECT_EQ(blocked.appliedCount, 0U);
+    EXPECT_TRUE(fs.exists("/lib/a.mkv"));
+    EXPECT_FALSE(fs.exists("/lib/c.mkv"));
+    EXPECT_TRUE(fs.exists(jPath));
+
+    // 3. Removing the stale journal allows applyPlan() to proceed and clean up after itself.
+    ASSERT_EQ(fs.removeFile(jPath), FileError::Ok);
+    const RenameResult okRes{RenamerEngine::applyPlan(plan, fs, jPath)};
+    EXPECT_EQ(okRes.error, RenameError::Ok);
+    EXPECT_EQ(okRes.appliedCount, 1U);
+    EXPECT_TRUE(fs.exists("/lib/c.mkv"));
+    EXPECT_FALSE(fs.exists(jPath));
+}
+
 } // namespace

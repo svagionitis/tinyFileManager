@@ -54,16 +54,14 @@ flowchart TD
 
 ## 2. High-Priority Gaps
 
-### 2.1 Batch Rename Journal Never Passed by Callers
+### 2.1 Batch Rename Journal Never Passed by Callers — *Resolved*
 
 - **Locations:**
   - [apps/cli/CliApp.cpp](../apps/cli/CliApp.cpp#L486)
   - [apps/tui/TuiActions.cpp](../apps/tui/TuiActions.cpp#L142)
   - [libs/FileManagerQt/FileManagerController.cpp](../libs/FileManagerQt/FileManagerController.cpp#L1663)
   - [libs/MediaCore/BatchMediaRunner.cpp](../libs/MediaCore/BatchMediaRunner.cpp#L200)
-- **Defect:** `RenamerEngine::applyPlan()` accepts `journalPath`, and `tfm-cli doctor --recover` reads `<dataDir>/rename_journal.json`, but all 4 production callers omit `journalPath`.
-- **Impact:** `rename_journal.json` is never persisted in production, leaving mid-batch power cuts unrecoverable.
-- **Remediation:** Pass `<dataDir>/rename_journal.json` (or workspace journal path) from every caller.
+- **Resolution:** Added `RenameJournalStore::defaultPath(dataDir)` (`<dataDir>/rename_journal.json`), auto-creation of missing parent directories in `RenameJournalStore::save()`, an unrecovered-journal collision guard (`RenameError::Collision`) in `RenamerEngine::applyPlan()`, and wired `journalPath` across `BatchMediaRunner::renameMovies()`, `FileManagerController::applyRename()` / `enqueueBatchRename()`, `CliApp::runRename()` (aligned with `runDoctor()`), and `TuiActions::applyRenamePlan()`. Detailed plan: [batch_rename_journal_wiring_plan.md](batch_rename_journal_wiring_plan.md).
 
 ### 2.2 Startup Recovery & Temp Sweep Not Wired (`§3.7` of Plan)
 

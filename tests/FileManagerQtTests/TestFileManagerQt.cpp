@@ -1794,6 +1794,32 @@ TEST(FileManagerQtTest, IconFactoryLoadsAllEmbeddedSvgsAndWindowIcon) {
     }
 }
 
+TEST(FileManagerQtTest, ApplyRenamePassesWorkspaceJournalAndBlocksWhenPending) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/qt_ren_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/qt_ren_lib/movie.mkv", toBytes("mkv")), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/qt_ren_cfg"));
+
+    // Pre-existing unrecovered journal blocks applyRename().
+    ASSERT_EQ(fs.createDirs("/qt_ren_cfg"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/qt_ren_cfg/rename_journal.json", toBytes("TFM_RENAME_JOURNAL_V1\n")),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(ctrl.applyRename(QStringLiteral("/qt_ren_lib"), QStringLiteral("${title} (${year})"),
+                               QStringLiteral("Dune"), 2021),
+              0);
+    EXPECT_TRUE(fs.exists("/qt_ren_lib/movie.mkv"));
+
+    // Once cleared, applyRename() succeeds and removes its clean journal.
+    ASSERT_EQ(fs.removeFile("/qt_ren_cfg/rename_journal.json"), tfm::file::FileError::Ok);
+    EXPECT_EQ(ctrl.applyRename(QStringLiteral("/qt_ren_lib"), QStringLiteral("${title} (${year})"),
+                               QStringLiteral("Dune"), 2021),
+              1);
+    EXPECT_TRUE(fs.exists("/qt_ren_lib/Dune (2021).mkv"));
+    EXPECT_FALSE(fs.exists("/qt_ren_cfg/rename_journal.json"));
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

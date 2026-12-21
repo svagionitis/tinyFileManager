@@ -158,7 +158,8 @@ BatchRunResult BatchMediaRunner::renameMovies(tfm::file::IFileSystem& fs,
                                               std::string_view tmpl,
                                               bool applyChanges,
                                               const tfm::file::CancelToken& cancel,
-                                              const ProgressFn& onProgress) {
+                                              const ProgressFn& onProgress,
+                                              std::string_view journalPath) {
     BatchRunResult res{};
     res.totalItems = movies.size();
 
@@ -197,11 +198,17 @@ BatchRunResult BatchMediaRunner::renameMovies(tfm::file::IFileSystem& fs,
             } else if (!applyChanges) {
                 ++res.succeeded;
             } else {
-                const tfm::file::RenameResult app{tfm::file::RenamerEngine::applyPlan(plan, fs)};
+                const tfm::file::RenameResult app{
+                    tfm::file::RenamerEngine::applyPlan(plan, fs, journalPath)};
                 if (app.error == tfm::file::RenameError::Ok) {
                     ++res.succeeded;
                 } else {
                     ++res.failed;
+                    if ((app.error == tfm::file::RenameError::Collision) &&
+                        !journalPath.empty() && fs.exists(journalPath)) {
+                        // Pending unrecovered journal blocks subsequent renames in this batch.
+                        break;
+                    }
                 }
             }
         }

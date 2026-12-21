@@ -43,6 +43,7 @@
 #include "MediaLibraryIndexer.h"
 #include "OpenSubtitlesHash.h"
 #include "PlatformPaths.h"
+#include "RenameJournal.h"
 #include "RenamerEngine.h"
 #include "ScanSettings.h"
 #include "SrtCodec.h"
@@ -1137,12 +1138,13 @@ void FileManagerController::enqueueBatchRename(const QString& rootDir,
 
     const std::string rootStd { rootDir.toUtf8().constData() };
     const std::string tmplStd { tmpl.trimmed().toUtf8().constData() };
+    const std::string journalPath { tfm::file::RenameJournalStore::defaultPath(workspace_.dataDir()) };
     const std::uint64_t total { static_cast<std::uint64_t>(selected.size()) };
     const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Rename", total) };
     emit statusChanged(QStringLiteral("Queued batch rename for %1 movie(s)").arg(static_cast<int>(total)));
 
     const auto status { scheduler_.submit(
-        [this, rootStd, tmplStd, applyChanges, selected = std::move(selected), jobId = job.id, total](
+        [this, rootStd, tmplStd, applyChanges, journalPath, selected = std::move(selected), jobId = job.id, total](
             const tfm::file::CancelToken& cancel) {
             taskTracker_.markRunning(jobId);
             const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::renameMovies(
@@ -1150,7 +1152,8 @@ void FileManagerController::enqueueBatchRename(const QString& rootDir,
                 [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
                     taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
                         std::string { label });
-                }) };
+                },
+                journalPath) };
             if (res.canceled) {
                 taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
             } else if (res.failed > 0U && res.succeeded == 0U) {
@@ -1660,10 +1663,15 @@ int FileManagerController::applyRename(const QString& rootDir,
         emit statusChanged(QStringLiteral("Rename plan failed"));
         return 0;
     }
-    const tfm::file::RenameResult res { tfm::file::RenamerEngine::applyPlan(plan, fs_) };
+    const std::string journalPath { tfm::file::RenameJournalStore::defaultPath(workspace_.dataDir()) };
+    const tfm::file::RenameResult res { tfm::file::RenamerEngine::applyPlan(plan, fs_, journalPath) };
     if (res.error == tfm::file::RenameError::Ok) {
         emit statusChanged(QStringLiteral("Renamed %1 file(s)").arg(static_cast<int>(res.appliedCount)));
         return static_cast<int>(res.appliedCount);
+    }
+    if (res.error == tfm::file::RenameError::Collision && !journalPath.empty() && fs_.exists(journalPath)) {
+        emit statusChanged(QStringLiteral("Rename blocked: pending recovery journal exists"));
+        return 0;
     }
     emit statusChanged(QStringLiteral("Rename failed (rolled back)"));
     return 0;

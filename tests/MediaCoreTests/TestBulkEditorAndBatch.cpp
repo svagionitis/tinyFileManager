@@ -237,6 +237,34 @@ TEST(TestBulkEditorAndBatch, BatchRunnerWritesNfosRenamesAndHonorsCancellation) 
     const std::string jfStr{reinterpret_cast<const char*>(jfBytes.data()), jfBytes.size()};
     EXPECT_NE(jfStr.find("<lockdata>true</lockdata>"), std::string::npos);
     EXPECT_NE(jfStr.find("<imdbid>tt1160419</imdbid>"), std::string::npos);
+
+    // 5. Batch rename with journalPath blocks when an unrecovered journal exists, then succeeds once cleared.
+    ASSERT_EQ(fs.writeAtomic("/movies/j1.mkv", {1U}), FileError::Ok);
+    Movie jm{};
+    jm.title = "Heat";
+    jm.year = ReleaseYear::create(1995U);
+    tfm::media::MediaFile jmf{};
+    jmf.relativePath = "j1.mkv";
+    jmf.kind = tfm::file::MediaFileKind::Video;
+    jm.files.push_back(jmf);
+    const std::string jPath{"/batch_cfg/rename_journal.json"};
+    ASSERT_EQ(fs.createDirs("/batch_cfg"), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic(jPath, {0x54U}), FileError::Ok);
+
+    const BatchRunResult blocked{
+        BatchMediaRunner::renameMovies(fs, "/movies", {jm}, "${title} (${year})", true, cancel, {}, jPath)};
+    EXPECT_EQ(blocked.failed, 1U);
+    EXPECT_EQ(blocked.succeeded, 0U);
+    EXPECT_TRUE(fs.exists("/movies/j1.mkv"));
+    EXPECT_TRUE(fs.exists(jPath));
+
+    ASSERT_EQ(fs.removeFile(jPath), FileError::Ok);
+    const BatchRunResult okBatch{
+        BatchMediaRunner::renameMovies(fs, "/movies", {jm}, "${title} (${year})", true, cancel, {}, jPath)};
+    EXPECT_EQ(okBatch.succeeded, 1U);
+    EXPECT_EQ(okBatch.failed, 0U);
+    EXPECT_TRUE(fs.exists("/movies/Heat (1995).mkv"));
+    EXPECT_FALSE(fs.exists(jPath));
 }
 
 } // namespace
