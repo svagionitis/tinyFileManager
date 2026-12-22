@@ -783,33 +783,43 @@ FileError LocalFileSystem::createFileExclusive(std::string_view path,
     }
 
 #if defined(_WIN32)
-    const WinHandleGuard hFile{::CreateFileW(
-        fpath.c_str(),
-        GENERIC_WRITE,
-        FILE_SHARE_READ,
-        nullptr,
-        CREATE_NEW,
-        FILE_ATTRIBUTE_NORMAL,
-        nullptr)};
-    if (hFile.get() == INVALID_HANDLE_VALUE) {
-        return mapWin32Error(::GetLastError());
-    }
-
-    std::size_t totalWritten{0U};
-    while (totalWritten < data.size()) {
-        const std::size_t remain{data.size() - totalWritten};
-        constexpr std::size_t kMaxWinChunk{16U * 1024U * 1024U};
-        const DWORD chunk{static_cast<DWORD>((remain < kMaxWinChunk) ? remain : kMaxWinChunk)};
-        DWORD wrote{0U};
-        if (::WriteFile(hFile.get(), data.data() + totalWritten, chunk, &wrote, nullptr) == 0) {
+    FileError writeErr{FileError::Ok};
+    {
+        const WinHandleGuard hFile{::CreateFileW(
+            fpath.c_str(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ,
+            nullptr,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr)};
+        if (hFile.get() == INVALID_HANDLE_VALUE) {
             return mapWin32Error(::GetLastError());
         }
-        totalWritten += static_cast<std::size_t>(wrote);
+
+        std::size_t totalWritten{0U};
+        while (totalWritten < data.size()) {
+            const std::size_t remain{data.size() - totalWritten};
+            constexpr std::size_t kMaxWinChunk{16U * 1024U * 1024U};
+            const DWORD chunk{static_cast<DWORD>((remain < kMaxWinChunk) ? remain : kMaxWinChunk)};
+            DWORD wrote{0U};
+            if (::WriteFile(hFile.get(), data.data() + totalWritten, chunk, &wrote, nullptr) == 0) {
+                writeErr = mapWin32Error(::GetLastError());
+                break;
+            }
+            totalWritten += static_cast<std::size_t>(wrote);
+        }
+        if ((writeErr == FileError::Ok) && (::FlushFileBuffers(hFile.get()) == 0)) {
+            writeErr = FileError::SyncFailed;
+        }
     }
-    if (::FlushFileBuffers(hFile.get()) == 0) {
-        return FileError::SyncFailed;
+    if (writeErr != FileError::Ok) {
+        std::error_code rmEc{};
+        (void)fs::remove(fpath, rmEc);
+        return writeErr;
     }
 #else
+    FileError writeErr{FileError::Ok};
     {
         const int flags{O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC};
         const PosixFdGuard fdGuard{::open(fpath.c_str(), flags, 0644)};
@@ -827,18 +837,26 @@ FileError LocalFileSystem::createFileExclusive(std::string_view path,
                 if (errno == EINTR) {
                     continue;
                 }
-                return mapErrno(errno);
+                writeErr = mapErrno(errno);
+                break;
             }
             totalWritten += static_cast<std::size_t>(wrote);
         }
 
-        int syncRc{-1};
-        do {
-            syncRc = ::fsync(fdGuard.get());
-        } while ((syncRc != 0) && (errno == EINTR));
-        if (syncRc != 0) {
-            return FileError::SyncFailed;
+        if (writeErr == FileError::Ok) {
+            int syncRc{-1};
+            do {
+                syncRc = ::fsync(fdGuard.get());
+            } while ((syncRc != 0) && (errno == EINTR));
+            if (syncRc != 0) {
+                writeErr = FileError::SyncFailed;
+            }
         }
+    }
+    if (writeErr != FileError::Ok) {
+        std::error_code rmEc{};
+        (void)fs::remove(fpath, rmEc);
+        return writeErr;
     }
     const std::string parentUtf8{parent.empty() ? std::string{"."} : parent.u8string()};
     const FileError dirErr{syncDir(parentUtf8)};

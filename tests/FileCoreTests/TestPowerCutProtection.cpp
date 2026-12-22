@@ -424,4 +424,40 @@ TEST(TestPowerCutProtection, TempFileCleanerRecursiveMultiPatternAndDepthCap) {
     EXPECT_TRUE(fs.exists("/root/sub1/keep.mkv"));
 }
 
+TEST(TestPowerCutProtection, RenameJournalIntegritySentinelRejectsTruncationBitFlipAndTrailing) {
+    RenameJournal orig{};
+    orig.createdEpochMs = 1700030000000U;
+    orig.moves.push_back(RenameJournalEntry{"/lib/a.mkv", "/lib/A.mkv"});
+    orig.moves.push_back(RenameJournalEntry{"/lib/b.mkv", "/lib/B.mkv"});
+
+    const std::string validText{RenameJournalStore::serialize(orig)};
+    EXPECT_NE(validText.find("\nEND\t2\t"), std::string::npos);
+
+    // 1. Valid serialized payload round-trips cleanly.
+    RenameJournal parsed{};
+    ASSERT_TRUE(RenameJournalStore::parse(validText, parsed));
+    EXPECT_EQ(parsed.createdEpochMs, orig.createdEpochMs);
+    ASSERT_EQ(parsed.moves.size(), 2U);
+
+    // 2. Truncated payload missing END footer must be rejected.
+    const std::size_t endPos{validText.find("END\t")};
+    ASSERT_NE(endPos, std::string::npos);
+    EXPECT_FALSE(RenameJournalStore::parse(validText.substr(0U, endPos), parsed));
+
+    // 3. Single-character bit flip in a MOVE path fails SHA-256 verification.
+    std::string flipped{validText};
+    const std::size_t pathPos{flipped.find("/lib/a.mkv")};
+    ASSERT_NE(pathPos, std::string::npos);
+    flipped[pathPos + 5U] = 'z';
+    EXPECT_FALSE(RenameJournalStore::parse(flipped, parsed));
+
+    // 4. Move-count mismatch in END sentinel fails verification.
+    std::string badCount{validText};
+    badCount[endPos + 4U] = '9';
+    EXPECT_FALSE(RenameJournalStore::parse(badCount, parsed));
+
+    // 5. Trailing non-empty line after END sentinel fails verification.
+    EXPECT_FALSE(RenameJournalStore::parse(validText + "MOVE\t/lib/c.mkv\t/lib/C.mkv\n", parsed));
+}
+
 } // namespace

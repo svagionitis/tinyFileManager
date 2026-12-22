@@ -121,18 +121,17 @@ flowchart TD
 
 ## 4. Low-Priority Hardening
 
-### 4.1 `createFileExclusive()` Partial-File Cleanup
+> Detailed implementation plan for 4.1–4.2: [power_cut_low_hardening_plan.md](power_cut_low_hardening_plan.md)
 
-- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L789-L838)
-- **Defect:** If `WriteFile()`/`write()` or `FlushFileBuffers()`/`fsync()` fails inside `createFileExclusive()`, the partially created file is left on disk (unlike `writeAtomic()`, which unlinks its temp file on failure).
-- **Remediation:** Close the handle/fd and unlink `fpath` before returning the error.
+### 4.1 `createFileExclusive()` Partial-File Cleanup — *Resolved*
 
-### 4.2 `RenameJournal` Integrity Sentinel / Checksum
+- **Location:** [libs/FileCore/LocalFileSystem.cpp](../libs/FileCore/LocalFileSystem.cpp#L785-L865)
+- **Resolution:** Scoped `WinHandleGuard` (Win32) and `PosixFdGuard` (POSIX) so that any `WriteFile()`/`write()` or `FlushFileBuffers()`/`fsync()` failure closes the handle/fd first and unlinks `fpath` before returning the error.
 
-- **Location:** [libs/FileCore/RenameJournal.cpp](../libs/FileCore/RenameJournal.cpp#L65-L140)
-- **Defect:** `RenameJournalStore` validates line syntax and path safety, but has no trailing `END` marker or checksum (e.g., CRC32/SHA-256).
-- **Impact:** Truncated or bit-flipped journal payloads that remain syntactically valid ASCII could be accepted.
-- **Remediation:** Append an integrity footer (`CHECKSUM=` or `END` + count/checksum) and reject journals that fail verification.
+### 4.2 `RenameJournal` Integrity Sentinel / Checksum — *Resolved*
+
+- **Location:** [libs/FileCore/RenameJournal.cpp](../libs/FileCore/RenameJournal.cpp#L75-L185)
+- **Resolution:** Appended `END\t<moveCount>\t<64-hex-sha256>\n` via `ContentHasher` in `RenameJournalStore::serialize()`, and enforced `END` presence, move-count equality, SHA-256 verification, and rejection of trailing non-empty lines in `RenameJournalStore::parse()`.
 
 ---
 

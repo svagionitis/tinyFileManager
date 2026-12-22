@@ -736,8 +736,10 @@ TEST(TestCliApp, DoctorRecoversPendingRenameJournalAndCleansOrphanTempFiles) {
     ASSERT_EQ(fs.createDirs("/doc_lib"), tfm::file::FileError::Ok);
     ASSERT_EQ(fs.writeAtomic("/doc_lib/renamed.mkv", {1U, 2U}), tfm::file::FileError::Ok);
     ASSERT_EQ(fs.writeAtomic("/doc_cfg/.tfm-tmp-12345-1", {3U, 4U, 5U}), tfm::file::FileError::Ok);
-    const std::string jText{"TFM_RENAME_JOURNAL_V1\nCREATED=1\nMOVE\t/doc_lib/orig.mkv\t/doc_lib/renamed.mkv\n"};
-    ASSERT_EQ(fs.writeAtomic("/doc_cfg/rename_journal.json", toBytes(jText)),
+    tfm::file::RenameJournal j{};
+    j.createdEpochMs = 1U;
+    j.moves.push_back(tfm::file::RenameJournalEntry{"/doc_lib/orig.mkv", "/doc_lib/renamed.mkv"});
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, "/doc_cfg/rename_journal.json", j),
               tfm::file::FileError::Ok);
 
     std::ostringstream out{};

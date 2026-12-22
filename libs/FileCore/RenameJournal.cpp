@@ -5,12 +5,16 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "ContentHasher.h"
+#include "FileValueObjects.h"
 
 namespace tfm::file {
 namespace {
@@ -60,6 +64,22 @@ namespace {
     return true;
 }
 
+[[nodiscard]] ContentHash hashJournalBody(std::string_view body) noexcept {
+    ContentHasher hasher{};
+    std::array<std::uint8_t, 256U> buf{};
+    std::size_t off{0U};
+    while (off < body.size()) {
+        const std::size_t remain{body.size() - off};
+        const std::size_t chunk{(remain < buf.size()) ? remain : buf.size()};
+        for (std::size_t i{0U}; i < chunk; ++i) {
+            buf[i] = static_cast<std::uint8_t>(static_cast<unsigned char>(body[off + i]));
+        }
+        hasher.update(buf.data(), chunk);
+        off += chunk;
+    }
+    return hasher.finalize();
+}
+
 } // namespace
 
 std::string RenameJournalStore::defaultPath(std::string_view dataDir) {
@@ -91,6 +111,12 @@ std::string RenameJournalStore::serialize(const RenameJournal& journal) {
         out.append(e.toPath);
         out.push_back('\n');
     }
+    const ContentHash digest{hashJournalBody(out)};
+    out.append("END\t");
+    out.append(std::to_string(journal.moves.size()));
+    out.push_back('\t');
+    out.append(digest.toHexString());
+    out.push_back('\n');
     return out;
 }
 
@@ -101,8 +127,10 @@ bool RenameJournalStore::parse(std::string_view text, RenameJournal& outJournal)
     }
 
     bool sawHeader{false};
+    bool sawEnd{false};
     std::size_t pos{0U};
     while (pos < text.size()) {
+        const std::size_t lineStart{pos};
         const std::size_t nl{text.find('\n', pos)};
         const std::size_t end{(nl == std::string_view::npos) ? text.size() : nl};
         std::string_view line{text.substr(pos, end - pos)};
@@ -113,6 +141,9 @@ bool RenameJournalStore::parse(std::string_view text, RenameJournal& outJournal)
 
         if (line.empty()) {
             continue;
+        }
+        if (sawEnd) {
+            return false;
         }
         if (!sawHeader) {
             if (line != "TFM_RENAME_JOURNAL_V1") {
@@ -147,9 +178,34 @@ bool RenameJournalStore::parse(std::string_view text, RenameJournal& outJournal)
             outJournal.moves.push_back(RenameJournalEntry{std::string{fromP}, std::string{toP}});
             continue;
         }
+        if (line.rfind("END\t", 0U) == 0U) {
+            const std::string_view rest{line.substr(4U)};
+            const std::size_t tab{rest.find('\t')};
+            if ((tab == std::string_view::npos) || (rest.find('\t', tab + 1U) != std::string_view::npos)) {
+                return false;
+            }
+            std::uint64_t expectedCount{0U};
+            if (!parseU64Strict(rest.substr(0U, tab), expectedCount)) {
+                return false;
+            }
+            if (expectedCount != static_cast<std::uint64_t>(outJournal.moves.size())) {
+                return false;
+            }
+            const std::optional<ContentHash> expectedHash{
+                ContentHash::fromHex(rest.substr(tab + 1U))};
+            if (!expectedHash.has_value()) {
+                return false;
+            }
+            const ContentHash actualHash{hashJournalBody(text.substr(0U, lineStart))};
+            if (actualHash != *expectedHash) {
+                return false;
+            }
+            sawEnd = true;
+            continue;
+        }
         return false;
     }
-    return sawHeader;
+    return sawHeader && sawEnd;
 }
 
 FileError RenameJournalStore::save(IFileSystem& fs,
