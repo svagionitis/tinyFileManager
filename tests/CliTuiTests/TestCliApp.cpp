@@ -753,6 +753,7 @@ TEST(TestCliApp, DoctorRecoversPendingRenameJournalAndCleansOrphanTempFiles) {
     EXPECT_NE(out.str().find("\"pendingJournal\":false"), std::string::npos);
     EXPECT_NE(out.str().find("\"reverted\":1"), std::string::npos);
     EXPECT_NE(out.str().find("\"cleanedTempFiles\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"catalogCheck\":\"missing\""), std::string::npos);
     EXPECT_TRUE(fs.exists("/doc_lib/orig.mkv"));
     EXPECT_FALSE(fs.exists("/doc_lib/renamed.mkv"));
     EXPECT_FALSE(fs.exists("/doc_cfg/.tfm-tmp-12345-1"));

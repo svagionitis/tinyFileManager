@@ -8,6 +8,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -62,6 +63,14 @@ namespace {
     return out;
 }
 
+[[nodiscard]] bool hasNonEmptyStemWithSuffix(std::string_view name,
+                                             std::string_view suffix) noexcept {
+    if (name.size() <= suffix.size()) {
+        return false;
+    }
+    return name.substr(name.size() - suffix.size()) == suffix;
+}
+
 } // namespace
 
 bool TempFileCleaner::isTempFileName(std::string_view name, std::uint64_t& outPid) noexcept {
@@ -86,37 +95,93 @@ bool TempFileCleaner::isTempFileName(std::string_view name, std::uint64_t& outPi
     return true;
 }
 
+bool TempFileCleaner::isArtifactFileName(std::string_view name,
+                                         bool includePart,
+                                         bool includeCaseTmp) noexcept {
+    if (includePart &&
+        (hasNonEmptyStemWithSuffix(name, ".tfm-part") ||
+         hasNonEmptyStemWithSuffix(name, ".tfm-part.meta"))) {
+        return true;
+    }
+    if (includeCaseTmp && hasNonEmptyStemWithSuffix(name, ".tfm-case-tmp")) {
+        return true;
+    }
+    return false;
+}
+
 SweepReport TempFileCleaner::sweep(IFileSystem& fs,
                                    std::string_view dirPath,
                                    std::int64_t nowEpochMs,
                                    std::int64_t minAgeMs,
                                    std::uint64_t livePid) {
+    SweepOptions opts{};
+    opts.minAgeMs = minAgeMs;
+    opts.livePid = livePid;
+    opts.recursive = false;
+    opts.includePartFiles = false;
+    opts.includeCaseTmp = false;
+    return sweepWithOptions(fs, dirPath, nowEpochMs, opts);
+}
+
+SweepReport TempFileCleaner::sweepWithOptions(IFileSystem& fs,
+                                              std::string_view dirPath,
+                                              std::int64_t nowEpochMs,
+                                              const SweepOptions& opts) {
     SweepReport rep{};
-    std::vector<DirEntry> entries{};
-    if (fs.listDir(dirPath, entries) != FileError::Ok) {
+    if (dirPath.empty()) {
         return rep;
     }
 
-    const std::uint64_t activePid{(livePid > 0U) ? livePid : currentProcessPid()};
-    const std::int64_t safeMinAge{(minAgeMs < 0) ? 0 : minAgeMs};
+    const std::uint64_t activePid{(opts.livePid > 0U) ? opts.livePid : currentProcessPid()};
+    const std::int64_t safeMinAge{(opts.minAgeMs < 0) ? 0 : opts.minAgeMs};
 
-    for (const DirEntry& entry : entries) {
-        if (entry.stat.isDirectory) {
+    struct DirFrame final {
+        std::string path{};
+        std::size_t depth{0U};
+    };
+
+    std::vector<DirFrame> stack{};
+    stack.push_back(DirFrame{std::string{dirPath}, 0U});
+    std::size_t visitedDirs{0U};
+
+    while (!stack.empty() && (visitedDirs < kMaxDirsVisited)) {
+        const DirFrame cur{std::move(stack.back())};
+        stack.pop_back();
+        ++visitedDirs;
+
+        std::vector<DirEntry> entries{};
+        if (fs.listDir(cur.path, entries) != FileError::Ok) {
             continue;
         }
-        std::uint64_t filePid{0U};
-        if (!isTempFileName(entry.name, filePid)) {
-            continue;
-        }
-        const std::int64_t ageMs{nowEpochMs - entry.stat.mtimeMs};
-        if ((filePid == activePid) || (ageMs < safeMinAge)) {
-            ++rep.skippedActive;
-            continue;
-        }
-        const std::string fullPath{joinDirChild(dirPath, entry.name)};
-        if (fs.removeFile(fullPath) == FileError::Ok) {
-            ++rep.removedFiles;
-            rep.reclaimedBytes += entry.stat.sizeBytes;
+
+        for (const DirEntry& entry : entries) {
+            if (entry.stat.isDirectory) {
+                if (opts.recursive && (cur.depth < opts.maxDepth) &&
+                    (entry.name != ".") && (entry.name != "..")) {
+                    stack.push_back(DirFrame{joinDirChild(cur.path, entry.name), cur.depth + 1U});
+                }
+                continue;
+            }
+
+            std::uint64_t filePid{0U};
+            const bool isTmp{isTempFileName(entry.name, filePid)};
+            const bool isArtifact{
+                !isTmp && isArtifactFileName(entry.name, opts.includePartFiles, opts.includeCaseTmp)};
+            if (!isTmp && !isArtifact) {
+                continue;
+            }
+
+            const std::int64_t ageMs{nowEpochMs - entry.stat.mtimeMs};
+            if ((isTmp && (filePid == activePid)) || (ageMs < safeMinAge)) {
+                ++rep.skippedActive;
+                continue;
+            }
+
+            const std::string fullPath{joinDirChild(cur.path, entry.name)};
+            if (fs.removeFile(fullPath) == FileError::Ok) {
+                ++rep.removedFiles;
+                rep.reclaimedBytes += entry.stat.sizeBytes;
+            }
         }
     }
     return rep;

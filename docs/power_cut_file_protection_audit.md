@@ -88,43 +88,34 @@ flowchart TD
 
 ## 3. Medium-Priority Gaps
 
-### 3.1 Case-Only Rename Power-Cut Hole
+> Detailed implementation plan for 3.1–3.4: [power_cut_medium_gaps_plan.md](power_cut_medium_gaps_plan.md)
+
+### 3.1 Case-Only Rename Power-Cut Hole — *Resolved*
 
 - **Locations:**
-  - [libs/FileCore/RenamerEngine.cpp](../libs/FileCore/RenamerEngine.cpp#L380-L390)
-  - [libs/FileCore/RenameJournal.cpp](../libs/FileCore/RenameJournal.cpp#L204-L234)
-- **Defect:** Case-only renames stage through `<fromPath>.tfm-case-tmp`. If power cuts while the file sits at `.tfm-case-tmp`, neither `fromPath` nor `toPath` exists on restart. `RenameJournalStore::recover()` treats `!hasFrom && !hasTo` as a no-op and removes the journal.
-- **Impact:** The file remains stranded at `<fromPath>.tfm-case-tmp`.
-- **Remediation:** In `RenameJournalStore::recover()`, check for `<fromPath>.tfm-case-tmp` when neither `fromPath` nor `toPath` exists, and move it back to `fromPath` (`Rollback`) or forward to `toPath` (`Resume`).
+  - [libs/FileCore/RenamerEngine.cpp](../libs/FileCore/RenamerEngine.cpp#L380-L395)
+  - [libs/FileCore/RenameJournal.cpp](../libs/FileCore/RenameJournal.cpp#L222-L265)
+- **Resolution:** Shared `RenameJournalStore::kCaseTmpSuffix` (`.tfm-case-tmp`) between `RenamerEngine` and `RenameJournalStore::recover()`; recovery now detects stranded `<fromPath>.tfm-case-tmp` when neither `fromPath` nor `toPath` exists and restores it to `fromPath` (`Rollback`) or `toPath` (`Resume`), while flagging coexisting `caseTmp` + `fromPath`/`toPath` as a conflict.
 
-### 3.2 Flat-Only & Single-Pattern `TempFileCleaner`
+### 3.2 Flat-Only & Single-Pattern `TempFileCleaner` — *Resolved*
 
-- **Location:** [libs/FileCore/TempFileCleaner.cpp](../libs/FileCore/TempFileCleaner.cpp#L89)
-- **Defect:** `TempFileCleaner::sweep()` scans only a single flat directory and matches only `.tfm-tmp-<pid>-<seq>`.
-- **Impact:** Orphaned `.tfm-tmp-*` files in media subdirectories (from NFO, artwork, or subtitle writes), abandoned `.tfm-part` / `.tfm-part.meta` files, and stale `.tfm-case-tmp` files are never cleaned.
-- **Remediation:** Support optional bounded recursive sweeping and age-gated cleanup of stale `.tfm-part` / `.tfm-part.meta` / `.tfm-case-tmp` artifacts.
+- **Location:** [libs/FileCore/TempFileCleaner.h](../libs/FileCore/TempFileCleaner.h), [libs/FileCore/TempFileCleaner.cpp](../libs/FileCore/TempFileCleaner.cpp)
+- **Resolution:** Added `SweepOptions`, zero-heap `noexcept` `isArtifactFileName()`, and iterative depth-bounded `sweepWithOptions()` supporting recursive traversal and age-gated cleanup of `.tfm-tmp-*`, `.tfm-part`, `.tfm-part.meta`, and `.tfm-case-tmp`, wired into `LibraryWorkspace::sweepOrphanTempFiles()` and `tfm-cli doctor --clean-temp`.
 
-### 3.3 Sync Chunked-Transfer Checkpointing Gaps
+### 3.3 Sync Chunked-Transfer Checkpointing Gaps — *Resolved*
 
 - **Locations:**
   - [libs/SyncCore/LocalFolderSyncChannel.cpp](../libs/SyncCore/LocalFolderSyncChannel.cpp#L346)
-  - [libs/SyncCore/SyncEngine.cpp](../libs/SyncCore/SyncEngine.cpp#L283-L325)
-- **Defect:**
-  - `LocalFolderSyncChannel::pushChunk()` ignores the return value of `fs_.writeAtomic(metaPath, metaBytes)`.
-  - `SyncEngine::execPull()` checks `localFs_.exists(metaPath)` to resume chunked pulls, but never writes `metaPath` inside the pull loop.
-- **Impact:** Failed checkpoint writes go undetected on push, and interrupted chunked pulls restart from byte 0 instead of resuming.
-- **Remediation:** Check `writeAtomic(metaPath, ...)` in `pushChunk()` and persist `metaPath` checkpoints (with error checking) in `execPull()`.
+  - [libs/SyncCore/SyncEngine.cpp](../libs/SyncCore/SyncEngine.cpp#L286-L342)
+- **Resolution:** Checked `writeAtomic(metaPath, ...)` return code in `LocalFolderSyncChannel::pushChunk()`, validated `.tfm-part.meta` contents (`size` + `sha256`) before resuming in `SyncEngine::execPull()`, and persisted checked `.tfm-part.meta` checkpoints inside the pull loop.
 
-### 3.4 SQLite WAL Backup & Shutdown Integrity
+### 3.4 SQLite WAL Backup & Shutdown Integrity — *Resolved*
 
 - **Locations:**
-  - [libs/MediaCore/BackupRotator.cpp](../libs/MediaCore/BackupRotator.cpp#L57)
-  - [libs/MediaCore/SqliteCatalogStore.cpp](../libs/MediaCore/SqliteCatalogStore.cpp#L56-L78)
-- **Defect:**
-  - `BackupRotator::rotate()` copies the raw `.sqlite` file via `readBytes()`. Under `PRAGMA journal_mode=WAL`, copying the main DB file without checkpointing or using the SQLite Online Backup API (`sqlite3_backup_*`) can capture a stale or inconsistent snapshot.
-  - `SqliteCatalogStore::close()` does not execute `PRAGMA wal_checkpoint(TRUNCATE)`, and `tfm-cli doctor` does not run `PRAGMA quick_check`.
-- **Impact:** Rotated catalog backups may omit committed WAL frames or become corrupt; silent DB corruption is not detected by `doctor`.
-- **Remediation:** Use `sqlite3_backup_*` (or checkpoint before copy) for SQLite backups, checkpoint on clean close, and add `PRAGMA quick_check` reporting to `doctor`.
+  - [libs/MediaCore/BackupRotator.cpp](../libs/MediaCore/BackupRotator.cpp#L84-L148)
+  - [libs/MediaCore/SqliteCatalogStore.cpp](../libs/MediaCore/SqliteCatalogStore.cpp#L57-L120)
+  - [apps/cli/CliApp.cpp](../apps/cli/CliApp.cpp#L1015-L1085)
+- **Resolution:** Added `sqlite3_wal_checkpoint_v2(..., SQLITE_CHECKPOINT_TRUNCATE, ...)` in `SqliteCatalogStore::close()`, added `SqliteCatalogStore::backupTo()` (SQLite Online Backup API), `SqliteCatalogStore::quickCheck()` (`PRAGMA quick_check`), and `BackupRotator::rotateSqlite()`, and wired `catalogCheck` reporting into `tfm-cli doctor`.
 
 ---
 

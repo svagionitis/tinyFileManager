@@ -382,4 +382,67 @@ TEST(SyncEngineTests, StreamingSyncEnforcesSyncFileBarrierBeforePartPromotion) {
     EXPECT_TRUE(pullRenameAfterSync);
 }
 
+TEST(TestSyncEngine, PushChecksMetaWriteFailureAndPullPersistsAndResumesCheckpoint) {
+    // 1. LocalFolderSyncChannel::pushChunk propagates writeAtomic(metaPath) failure.
+    {
+        MockFileSystem fs{};
+        ASSERT_EQ(fs.createDirs("/rem"), tfm::file::FileError::Ok);
+        LocalFolderConfig chCfg{};
+        chCfg.remoteRoot = "/rem";
+        LocalFolderSyncChannel channel{fs, chCfg};
+        ASSERT_EQ(channel.connect(), SyncError::Ok);
+
+        const tfm::file::RelativePath rel{tfm::file::RelativePath::create("clip.mkv").value()};
+        // writeRange does not trigger syncFile; the subsequent writeAtomic(metaPath) hits this fault.
+        fs.setNextSyncFileError(tfm::file::FileError::SyncFailed);
+        const std::vector<std::uint8_t> chunk(4096U, 0x2AU);
+        EXPECT_EQ(channel.pushChunk(rel, 0U, chunk, false, tfm::file::ContentHash{}, 8192U),
+                  SyncError::IoError);
+    }
+
+    // 2. SyncEngine::execPull writes .tfm-part.meta mid-pull and resumes cleanly on retry.
+    {
+        MockFileSystem fs{};
+        ASSERT_EQ(fs.createDirs("/loc"), tfm::file::FileError::Ok);
+        ASSERT_EQ(fs.createDirs("/rem"), tfm::file::FileError::Ok);
+
+        std::vector<std::uint8_t> payload(8192U, 0U);
+        for (std::size_t i{0U}; i < payload.size(); ++i) {
+            payload[i] = static_cast<std::uint8_t>((i * 13U) & 0xFFU);
+        }
+        ASSERT_EQ(fs.writeAtomic("/rem/resume_me.mkv", payload), tfm::file::FileError::Ok);
+
+        LocalFolderConfig chCfg{};
+        chCfg.remoteRoot = "/rem";
+        LocalFolderSyncChannel channel{fs, chCfg};
+
+        SyncConfig cfg{};
+        cfg.maxInlineFileBytes = 1024U;
+        cfg.enableResume = true;
+        cfg.streamChunkBytes = 4096U;
+        cfg.enableLockfiles = false;
+        cfg.enableFreeSpaceCheck = false;
+
+        // Fault remote read at offset 4096 so chunk 1 + meta checkpoint persist, then pull aborts.
+        fs.setReadRangeFault("/rem/resume_me.mkv", 4096U, tfm::file::FileError::IoError);
+        SyncEngine engine1{fs, "/loc", channel, NodeId::create("nodeA").value(), cfg};
+        SyncSummary s1{};
+        EXPECT_NE(engine1.syncOnce(s1), SyncError::Ok);
+        EXPECT_TRUE(fs.exists("/loc/resume_me.mkv.tfm-part"));
+        EXPECT_TRUE(fs.exists("/loc/resume_me.mkv.tfm-part.meta"));
+        EXPECT_FALSE(fs.exists("/loc/resume_me.mkv"));
+
+        // Clear fault and retry: execPull must validate meta and resume from offset 4096.
+        fs.setReadRangeFault("/rem/resume_me.mkv", 4096U, tfm::file::FileError::Ok);
+        SyncEngine engine2{fs, "/loc", channel, NodeId::create("nodeA").value(), cfg};
+        SyncSummary s2{};
+        ASSERT_EQ(engine2.syncOnce(s2), SyncError::Ok);
+        EXPECT_EQ(s2.resumedFiles, 1U);
+        EXPECT_EQ(s2.pulledFiles, 1U);
+        EXPECT_EQ(s2.streamedBytes, 4096U);
+        EXPECT_TRUE(fs.exists("/loc/resume_me.mkv"));
+        EXPECT_FALSE(fs.exists("/loc/resume_me.mkv.tfm-part.meta"));
+    }
+}
+
 } // namespace

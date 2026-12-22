@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -39,8 +40,18 @@ public:
     /// @return CatalogError::Ok on success, or CatalogError::IoError on failure.
     [[nodiscard]] CatalogError open(std::string_view dbPath);
 
-    /// @brief Close the database handle if currently open.
+    /// @brief Close the database handle cleanly (truncating WAL before close).
     void close() noexcept;
+
+    /// @brief Create a consistent online snapshot of the open database via SQLite Backup API.
+    /// @param[in] destPath Destination UTF-8 file path.
+    /// @return CatalogError::Ok on success, or CatalogError::IoError on failure.
+    [[nodiscard]] CatalogError backupTo(std::string_view destPath) const;
+
+    /// @brief Run `PRAGMA quick_check` on the open database.
+    /// @param[out] outDetail `"ok"` on success, or the first integrity error diagnostic.
+    /// @return CatalogError::Ok if healthy, CatalogError::IoError otherwise.
+    [[nodiscard]] CatalogError quickCheck(std::string& outDetail) const;
 
     /// @copydoc ICatalogStore::schemaVersion
     [[nodiscard]] std::uint32_t schemaVersion() const noexcept override;

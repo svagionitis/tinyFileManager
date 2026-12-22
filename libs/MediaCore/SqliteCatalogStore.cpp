@@ -56,10 +56,65 @@ SqliteCatalogStore::~SqliteCatalogStore() {
 
 void SqliteCatalogStore::close() noexcept {
     if (db_ != nullptr) {
+        static_cast<void>(
+            sqlite3_wal_checkpoint_v2(db_, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr));
         sqlite3_close(db_);
         db_ = nullptr;
     }
     schemaVersion_ = 0U;
+}
+
+CatalogError SqliteCatalogStore::backupTo(std::string_view destPath) const {
+    if (destPath.empty() || (destPath.find('\0') != std::string_view::npos) || (db_ == nullptr)) {
+        return CatalogError::IoError;
+    }
+
+    const std::string dstStr{destPath};
+    sqlite3* dstDb{nullptr};
+    if ((sqlite3_open(dstStr.c_str(), &dstDb) != SQLITE_OK) || (dstDb == nullptr)) {
+        if (dstDb != nullptr) {
+            sqlite3_close(dstDb);
+        }
+        return CatalogError::IoError;
+    }
+
+    sqlite3_backup* const bk{sqlite3_backup_init(dstDb, "main", db_, "main")};
+    if (bk == nullptr) {
+        sqlite3_close(dstDb);
+        return CatalogError::IoError;
+    }
+    const int stepRc{sqlite3_backup_step(bk, -1)};
+    const int finishRc{sqlite3_backup_finish(bk)};
+    const int closeRc{sqlite3_close(dstDb)};
+    if ((stepRc != SQLITE_DONE) || (finishRc != SQLITE_OK) || (closeRc != SQLITE_OK)) {
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::quickCheck(std::string& outDetail) const {
+    outDetail.clear();
+    if (db_ == nullptr) {
+        outDetail = "database not open";
+        return CatalogError::IoError;
+    }
+
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_, "PRAGMA quick_check;", -1, &raw, nullptr) != SQLITE_OK) {
+        outDetail = "quick_check prepare failed";
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    const int rc{sqlite3_step(stmt.get())};
+    if (rc != SQLITE_ROW) {
+        outDetail = "quick_check step failed";
+        return CatalogError::IoError;
+    }
+    outDetail = colText(stmt.get(), 0);
+    if (outDetail != "ok") {
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
 }
 
 CatalogError SqliteCatalogStore::open(std::string_view dbPath) {
@@ -1141,6 +1196,11 @@ CatalogError SqliteCatalogStore::removeSourceData(MediaId sourceId) {
 
 SqliteCatalogStore::~SqliteCatalogStore() = default;
 void SqliteCatalogStore::close() noexcept { schemaVersion_ = 0U; }
+CatalogError SqliteCatalogStore::backupTo(std::string_view) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::quickCheck(std::string& outDetail) const {
+    outDetail = "sqlite3 disabled";
+    return CatalogError::IoError;
+}
 CatalogError SqliteCatalogStore::open(std::string_view) { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::applyMigrations() { return CatalogError::IoError; }
 std::uint32_t SqliteCatalogStore::schemaVersion() const noexcept { return 0U; }

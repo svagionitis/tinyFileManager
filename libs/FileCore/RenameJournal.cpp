@@ -224,13 +224,21 @@ RecoveryReport RenameJournalStore::recover(IFileSystem& fs,
             const RenameJournalEntry& e{journal.moves[idx - 1U]};
             const bool hasFrom{fs.exists(e.fromPath)};
             const bool hasTo{fs.exists(e.toPath)};
-            if (!hasFrom && hasTo) {
+            const std::string caseTmp{e.fromPath + std::string{kCaseTmpSuffix}};
+            const bool hasCaseTmp{fs.exists(caseTmp)};
+            if (!hasFrom && hasTo && !hasCaseTmp) {
                 if (fs.renameFile(e.toPath, e.fromPath) == FileError::Ok) {
                     ++rep.reverted;
                 } else {
                     ++rep.conflicts;
                 }
-            } else if (hasFrom && hasTo) {
+            } else if (!hasFrom && !hasTo && hasCaseTmp) {
+                if (fs.renameFile(caseTmp, e.fromPath) == FileError::Ok) {
+                    ++rep.reverted;
+                } else {
+                    ++rep.conflicts;
+                }
+            } else if ((hasFrom && hasTo) || hasCaseTmp) {
                 ++rep.conflicts;
             }
         }
@@ -238,13 +246,21 @@ RecoveryReport RenameJournalStore::recover(IFileSystem& fs,
         for (const RenameJournalEntry& e : journal.moves) {
             const bool hasFrom{fs.exists(e.fromPath)};
             const bool hasTo{fs.exists(e.toPath)};
-            if (hasFrom && !hasTo) {
+            const std::string caseTmp{e.fromPath + std::string{kCaseTmpSuffix}};
+            const bool hasCaseTmp{fs.exists(caseTmp)};
+            if (hasFrom && !hasTo && !hasCaseTmp) {
                 if (fs.renameFile(e.fromPath, e.toPath) == FileError::Ok) {
                     ++rep.resumed;
                 } else {
                     ++rep.conflicts;
                 }
-            } else if (hasFrom && hasTo) {
+            } else if (!hasFrom && !hasTo && hasCaseTmp) {
+                if (fs.renameFile(caseTmp, e.toPath) == FileError::Ok) {
+                    ++rep.resumed;
+                } else {
+                    ++rep.conflicts;
+                }
+            } else if ((hasFrom && hasTo) || hasCaseTmp) {
                 ++rep.conflicts;
             }
         }

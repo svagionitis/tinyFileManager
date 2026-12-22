@@ -383,7 +383,7 @@ RenameResult RenamerEngine::applyPlan(const RenamePlan& plan,
         // Case-only renames on Windows need an intermediate temporary name.
         FileError moveErr{FileError::Ok};
         if (equalsIgnoreCase(item.fromPath, item.toPath) && item.fromPath != item.toPath) {
-            const std::string tmpPath{item.fromPath + ".tfm-case-tmp"};
+            const std::string tmpPath{item.fromPath + std::string{RenameJournalStore::kCaseTmpSuffix}};
             moveErr = fs.renameFile(item.fromPath, tmpPath);
             if (moveErr == FileError::Ok) {
                 moveErr = fs.renameFile(tmpPath, item.toPath);

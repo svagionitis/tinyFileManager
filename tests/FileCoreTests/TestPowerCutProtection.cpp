@@ -317,4 +317,111 @@ TEST(PowerCutProtectionTests, RenameJournalDefaultPathAutoCreateDirsAndCollision
     EXPECT_FALSE(fs.exists(jPath));
 }
 
+TEST(TestPowerCutProtection, CaseOnlyRenameJournalRecoveryHandlesStrandedCaseTmp) {
+    // 1. Rollback recovers stranded <fromPath>.tfm-case-tmp back to fromPath.
+    {
+        MockFileSystem fs{};
+        ASSERT_EQ(fs.createDirs("/c_lib"), FileError::Ok);
+        ASSERT_EQ(fs.writeAtomic("/c_lib/movie.mkv.tfm-case-tmp", toBytes("video")), FileError::Ok);
+        RenameJournal j{};
+        j.moves.push_back(RenameJournalEntry{"/c_lib/movie.mkv", "/c_lib/Movie.mkv"});
+        ASSERT_EQ(RenameJournalStore::save(fs, "/c_lib/rename_journal.json", j), FileError::Ok);
+
+        const RecoveryReport rep{
+            RenameJournalStore::recover(fs, "/c_lib/rename_journal.json", JournalRecoveryMode::Rollback)};
+        EXPECT_TRUE(rep.ok);
+        EXPECT_EQ(rep.reverted, 1U);
+        EXPECT_EQ(rep.conflicts, 0U);
+        EXPECT_TRUE(fs.exists("/c_lib/movie.mkv"));
+        EXPECT_FALSE(fs.exists("/c_lib/movie.mkv.tfm-case-tmp"));
+        EXPECT_FALSE(fs.exists("/c_lib/rename_journal.json"));
+    }
+
+    // 2. Resume completes stranded <fromPath>.tfm-case-tmp forward to toPath.
+    {
+        MockFileSystem fs{};
+        ASSERT_EQ(fs.createDirs("/c_lib"), FileError::Ok);
+        ASSERT_EQ(fs.writeAtomic("/c_lib/movie.mkv.tfm-case-tmp", toBytes("video")), FileError::Ok);
+        RenameJournal j{};
+        j.moves.push_back(RenameJournalEntry{"/c_lib/movie.mkv", "/c_lib/Movie.mkv"});
+        ASSERT_EQ(RenameJournalStore::save(fs, "/c_lib/rename_journal.json", j), FileError::Ok);
+
+        const RecoveryReport rep{
+            RenameJournalStore::recover(fs, "/c_lib/rename_journal.json", JournalRecoveryMode::Resume)};
+        EXPECT_TRUE(rep.ok);
+        EXPECT_EQ(rep.resumed, 1U);
+        EXPECT_EQ(rep.conflicts, 0U);
+        EXPECT_TRUE(fs.exists("/c_lib/Movie.mkv"));
+        EXPECT_FALSE(fs.exists("/c_lib/movie.mkv.tfm-case-tmp"));
+        EXPECT_FALSE(fs.exists("/c_lib/rename_journal.json"));
+    }
+
+    // 3. Ambiguous state (both fromPath and .tfm-case-tmp exist) reports conflict and keeps journal.
+    {
+        MockFileSystem fs{};
+        ASSERT_EQ(fs.createDirs("/c_lib"), FileError::Ok);
+        ASSERT_EQ(fs.writeAtomic("/c_lib/movie.mkv", toBytes("orig")), FileError::Ok);
+        ASSERT_EQ(fs.writeAtomic("/c_lib/movie.mkv.tfm-case-tmp", toBytes("tmp")), FileError::Ok);
+        RenameJournal j{};
+        j.moves.push_back(RenameJournalEntry{"/c_lib/movie.mkv", "/c_lib/Movie.mkv"});
+        ASSERT_EQ(RenameJournalStore::save(fs, "/c_lib/rename_journal.json", j), FileError::Ok);
+
+        const RecoveryReport rep{
+            RenameJournalStore::recover(fs, "/c_lib/rename_journal.json", JournalRecoveryMode::Rollback)};
+        EXPECT_FALSE(rep.ok);
+        EXPECT_EQ(rep.conflicts, 1U);
+        EXPECT_TRUE(fs.exists("/c_lib/rename_journal.json"));
+    }
+}
+
+TEST(TestPowerCutProtection, TempFileCleanerRecursiveMultiPatternAndDepthCap) {
+    static_assert(noexcept(TempFileCleaner::isArtifactFileName("a.tfm-part", true, true)),
+                  "isArtifactFileName must be noexcept");
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_TRUE(TempFileCleaner::isArtifactFileName("movie.mkv.tfm-part", true, false));
+        EXPECT_TRUE(TempFileCleaner::isArtifactFileName("movie.mkv.tfm-part.meta", true, false));
+        EXPECT_FALSE(TempFileCleaner::isArtifactFileName(".tfm-part", true, false));
+        EXPECT_TRUE(TempFileCleaner::isArtifactFileName("movie.mkv.tfm-case-tmp", false, true));
+        EXPECT_FALSE(TempFileCleaner::isArtifactFileName("movie.mkv.tfm-case-tmp", true, false));
+        EXPECT_FALSE(TempFileCleaner::isArtifactFileName("movie.mkv", true, true));
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/root/sub1/sub2"), FileError::Ok);
+    const std::int64_t nowMs{1700020000000};
+    fs.setClockMs(nowMs - 7200000); // 2 hours old (stale)
+    ASSERT_EQ(fs.writeAtomic("/root/.tfm-tmp-111-1", toBytes("a")), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/vid.mkv.tfm-part", toBytes("bb")), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/vid.mkv.tfm-part.meta", toBytes("ccc")), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/old.mkv.tfm-case-tmp", toBytes("dddd")), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/sub2/deep.mkv.tfm-part", toBytes("eeeee")), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/keep.mkv", toBytes("keep")), FileError::Ok);
+
+    // Recent artifact must be skipped by minAgeMs.
+    fs.setClockMs(nowMs - 5000);
+    ASSERT_EQ(fs.writeAtomic("/root/sub1/fresh.mkv.tfm-part", toBytes("fresh")), FileError::Ok);
+
+    // maxDepth = 1 cleans /root and /root/sub1, but stops before /root/sub1/sub2.
+    tfm::file::SweepOptions opts{};
+    opts.minAgeMs = 3600000;
+    opts.livePid = 999U;
+    opts.recursive = true;
+    opts.maxDepth = 1U;
+    opts.includePartFiles = true;
+    opts.includeCaseTmp = true;
+    const SweepReport rep{TempFileCleaner::sweepWithOptions(fs, "/root", nowMs, opts)};
+    EXPECT_EQ(rep.removedFiles, 4U);
+    EXPECT_EQ(rep.skippedActive, 1U);
+    EXPECT_EQ(rep.reclaimedBytes, 10U);
+    EXPECT_FALSE(fs.exists("/root/.tfm-tmp-111-1"));
+    EXPECT_FALSE(fs.exists("/root/sub1/vid.mkv.tfm-part"));
+    EXPECT_FALSE(fs.exists("/root/sub1/vid.mkv.tfm-part.meta"));
+    EXPECT_FALSE(fs.exists("/root/sub1/old.mkv.tfm-case-tmp"));
+    EXPECT_TRUE(fs.exists("/root/sub1/sub2/deep.mkv.tfm-part"));
+    EXPECT_TRUE(fs.exists("/root/sub1/fresh.mkv.tfm-part"));
+    EXPECT_TRUE(fs.exists("/root/sub1/keep.mkv"));
+}
+
 } // namespace

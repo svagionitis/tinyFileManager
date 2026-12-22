@@ -283,14 +283,28 @@ SyncError SyncEngine::execPull(const SyncEntry& entry, SyncSummary& summary) {
         const std::string partPath{tfm::file::StreamingCopier::partPathFor(dstFull)};
         const std::string metaPath{tfm::file::StreamingCopier::metaPathFor(dstFull)};
 
+        const std::string expectedHex{
+            entry.hash.isZero() ? std::string{} : entry.hash.toHexString()};
+        const std::string metaText{
+            "size=" + std::to_string(totalSize) + "\nsha256=" + expectedHex + "\n"};
+        std::vector<std::uint8_t> metaBytes{};
+        metaBytes.reserve(metaText.size());
+        for (const char ch : metaText) {
+            metaBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+        }
+
         std::uint64_t offset{0U};
         if (config_.enableResume && localFs_.exists(partPath) && localFs_.exists(metaPath)) {
-            tfm::file::FileStat st{};
-            if (localFs_.stat(partPath, st) == tfm::file::FileError::Ok && !st.isDirectory &&
-                st.sizeBytes <= totalSize) {
-                offset = st.sizeBytes;
-                if (offset > 0U) {
-                    ++summary.resumedFiles;
+            std::vector<std::uint8_t> existingMeta{};
+            if (localFs_.readBytes(metaPath, existingMeta) == tfm::file::FileError::Ok &&
+                existingMeta == metaBytes) {
+                tfm::file::FileStat st{};
+                if (localFs_.stat(partPath, st) == tfm::file::FileError::Ok && !st.isDirectory &&
+                    st.sizeBytes <= totalSize) {
+                    offset = st.sizeBytes;
+                    if (offset > 0U) {
+                        ++summary.resumedFiles;
+                    }
                 }
             }
         }
@@ -316,6 +330,9 @@ SyncError SyncEngine::execPull(const SyncEntry& entry, SyncSummary& summary) {
             limiter.throttle(chunk.size());
             if (localFs_.writeRange(partPath, offset, chunk, offset == 0U) !=
                 tfm::file::FileError::Ok) {
+                return SyncError::IoError;
+            }
+            if (localFs_.writeAtomic(metaPath, metaBytes) != tfm::file::FileError::Ok) {
                 return SyncError::IoError;
             }
             offset += static_cast<std::uint64_t>(chunk.size());

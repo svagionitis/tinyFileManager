@@ -55,6 +55,7 @@ struct RecoveryReport final {
 class RenameJournalStore final {
 public:
     static constexpr std::string_view kDefaultFileName{"rename_journal.json"};
+    static constexpr std::string_view kCaseTmpSuffix{".tfm-case-tmp"};
 
     /// @brief Build the canonical `<dataDir>/rename_journal.json` path (empty if dataDir empty).
     [[nodiscard]] static std::string defaultPath(std::string_view dataDir);

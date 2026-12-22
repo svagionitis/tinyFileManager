@@ -30,11 +30,13 @@
 #include "FileScanner.h"
 #include "FileTypes.h"
 #include "FileValueObjects.h"
+#include "ICatalogStore.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "LibraryWorkspace.h"
 #include "LocalFolderSyncChannel.h"
 #include "PlatformPaths.h"
+#include "SqliteCatalogStore.h"
 #include "SrtCodec.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
@@ -1015,6 +1017,7 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
     bool pendingJournal{false};
     tfm::file::RecoveryReport recRep{};
     tfm::file::SweepReport sweepRep{};
+    std::string catalogCheck{"missing"};
     const std::string doctorDataDir{
         (!req.dataDir.empty())
             ? req.dataDir
@@ -1031,7 +1034,26 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
             const std::int64_t nowMs{
                 static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::system_clock::now().time_since_epoch()).count())};
-            sweepRep = tfm::file::TempFileCleaner::sweep(fs_, doctorDataDir, nowMs, 0);
+            tfm::file::SweepOptions opts{};
+            opts.minAgeMs = 0;
+            opts.recursive = true;
+            opts.includePartFiles = true;
+            opts.includeCaseTmp = true;
+            sweepRep = tfm::file::TempFileCleaner::sweepWithOptions(fs_, doctorDataDir, nowMs, opts);
+        }
+        const std::string dbPath{
+            doctorDataDir + ((doctorDataDir.back() == '/' || doctorDataDir.back() == '\\')
+                                 ? "catalog.sqlite"
+                                 : "/catalog.sqlite")};
+        if (fs_.exists(dbPath)) {
+            tfm::media::SqliteCatalogStore dbStore{};
+            std::string detail{};
+            if ((dbStore.open(dbPath) == tfm::media::CatalogError::Ok) &&
+                (dbStore.quickCheck(detail) == tfm::media::CatalogError::Ok)) {
+                catalogCheck = "ok";
+            } else {
+                catalogCheck = "corrupt";
+            }
         }
     }
 
@@ -1047,7 +1069,8 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
              << "},\"durability\":{\"pendingJournal\":" << (pendingJournal ? "true" : "false")
              << ",\"reverted\":" << recRep.reverted
              << ",\"resumed\":" << recRep.resumed
-             << ",\"cleanedTempFiles\":" << sweepRep.removedFiles << "}}\n";
+             << ",\"cleanedTempFiles\":" << sweepRep.removedFiles
+             << ",\"catalogCheck\":\"" << catalogCheck << "\"}}\n";
         return CliExitCode::Ok;
     }
 
@@ -1059,7 +1082,8 @@ CliExitCode CliApp::runDoctor(const CliRequest& req) {
          << "  CLI ffmpeg       : " << (hasFfmpegCli ? ffmpegBin : "not found") << "\n"
          << "  CLI gst-launch   : " << (hasGstCli ? gstBin : "not found") << "\n"
          << "  CLI whisper-cli  : " << (hasWhisperCli ? whisperBin : "not found") << "\n"
-         << "  CLI yt-dlp       : " << (hasYtDlpCli ? ytDlpBin : "not found") << "\n";
+         << "  CLI yt-dlp       : " << (hasYtDlpCli ? ytDlpBin : "not found") << "\n"
+         << "  Catalog Integrity: " << catalogCheck << "\n";
     return CliExitCode::Ok;
 }
 

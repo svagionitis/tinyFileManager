@@ -343,7 +343,9 @@ SyncError LocalFolderSyncChannel::pushChunk(const tfm::file::RelativePath& relPa
     for (char ch : metaText) {
         metaBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
     }
-    static_cast<void>(fs_.writeAtomic(metaPath, metaBytes));
+    if (fs_.writeAtomic(metaPath, metaBytes) != tfm::file::FileError::Ok) {
+        return SyncError::IoError;
+    }
 
     if (!isFinal) {
         return SyncError::Ok;

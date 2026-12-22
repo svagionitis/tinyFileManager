@@ -9,12 +9,17 @@
 #include <gtest/gtest.h>
 
 #if defined(TFM_HAS_SQLITE3)
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
 #include <sqlite3.h>
 #endif
 
+#include "BackupRotator.h"
+#include "FileTypes.h"
 #include "ICatalogStore.h"
 #include "IMediaDecoder.h"
+#include "LocalFileSystem.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MemoryCatalogStore.h"
@@ -191,6 +196,72 @@ TEST(CatalogStoreTests, SqliteCatalogStoreUpgradesSchemaV2ToV3Idempotently) {
     (void)std::remove(dbPath.c_str());
     (void)std::remove((dbPath + "-wal").c_str());
     (void)std::remove((dbPath + "-shm").c_str());
+}
+
+TEST(CatalogStoreTests, SqliteWalCheckpointQuickCheckAndOnlineBackupRotate) {
+    namespace fs = std::filesystem;
+    const auto stamp{std::chrono::steady_clock::now().time_since_epoch().count()};
+    const fs::path tmpRoot{fs::temp_directory_path() / ("tfm_sql_bak_" + std::to_string(stamp))};
+    fs::create_directories(tmpRoot);
+    const std::string dbPath{(tmpRoot / "catalog.sqlite").u8string()};
+    const std::string bakDir{(tmpRoot / "backup").u8string()};
+
+    tfm::file::LocalFileSystem lfs{};
+    {
+        tfm::media::SqliteCatalogStore store{};
+        ASSERT_EQ(store.open(dbPath), tfm::media::CatalogError::Ok);
+
+        tfm::media::DataSource src{};
+        src.name = "Movies";
+        src.rootPath = "/movies";
+        src.kind = tfm::media::DataSourceKind::Movies;
+        ASSERT_EQ(store.upsertSource(src), tfm::media::CatalogError::Ok);
+
+        tfm::media::Movie m{};
+        m.sourceId = src.id;
+        m.title = "Blade Runner 2049";
+        m.year = tfm::media::ReleaseYear::create(2017U);
+        ASSERT_EQ(store.upsertMovie(m), tfm::media::CatalogError::Ok);
+
+        // quickCheck() passes on healthy live WAL database.
+        std::string detail{};
+        EXPECT_EQ(store.quickCheck(detail), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(detail, "ok");
+
+        // rotateSqlite() creates an online backup snapshot with all WAL rows intact.
+        ASSERT_EQ(tfm::media::BackupRotator::rotateSqlite(lfs, store, dbPath, bakDir, 2U),
+                  tfm::file::FileError::Ok);
+        ASSERT_TRUE(lfs.exists(bakDir + "/catalog.sqlite.bak.1"));
+
+        // Second rotation shifts .bak.1 -> .bak.2 and creates fresh .bak.1.
+        ASSERT_EQ(tfm::media::BackupRotator::rotateSqlite(lfs, store, dbPath, bakDir, 2U),
+                  tfm::file::FileError::Ok);
+        EXPECT_TRUE(lfs.exists(bakDir + "/catalog.sqlite.bak.1"));
+        EXPECT_TRUE(lfs.exists(bakDir + "/catalog.sqlite.bak.2"));
+
+        // Open the rotated backup and verify the committed movie is present and healthy.
+        tfm::media::SqliteCatalogStore bakStore{};
+        ASSERT_EQ(bakStore.open(bakDir + "/catalog.sqlite.bak.1"), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(bakStore.quickCheck(detail), tfm::media::CatalogError::Ok);
+        tfm::media::Movie loaded{};
+        ASSERT_EQ(bakStore.findMovie(m.id, loaded), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(loaded.title, "Blade Runner 2049");
+
+        // Invalid backupTo() argument rejected cleanly.
+        EXPECT_EQ(store.backupTo(""), tfm::media::CatalogError::IoError);
+    }
+
+    // After close() (which runs wal_checkpoint(TRUNCATE)), reopening still passes quickCheck().
+    {
+        tfm::media::SqliteCatalogStore reopened{};
+        ASSERT_EQ(reopened.open(dbPath), tfm::media::CatalogError::Ok);
+        std::string detail{};
+        EXPECT_EQ(reopened.quickCheck(detail), tfm::media::CatalogError::Ok);
+        EXPECT_EQ(detail, "ok");
+    }
+
+    std::error_code ec{};
+    fs::remove_all(tmpRoot, ec);
 }
 #endif
 

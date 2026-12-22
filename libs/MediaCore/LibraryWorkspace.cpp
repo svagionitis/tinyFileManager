@@ -251,19 +251,30 @@ tfm::file::SweepReport LibraryWorkspace::sweepOrphanTempFiles(std::int64_t nowEp
         return total;
     }
     const std::int64_t nowMs{(nowEpochMs > 0) ? nowEpochMs : currentUtcEpochMs()};
-    auto mergeDir = [this, nowMs, minAgeMs, &total](std::string_view dir) {
+    tfm::file::SweepOptions opts{};
+    opts.minAgeMs = minAgeMs;
+    opts.recursive = true;
+    opts.includePartFiles = true;
+    opts.includeCaseTmp = true;
+    auto mergeDir = [this, nowMs, &opts, &total](std::string_view dir) {
         if (dir.empty() || !fs_.exists(dir)) {
             return;
         }
         const tfm::file::SweepReport part{
-            tfm::file::TempFileCleaner::sweep(fs_, dir, nowMs, minAgeMs)};
+            tfm::file::TempFileCleaner::sweepWithOptions(fs_, dir, nowMs, opts)};
         total.removedFiles += part.removedFiles;
         total.skippedActive += part.skippedActive;
         total.reclaimedBytes += part.reclaimedBytes;
     };
     mergeDir(dataDir_);
     if (configDir_ != dataDir_) {
-        mergeDir(configDir_);
+        tfm::file::SweepOptions cfgOpts{opts};
+        cfgOpts.recursive = false;
+        const tfm::file::SweepReport part{
+            tfm::file::TempFileCleaner::sweepWithOptions(fs_, configDir_, nowMs, cfgOpts)};
+        total.removedFiles += part.removedFiles;
+        total.skippedActive += part.skippedActive;
+        total.reclaimedBytes += part.reclaimedBytes;
     }
     return total;
 }
