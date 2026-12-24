@@ -29,6 +29,8 @@ add_library(MediaCore STATIC
     BackupRotator.cpp
     AppConfig.h
     AppConfig.cpp
+    AudioTagReader.h
+    AudioTagReader.cpp
     ConfigJson.h
     ConfigJson.cpp
     ModuleConfigs.h

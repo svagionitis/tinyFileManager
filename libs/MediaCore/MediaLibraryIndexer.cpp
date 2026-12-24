@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "AudioTagReader.h"
 #include "CancelToken.h"
 #include "CompositeMediaProbe.h"
 #include "FileClassifier.h"
@@ -1053,6 +1054,40 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
         probeCollectedFiles(fs, rootDir, settings, probeOpts, mediaFiles);
         for (Album& alb : result.albums) {
             backfillSongDurations(alb.songs);
+            for (Song& s : alb.songs) {
+                if (s.file.relativePath.empty()) {
+                    continue;
+                }
+                const std::string fullPath{joinFsPath(rootDir, s.file.relativePath)};
+                AudioTags tags{};
+                if (!AudioTagReader::readTags(fs, fullPath, tags)) {
+                    continue;
+                }
+                if (s.title.empty() && !tags.title.empty()) {
+                    s.title = tags.title;
+                }
+                if (s.artistName.empty() && !tags.artist.empty()) {
+                    s.artistName = tags.artist;
+                }
+                if (s.albumTitle.empty() && !tags.album.empty()) {
+                    s.albumTitle = tags.album;
+                }
+                if (!s.year.has_value() && (tags.year > 0U)) {
+                    s.year = ReleaseYear::create(tags.year);
+                }
+                if (!s.trackNumber.has_value() && (tags.trackNumber > 0U)) {
+                    s.trackNumber = TrackNumber::create(tags.trackNumber);
+                }
+                if (!s.discNumber.has_value() && (tags.discNumber > 0U)) {
+                    s.discNumber = DiscNumber::create(tags.discNumber);
+                }
+                if (s.genres.empty() && !tags.genre.empty()) {
+                    s.genres.push_back(tags.genre);
+                }
+                if (s.lyrics.empty() && !tags.lyrics.empty()) {
+                    s.lyrics = tags.lyrics;
+                }
+            }
         }
     }
 

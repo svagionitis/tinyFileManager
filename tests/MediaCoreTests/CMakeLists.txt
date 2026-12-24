@@ -4,6 +4,7 @@ add_executable(TestMediaCore
     TestBuiltinMediaProbe.cpp
     TestFullMediaProbing.cpp
     TestAspectRatioDetector.cpp
+    TestAudioTagReader.cpp
     TestStillFrameGrabber.cpp
     TestMediaBadgeFormatter.cpp
     TestMediaInfoFormatter.cpp
