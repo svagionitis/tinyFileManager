@@ -31,6 +31,7 @@
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
+#include "VisualInspectorWidget.h"
 
 namespace tfm::gui {
 
@@ -63,6 +64,9 @@ public:
 
     /// @brief Access the embedded TrafficInspectorWidget.
     [[nodiscard]] TrafficInspectorWidget* trafficInspector() noexcept { return trafficInspector_; }
+
+    /// @brief Access the embedded VisualInspectorWidget.
+    [[nodiscard]] VisualInspectorWidget* visualInspector() noexcept { return visualInspector_; }
 
     /// @brief Access the clickable bottom TaskProgressBarWidget.
     [[nodiscard]] TaskProgressBarWidget* taskProgressBar() noexcept { return taskBar_; }
@@ -190,6 +194,7 @@ private:
     QTabWidget* inspectorTabs_{nullptr};
     QTableView* mediaFilesView_{nullptr};
     QPlainTextEdit* detailsText_{nullptr};
+    VisualInspectorWidget* visualInspector_{nullptr};
     QPlainTextEdit* nfoPreview_{nullptr};
     TrafficInspectorWidget* trafficInspector_{nullptr};
     TaskProgressBarWidget* taskBar_{nullptr};

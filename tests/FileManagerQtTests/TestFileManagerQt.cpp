@@ -42,6 +42,7 @@
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
 #include "TraktSyncDialog.h"
+#include "VisualInspectorWidget.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MockFileSystem.h"
@@ -2039,6 +2040,60 @@ TEST(FileManagerQtTest, RenamePresetsRoundTripAndBuiltInProtection) {
     EXPECT_EQ(afterSave.size(), initial.size() + 1U);
     ASSERT_TRUE(ctrl.deleteRenamePreset(QStringLiteral("my plex preset")));
     EXPECT_EQ(ctrl.renamePresets().size(), initial.size());
+}
+
+TEST(FileManagerQtTest, VisualInspectorWidgetDisplaysArtworkLinksCastAndLaunchers) {
+    QTemporaryDir tempDir{};
+    ASSERT_TRUE(tempDir.isValid());
+    const QString mediaPath{tempDir.filePath(QStringLiteral("movie.mkv"))};
+    {
+        QFile mediaFile{mediaPath};
+        ASSERT_TRUE(mediaFile.open(QIODevice::WriteOnly));
+        ASSERT_GT(mediaFile.write("dummy"), 0);
+    }
+    const QString posterPath{tempDir.filePath(QStringLiteral("poster.png"))};
+    {
+        QImage img{80, 120, QImage::Format_RGB32};
+        img.fill(Qt::darkBlue);
+        ASSERT_TRUE(img.save(posterPath, "PNG"));
+    }
+
+    tfm::gui::VisualInspectorWidget widget{};
+    EXPECT_EQ(widget.posterLabel()->text(), QStringLiteral("No Poster"));
+    EXPECT_FALSE(widget.playButton()->isEnabled());
+    EXPECT_FALSE(widget.openFolderButton()->isEnabled());
+    EXPECT_EQ(widget.castCardCount(), 0);
+
+    tfm::media::InspectorViewData data{};
+    data.heading = "Inception";
+    data.subheading = "2010 | PG-13 | 148 min";
+    data.detailsText = "Container: mkv";
+    data.posterPath = posterPath.toStdString();
+    data.primaryMediaPath = mediaPath.toStdString();
+    data.mediaFolderPath = tempDir.path().toStdString();
+    data.externalLinks.push_back({"IMDb", "https://www.imdb.com/title/tt1375666/"});
+    data.externalLinks.push_back({"TMDb", "https://www.themoviedb.org/movie/27205"});
+    data.castCards.push_back({"Leonardo DiCaprio", "Cobb", ""});
+    data.castCards.push_back({"Tom Hardy", "Eames", ""});
+
+    widget.setInspectorData(data);
+    EXPECT_FALSE(widget.posterLabel()->pixmap().isNull());
+    EXPECT_TRUE(widget.playButton()->isEnabled());
+    EXPECT_TRUE(widget.openFolderButton()->isEnabled());
+    EXPECT_EQ(widget.castCardCount(), 2);
+    EXPECT_TRUE(widget.linksLabel()->text().contains(QStringLiteral("https://www.imdb.com/title/tt1375666/")));
+    EXPECT_TRUE(widget.linksLabel()->text().contains(QStringLiteral("https://www.themoviedb.org/movie/27205")));
+    EXPECT_EQ(widget.detailsEdit()->toPlainText(), QStringLiteral("Container: mkv"));
+
+    // Corrupt/missing poster falls back to placeholder and missing media disables Play.
+    data.posterPath = tempDir.filePath(QStringLiteral("missing.png")).toStdString();
+    data.primaryMediaPath = tempDir.filePath(QStringLiteral("missing.mkv")).toStdString();
+    data.mediaFolderPath = tempDir.filePath(QStringLiteral("missing_dir")).toStdString();
+    widget.setInspectorData(data);
+    EXPECT_TRUE(widget.posterLabel()->pixmap().isNull());
+    EXPECT_EQ(widget.posterLabel()->text(), QStringLiteral("No Poster"));
+    EXPECT_FALSE(widget.playButton()->isEnabled());
+    EXPECT_FALSE(widget.openFolderButton()->isEnabled());
 }
 
 } // namespace

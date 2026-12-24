@@ -49,6 +49,8 @@ add_library(MediaCore STATIC
     MediaBadgeFormatter.cpp
     MediaInfoFormatter.h
     MediaInfoFormatter.cpp
+    MediaInspectorBuilder.h
+    MediaInspectorBuilder.cpp
     MediaDuplicateFinder.h
     MediaDuplicateFinder.cpp
     MediaFilter.h

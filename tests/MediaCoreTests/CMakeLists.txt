@@ -7,6 +7,7 @@ add_executable(TestMediaCore
     TestStillFrameGrabber.cpp
     TestMediaBadgeFormatter.cpp
     TestMediaInfoFormatter.cpp
+    TestMediaInspectorBuilder.cpp
     TestCatalogStore.cpp
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp

@@ -39,6 +39,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaFingerprinter.h"
 #include "MediaInfoFormatter.h"
+#include "MediaInspectorBuilder.h"
 #include "NfoCodec.h"
 #include "MediaLibraryIndexer.h"
 #include "OpenSubtitlesHash.h"
@@ -318,13 +319,24 @@ void FileManagerController::selectMovie(int row)
     if (movie == nullptr) {
         mediaFilesModel_.setFiles({ });
         selectedDetails_.clear();
+        selectedInspector_ = { };
         emit selectedDetailsChanged(selectedDetails_);
+        emit selectedInspectorChanged();
         return;
     }
     mediaFilesModel_.setFiles(movie->files);
-    const std::string details { tfm::media::MediaInfoFormatter::formatMovieDetails(*movie) };
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.id == movie->sourceId) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    selectedInspector_ = tfm::media::MediaInspectorBuilder::fromMovie(*movie, root, &fs_);
+    const std::string& details { selectedInspector_.detailsText };
     selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
     emit selectedDetailsChanged(selectedDetails_);
+    emit selectedInspectorChanged();
 }
 
 void FileManagerController::selectTvShow(int row)
@@ -335,7 +347,9 @@ void FileManagerController::selectTvShow(int row)
     if (show == nullptr) {
         mediaFilesModel_.setFiles({ });
         selectedDetails_.clear();
+        selectedInspector_ = { };
         emit selectedDetailsChanged(selectedDetails_);
+        emit selectedInspectorChanged();
         return;
     }
     std::vector<tfm::media::MediaFile> allFiles { };
@@ -347,9 +361,18 @@ void FileManagerController::selectTvShow(int row)
         }
     }
     mediaFilesModel_.setFiles(std::move(allFiles));
-    const std::string details { tfm::media::MediaInfoFormatter::formatShowDetails(*show) };
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.id == show->sourceId) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    selectedInspector_ = tfm::media::MediaInspectorBuilder::fromTvShow(*show, root, &fs_);
+    const std::string& details { selectedInspector_.detailsText };
     selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
     emit selectedDetailsChanged(selectedDetails_);
+    emit selectedInspectorChanged();
 }
 
 void FileManagerController::selectSong(int row)
@@ -360,7 +383,9 @@ void FileManagerController::selectSong(int row)
     if (song == nullptr) {
         mediaFilesModel_.setFiles({ });
         selectedDetails_.clear();
+        selectedInspector_ = { };
         emit selectedDetailsChanged(selectedDetails_);
+        emit selectedInspectorChanged();
         return;
     }
     if (!song->file.relativePath.empty()) {
@@ -368,9 +393,18 @@ void FileManagerController::selectSong(int row)
     } else {
         mediaFilesModel_.setFiles({ });
     }
-    const std::string details { tfm::media::MediaInfoFormatter::formatSongDetails(*song) };
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.id == song->sourceId) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    selectedInspector_ = tfm::media::MediaInspectorBuilder::fromSong(*song, root, &fs_);
+    const std::string& details { selectedInspector_.detailsText };
     selectedDetails_ = QString::fromUtf8(details.c_str(), static_cast<qsizetype>(details.size()));
     emit selectedDetailsChanged(selectedDetails_);
+    emit selectedInspectorChanged();
 }
 
 void FileManagerController::reprobeMovies(const QList<int>& rows)

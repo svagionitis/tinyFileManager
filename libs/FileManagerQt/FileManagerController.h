@@ -33,6 +33,7 @@
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "LibraryWorkspace.h"
+#include "MediaInspectorBuilder.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
 #include "MediaScanSettings.h"
@@ -408,6 +409,12 @@ public:
     /// @brief Return formatted metadata and media probe details for the current selection.
     [[nodiscard]] QString selectedDetails() const { return selectedDetails_; }
 
+    /// @brief Return structured visual inspector snapshot for the current selection.
+    [[nodiscard]] const tfm::media::InspectorViewData& selectedInspector() const noexcept
+    {
+        return selectedInspector_;
+    }
+
     /// @brief Re-probe technical media info asynchronously for selected Movie rows.
     /// @param[in] rows Zero-based source row indices in MovieTableModel.
     Q_INVOKABLE void reprobeMovies(const QList<int>& rows);
@@ -775,6 +782,9 @@ signals:
     /// @brief Emitted when formatted Inspector details change for the selected Movie/Show/Song.
     void selectedDetailsChanged(const QString& details);
 
+    /// @brief Emitted when structured visual Inspector data changes for the selection.
+    void selectedInspectorChanged();
+
     /// @brief Emitted on the GUI thread when the OS folder watcher triggers an auto-scan batch.
     void autoScanTriggered(const QString& rootPath, int changedCount);
 
@@ -830,6 +840,7 @@ private:
     tfm::file::TaskTracker taskTracker_{};
     tfm::media::LibraryWorkspace workspace_;
     QString selectedDetails_{};
+    tfm::media::InspectorViewData selectedInspector_{};
     int selectedKind_{0};
     int selectedRow_{-1};
     FileTableModel fileModel_{this};

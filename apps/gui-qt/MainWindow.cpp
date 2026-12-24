@@ -351,12 +351,14 @@ void MainWindow::setupUi() {
         openEntityEditDialog();
     });
 
-    auto detailsOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
-    detailsText_ = detailsOwner.release();
-    detailsText_->setReadOnly(true);
-    inspectorTabs_->addTab(detailsText_, QStringLiteral("Details"));
-    connect(&controller_, &tfm::qt::FileManagerController::selectedDetailsChanged,
-            detailsText_, &QPlainTextEdit::setPlainText);
+    auto visualOwner{std::make_unique<VisualInspectorWidget>(inspectorTabs_)};
+    visualInspector_ = visualOwner.release();
+    detailsText_ = visualInspector_->detailsEdit();
+    inspectorTabs_->addTab(visualInspector_, QStringLiteral("Details"));
+    connect(&controller_, &tfm::qt::FileManagerController::selectedInspectorChanged,
+            this, [this]() {
+                visualInspector_->setInspectorData(controller_.selectedInspector());
+            });
 
     auto nfoOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     nfoPreview_ = nfoOwner.release();
