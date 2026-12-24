@@ -169,18 +169,34 @@ RenameError RenamerEngine::renderTemplate(std::string_view tmpl,
 
             if (token == "title") {
                 outRendered.append(meta.title);
+            } else if (token == "showTitle") {
+                outRendered.append(meta.showTitle.empty() ? meta.title : meta.showTitle);
+            } else if (token == "episodeTitle") {
+                outRendered.append(meta.episodeTitle);
+            } else if (token == "artist") {
+                outRendered.append(meta.artist);
+            } else if (token == "album") {
+                outRendered.append(meta.album);
             } else if (token == "year") {
                 if (meta.year > 0U) {
                     outRendered.append(std::to_string(meta.year));
                 }
             } else if (token == "season") {
                 outRendered.append(std::to_string(meta.season));
-            } else if (token == "season:02") {
+            } else if ((token == "season:02") || (token == "season02")) {
                 outRendered.append(formatZeroPadded(meta.season, 2U));
             } else if (token == "episode") {
                 outRendered.append(std::to_string(meta.episode));
-            } else if (token == "episode:02") {
+            } else if ((token == "episode:02") || (token == "episode02")) {
                 outRendered.append(formatZeroPadded(meta.episode, 2U));
+            } else if (token == "track") {
+                outRendered.append(std::to_string(meta.track));
+            } else if ((token == "track:02") || (token == "track02")) {
+                outRendered.append(formatZeroPadded(meta.track, 2U));
+            } else if (token == "disc") {
+                outRendered.append(std::to_string(meta.disc));
+            } else if (token == "disc:02") {
+                outRendered.append(formatZeroPadded(meta.disc, 2U));
             } else if (token == "resolution") {
                 outRendered.append(meta.resolution);
             } else if (token == "codec") {

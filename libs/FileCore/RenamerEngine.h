@@ -41,6 +41,12 @@ struct RenameMetadata final {
     std::string audioChannels{}; ///< Primary audio channel layout (e.g. "7.1", "5.1").
     std::string audioLangs{};    ///< Dash-joined unique audio languages (e.g. "en-el").
     std::string subLangs{};      ///< Dash-joined unique subtitle languages (e.g. "en-el").
+    std::string showTitle{};     ///< TV series title (falls back to title if empty).
+    std::string episodeTitle{};  ///< TV episode title.
+    std::string artist{};        ///< Performing artist name (music).
+    std::string album{};         ///< Album title (music).
+    std::uint16_t track{0U};     ///< Track number (music, 0 if unset).
+    std::uint16_t disc{0U};      ///< Disc number (music, 0 if unset).
 };
 
 /// @struct RenameItem

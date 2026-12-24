@@ -266,4 +266,79 @@ TEST(RenamerEngineTests, RenamerPresetsRoundTripBuiltInsCapsAndCorruptRejection)
     EXPECT_TRUE(loaded.empty());
 }
 
+TEST(RenamerEngineTests, SupportsConfigAlignedTvAndMusicTokens) {
+    tfm::file::RenameMetadata tvMeta{};
+    tvMeta.title = "Fallback Title";
+    tvMeta.showTitle = "Andor";
+    tvMeta.episodeTitle = "Rix Road";
+    tvMeta.year = 2022U;
+    tvMeta.season = 1U;
+    tvMeta.episode = 12U;
+
+    std::string out{};
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${showTitle} - S${season02}E${episode02} - ${episodeTitle}", tvMeta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Andor - S01E12 - Rix Road");
+
+    // Empty showTitle falls back to title.
+    tvMeta.showTitle.clear();
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${showTitle} (${year})", tvMeta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Fallback Title (2022)");
+
+    // Legacy season:02 / episode:02 remain equivalent to season02 / episode02.
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "S${season:02}E${episode:02}", tvMeta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "S01E12");
+
+    // Music tokens and zero-padding boundaries (0, 7, 12, 105).
+    tfm::file::RenameMetadata musicMeta{};
+    musicMeta.title = "Time";
+    musicMeta.artist = "Pink Floyd";
+    musicMeta.album = "The Dark Side of the Moon";
+    musicMeta.year = 1973U;
+    musicMeta.track = 0U;
+    musicMeta.disc = 0U;
+
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${disc:02}-${track02}", musicMeta, "flac", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "00-00");
+
+    musicMeta.track = 7U;
+    musicMeta.disc = 2U;
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${artist}/${album} (${year})/${disc:02}-${track02} - ${title}",
+                  musicMeta, "flac", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Pink Floyd/The Dark Side of the Moon (1973)/02-07 - Time");
+
+    musicMeta.track = 12U;
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${track}/${track:02}/${disc}",
+                                                       musicMeta, "flac", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "12/12/2");
+
+    musicMeta.track = 105U;
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${track02}", musicMeta, "flac", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "105");
+
+    // Empty optional episodeTitle/artist/album render empty without failing.
+    tfm::file::RenameMetadata emptyMeta{};
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "A${episodeTitle}B${artist}C${album}D", emptyMeta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "ABCD");
+
+    // Unknown and near-miss tokens still return InvalidTemplate.
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${bogus}", musicMeta, "flac", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${disc02}", musicMeta, "flac", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${showtitle}", tvMeta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+}
+
 } // namespace

@@ -14,6 +14,7 @@
 #include "MediaScanSettings.h"
 #include "MockFileSystem.h"
 #include "ModuleConfigs.h"
+#include "RenamerEngine.h"
 #include "ScanSettings.h"
 
 namespace {
@@ -218,6 +219,59 @@ TEST(TestModuleConfigs, ClampsOutOfRangeValuesSkipsUnknownKeysAndRejectsOversize
     EXPECT_FALSE(TvShowsConfig::fromJson("{bad", tc));
     MusicConfig muc{};
     EXPECT_FALSE(MusicConfig::fromJson("", muc));
+}
+
+TEST(TestModuleConfigs, DefaultRenamerPatternsRenderCleanlyInRenamerEngine) {
+    tfm::file::RenameMetadata meta{};
+    meta.title = "Inception";
+    meta.showTitle = "Severance";
+    meta.episodeTitle = "Good News About Hell";
+    meta.artist = "Daft Punk";
+    meta.album = "Discovery";
+    meta.year = 2010U;
+    meta.season = 1U;
+    meta.episode = 1U;
+    meta.track = 3U;
+    meta.disc = 1U;
+
+    std::string rendered{};
+    const MoviesConfig movies{};
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  movies.renamerFolderPattern, meta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Inception (2010)");
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  movies.renamerFilePattern, meta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Inception (2010)");
+
+    const TvShowsConfig tv{};
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  tv.renamerShowFolderPattern, meta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Severance (2010)");
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  tv.renamerSeasonFolderPattern, meta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Season 01");
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  tv.renamerEpisodeFilePattern, meta, "mkv", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Severance - S01E01 - Good News About Hell");
+
+    const MusicConfig music{};
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  music.renamerArtistFolderPattern, meta, "flac", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Daft Punk");
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  music.renamerAlbumFolderPattern, meta, "flac", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "Discovery (2010)");
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  music.renamerTrackFilePattern, meta, "flac", rendered),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(rendered, "03 - Inception");
 }
 
 } // namespace
