@@ -195,6 +195,35 @@ public:
                                        const tfm::scraper::ScrapeFieldMask& mask,
                                        tfm::scraper::OverwriteMode mode);
 
+    /// @brief Replace editable fields of a single Movie (preserving id, sourceId, and files).
+    /// @param[in] row Zero-based row in MovieTableModel.
+    /// @param[in] updated Edited Movie payload.
+    /// @param[in] writeNfo When true, atomically writes the updated NFO sidecar(s).
+    /// @return True if updated; false if row is out of range.
+    [[nodiscard]] bool updateMovie(int row,
+                                   const tfm::media::Movie& updated,
+                                   bool writeNfo = false);
+
+    /// @brief Replace editable fields of a single TvShow (preserving id, sourceId, and seasons).
+    /// @param[in] row Zero-based row in TvShowTableModel.
+    /// @param[in] updated Edited TvShow payload.
+    /// @param[in] writeNfo When true, atomically writes tvshow.nfo when source root exists.
+    /// @return True if updated; false if row is out of range.
+    [[nodiscard]] bool updateTvShow(int row,
+                                    const tfm::media::TvShow& updated,
+                                    bool writeNfo = false);
+
+    /// @brief Replace editable fields of a single Episode (preserving id, showId, and files).
+    /// @param[in] showRow Zero-based row in TvShowTableModel.
+    /// @param[in] seasonIdx Zero-based season index.
+    /// @param[in] epIdx Zero-based episode index inside the season.
+    /// @param[in] updated Edited Episode payload.
+    /// @return True if updated; false if any index is out of range.
+    [[nodiscard]] bool updateEpisode(int showRow,
+                                     int seasonIdx,
+                                     int epIdx,
+                                     const tfm::media::Episode& updated);
+
     /// @brief Save a selected trailer URL as a Kodi `.strm` file via ArtworkDownloader.
     /// @param[in] targetDir Destination folder path.
     /// @param[in] stem Media filename stem.
@@ -761,6 +790,9 @@ signals:
 
     /// @brief Emitted whenever pending rename journal presence changes.
     void pendingJournalChanged(bool pending);
+
+    /// @brief Emitted after a single Movie, TvShow, or Episode is edited and saved.
+    void entityUpdated();
 
 private:
     void refreshTaskModel();

@@ -2138,6 +2138,131 @@ int FileManagerController::applyScrapedSong(int songRow,
     return static_cast<int>(rep.fieldsUpdated);
 }
 
+bool FileManagerController::updateMovie(int row,
+    const tfm::media::Movie& updated,
+    bool writeNfo)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (row < 0 || static_cast<std::size_t>(row) >= movies.size()) {
+        return false;
+    }
+    tfm::media::Movie& dst { movies[static_cast<std::size_t>(row)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepSourceId { dst.sourceId };
+    const std::vector<tfm::media::MediaFile> keepFiles { dst.files };
+    dst = updated;
+    dst.id = keepId;
+    dst.sourceId = keepSourceId;
+    dst.files = keepFiles;
+
+    if (!workspace_.movies().empty()) {
+        workspace_.replaceMovies(movies);
+    }
+    movieModel_.setMovies(std::move(movies));
+    if (selectedKind_ == 1 && selectedRow_ == row) {
+        selectMovie(row);
+    }
+    if (writeNfo) {
+        tfm::media::NfoDialect dialect { tfm::media::NfoDialect::Kodi };
+        (void)tfm::media::NfoCodec::parseDialect(workspace_.moduleConfigs().movies.nfoFormat, dialect);
+        (void)writeMovieNfo(row, dialect);
+    }
+    emit statusChanged(QStringLiteral("Movie metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
+bool FileManagerController::updateTvShow(int row,
+    const tfm::media::TvShow& updated,
+    bool writeNfo)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (row < 0 || static_cast<std::size_t>(row) >= shows.size()) {
+        return false;
+    }
+    tfm::media::TvShow& dst { shows[static_cast<std::size_t>(row)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepSourceId { dst.sourceId };
+    const std::vector<tfm::media::Season> keepSeasons { dst.seasons };
+    dst = updated;
+    dst.id = keepId;
+    dst.sourceId = keepSourceId;
+    dst.seasons = keepSeasons;
+
+    if (writeNfo) {
+        std::string root { };
+        for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+            if (src.source.kind == tfm::media::DataSourceKind::TvShows) {
+                root = src.source.rootPath;
+                break;
+            }
+        }
+        if (!root.empty() && !dst.title.empty()) {
+            tfm::media::NfoWriteOpts opts { };
+            (void)tfm::media::NfoCodec::parseDialect(
+                workspace_.moduleConfigs().tvShows.nfoFormat, opts.dialect);
+            const std::string xml { tfm::media::NfoCodec::writeTvShowNfo(dst, opts) };
+            std::vector<std::uint8_t> bytes { };
+            bytes.reserve(xml.size());
+            for (const char ch : xml) {
+                bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+            }
+            const std::string showDir { joinRootRel(root, dst.title) };
+            (void)fs_.createDirs(showDir);
+            (void)fs_.writeAtomic(joinRootRel(showDir, "tvshow.nfo"), bytes);
+        }
+    }
+
+    if (!workspace_.shows().empty()) {
+        workspace_.replaceShows(shows);
+    }
+    tvShowModel_.setShows(std::move(shows));
+    if (selectedKind_ == 2 && selectedRow_ == row) {
+        selectTvShow(row);
+    }
+    emit statusChanged(QStringLiteral("TV show metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
+bool FileManagerController::updateEpisode(int showRow,
+    int seasonIdx,
+    int epIdx,
+    const tfm::media::Episode& updated)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return false;
+    }
+    auto& seasons { shows[static_cast<std::size_t>(showRow)].seasons };
+    if (seasonIdx < 0 || static_cast<std::size_t>(seasonIdx) >= seasons.size()) {
+        return false;
+    }
+    auto& eps { seasons[static_cast<std::size_t>(seasonIdx)].episodes };
+    if (epIdx < 0 || static_cast<std::size_t>(epIdx) >= eps.size()) {
+        return false;
+    }
+    tfm::media::Episode& dst { eps[static_cast<std::size_t>(epIdx)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepShowId { dst.showId };
+    const std::vector<tfm::media::MediaFile> keepFiles { dst.files };
+    dst = updated;
+    dst.id = keepId;
+    dst.showId = keepShowId;
+    dst.files = keepFiles;
+
+    if (!workspace_.shows().empty()) {
+        workspace_.replaceShows(shows);
+    }
+    tvShowModel_.setShows(std::move(shows));
+    if (selectedKind_ == 2 && selectedRow_ == showRow) {
+        selectTvShow(showRow);
+    }
+    emit statusChanged(QStringLiteral("Episode metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
 QString FileManagerController::uiPrefsPath() const
 {
     const std::string& dir { workspace_.dataDir() };

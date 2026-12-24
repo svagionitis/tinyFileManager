@@ -109,6 +109,9 @@ public:
     /// @brief Open the modal BulkEditDialog for the currently selected Movies, TV Shows, or Songs.
     void openBulkEditDialog();
 
+    /// @brief Open the 7-tab Single-Entity Metadata Editor for the selected Movie or TV Show.
+    void openEntityEditDialog();
+
     /// @brief Open the modal CatalogExportDialog pre-selected to the active catalog page.
     void openExportDialog();
 

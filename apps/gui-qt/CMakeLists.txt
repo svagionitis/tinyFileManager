@@ -30,6 +30,8 @@ add_library(GuiQtCore STATIC
     SyncComparisonWidget.cpp
     BulkEditDialog.h
     BulkEditDialog.cpp
+    EntityEditDialog.h
+    EntityEditDialog.cpp
     CatalogExportDialog.h
     CatalogExportDialog.cpp
     ScrapeMatchDialog.h

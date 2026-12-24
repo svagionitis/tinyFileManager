@@ -30,6 +30,7 @@
 #include "MediaFilterProxyModel.h"
 #include "SyncFilterDialog.h"
 #include "DiagnosticsDialog.h"
+#include "EntityEditDialog.h"
 #include "IScraper.h"
 #include "MainWindow.h"
 #include "NfoToolsDialog.h"
@@ -1874,6 +1875,149 @@ TEST(FileManagerQtTest, StartupRecoveryBannerDiagnosticsAndTempSweep) {
     // Explicit temp cleanup sweeps remaining non-live-PID temp file.
     EXPECT_EQ(ctrl.cleanOrphanTempFiles(), 1);
     EXPECT_FALSE(fs.exists("/qt_rec_cfg/.tfm-tmp-777777-1"));
+}
+
+TEST(FileManagerQtTest, EntityEditDialogRoundTripValidationAndPersistence) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ee_movies"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ee_movies/Dune.mkv", toBytes("vid")), tfm::file::FileError::Ok);
+
+    // 1. Movie 7-tab round-trip, cast reordering, extended artwork, and validation guards.
+    tfm::media::Movie m{};
+    m.id = tfm::media::MediaId{42U};
+    m.sourceId = tfm::media::MediaId{7U};
+    m.title = "Dune";
+    m.originalTitle = "Dune";
+    m.sortTitle = "Dune";
+    m.tagline = "Beyond fear, destiny awaits.";
+    m.plot = "Paul Atreides journeys to Arrakis.";
+    m.setName = "Dune Collection";
+    m.year = tfm::media::ReleaseYear::create(2021U);
+    m.runtime = tfm::media::RuntimeMinutes::create(155U);
+    m.premiered = "2021-10-22";
+    m.certification = "PG-13";
+    m.edition = tfm::media::MediaEdition::Imax;
+    m.mediaSource = tfm::media::MediaSource::UhdBluRay;
+    m.directors = {"Denis Villeneuve"};
+    m.writers = {"Jon Spaihts"};
+    m.producers = {"Mary Parent"};
+    m.studios = {"Warner Bros."};
+    m.countries = {"USA"};
+    m.spokenLanguages = {"English"};
+    m.top250 = 100U;
+    m.playCount = 3U;
+    m.watched = true;
+    m.note = "Reference Atmos mix";
+    m.trailerUrl = "https://www.youtube.com/watch?v=8g18jFHCLXk";
+    m.genres = {"Sci-Fi", "Adventure"};
+    m.tags = {"4K"};
+    m.cast = {{"Actor A", "Role A", ""}, {"Actor B", "Role B", ""}};
+    m.artwork = {{"clearart.png", tfm::media::ArtworkKind::ClearArt}};
+    m.externalIds = {{"tt1160419", tfm::media::ExternalProvider::Imdb, true}};
+    m.ratings = {{"imdb", 1000U, tfm::media::RatingScore::create(8.0F), true}};
+    tfm::media::MediaFile vf{};
+    vf.relativePath = "Dune.mkv";
+    vf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(vf);
+
+    tfm::gui::EntityEditDialog mDlg{m};
+    ASSERT_NE(mDlg.tabWidget(), nullptr);
+    EXPECT_EQ(mDlg.tabWidget()->count(), 7);
+    mDlg.moveCastRow(0, 1);
+    mDlg.addArtworkRow(tfm::media::ArtworkKind::KeyArt, QStringLiteral("keyart.jpg"));
+    mDlg.setLockData(true);
+    mDlg.setWriteNfo(true);
+
+    QString err{};
+    EXPECT_TRUE(mDlg.validateInput(err));
+    const tfm::media::Movie builtM{mDlg.buildMovie()};
+    EXPECT_EQ(builtM.title, "Dune");
+    EXPECT_EQ(builtM.setName, "Dune Collection");
+    EXPECT_EQ(builtM.edition, tfm::media::MediaEdition::Imax);
+    EXPECT_EQ(builtM.mediaSource, tfm::media::MediaSource::UhdBluRay);
+    EXPECT_EQ(builtM.top250, 100U);
+    EXPECT_EQ(builtM.playCount, 3U);
+    EXPECT_TRUE(builtM.lockData);
+    EXPECT_TRUE(mDlg.writeNfoRequested());
+    ASSERT_EQ(builtM.cast.size(), 2U);
+    EXPECT_EQ(builtM.cast[0U].name, "Actor B");
+    ASSERT_EQ(builtM.artwork.size(), 2U);
+    EXPECT_EQ(builtM.artwork[0U].kind, tfm::media::ArtworkKind::ClearArt);
+    EXPECT_EQ(builtM.artwork[1U].kind, tfm::media::ArtworkKind::KeyArt);
+
+    // Validation rejections: empty title, bad ISO date, out-of-range year, unsafe trailer.
+    mDlg.setTitleText(QStringLiteral("   "));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setTitleText(QStringLiteral("Dune"));
+    mDlg.setDateText(QStringLiteral("2021-13-45"));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setDateText(QStringLiteral("2021-10-22"));
+    mDlg.setYearValue(1700);
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setYearValue(2021);
+    mDlg.setTrailerUrl(QStringLiteral("-evil-flag"));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setTrailerUrl(QStringLiteral("plugin://plugin.video.youtube/play/?video_id=abc"));
+    EXPECT_TRUE(mDlg.validateInput(err));
+
+    // 2. Controller updateMovie() preserves immutable id/sourceId/files and writes NFO.
+    FileManagerController ctrl{fs};
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/ee_movies"), tfm::media::DataSourceKind::Movies));
+    ctrl.movieModel()->setMovies({m});
+
+    tfm::media::Movie tamper{builtM};
+    tamper.id = tfm::media::MediaId{999U};
+    tamper.sourceId = tfm::media::MediaId{888U};
+    tamper.files.clear();
+    tamper.title = "Dune: Part One";
+    EXPECT_FALSE(ctrl.updateMovie(-1, tamper));
+    EXPECT_FALSE(ctrl.updateMovie(5, tamper));
+    QSignalSpy updSpy{&ctrl, &FileManagerController::entityUpdated};
+    ASSERT_TRUE(ctrl.updateMovie(0, tamper, true));
+    EXPECT_EQ(updSpy.count(), 1);
+    const tfm::media::Movie* savedM{ctrl.movieModel()->movieAt(0)};
+    ASSERT_NE(savedM, nullptr);
+    EXPECT_EQ(savedM->id.value(), 42U);
+    EXPECT_EQ(savedM->sourceId.value(), 7U);
+    EXPECT_EQ(savedM->files.size(), 1U);
+    EXPECT_EQ(savedM->title, "Dune: Part One");
+    EXPECT_TRUE(fs.exists("/ee_movies/Dune.nfo"));
+    std::vector<std::uint8_t> nfoBytes{};
+    ASSERT_EQ(fs.readBytes("/ee_movies/Dune.nfo", nfoBytes), tfm::file::FileError::Ok);
+    const std::string nfoXml{reinterpret_cast<const char*>(nfoBytes.data()), nfoBytes.size()};
+    EXPECT_NE(nfoXml.find("<lockdata>true</lockdata>"), std::string::npos);
+
+    // 3. TvShow & Episode edit round-trip + out-of-range guards.
+    tfm::media::TvShow show{};
+    show.id = tfm::media::MediaId{11U};
+    show.title = "Andor";
+    show.status = "Continuing";
+    tfm::media::Episode ep{};
+    ep.id = tfm::media::MediaId{101U};
+    ep.showId = show.id;
+    ep.seasonNumber = 1U;
+    ep.episodeNumber = 1U;
+    ep.title = "Kassa";
+    ep.aired = "2022-09-21";
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    s1.episodes.push_back(ep);
+    show.seasons.push_back(s1);
+    ctrl.tvShowModel()->setShows({show});
+
+    tfm::gui::EntityEditDialog sDlg{show};
+    sDlg.setLockData(true);
+    ASSERT_TRUE(ctrl.updateTvShow(0, sDlg.buildTvShow(), false));
+    EXPECT_TRUE(ctrl.tvShowModel()->showAt(0)->lockData);
+    EXPECT_EQ(ctrl.tvShowModel()->showAt(0)->seasons.size(), 1U);
+
+    tfm::gui::EntityEditDialog eDlg{ep, QStringLiteral("Andor")};
+    eDlg.setTitleText(QStringLiteral("Kassa (Edited)"));
+    eDlg.setLockData(true);
+    EXPECT_FALSE(ctrl.updateEpisode(0, 5, 0, eDlg.buildEpisode()));
+    ASSERT_TRUE(ctrl.updateEpisode(0, 0, 0, eDlg.buildEpisode()));
+    EXPECT_EQ(ctrl.tvShowModel()->showAt(0)->seasons[0U].episodes[0U].title, "Kassa (Edited)");
+    EXPECT_TRUE(ctrl.tvShowModel()->showAt(0)->seasons[0U].episodes[0U].lockData);
 }
 
 } // namespace

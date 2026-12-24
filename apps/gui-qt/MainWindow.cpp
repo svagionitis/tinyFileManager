@@ -31,6 +31,7 @@
 #include "BulkEditDialog.h"
 #include "CatalogExportDialog.h"
 #include "DiagnosticsDialog.h"
+#include "EntityEditDialog.h"
 #include "IconFactory.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
@@ -343,6 +344,12 @@ void MainWindow::setupUi() {
                     controller_.selectSong(musicProxy_.mapToSource(curr).row());
                 }
             });
+    connect(movieView_, &QTableView::doubleClicked, this, [this](const QModelIndex&) {
+        openEntityEditDialog();
+    });
+    connect(tvShowView_, &QTableView::doubleClicked, this, [this](const QModelIndex&) {
+        openEntityEditDialog();
+    });
 
     auto detailsOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     detailsText_ = detailsOwner.release();
@@ -429,6 +436,7 @@ void MainWindow::setupUi() {
     QAction* traktAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Trakt Sync..."))};
     QAction* postAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("Post-Process..."))};
     QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Sync Filters..."))};
+    QAction* editAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Edit..."))};
     QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(loadIcon(IconId::Export), QStringLiteral("Export Catalog..."))};
     QAction* reprobeAct{toolbar->addAction(loadIcon(IconId::Film), QStringLiteral("Re-probe Media"))};
@@ -447,6 +455,7 @@ void MainWindow::setupUi() {
     connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
     connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
+    connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     connect(reprobeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
@@ -587,6 +596,35 @@ void MainWindow::openScrapeMatchDialog() {
     }
     ScrapeMatchDialog dlg{controller_, kind, sourceRow, this};
     dlg.exec();
+}
+
+void MainWindow::openEntityEditDialog() {
+    const int page{currentPage()};
+    if (page == 1 && movieView_ != nullptr && movieView_->currentIndex().isValid()) {
+        const int srcRow{movieProxy_.mapToSource(movieView_->currentIndex()).row()};
+        const tfm::media::Movie* m{controller_.movieModel()->movieAt(srcRow)};
+        if (m == nullptr) {
+            return;
+        }
+        EntityEditDialog dlg{*m, this};
+        if (dlg.exec() == QDialog::Accepted) {
+            static_cast<void>(controller_.updateMovie(srcRow, dlg.buildMovie(), dlg.writeNfoRequested()));
+        }
+        return;
+    }
+    if (page == 2 && tvShowView_ != nullptr && tvShowView_->currentIndex().isValid()) {
+        const int srcRow{tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row()};
+        const tfm::media::TvShow* s{controller_.tvShowModel()->showAt(srcRow)};
+        if (s == nullptr) {
+            return;
+        }
+        EntityEditDialog dlg{*s, this};
+        if (dlg.exec() == QDialog::Accepted) {
+            static_cast<void>(controller_.updateTvShow(srcRow, dlg.buildTvShow(), dlg.writeNfoRequested()));
+        }
+        return;
+    }
+    statusBar()->showMessage(QStringLiteral("Select a Movie or TV Show to edit"));
 }
 
 void MainWindow::openSubtitleDialog() {
@@ -809,6 +847,7 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         connect(renAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
         connect(expAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     } else if (page == 1) {
+        QAction* editAct{menu->addAction(QStringLiteral("Edit Metadata..."))};
         QAction* scrapeAct{menu->addAction(QStringLiteral("Scrape && Match..."))};
         QAction* bulkAct{menu->addAction(QStringLiteral("Bulk Edit..."))};
         QAction* artAct{menu->addAction(QStringLiteral("Artwork && Trailers..."))};
@@ -823,6 +862,7 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         QAction* postAct{menu->addAction(QStringLiteral("Post-Process..."))};
         menu->addSeparator();
         QAction* expAct{menu->addAction(QStringLiteral("Export Catalog..."))};
+        connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
         connect(scrapeAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
         connect(bulkAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
         connect(artAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
@@ -836,11 +876,13 @@ std::unique_ptr<QMenu> MainWindow::buildRowContextMenu(int page) {
         connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
         connect(expAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     } else if (page == 2) {
+        QAction* editAct{menu->addAction(QStringLiteral("Edit Metadata..."))};
         QAction* scrapeAct{menu->addAction(QStringLiteral("Scrape && Match..."))};
         QAction* bulkAct{menu->addAction(QStringLiteral("Bulk Edit..."))};
         QAction* artAct{menu->addAction(QStringLiteral("Artwork && Trailers..."))};
         QAction* actorsAct{menu->addAction(QStringLiteral("Cache Actor Headshots"))};
         QAction* expAct{menu->addAction(QStringLiteral("Export Catalog..."))};
+        connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
         connect(scrapeAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
         connect(bulkAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
         connect(artAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
