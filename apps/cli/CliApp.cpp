@@ -1,6 +1,7 @@
 /// @file CliApp.cpp
 /// @brief Implementation of headless CliApp subcommands over Tier 1 Core libraries.
 #include "CliApp.h"
+#include "KodiRpcClient.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -202,6 +203,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runTrakt(parsed.request);
         case CliCommandKind::PostProcess:
             return runPostProcess(parsed.request);
+        case CliCommandKind::Kodi:
+            return runKodi(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -2002,6 +2005,50 @@ CliExitCode CliApp::runPostProcess(const CliRequest& req) {
              << " failed=" << failed << "\n";
     }
     return (failed == 0U) ? CliExitCode::Ok : CliExitCode::RuntimeError;
+}
+
+CliExitCode CliApp::runKodi(const CliRequest& req) {
+    if (httpClient_ == nullptr) {
+        err_ << "No HTTP client configured for Kodi JSON-RPC\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const tfm::scraper::KodiRpcConfig cfg{req.kodiUrl, req.kodiUser, req.kodiPass, 10000U};
+    if (!tfm::scraper::KodiRpcClient::validateConfig(cfg)) {
+        err_ << "Invalid --kodi-url: " << req.kodiUrl << "\n";
+        return CliExitCode::UsageError;
+    }
+
+    const tfm::scraper::KodiRpcClient client{*httpClient_, cfg};
+    tfm::scraper::KodiRpcResult res{};
+    switch (req.kodiAction) {
+        case KodiCliAction::Ping:
+            res = client.ping();
+            break;
+        case KodiCliAction::ScanVideo:
+            res = client.scanVideo(req.kodiDir);
+            break;
+        case KodiCliAction::ScanAudio:
+            res = client.scanAudio(req.kodiDir);
+            break;
+        case KodiCliAction::CleanVideo:
+            res = client.cleanVideo();
+            break;
+        case KodiCliAction::CleanAudio:
+            res = client.cleanAudio();
+            break;
+    }
+
+    const bool ok{res.error == tfm::scraper::KodiRpcError::Ok};
+    if (req.jsonOutput) {
+        out_ << "{\"ok\":" << (ok ? "true" : "false")
+             << ",\"detail\":\"" << CliOutput::escapeJson(res.detail) << "\"}\n";
+    } else if (ok) {
+        out_ << "Kodi RPC ok" << (res.detail.empty() ? "" : (": " + res.detail)) << "\n";
+    } else {
+        err_ << "Kodi RPC failed: " << res.detail << "\n";
+    }
+    return ok ? CliExitCode::Ok : CliExitCode::RuntimeError;
 }
 
 } // namespace tfm::cli

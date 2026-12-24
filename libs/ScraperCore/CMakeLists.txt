@@ -29,6 +29,8 @@ add_library(ScraperCore STATIC
     JimakuScraper.cpp
     JsonLite.h
     JsonLite.cpp
+    KodiRpcClient.h
+    KodiRpcClient.cpp
     LastFmScraper.h
     LastFmScraper.cpp
     MalScraper.h

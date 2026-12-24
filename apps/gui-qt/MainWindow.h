@@ -110,6 +110,9 @@ public:
     /// @brief Open the modal PostProcessDialog for managing and running post-processing scripts.
     void openPostProcessDialog();
 
+    /// @brief Open a compact dialog for Kodi JSON-RPC ping, scan, and clean actions.
+    void openKodiDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

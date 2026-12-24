@@ -32,6 +32,7 @@
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
+#include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
 #include "MediaInspectorBuilder.h"
 #include "MediaDuplicateFinder.h"
@@ -549,6 +550,29 @@ public:
                                       bool dryRun,
                                       tfm::media::PostProcessResult& outResult);
 
+    /// @brief Configure Kodi JSON-RPC 2.0 connection settings.
+    void setKodiConfig(const tfm::scraper::KodiRpcConfig& cfg) { kodiConfig_ = cfg; }
+
+    /// @brief Access current Kodi JSON-RPC 2.0 connection settings.
+    [[nodiscard]] const tfm::scraper::KodiRpcConfig& kodiConfig() const noexcept {
+        return kodiConfig_;
+    }
+
+    /// @brief Ping the configured Kodi JSON-RPC server.
+    [[nodiscard]] tfm::scraper::KodiRpcResult kodiPing();
+
+    /// @brief Trigger VideoLibrary.Scan on the configured Kodi server.
+    [[nodiscard]] tfm::scraper::KodiRpcResult kodiScanVideo(const QString& directory = {});
+
+    /// @brief Trigger AudioLibrary.Scan on the configured Kodi server.
+    [[nodiscard]] tfm::scraper::KodiRpcResult kodiScanAudio(const QString& directory = {});
+
+    /// @brief Trigger VideoLibrary.Clean on the configured Kodi server.
+    [[nodiscard]] tfm::scraper::KodiRpcResult kodiCleanVideo();
+
+    /// @brief Trigger AudioLibrary.Clean on the configured Kodi server.
+    [[nodiscard]] tfm::scraper::KodiRpcResult kodiCleanAudio();
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -885,6 +909,7 @@ private:
     tfm::scraper::TraktCredentials traktCreds_{};
     tfm::scraper::TraktTokenSet traktTokens_{};
     tfm::media::PostProcessStore postProcessStore_{};
+    tfm::scraper::KodiRpcConfig kodiConfig_{};
     tfm::media::SystemProcessRunner defaultProcessRunner_{};
     tfm::media::IProcessRunner* processRunner_{nullptr};
 };

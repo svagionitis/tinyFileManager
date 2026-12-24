@@ -2,6 +2,8 @@
 /// @brief Implementation of zero-Qt Tier 1 action handlers for tfm-tui parity features.
 #include "TuiActions.h"
 
+#include "AsciiUtils.h"
+
 #include <cstddef>
 #include <cstdint>
 
@@ -898,6 +900,48 @@ void TuiActions::runPostProcess(TuiState& state,
     state.statusText = (res.status == tfm::media::DecodeError::Ok)
                            ? ("Post-process OK: " + act->name)
                            : ("Post-process failed: " + res.errorMessage);
+}
+
+void TuiActions::runKodiRpc(TuiState& state,
+                            TuiActionContext& ctx,
+                            const tfm::scraper::KodiRpcConfig& cfg,
+                            std::string_view action,
+                            std::string_view directory) {
+    state.modalLines.clear();
+    if (ctx.http == nullptr) {
+        state.modalLines.push_back("Kodi RPC unavailable: missing HTTP seam");
+        state.statusText = "Kodi RPC unavailable";
+        return;
+    }
+    if (!tfm::scraper::KodiRpcClient::validateConfig(cfg)) {
+        state.modalLines.push_back("Invalid Kodi server URL");
+        state.statusText = "Invalid Kodi URL";
+        return;
+    }
+
+    const tfm::scraper::KodiRpcClient client{*ctx.http, cfg};
+    tfm::scraper::KodiRpcResult res{};
+    if (tfm::file::equalsIgnoreCase(action, "ping")) {
+        res = client.ping();
+    } else if (tfm::file::equalsIgnoreCase(action, "scan-video")) {
+        res = client.scanVideo(directory);
+    } else if (tfm::file::equalsIgnoreCase(action, "scan-audio")) {
+        res = client.scanAudio(directory);
+    } else if (tfm::file::equalsIgnoreCase(action, "clean-video")) {
+        res = client.cleanVideo();
+    } else if (tfm::file::equalsIgnoreCase(action, "clean-audio")) {
+        res = client.cleanAudio();
+    } else {
+        state.modalLines.push_back("Unknown Kodi action: " + std::string{action});
+        state.statusText = "Invalid Kodi action";
+        return;
+    }
+
+    const bool ok{res.error == tfm::scraper::KodiRpcError::Ok};
+    state.modalLines.push_back(res.detail.empty() ? (ok ? "Kodi RPC OK" : "Kodi RPC failed")
+                                                  : res.detail);
+    state.statusText = ok ? ("Kodi OK: " + std::string{action})
+                          : ("Kodi failed: " + res.detail);
 }
 
 } // namespace tfm::tui

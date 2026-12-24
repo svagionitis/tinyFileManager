@@ -56,6 +56,7 @@ private:
     [[nodiscard]] CliExitCode runSources(const CliRequest& req);
     [[nodiscard]] CliExitCode runTrakt(const CliRequest& req);
     [[nodiscard]] CliExitCode runPostProcess(const CliRequest& req);
+    [[nodiscard]] CliExitCode runKodi(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;

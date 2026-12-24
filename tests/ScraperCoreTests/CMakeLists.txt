@@ -1,6 +1,7 @@
 add_executable(TestScraperCore
     TestScraperValueObjects.cpp
     TestJsonLite.cpp
+    TestKodiRpcClient.cpp
     TestRateLimiterAndCache.cpp
     TestProviders.cpp
     TestMetaScraper.cpp

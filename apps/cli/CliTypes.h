@@ -67,7 +67,18 @@ enum class CliCommandKind : std::uint8_t {
     Sources,
     Watch,
     Trakt,
-    PostProcess
+    PostProcess,
+    Kodi
+};
+
+/// @enum KodiCliAction
+/// @brief Sub-action for `tfm-cli kodi`.
+enum class KodiCliAction : std::uint8_t {
+    Ping = 0U,
+    ScanVideo,
+    ScanAudio,
+    CleanVideo,
+    CleanAudio
 };
 
 /// @enum PostProcessCliAction
@@ -250,6 +261,13 @@ struct CliRequest final {
     // Renamer presets & empty-dir cleanup (`tfm-cli rename`).
     std::string renamePresetName { };
     bool cleanEmptyDirs { false };
+
+    // Kodi JSON-RPC options (`tfm-cli kodi`).
+    KodiCliAction kodiAction { KodiCliAction::Ping };
+    std::string kodiUrl { };
+    std::string kodiUser { };
+    std::string kodiPass { };
+    std::string kodiDir { };
 };
 
 /// @struct CliParseResult

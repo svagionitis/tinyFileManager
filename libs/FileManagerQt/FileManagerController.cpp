@@ -2807,4 +2807,69 @@ void FileManagerController::runPostProcessHooks(tfm::media::PostProcessTrigger t
     }
 }
 
+tfm::scraper::KodiRpcResult FileManagerController::kodiPing() {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::KodiRpcResult{
+            tfm::scraper::KodiRpcError::TransportError, 0, "No HTTP client configured"};
+    }
+    const tfm::scraper::KodiRpcClient client{*httpClient_, kodiConfig_};
+    const tfm::scraper::KodiRpcResult res{client.ping()};
+    emit statusChanged(res.error == tfm::scraper::KodiRpcError::Ok
+                           ? QStringLiteral("Kodi connected")
+                           : QStringLiteral("Kodi ping failed"));
+    return res;
+}
+
+tfm::scraper::KodiRpcResult FileManagerController::kodiScanVideo(const QString& directory) {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::KodiRpcResult{
+            tfm::scraper::KodiRpcError::TransportError, 0, "No HTTP client configured"};
+    }
+    const tfm::scraper::KodiRpcClient client{*httpClient_, kodiConfig_};
+    const tfm::scraper::KodiRpcResult res{client.scanVideo(directory.toUtf8().toStdString())};
+    emit statusChanged(res.error == tfm::scraper::KodiRpcError::Ok
+                           ? QStringLiteral("Kodi video scan triggered")
+                           : QStringLiteral("Kodi video scan failed"));
+    return res;
+}
+
+tfm::scraper::KodiRpcResult FileManagerController::kodiScanAudio(const QString& directory) {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::KodiRpcResult{
+            tfm::scraper::KodiRpcError::TransportError, 0, "No HTTP client configured"};
+    }
+    const tfm::scraper::KodiRpcClient client{*httpClient_, kodiConfig_};
+    const tfm::scraper::KodiRpcResult res{client.scanAudio(directory.toUtf8().toStdString())};
+    emit statusChanged(res.error == tfm::scraper::KodiRpcError::Ok
+                           ? QStringLiteral("Kodi audio scan triggered")
+                           : QStringLiteral("Kodi audio scan failed"));
+    return res;
+}
+
+tfm::scraper::KodiRpcResult FileManagerController::kodiCleanVideo() {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::KodiRpcResult{
+            tfm::scraper::KodiRpcError::TransportError, 0, "No HTTP client configured"};
+    }
+    const tfm::scraper::KodiRpcClient client{*httpClient_, kodiConfig_};
+    const tfm::scraper::KodiRpcResult res{client.cleanVideo()};
+    emit statusChanged(res.error == tfm::scraper::KodiRpcError::Ok
+                           ? QStringLiteral("Kodi video clean triggered")
+                           : QStringLiteral("Kodi video clean failed"));
+    return res;
+}
+
+tfm::scraper::KodiRpcResult FileManagerController::kodiCleanAudio() {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::KodiRpcResult{
+            tfm::scraper::KodiRpcError::TransportError, 0, "No HTTP client configured"};
+    }
+    const tfm::scraper::KodiRpcClient client{*httpClient_, kodiConfig_};
+    const tfm::scraper::KodiRpcResult res{client.cleanAudio()};
+    emit statusChanged(res.error == tfm::scraper::KodiRpcError::Ok
+                           ? QStringLiteral("Kodi audio clean triggered")
+                           : QStringLiteral("Kodi audio clean failed"));
+    return res;
+}
+
 } // namespace tfm::qt

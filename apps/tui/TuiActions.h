@@ -9,6 +9,7 @@
 
 #include "IFileSystem.h"
 #include "IHttpClient.h"
+#include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
 #include "PostProcessRunner.h"
 #include "RenameJournal.h"
@@ -119,6 +120,13 @@ public:
                                std::string_view actionName,
                                tfm::media::IProcessRunner* runner = nullptr,
                                bool dryRun = false);
+
+    /// @brief Trigger a Kodi JSON-RPC 2.0 action ("ping", "scan-video", "scan-audio", "clean-video", "clean-audio").
+    static void runKodiRpc(TuiState& state,
+                           TuiActionContext& ctx,
+                           const tfm::scraper::KodiRpcConfig& cfg,
+                           std::string_view action,
+                           std::string_view directory = {});
 
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);

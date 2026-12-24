@@ -11,8 +11,10 @@
 
 #include <QAction>
 #include <QComboBox>
+#include <QDialog>
 #include <QEvent>
 #include <QFile>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -446,6 +448,7 @@ void MainWindow::setupUi() {
     QAction* diagAct{toolbar->addAction(loadIcon(IconId::Wrench), QStringLiteral("Diagnostics..."))};
     QAction* traktAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Trakt Sync..."))};
     QAction* postAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("Post-Process..."))};
+    QAction* kodiAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Kodi..."))};
     QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Sync Filters..."))};
     QAction* editAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Edit..."))};
     QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Bulk Edit..."))};
@@ -465,6 +468,7 @@ void MainWindow::setupUi() {
     connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
     connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
     connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
+    connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
@@ -1145,6 +1149,68 @@ void MainWindow::retranslateUi() {
         inspectorTabs_->setTabText(2, tr("Raw NFO"));
         inspectorTabs_->setTabText(3, tr("Traffic"));
     }
+}
+
+void MainWindow::openKodiDialog() {
+    QDialog dlg{this};
+    dlg.setWindowTitle(tr("Kodi JSON-RPC"));
+    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
+    QVBoxLayout* root{rootOwner.release()};
+
+    auto formOwner{std::make_unique<QFormLayout>()};
+    QFormLayout* form{formOwner.release()};
+    const tfm::scraper::KodiRpcConfig& cur{controller_.kodiConfig()};
+    auto urlOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.baseUrl.c_str(), static_cast<qsizetype>(cur.baseUrl.size())), &dlg)};
+    QLineEdit* urlEdit{urlOwner.release()};
+    urlEdit->setPlaceholderText(QStringLiteral("http://127.0.0.1:8080"));
+    auto userOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.username.c_str(), static_cast<qsizetype>(cur.username.size())), &dlg)};
+    QLineEdit* userEdit{userOwner.release()};
+    auto passOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.password.c_str(), static_cast<qsizetype>(cur.password.size())), &dlg)};
+    QLineEdit* passEdit{passOwner.release()};
+    passEdit->setEchoMode(QLineEdit::Password);
+    form->addRow(tr("Server URL:"), urlEdit);
+    form->addRow(tr("Username:"), userEdit);
+    form->addRow(tr("Password:"), passEdit);
+    root->addLayout(form);
+
+    auto statusOwner{std::make_unique<QLabel>(&dlg)};
+    QLabel* statusLbl{statusOwner.release()};
+    root->addWidget(statusLbl);
+
+    auto applyCfg = [&]() {
+        tfm::scraper::KodiRpcConfig cfg{};
+        cfg.baseUrl = urlEdit->text().trimmed().toUtf8().toStdString();
+        cfg.username = userEdit->text().toUtf8().toStdString();
+        cfg.password = passEdit->text().toUtf8().toStdString();
+        controller_.setKodiConfig(cfg);
+    };
+    auto showRes = [&](const tfm::scraper::KodiRpcResult& res) {
+        statusLbl->setText(QString::fromUtf8(res.detail.c_str(), static_cast<qsizetype>(res.detail.size())));
+    };
+
+    auto rowOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* row{rowOwner.release()};
+    auto pingBtn{std::make_unique<QPushButton>(tr("Ping"), &dlg)};
+    auto scanVBtn{std::make_unique<QPushButton>(tr("Scan Video"), &dlg)};
+    auto scanABtn{std::make_unique<QPushButton>(tr("Scan Audio"), &dlg)};
+    auto cleanVBtn{std::make_unique<QPushButton>(tr("Clean Video"), &dlg)};
+    auto cleanABtn{std::make_unique<QPushButton>(tr("Clean Audio"), &dlg)};
+    connect(pingBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiPing()); });
+    connect(scanVBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiScanVideo()); });
+    connect(scanABtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiScanAudio()); });
+    connect(cleanVBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiCleanVideo()); });
+    connect(cleanABtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiCleanAudio()); });
+    row->addWidget(pingBtn.release());
+    row->addWidget(scanVBtn.release());
+    row->addWidget(scanABtn.release());
+    row->addWidget(cleanVBtn.release());
+    row->addWidget(cleanABtn.release());
+    root->addLayout(row);
+
+    dlg.exec();
 }
 
 } // namespace tfm::gui

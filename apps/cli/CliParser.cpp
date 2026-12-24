@@ -261,6 +261,7 @@ std::string CliParser::usageText() {
         "  tfm-cli trakt <status|auth|logout|sync <dir>> [--client-id <id>] [--client-secret <sec>] [--device-code <c>]\n"
         "                [--direction both|pull|push] [--conflict merge|remote|local] [--no-collection] [--no-watched] [--no-ratings] [--dry-run] [--data-dir <dir>] [--json]\n"
         "  tfm-cli postprocess <list|run <name> <dir>> [--dry-run] [--data-dir <dir>] [--json]\n"
+        "  tfm-cli kodi <ping|scan-video|scan-audio|clean-video|clean-audio> --kodi-url <url> [--kodi-user <u>] [--kodi-pass <p>] [dir] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -319,6 +320,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Trakt;
     } else if (cmd == "postprocess") {
         res.request.command = CliCommandKind::PostProcess;
+    } else if (cmd == "kodi") {
+        res.request.command = CliCommandKind::Kodi;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -1249,6 +1252,20 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             res.request.ytDlpPath = *v;
         } else if (tok == "--lock-data") {
             res.request.nfoLockData = true;
+        } else if (tok.rfind("--kodi-", 0U) == 0U) {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (tok == "--kodi-url") {
+                res.request.kodiUrl = *v;
+            } else if (tok == "--kodi-user") {
+                res.request.kodiUser = *v;
+            } else if (tok == "--kodi-pass") {
+                res.request.kodiPass = *v;
+            } else {
+                return usageErr("Unknown flag: " + std::string{tok});
+            }
         } else if (tok == "--client-id") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1540,6 +1557,33 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             } else {
                 return usageErr("Invalid postprocess action (expected list|run): " +
                                 positionals[0U]);
+            }
+            break;
+        case CliCommandKind::Kodi:
+            if (positionals.empty()) {
+                return usageErr("Expected `kodi <ping|scan-video|scan-audio|clean-video|clean-audio>`");
+            }
+            if (res.request.kodiUrl.empty()) {
+                return usageErr("`kodi` requires --kodi-url <url>");
+            }
+            if (tfm::file::equalsIgnoreCase(positionals[0U], "ping")) {
+                res.request.kodiAction = KodiCliAction::Ping;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "scan-video")) {
+                res.request.kodiAction = KodiCliAction::ScanVideo;
+                if (positionals.size() >= 2U) {
+                    res.request.kodiDir = positionals[1U];
+                }
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "scan-audio")) {
+                res.request.kodiAction = KodiCliAction::ScanAudio;
+                if (positionals.size() >= 2U) {
+                    res.request.kodiDir = positionals[1U];
+                }
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "clean-video")) {
+                res.request.kodiAction = KodiCliAction::CleanVideo;
+            } else if (tfm::file::equalsIgnoreCase(positionals[0U], "clean-audio")) {
+                res.request.kodiAction = KodiCliAction::CleanAudio;
+            } else {
+                return usageErr("Invalid kodi action: " + positionals[0U]);
             }
             break;
         case CliCommandKind::Help:
