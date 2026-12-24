@@ -10,6 +10,7 @@
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "KodiRpcClient.h"
+#include "MediaServerRefresh.h"
 #include "LibraryWorkspace.h"
 #include "PostProcessRunner.h"
 #include "RenameJournal.h"
@@ -127,6 +128,11 @@ public:
                            const tfm::scraper::KodiRpcConfig& cfg,
                            std::string_view action,
                            std::string_view directory = {});
+
+    /// @brief Trigger a Jellyfin / Emby / Plex library refresh over ctx.http.
+    static void runServerRefresh(TuiState& state,
+                                 TuiActionContext& ctx,
+                                 const tfm::scraper::MediaServerConfig& cfg);
 
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);

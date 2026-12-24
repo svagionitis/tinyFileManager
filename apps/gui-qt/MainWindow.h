@@ -113,6 +113,9 @@ public:
     /// @brief Open a compact dialog for Kodi JSON-RPC ping, scan, and clean actions.
     void openKodiDialog();
 
+    /// @brief Open a compact dialog to trigger Jellyfin, Emby, or Plex library refreshes.
+    void openServerDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

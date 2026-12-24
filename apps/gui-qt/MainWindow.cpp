@@ -449,6 +449,7 @@ void MainWindow::setupUi() {
     QAction* traktAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Trakt Sync..."))};
     QAction* postAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("Post-Process..."))};
     QAction* kodiAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Kodi..."))};
+    QAction* serverAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Server..."))};
     QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Sync Filters..."))};
     QAction* editAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Edit..."))};
     QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Bulk Edit..."))};
@@ -469,6 +470,7 @@ void MainWindow::setupUi() {
     connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
     connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
     connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
+    connect(serverAct, &QAction::triggered, this, &MainWindow::openServerDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
     connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
     connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
@@ -1209,6 +1211,61 @@ void MainWindow::openKodiDialog() {
     row->addWidget(cleanVBtn.release());
     row->addWidget(cleanABtn.release());
     root->addLayout(row);
+
+    dlg.exec();
+}
+
+void MainWindow::openServerDialog() {
+    QDialog dlg{this};
+    dlg.setWindowTitle(tr("Media Server Refresh"));
+    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
+    QVBoxLayout* root{rootOwner.release()};
+
+    auto formOwner{std::make_unique<QFormLayout>()};
+    QFormLayout* form{formOwner.release()};
+    const tfm::scraper::MediaServerConfig& cur{controller_.serverConfig()};
+    auto kindOwner{std::make_unique<QComboBox>(&dlg)};
+    QComboBox* kindCombo{kindOwner.release()};
+    kindCombo->addItem(QStringLiteral("Jellyfin"), static_cast<int>(tfm::scraper::MediaServerKind::Jellyfin));
+    kindCombo->addItem(QStringLiteral("Emby"), static_cast<int>(tfm::scraper::MediaServerKind::Emby));
+    kindCombo->addItem(QStringLiteral("Plex"), static_cast<int>(tfm::scraper::MediaServerKind::Plex));
+    kindCombo->setCurrentIndex(static_cast<int>(cur.kind));
+
+    auto urlOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.baseUrl.c_str(), static_cast<qsizetype>(cur.baseUrl.size())), &dlg)};
+    QLineEdit* urlEdit{urlOwner.release()};
+    urlEdit->setPlaceholderText(QStringLiteral("http://127.0.0.1:8096"));
+    auto keyOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.apiKey.c_str(), static_cast<qsizetype>(cur.apiKey.size())), &dlg)};
+    QLineEdit* keyEdit{keyOwner.release()};
+    keyEdit->setEchoMode(QLineEdit::Password);
+    auto secOwner{std::make_unique<QLineEdit>(
+        QString::fromUtf8(cur.plexSectionId.c_str(), static_cast<qsizetype>(cur.plexSectionId.size())), &dlg)};
+    QLineEdit* secEdit{secOwner.release()};
+    secEdit->setPlaceholderText(QStringLiteral("all (Plex numeric ID optional)"));
+
+    form->addRow(tr("Server:"), kindCombo);
+    form->addRow(tr("Base URL:"), urlEdit);
+    form->addRow(tr("API Key / Token:"), keyEdit);
+    form->addRow(tr("Plex Section:"), secEdit);
+    root->addLayout(form);
+
+    auto statusOwner{std::make_unique<QLabel>(&dlg)};
+    QLabel* statusLbl{statusOwner.release()};
+    root->addWidget(statusLbl);
+
+    auto refreshBtn{std::make_unique<QPushButton>(tr("Trigger Refresh"), &dlg)};
+    connect(refreshBtn.get(), &QPushButton::clicked, &dlg, [&]() {
+        tfm::scraper::MediaServerConfig cfg{};
+        cfg.kind = static_cast<tfm::scraper::MediaServerKind>(kindCombo->currentData().toInt());
+        cfg.baseUrl = urlEdit->text().trimmed().toUtf8().toStdString();
+        cfg.apiKey = keyEdit->text().toUtf8().toStdString();
+        cfg.plexSectionId = secEdit->text().trimmed().toUtf8().toStdString();
+        controller_.setServerConfig(cfg);
+        const tfm::scraper::ServerRefreshResult res{controller_.refreshMediaServer()};
+        statusLbl->setText(QString::fromUtf8(res.detail.c_str(), static_cast<qsizetype>(res.detail.size())));
+    });
+    root->addWidget(refreshBtn.release());
 
     dlg.exec();
 }

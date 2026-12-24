@@ -5,6 +5,7 @@ add_executable(TestScraperCore
     TestRateLimiterAndCache.cpp
     TestProviders.cpp
     TestMetaScraper.cpp
+    TestMediaServerRefresh.cpp
     TestMusicScrapers.cpp
     TestWikidataScraper.cpp
     TestSubtitleDownloader.cpp

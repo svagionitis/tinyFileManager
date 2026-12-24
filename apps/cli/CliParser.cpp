@@ -262,6 +262,7 @@ std::string CliParser::usageText() {
         "                [--direction both|pull|push] [--conflict merge|remote|local] [--no-collection] [--no-watched] [--no-ratings] [--dry-run] [--data-dir <dir>] [--json]\n"
         "  tfm-cli postprocess <list|run <name> <dir>> [--dry-run] [--data-dir <dir>] [--json]\n"
         "  tfm-cli kodi <ping|scan-video|scan-audio|clean-video|clean-audio> --kodi-url <url> [--kodi-user <u>] [--kodi-pass <p>] [dir] [--json]\n"
+        "  tfm-cli server <jellyfin|emby|plex> --server-url <url> [--server-key <key>] [--server-section <id>] [--json]\n"
         "  tfm-cli --version | --help\n";
 }
 
@@ -322,6 +323,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::PostProcess;
     } else if (cmd == "kodi") {
         res.request.command = CliCommandKind::Kodi;
+    } else if (cmd == "server") {
+        res.request.command = CliCommandKind::Server;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -1266,6 +1269,20 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             } else {
                 return usageErr("Unknown flag: " + std::string{tok});
             }
+        } else if (tok.rfind("--server-", 0U) == 0U) {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            if (tok == "--server-url") {
+                res.request.serverUrl = *v;
+            } else if (tok == "--server-key") {
+                res.request.serverApiKey = *v;
+            } else if (tok == "--server-section") {
+                res.request.serverSectionId = *v;
+            } else {
+                return usageErr("Unknown flag: " + std::string{tok});
+            }
         } else if (tok == "--client-id") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1584,6 +1601,18 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.kodiAction = KodiCliAction::CleanAudio;
             } else {
                 return usageErr("Invalid kodi action: " + positionals[0U]);
+            }
+            break;
+        case CliCommandKind::Server:
+            if (positionals.empty()) {
+                return usageErr("Expected `server <jellyfin|emby|plex>`");
+            }
+            if (!tfm::scraper::MediaServerRefresh::parseKind(positionals[0U], res.request.serverKind)) {
+                return usageErr("Invalid server kind (expected jellyfin|emby|plex): " +
+                                positionals[0U]);
+            }
+            if (res.request.serverUrl.empty()) {
+                return usageErr("`server` requires --server-url <url>");
             }
             break;
         case CliCommandKind::Help:

@@ -2872,4 +2872,17 @@ tfm::scraper::KodiRpcResult FileManagerController::kodiCleanAudio() {
     return res;
 }
 
+tfm::scraper::ServerRefreshResult FileManagerController::refreshMediaServer() {
+    if (httpClient_ == nullptr) {
+        return tfm::scraper::ServerRefreshResult{
+            tfm::scraper::ServerRefreshError::TransportError, 0U, "No HTTP client configured"};
+    }
+    const tfm::scraper::ServerRefreshResult res{
+        tfm::scraper::MediaServerRefresh::refresh(*httpClient_, serverConfig_)};
+    emit statusChanged(res.error == tfm::scraper::ServerRefreshError::Ok
+                           ? QStringLiteral("Media server refresh triggered")
+                           : QStringLiteral("Media server refresh failed"));
+    return res;
+}
+
 } // namespace tfm::qt

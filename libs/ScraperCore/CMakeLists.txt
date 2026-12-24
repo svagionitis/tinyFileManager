@@ -37,6 +37,8 @@ add_library(ScraperCore STATIC
     MalScraper.cpp
     MdbListScraper.h
     MdbListScraper.cpp
+    MediaServerRefresh.h
+    MediaServerRefresh.cpp
     MetadataMerge.h
     MetadataMerge.cpp
     MetaScraper.h

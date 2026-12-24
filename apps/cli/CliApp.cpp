@@ -2,6 +2,7 @@
 /// @brief Implementation of headless CliApp subcommands over Tier 1 Core libraries.
 #include "CliApp.h"
 #include "KodiRpcClient.h"
+#include "MediaServerRefresh.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -205,6 +206,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runPostProcess(parsed.request);
         case CliCommandKind::Kodi:
             return runKodi(parsed.request);
+        case CliCommandKind::Server:
+            return runServer(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -2047,6 +2050,34 @@ CliExitCode CliApp::runKodi(const CliRequest& req) {
         out_ << "Kodi RPC ok" << (res.detail.empty() ? "" : (": " + res.detail)) << "\n";
     } else {
         err_ << "Kodi RPC failed: " << res.detail << "\n";
+    }
+    return ok ? CliExitCode::Ok : CliExitCode::RuntimeError;
+}
+
+CliExitCode CliApp::runServer(const CliRequest& req) {
+    if (httpClient_ == nullptr) {
+        err_ << "No HTTP client configured for media server refresh\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const tfm::scraper::MediaServerConfig cfg{
+        req.serverKind, req.serverUrl, req.serverApiKey, req.serverSectionId, 10000U};
+    if (!tfm::scraper::MediaServerRefresh::validateConfig(cfg)) {
+        err_ << "Invalid media server configuration\n";
+        return CliExitCode::UsageError;
+    }
+
+    const tfm::scraper::ServerRefreshResult res{
+        tfm::scraper::MediaServerRefresh::refresh(*httpClient_, cfg)};
+    const bool ok{res.error == tfm::scraper::ServerRefreshError::Ok};
+    if (req.jsonOutput) {
+        out_ << "{\"ok\":" << (ok ? "true" : "false")
+             << ",\"status\":" << res.statusCode
+             << ",\"detail\":\"" << CliOutput::escapeJson(res.detail) << "\"}\n";
+    } else if (ok) {
+        out_ << res.detail << "\n";
+    } else {
+        err_ << res.detail << "\n";
     }
     return ok ? CliExitCode::Ok : CliExitCode::RuntimeError;
 }

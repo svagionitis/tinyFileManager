@@ -13,6 +13,7 @@
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
+#include "MediaServerRefresh.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilter.h"
 #include "MediaValueObjects.h"
@@ -68,7 +69,8 @@ enum class CliCommandKind : std::uint8_t {
     Watch,
     Trakt,
     PostProcess,
-    Kodi
+    Kodi,
+    Server
 };
 
 /// @enum KodiCliAction
@@ -268,6 +270,12 @@ struct CliRequest final {
     std::string kodiUser { };
     std::string kodiPass { };
     std::string kodiDir { };
+
+    // Media server refresh options (`tfm-cli server`).
+    tfm::scraper::MediaServerKind serverKind { tfm::scraper::MediaServerKind::Jellyfin };
+    std::string serverUrl { };
+    std::string serverApiKey { };
+    std::string serverSectionId { };
 };
 
 /// @struct CliParseResult

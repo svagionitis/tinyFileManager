@@ -34,6 +34,7 @@
 #include "ISubtitleGenerator.h"
 #include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
+#include "MediaServerRefresh.h"
 #include "MediaInspectorBuilder.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
@@ -573,6 +574,17 @@ public:
     /// @brief Trigger AudioLibrary.Clean on the configured Kodi server.
     [[nodiscard]] tfm::scraper::KodiRpcResult kodiCleanAudio();
 
+    /// @brief Configure Jellyfin / Emby / Plex server refresh settings.
+    void setServerConfig(const tfm::scraper::MediaServerConfig& cfg) { serverConfig_ = cfg; }
+
+    /// @brief Access current Jellyfin / Emby / Plex server refresh settings.
+    [[nodiscard]] const tfm::scraper::MediaServerConfig& serverConfig() const noexcept {
+        return serverConfig_;
+    }
+
+    /// @brief Trigger a library refresh on the configured Jellyfin, Emby, or Plex server.
+    [[nodiscard]] tfm::scraper::ServerRefreshResult refreshMediaServer();
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -910,6 +922,7 @@ private:
     tfm::scraper::TraktTokenSet traktTokens_{};
     tfm::media::PostProcessStore postProcessStore_{};
     tfm::scraper::KodiRpcConfig kodiConfig_{};
+    tfm::scraper::MediaServerConfig serverConfig_{};
     tfm::media::SystemProcessRunner defaultProcessRunner_{};
     tfm::media::IProcessRunner* processRunner_{nullptr};
 };

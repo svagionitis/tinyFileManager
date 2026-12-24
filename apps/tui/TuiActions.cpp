@@ -944,4 +944,20 @@ void TuiActions::runKodiRpc(TuiState& state,
                           : ("Kodi failed: " + res.detail);
 }
 
+void TuiActions::runServerRefresh(TuiState& state,
+                                  TuiActionContext& ctx,
+                                  const tfm::scraper::MediaServerConfig& cfg) {
+    state.modalLines.clear();
+    if (ctx.http == nullptr) {
+        state.modalLines.push_back("Server refresh unavailable: missing HTTP seam");
+        state.statusText = "Server refresh unavailable";
+        return;
+    }
+    const tfm::scraper::ServerRefreshResult res{
+        tfm::scraper::MediaServerRefresh::refresh(*ctx.http, cfg)};
+    const bool ok{res.error == tfm::scraper::ServerRefreshError::Ok};
+    state.modalLines.push_back(res.detail);
+    state.statusText = ok ? res.detail : ("Refresh failed: " + res.detail);
+}
+
 } // namespace tfm::tui
