@@ -214,3 +214,19 @@ flowchart TD
 | `TestUiViewPrefs.cpp` (`MediaCoreTests`) | Lossless round-trip of `formatCriteriaQuery()` -> `parseQueryExpr()` for all 8 extended facets including multi-word values (`"Warner Bros."`, `"The Matrix Collection"`), `datasource:7`, `missing:trailer`, `has:set`. |
 | `TestFileManagerQt.cpp` (`FileManagerQtTests`) | 1. `FacetFilterBar` extended controls emit single `criteriaChanged` via `applyCriteria()`, auto-expand Row 2 when loading a preset with extended facets, and reset cleanly on `clearFilters()`.<br>2. `setFacetOptions()` and `setDataSources()` preserve active selection on reload.<br>3. `MediaFilterProxyModel` filters `MovieTableModel` and `TvShowTableModel` accurately by Genre, Tag, Certification, Studio, Media Source, Data Source, Missing Trailer, and Movie Set. |
 | `TestCliApp.cpp` & `TestTuiParity.cpp` (`CliTuiTests`) | 1. `tfm-cli filter --genre --tag --cert --studio --source --datasource --set --missing trailer --json` and invalid `--source`/`--datasource` `UsageError` checks.<br>2. `tfm-tui` `'/'` facet filter with quoted `studio:"..."`, `genre:`, `tag:`, `set:`, and `missing:trailer`. |
+
+---
+
+## 5. Phase 2 Expansion: Music, Negation, Numeric Ranges, People & Locale
+
+*Implemented* in [MediaFilter.h](../libs/MediaCore/MediaFilter.h), [MediaFilter.cpp](../libs/MediaCore/MediaFilter.cpp), and [TestMediaFilter.cpp](../tests/MediaCoreTests/TestMediaFilter.cpp):
+
+| Addition | API / DSL Token | Scope |
+| :--- | :--- | :--- |
+| **Music / `Song` Facets** | `matchesSong()`, `isSongDuplicate()`, `collectSongFacets()` | Text (title/artist/album), year, played (`watched`), duplicate, genre/`!genre`, tag/`!tag`, `dataSourceId`, `audioCodec`, `rating`, `person`/`artist` |
+| **Negation Facets** | `excludeGenre` (`!genre:`), `excludeTag` (`!tag:`) | `Movie`, `TvShow`, `Song` |
+| **Numeric Ranges** | `minRating`/`maxRating` (`rating:7.5..9.0`, `rating:8.0..`), `minRuntime`/`maxRuntime` (`runtime:90..150`) | Rating `[0.0, 10.0]` on `Movie`/`TvShow`/`Song`; runtime minutes on `Movie` |
+| **People & Locale** | `person` (`person:`/`cast:`/`director:`/`artist:`), `language` (`lang:`/`language:`), `country` (`country:`) | Cast/directors/writers (`Movie`/`TvShow`), artist (`Song`), spoken + embedded audio/subtitle languages, production countries |
+
+All Phase 2 evaluations remain strictly `noexcept` with **zero dynamic heap allocations** (verified by `ZeroHeapGuard` in `SupportsSongNegationNumericRangesPeopleAndLanguageZeroHeap`).
+

@@ -191,6 +191,125 @@ bool parseU64(std::string_view sv, std::uint64_t& out) noexcept {
     return true;
 }
 
+bool parseRatingVal(std::string_view sv, float& out) noexcept {
+    if (sv.empty() || (sv.size() > 6U)) {
+        return false;
+    }
+    std::uint32_t intPart{0U};
+    std::uint32_t fracPart{0U};
+    std::uint32_t fracScale{1U};
+    bool inFrac{false};
+    bool sawDigit{false};
+    for (const char ch : sv) {
+        if (ch == '.') {
+            if (inFrac) {
+                return false;
+            }
+            inFrac = true;
+            continue;
+        }
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return false;
+        }
+        sawDigit = true;
+        const std::uint32_t d{static_cast<std::uint32_t>(ch - '0')};
+        if (!inFrac) {
+            intPart = (intPart * 10U) + d;
+            if (intPart > 100U) {
+                return false;
+            }
+        } else if (fracScale < 1000U) {
+            fracPart = (fracPart * 10U) + d;
+            fracScale *= 10U;
+        }
+    }
+    if (!sawDigit) {
+        return false;
+    }
+    const float val{static_cast<float>(intPart) +
+                    (static_cast<float>(fracPart) / static_cast<float>(fracScale))};
+    if (val > 10.0F) {
+        return false;
+    }
+    out = val;
+    return true;
+}
+
+float primaryRating(const std::vector<RatingEntry>& ratings) noexcept {
+    for (const RatingEntry& r : ratings) {
+        if (r.isDefault && r.score.has_value()) {
+            return r.score->value();
+        }
+    }
+    for (const RatingEntry& r : ratings) {
+        if (r.score.has_value()) {
+            return r.score->value();
+        }
+    }
+    return 0.0F;
+}
+
+bool matchRatingRange(float actual, float minR, float maxR) noexcept {
+    if ((minR <= 0.0F) && (maxR <= 0.0F)) {
+        return true;
+    }
+    if (actual <= 0.0F) {
+        return false;
+    }
+    if ((minR > 0.0F) && (actual < minR)) {
+        return false;
+    }
+    if ((maxR > 0.0F) && (actual > maxR)) {
+        return false;
+    }
+    return true;
+}
+
+bool matchRuntimeRange(std::uint16_t actual, std::uint16_t minRt, std::uint16_t maxRt) noexcept {
+    if ((minRt == 0U) && (maxRt == 0U)) {
+        return true;
+    }
+    if (actual == 0U) {
+        return false;
+    }
+    if ((minRt > 0U) && (actual < minRt)) {
+        return false;
+    }
+    if ((maxRt > 0U) && (actual > maxRt)) {
+        return false;
+    }
+    return true;
+}
+
+bool filesMatchLanguage(const std::vector<MediaFile>& files, std::string_view lang) noexcept {
+    for (const MediaFile& mf : files) {
+        for (const AudioStreamInfo& a : mf.tech.audioStreams) {
+            if (containsAsciiCI(a.language, lang)) {
+                return true;
+            }
+        }
+        for (const SubtitleStreamInfo& sub : mf.tech.subtitleStreams) {
+            if (containsAsciiCI(sub.language, lang)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool castMatchesPerson(const std::vector<Person>& cast, std::string_view needle) noexcept {
+    for (const Person& p : cast) {
+        if (containsAsciiCI(p.name, needle)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isZeroFloat(float v) noexcept {
+    return (v >= -0.0001F) && (v <= 0.0001F);
+}
+
 void inspectMediaFiles(const std::vector<MediaFile>& files, MediaFacetSummary& s) noexcept {
     for (const MediaFile& mf : files) {
         if (mf.kind == tfm::file::MediaFileKind::Nfo) {
@@ -253,7 +372,16 @@ bool MediaFilterCriteria::isDefault() const noexcept {
            dataSourceId == 0U &&
            hasTrailer == TriFilter::Any &&
            hasMovieSet == TriFilter::Any &&
-           movieSet.empty();
+           movieSet.empty() &&
+           excludeGenre.empty() &&
+           excludeTag.empty() &&
+           isZeroFloat(minRating) &&
+           isZeroFloat(maxRating) &&
+           minRuntime == 0U &&
+           maxRuntime == 0U &&
+           person.empty() &&
+           language.empty() &&
+           country.empty();
 }
 
 bool MediaFilter::parseResFilter(std::string_view slug, ResolutionFilter& outFilter) noexcept {
@@ -458,6 +586,39 @@ bool MediaFilter::matchesMovie(const Movie& movie,
     if (!criteria.movieSet.empty() && !containsAsciiCI(movie.setName, criteria.movieSet)) {
         return false;
     }
+    if (!criteria.excludeGenre.empty() && anyContainsAsciiCI(movie.genres, criteria.excludeGenre)) {
+        return false;
+    }
+    if (!criteria.excludeTag.empty() && anyContainsAsciiCI(movie.tags, criteria.excludeTag)) {
+        return false;
+    }
+    if (!matchRatingRange(primaryRating(movie.ratings), criteria.minRating, criteria.maxRating)) {
+        return false;
+    }
+    const std::uint16_t rt{movie.runtime.has_value()
+                               ? static_cast<std::uint16_t>(movie.runtime->value())
+                               : static_cast<std::uint16_t>(0U)};
+    if (!matchRuntimeRange(rt, criteria.minRuntime, criteria.maxRuntime)) {
+        return false;
+    }
+    if (!criteria.person.empty()) {
+        const bool hit{castMatchesPerson(movie.cast, criteria.person) ||
+                       anyContainsAsciiCI(movie.directors, criteria.person) ||
+                       anyContainsAsciiCI(movie.writers, criteria.person)};
+        if (!hit) {
+            return false;
+        }
+    }
+    if (!criteria.language.empty()) {
+        const bool hit{anyContainsAsciiCI(movie.spokenLanguages, criteria.language) ||
+                       filesMatchLanguage(movie.files, criteria.language)};
+        if (!hit) {
+            return false;
+        }
+    }
+    if (!criteria.country.empty() && !anyContainsAsciiCI(movie.countries, criteria.country)) {
+        return false;
+    }
     return true;
 }
 
@@ -518,7 +679,110 @@ bool MediaFilter::matchesShow(const TvShow& show,
             return false;
         }
     }
+    if (!criteria.excludeGenre.empty() && anyContainsAsciiCI(show.genres, criteria.excludeGenre)) {
+        return false;
+    }
+    if (!criteria.excludeTag.empty() && anyContainsAsciiCI(show.tags, criteria.excludeTag)) {
+        return false;
+    }
+    if (!matchRatingRange(primaryRating(show.ratings), criteria.minRating, criteria.maxRating)) {
+        return false;
+    }
+    if (!criteria.person.empty() && !castMatchesPerson(show.cast, criteria.person)) {
+        return false;
+    }
+    if (!criteria.language.empty()) {
+        bool hitLang{anyContainsAsciiCI(show.spokenLanguages, criteria.language)};
+        if (!hitLang) {
+            for (const Season& season : show.seasons) {
+                for (const Episode& ep : season.episodes) {
+                    if (filesMatchLanguage(ep.files, criteria.language)) {
+                        hitLang = true;
+                        break;
+                    }
+                }
+                if (hitLang) {
+                    break;
+                }
+            }
+        }
+        if (!hitLang) {
+            return false;
+        }
+    }
+    if (!criteria.country.empty() && !anyContainsAsciiCI(show.countries, criteria.country)) {
+        return false;
+    }
     return true;
+}
+
+bool MediaFilter::matchesSong(const Song& song,
+                              const MediaFilterCriteria& criteria,
+                              bool isDuplicate) noexcept {
+    if (criteria.isDefault()) {
+        return true;
+    }
+    if (!criteria.textQuery.empty()) {
+        const bool hit{containsAsciiCI(song.title, criteria.textQuery) ||
+                       containsAsciiCI(song.artistName, criteria.textQuery) ||
+                       containsAsciiCI(song.albumTitle, criteria.textQuery)};
+        if (!hit) {
+            return false;
+        }
+    }
+    if (!matchTri(criteria.watched, song.playCount > 0U)) {
+        return false;
+    }
+    if (!matchTri(criteria.isDuplicate, isDuplicate)) {
+        return false;
+    }
+    const std::uint16_t yr{song.year.has_value() ? song.year->value() : static_cast<std::uint16_t>(0U)};
+    if ((criteria.minYear > 0U) || (criteria.maxYear > 0U)) {
+        if (yr == 0U) {
+            return false;
+        }
+        if ((criteria.minYear > 0U) && (yr < criteria.minYear)) {
+            return false;
+        }
+        if ((criteria.maxYear > 0U) && (yr > criteria.maxYear)) {
+            return false;
+        }
+    }
+    if (!criteria.genre.empty() && !anyContainsAsciiCI(song.genres, criteria.genre)) {
+        return false;
+    }
+    if (!criteria.excludeGenre.empty() && anyContainsAsciiCI(song.genres, criteria.excludeGenre)) {
+        return false;
+    }
+    if (!criteria.tag.empty() && !anyContainsAsciiCI(song.tags, criteria.tag)) {
+        return false;
+    }
+    if (!criteria.excludeTag.empty() && anyContainsAsciiCI(song.tags, criteria.excludeTag)) {
+        return false;
+    }
+    if ((criteria.dataSourceId != 0U) && (song.sourceId.value() != criteria.dataSourceId)) {
+        return false;
+    }
+    if (!criteria.audioCodec.empty() &&
+        !containsAsciiCI(song.file.tech.audioCodec, criteria.audioCodec)) {
+        return false;
+    }
+    const float ratingVal{song.rating.has_value() ? song.rating->value() : 0.0F};
+    if (!matchRatingRange(ratingVal, criteria.minRating, criteria.maxRating)) {
+        return false;
+    }
+    if (!criteria.person.empty() && !containsAsciiCI(song.artistName, criteria.person)) {
+        return false;
+    }
+    return true;
+}
+
+bool MediaFilter::isSongDuplicate(const Song& song,
+                                  const std::set<std::string>& dupPaths) noexcept {
+    if (dupPaths.empty() || song.file.relativePath.empty()) {
+        return false;
+    }
+    return dupPaths.find(song.file.relativePath) != dupPaths.end();
 }
 
 bool MediaFilter::isMovieDuplicate(const Movie& movie,
@@ -673,9 +937,70 @@ void MediaFilter::parseQueryExpr(std::string_view expr, MediaFilterCriteria& out
             } else if (tfm::file::equalsIgnoreCase(key, "genre")) {
                 outCriteria.genre = std::string{val};
                 consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "!genre")) {
+                outCriteria.excludeGenre = std::string{val};
+                consumed = true;
             } else if (tfm::file::equalsIgnoreCase(key, "tag")) {
                 outCriteria.tag = std::string{val};
                 consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "!tag")) {
+                outCriteria.excludeTag = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "person") ||
+                       tfm::file::equalsIgnoreCase(key, "cast") ||
+                       tfm::file::equalsIgnoreCase(key, "director") ||
+                       tfm::file::equalsIgnoreCase(key, "artist")) {
+                outCriteria.person = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "lang") ||
+                       tfm::file::equalsIgnoreCase(key, "language")) {
+                outCriteria.language = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "country")) {
+                outCriteria.country = std::string{val};
+                consumed = true;
+            } else if (tfm::file::equalsIgnoreCase(key, "rating")) {
+                const std::size_t dots{val.find("..")};
+                if (dots == std::string_view::npos) {
+                    float r{0.0F};
+                    if (parseRatingVal(val, r)) {
+                        outCriteria.minRating = r;
+                        consumed = true;
+                    }
+                } else {
+                    const std::string_view loStr{val.substr(0U, dots)};
+                    const std::string_view hiStr{val.substr(dots + 2U)};
+                    float lo{0.0F};
+                    float hi{0.0F};
+                    const bool loOk{loStr.empty() || parseRatingVal(loStr, lo)};
+                    const bool hiOk{hiStr.empty() || parseRatingVal(hiStr, hi)};
+                    if (loOk && hiOk && (!loStr.empty() || !hiStr.empty())) {
+                        outCriteria.minRating = lo;
+                        outCriteria.maxRating = hi;
+                        consumed = true;
+                    }
+                }
+            } else if (tfm::file::equalsIgnoreCase(key, "runtime")) {
+                const std::size_t dots{val.find("..")};
+                if (dots == std::string_view::npos) {
+                    std::uint16_t rt{0U};
+                    if (parseU16(val, rt)) {
+                        outCriteria.minRuntime = rt;
+                        consumed = true;
+                    }
+                } else {
+                    const std::string_view loStr{val.substr(0U, dots)};
+                    const std::string_view hiStr{val.substr(dots + 2U)};
+                    std::uint16_t lo{0U};
+                    std::uint16_t hi{0U};
+                    const bool loOk{loStr.empty() || parseU16(loStr, lo)};
+                    const bool hiOk{hiStr.empty() || parseU16(hiStr, hi)};
+                    if (loOk && hiOk && (!loStr.empty() || !hiStr.empty())) {
+                        outCriteria.minRuntime = lo;
+                        outCriteria.maxRuntime = hi;
+                        consumed = true;
+                    }
+                }
             } else if (tfm::file::equalsIgnoreCase(key, "set") ||
                        tfm::file::equalsIgnoreCase(key, "movieset")) {
                 outCriteria.movieSet = std::string{val};
@@ -812,6 +1137,25 @@ MediaFacetOptions MediaFilter::collectShowFacets(const std::vector<TvShow>& show
     sortFacetList(opts.tags);
     sortFacetList(opts.certifications);
     sortFacetList(opts.studios);
+    return opts;
+}
+
+MediaFacetOptions MediaFilter::collectSongFacets(const std::vector<Song>& songs) {
+    MediaFacetOptions opts{};
+    for (const Song& s : songs) {
+        for (const std::string& g : s.genres) {
+            addUniqueFacet(opts.genres, g);
+        }
+        for (const std::string& t : s.tags) {
+            addUniqueFacet(opts.tags, t);
+        }
+        addUniqueFacet(opts.studios, s.artistName);
+        addUniqueFacet(opts.movieSets, s.albumTitle);
+    }
+    sortFacetList(opts.genres);
+    sortFacetList(opts.tags);
+    sortFacetList(opts.studios);
+    sortFacetList(opts.movieSets);
     return opts;
 }
 

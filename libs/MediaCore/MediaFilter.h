@@ -73,6 +73,15 @@ struct MediaFilterCriteria final {
     TriFilter hasTrailer{TriFilter::Any};                ///< Trailer URL or sidecar filter.
     TriFilter hasMovieSet{TriFilter::Any};               ///< Movie set membership filter (Movie-only).
     std::string movieSet{};                              ///< Movie set name substring filter (Movie-only).
+    std::string excludeGenre{};                          ///< Excluded genre substring (!genre:).
+    std::string excludeTag{};                            ///< Excluded tag substring (!tag:).
+    float minRating{0.0F};                               ///< Inclusive minimum rating (0.0 = unbounded).
+    float maxRating{0.0F};                               ///< Inclusive maximum rating (0.0 = unbounded).
+    std::uint16_t minRuntime{0U};                        ///< Inclusive minimum runtime minutes (0 = unbounded).
+    std::uint16_t maxRuntime{0U};                        ///< Inclusive maximum runtime minutes (0 = unbounded).
+    std::string person{};                                ///< Cast, director, writer, or artist substring.
+    std::string language{};                              ///< Spoken, audio, or subtitle language substring.
+    std::string country{};                               ///< Production country substring.
 
     /// @brief Check whether no facet or text filter is active.
     [[nodiscard]] bool isDefault() const noexcept;
@@ -185,6 +194,22 @@ public:
                                           const MediaFilterCriteria& criteria,
                                           bool isDuplicate = false) noexcept;
 
+    /// @brief Evaluate criteria against a Song entity (zero-heap).
+    /// @param[in] song Song to test.
+    /// @param[in] criteria Active filter criteria.
+    /// @param[in] isDuplicate True if song file is flagged as duplicate.
+    /// @return True if song passes all active filters.
+    [[nodiscard]] static bool matchesSong(const Song& song,
+                                          const MediaFilterCriteria& criteria,
+                                          bool isDuplicate = false) noexcept;
+
+    /// @brief Check whether a Song file appears in dupPaths.
+    /// @param[in] song Song entity.
+    /// @param[in] dupPaths Set of duplicate relative or full paths.
+    /// @return True if the attached audio file matches dupPaths.
+    [[nodiscard]] static bool isSongDuplicate(const Song& song,
+                                              const std::set<std::string>& dupPaths) noexcept;
+
     /// @brief Check whether any file belonging to a Movie appears in dupPaths.
     /// @param[in] movie Movie entity.
     /// @param[in] dupPaths Set of duplicate relative or full paths.
@@ -223,6 +248,12 @@ public:
     /// @return Populated MediaFacetOptions capped at kMaxValuesPerFacet per facet.
     [[nodiscard]] static MediaFacetOptions collectShowFacets(
         const std::vector<TvShow>& shows);
+
+    /// @brief Collect sorted, deduplicated distinct facet values from a Song list.
+    /// @param[in] songs Song list to inspect.
+    /// @return Populated MediaFacetOptions (genres, tags, studios=artists, movieSets=albums).
+    [[nodiscard]] static MediaFacetOptions collectSongFacets(
+        const std::vector<Song>& songs);
 };
 
 } // namespace tfm::media

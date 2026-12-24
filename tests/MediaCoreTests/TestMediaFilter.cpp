@@ -351,4 +351,88 @@ TEST(TestMediaFilter, QuotedDslEdgeCasesAndDynamicFacetCollector) {
     EXPECT_EQ(opts.movieSets[1U], "The Matrix Collection");
 }
 
+TEST(TestMediaFilter, SupportsSongNegationNumericRangesPeopleAndLanguageZeroHeap) {
+    Movie movie{makeMovie("Blade Runner", 1982U, true, true, true, false, true,
+                          3840U, 2160U, "hvc1", HdrFormat::Hdr10)};
+    movie.genres = {"Sci-Fi", "Neo-Noir"};
+    movie.tags = {"Classic"};
+    movie.runtime = tfm::media::RuntimeMinutes::create(117U);
+    movie.ratings.push_back({"imdb", 800000U, tfm::media::RatingScore::create(8.1F), true});
+    movie.cast.push_back({"Harrison Ford", "Deckard", ""});
+    movie.directors = {"Ridley Scott"};
+    movie.countries = {"United States"};
+    movie.spokenLanguages = {"English"};
+
+    MediaFilterCriteria crit{};
+    MediaFilter::parseQueryExpr(
+        "!genre:Horror !tag:Junk rating:7.5..9.0 runtime:90..150 "
+        "director:\"Ridley\" lang:eng country:\"United States\"",
+        crit);
+    EXPECT_EQ(crit.excludeGenre, "Horror");
+    EXPECT_EQ(crit.excludeTag, "Junk");
+    EXPECT_NEAR(crit.minRating, 7.5F, 0.01F);
+    EXPECT_NEAR(crit.maxRating, 9.0F, 0.01F);
+    EXPECT_EQ(crit.minRuntime, 90U);
+    EXPECT_EQ(crit.maxRuntime, 150U);
+    EXPECT_EQ(crit.person, "Ridley");
+    EXPECT_EQ(crit.language, "eng");
+    EXPECT_EQ(crit.country, "United States");
+    EXPECT_FALSE(crit.isDefault());
+
+    MediaFilterCriteria exclHit{};
+    exclHit.excludeGenre = "neo-noir";
+    MediaFilterCriteria tooHighRating{};
+    tooHighRating.minRating = 9.0F;
+    MediaFilterCriteria tooShort{};
+    tooShort.maxRuntime = 100U;
+
+    tfm::media::Song song{};
+    song.title = "Time";
+    song.artistName = "Pink Floyd";
+    song.albumTitle = "Dark Side";
+    song.year = ReleaseYear::create(1973U);
+    song.genres = {"Progressive Rock"};
+    song.tags = {"Vinyl"};
+    song.rating = tfm::media::RatingScore::create(9.2F);
+    song.playCount = 5U;
+    song.file.relativePath = "Music/time.flac";
+    song.file.tech.audioCodec = "flac";
+
+    MediaFilterCriteria songCrit{};
+    songCrit.genre = "rock";
+    songCrit.excludeTag = "live";
+    songCrit.minRating = 8.5F;
+    songCrit.person = "floyd";
+    songCrit.audioCodec = "flac";
+    songCrit.watched = TriFilter::OnlyYes;
+
+    const std::set<std::string> dupSongs{"Music/time.flac"};
+
+    tfm::test::ZeroHeapGuard guard{};
+
+    EXPECT_TRUE(MediaFilter::matchesMovie(movie, crit));
+    EXPECT_FALSE(MediaFilter::matchesMovie(movie, exclHit));
+    EXPECT_FALSE(MediaFilter::matchesMovie(movie, tooHighRating));
+    EXPECT_FALSE(MediaFilter::matchesMovie(movie, tooShort));
+    EXPECT_TRUE(MediaFilter::matchesSong(song, songCrit, true));
+    EXPECT_TRUE(MediaFilter::isSongDuplicate(song, dupSongs));
+
+    EXPECT_EQ(guard.allocCount(), 0U);
+
+    // Invalid rating (>10 or double dot) falls back to textQuery safely.
+    MediaFilterCriteria badRating{};
+    MediaFilter::parseQueryExpr("rating:11.5 rating:1.2.3", badRating);
+    EXPECT_FLOAT_EQ(badRating.minRating, 0.0F);
+    EXPECT_FALSE(badRating.textQuery.empty());
+
+    // collectSongFacets maps artists to studios and albums to movieSets.
+    const MediaFacetOptions songOpts{MediaFilter::collectSongFacets({song})};
+    ASSERT_EQ(songOpts.genres.size(), 1U);
+    EXPECT_EQ(songOpts.genres[0U], "Progressive Rock");
+    ASSERT_EQ(songOpts.studios.size(), 1U);
+    EXPECT_EQ(songOpts.studios[0U], "Pink Floyd");
+    ASSERT_EQ(songOpts.movieSets.size(), 1U);
+    EXPECT_EQ(songOpts.movieSets[0U], "Dark Side");
+}
+
 } // namespace
