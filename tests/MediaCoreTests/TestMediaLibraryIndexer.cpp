@@ -194,4 +194,100 @@ TEST(MediaLibraryIndexerTests, AutoIndexPartitionsMixedGenericFilesAndSkipsNonMe
     EXPECT_TRUE(docRes.songs.empty());
 }
 
+TEST(MediaLibraryIndexerTests, ClassifiesExtendedArtworkSidecarsAndSubfolders) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ext_movies/Dune (2021)/extrafanart"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/ext_movies/Dune (2021)/extrathumbs"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/Dune.2021.mkv", toBytes("vid")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/clearart.png", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/keyart.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/characterart.png", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/landscape.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/extrafanart/fanart1.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_movies/Dune (2021)/extrathumbs/thumb1.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::ScannedEntry> mEntries{};
+    ASSERT_EQ(tfm::file::FileScanner::scan(fs, "/ext_movies", {}, {}, mEntries),
+              tfm::file::FileError::Ok);
+    const std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs, tfm::media::MediaId{10U}, "/ext_movies", mEntries, {})};
+    ASSERT_EQ(movies.size(), 1U);
+
+    bool sawClearArt{false};
+    bool sawKeyArt{false};
+    bool sawCharArt{false};
+    bool sawThumb{false};
+    bool sawExtraFanart{false};
+    bool sawExtraThumbs{false};
+    for (const tfm::media::ArtworkRef& art : movies[0U].artwork) {
+        if (art.kind == tfm::media::ArtworkKind::ClearArt) {
+            sawClearArt = true;
+        } else if (art.kind == tfm::media::ArtworkKind::KeyArt) {
+            sawKeyArt = true;
+        } else if (art.kind == tfm::media::ArtworkKind::CharacterArt) {
+            sawCharArt = true;
+        } else if (art.kind == tfm::media::ArtworkKind::Thumb) {
+            sawThumb = true;
+        } else if (art.kind == tfm::media::ArtworkKind::ExtraFanart) {
+            sawExtraFanart = true;
+        } else if (art.kind == tfm::media::ArtworkKind::ExtraThumbs) {
+            sawExtraThumbs = true;
+        }
+    }
+    EXPECT_TRUE(sawClearArt);
+    EXPECT_TRUE(sawKeyArt);
+    EXPECT_TRUE(sawCharArt);
+    EXPECT_TRUE(sawThumb);
+    EXPECT_TRUE(sawExtraFanart);
+    EXPECT_TRUE(sawExtraThumbs);
+
+    ASSERT_EQ(fs.createDirs("/ext_tv/Andor/Season 01"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_tv/Andor/Season 01/Andor.S01E01.mkv", toBytes("ep")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_tv/Andor/season01-poster.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_tv/Andor/season02-fanart.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_tv/Andor/season-all-banner.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ext_tv/Andor/season03-thumb.jpg", toBytes("img")),
+              tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::ScannedEntry> tvEntries{};
+    ASSERT_EQ(tfm::file::FileScanner::scan(fs, "/ext_tv", {}, {}, tvEntries),
+              tfm::file::FileError::Ok);
+    const std::vector<tfm::media::TvShow> shows{
+        tfm::media::MediaLibraryIndexer::indexTvShows(
+            fs, tfm::media::MediaId{11U}, "/ext_tv", tvEntries, {})};
+    ASSERT_EQ(shows.size(), 1U);
+
+    bool sawSeasonPoster{false};
+    bool sawSeasonFanart{false};
+    bool sawSeasonBanner{false};
+    bool sawSeasonThumb{false};
+    for (const tfm::media::ArtworkRef& art : shows[0U].artwork) {
+        if (art.kind == tfm::media::ArtworkKind::SeasonPoster) {
+            sawSeasonPoster = true;
+        } else if (art.kind == tfm::media::ArtworkKind::SeasonFanart) {
+            sawSeasonFanart = true;
+        } else if (art.kind == tfm::media::ArtworkKind::SeasonBanner) {
+            sawSeasonBanner = true;
+        } else if (art.kind == tfm::media::ArtworkKind::SeasonThumb) {
+            sawSeasonThumb = true;
+        }
+    }
+    EXPECT_TRUE(sawSeasonPoster);
+    EXPECT_TRUE(sawSeasonFanart);
+    EXPECT_TRUE(sawSeasonBanner);
+    EXPECT_TRUE(sawSeasonThumb);
+}
+
 } // namespace

@@ -34,12 +34,21 @@ enum class ExternalProvider : std::uint8_t {
 /// @enum ArtworkKind
 /// @brief Artwork asset categories matching Kodi/Jellyfin/tinyMediaManager conventions.
 enum class ArtworkKind : std::uint8_t {
-    Poster = 0U, ///< Vertical cover poster.
-    Fanart,      ///< Widescreen backdrop/fanart.
-    Banner,      ///< Wide banner strip.
-    ClearLogo,   ///< Transparent title logo.
-    Thumb,       ///< Landscape episode or scene thumbnail.
-    DiscArt      ///< Optical disc artwork.
+    Poster = 0U,  ///< Vertical cover poster.
+    Fanart,       ///< Widescreen backdrop/fanart.
+    Banner,       ///< Wide banner strip.
+    ClearLogo,    ///< Transparent title logo.
+    Thumb,        ///< Landscape episode, scene, or movie thumb.
+    DiscArt,      ///< Optical disc artwork.
+    ClearArt,     ///< Transparent character/scene artwork with logo.
+    KeyArt,       ///< Textless vertical key art poster.
+    CharacterArt, ///< Transparent character cutout artwork.
+    ExtraFanart,  ///< Additional backdrop image (`extrafanart/`).
+    ExtraThumbs,  ///< Additional scene thumbnail (`extrathumbs/`).
+    SeasonPoster, ///< Season-level vertical poster.
+    SeasonFanart, ///< Season-level backdrop/fanart.
+    SeasonBanner, ///< Season-level wide banner.
+    SeasonThumb   ///< Season-level landscape thumbnail.
 };
 
 /// @enum HdrFormat

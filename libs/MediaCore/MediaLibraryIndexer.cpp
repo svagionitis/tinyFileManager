@@ -208,6 +208,15 @@ bool readTextFile(const tfm::file::IFileSystem& fs,
 
 ArtworkKind classifyArtworkKind(std::string_view fileName) noexcept {
     const std::string_view stem{tfm::file::FileClassifier::stemOf(fileName)};
+    if (tfm::file::endsWithIgnoreCase(stem, "clearart")) {
+        return ArtworkKind::ClearArt;
+    }
+    if (tfm::file::endsWithIgnoreCase(stem, "keyart")) {
+        return ArtworkKind::KeyArt;
+    }
+    if (tfm::file::endsWithIgnoreCase(stem, "characterart")) {
+        return ArtworkKind::CharacterArt;
+    }
     if (tfm::file::endsWithIgnoreCase(stem, "fanart") ||
         tfm::file::equalsIgnoreCase(stem, "backdrop")) {
         return ArtworkKind::Fanart;
@@ -219,7 +228,8 @@ ArtworkKind classifyArtworkKind(std::string_view fileName) noexcept {
         tfm::file::equalsIgnoreCase(stem, "logo")) {
         return ArtworkKind::ClearLogo;
     }
-    if (tfm::file::endsWithIgnoreCase(stem, "thumb")) {
+    if (tfm::file::endsWithIgnoreCase(stem, "thumb") ||
+        tfm::file::endsWithIgnoreCase(stem, "landscape")) {
         return ArtworkKind::Thumb;
     }
     if (tfm::file::endsWithIgnoreCase(stem, "disc") ||
@@ -227,6 +237,54 @@ ArtworkKind classifyArtworkKind(std::string_view fileName) noexcept {
         return ArtworkKind::DiscArt;
     }
     return ArtworkKind::Poster;
+}
+
+bool startsWithIgnoreCaseAscii(std::string_view text, std::string_view prefix) noexcept {
+    if (text.size() < prefix.size()) {
+        return false;
+    }
+    return tfm::file::equalsIgnoreCase(text.substr(0U, prefix.size()), prefix);
+}
+
+ArtworkKind classifyArtworkPath(std::string_view relPath) noexcept {
+    const std::size_t lastSlash{relPath.find_last_of("/\\")};
+    const std::string_view fileName{
+        (lastSlash == std::string_view::npos) ? relPath : relPath.substr(lastSlash + 1U)};
+    if (lastSlash != std::string_view::npos) {
+        const std::string_view parentPath{relPath.substr(0U, lastSlash)};
+        const std::size_t prevSlash{parentPath.find_last_of("/\\")};
+        const std::string_view parentName{
+            (prevSlash == std::string_view::npos) ? parentPath : parentPath.substr(prevSlash + 1U)};
+        if (tfm::file::equalsIgnoreCase(parentName, "extrafanart")) {
+            return ArtworkKind::ExtraFanart;
+        }
+        if (tfm::file::equalsIgnoreCase(parentName, "extrathumbs")) {
+            return ArtworkKind::ExtraThumbs;
+        }
+    }
+
+    const std::string_view stem{tfm::file::FileClassifier::stemOf(fileName)};
+    if (startsWithIgnoreCaseAscii(stem, "season")) {
+        const std::string_view rest{stem.substr(6U)};
+        const bool isSeasonPrefix{
+            (!rest.empty() && tfm::file::isAsciiDigit(rest[0U])) ||
+            startsWithIgnoreCaseAscii(rest, "-all")};
+        if (isSeasonPrefix) {
+            if (tfm::file::endsWithIgnoreCase(stem, "poster")) {
+                return ArtworkKind::SeasonPoster;
+            }
+            if (tfm::file::endsWithIgnoreCase(stem, "fanart")) {
+                return ArtworkKind::SeasonFanart;
+            }
+            if (tfm::file::endsWithIgnoreCase(stem, "banner")) {
+                return ArtworkKind::SeasonBanner;
+            }
+            if (tfm::file::endsWithIgnoreCase(stem, "thumb")) {
+                return ArtworkKind::SeasonThumb;
+            }
+        }
+    }
+    return classifyArtworkKind(fileName);
 }
 
 bool isSampleFolderPath(const std::vector<std::string_view>& segs) noexcept {
@@ -530,7 +588,7 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
                 movie.files.push_back(makeMediaFile(*sc.entry, sc.kind));
                 if (sc.kind == tfm::file::MediaFileKind::Artwork) {
                     movie.artwork.push_back(ArtworkRef{
-                        sc.entry->path.str(), classifyArtworkKind(sc.entry->path.fileName())});
+                        sc.entry->path.str(), classifyArtworkPath(sc.entry->path.str())});
                 } else if (sc.kind == tfm::file::MediaFileKind::Nfo) {
                     candidateNfos.push_back(sc.entry->path.str());
                 }
@@ -646,7 +704,7 @@ std::vector<TvShow> MediaLibraryIndexer::indexTvShows(
             }
             if (segs.size() == 2U && e->kind == tfm::file::MediaFileKind::Artwork) {
                 show.artwork.push_back(
-                    ArtworkRef{e->path.str(), classifyArtworkKind(e->path.fileName())});
+                    ArtworkRef{e->path.str(), classifyArtworkPath(e->path.str())});
                 continue;
             }
 
@@ -957,7 +1015,7 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
                 if (songDir == parent ||
                     (parent.size() < songDir.size() && songDir.substr(0U, parent.size()) == parent)) {
                     kv.second.artwork.push_back(
-                        ArtworkRef{e.path.str(), classifyArtworkKind(e.path.fileName())});
+                        ArtworkRef{e.path.str(), classifyArtworkPath(e.path.str())});
                     break;
                 }
             }

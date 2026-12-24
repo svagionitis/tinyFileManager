@@ -51,6 +51,15 @@ struct ArtworkNamingConfig final {
     std::string clearLogoTemplate{"clearlogo.${ext}"};
     std::string thumbTemplate{"thumb.${ext}"};
     std::string discArtTemplate{"discart.${ext}"};
+    std::string clearArtTemplate{"clearart.${ext}"};
+    std::string keyArtTemplate{"keyart.${ext}"};
+    std::string characterArtTemplate{"characterart.${ext}"};
+    std::string extraFanartTemplate{"extrafanart/fanart${index}.${ext}"};
+    std::string extraThumbsTemplate{"extrathumbs/thumb${index}.${ext}"};
+    std::string seasonPosterTemplate{"season${index}-poster.${ext}"};
+    std::string seasonFanartTemplate{"season${index}-fanart.${ext}"};
+    std::string seasonBannerTemplate{"season${index}-banner.${ext}"};
+    std::string seasonThumbTemplate{"season${index}-thumb.${ext}"};
     std::string albumCoverTemplate{"folder.${ext}"};
     std::string trailerTemplate{"${stem}-trailer.${ext}"};
     bool useStemPrefix{false}; ///< When true, default Movie/TV artwork uses `${stem}-<kind>.${ext}`.
@@ -78,11 +87,11 @@ public:
 
     /// @brief Map ArtworkKind to canonical lowercase slug (zero-heap).
     /// @param[in] kind Artwork category.
-    /// @return Static slug ("poster", "fanart", "banner", "clearlogo", "thumb", "discart").
+    /// @return Static slug (e.g. "poster", "clearart", "extrafanart", "seasonposter").
     [[nodiscard]] static std::string_view artworkKindSlug(tfm::media::ArtworkKind kind) noexcept;
 
-    /// @brief Parse an artwork kind slug (ASCII case-insensitive, zero-heap).
-    /// @param[in] slug Input text (e.g. "poster", "fanart", "clearlogo", "discart").
+    /// @brief Parse an artwork kind slug or alias (ASCII case-insensitive, zero-heap).
+    /// @param[in] slug Input text (e.g. "poster", "landscape", "clearart", "season-poster").
     /// @param[out] outKind Parsed ArtworkKind on true.
     /// @return True if recognized.
     [[nodiscard]] static bool parseArtworkKind(std::string_view slug,

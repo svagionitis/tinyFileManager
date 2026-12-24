@@ -464,4 +464,26 @@ TEST(TestCliParser, ScrapeSelectiveFieldsAndFillEmptyFlags) {
               CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ExtendedArtworkKindFlagsAcceptedAndInvalidRejected) {
+    const CliParseResult r1{CliParser::parse(
+        {"artwork", "save", "/m", "--art-kind", "clearart", "--url", "https://example.invalid/c.png"})};
+    EXPECT_EQ(r1.code, CliExitCode::Ok);
+    EXPECT_EQ(r1.request.artworkKind, tfm::media::ArtworkKind::ClearArt);
+
+    const CliParseResult r2{CliParser::parse(
+        {"artwork", "save", "/m", "--art-kind", "season-poster", "--url", "https://example.invalid/s.jpg"})};
+    EXPECT_EQ(r2.code, CliExitCode::Ok);
+    EXPECT_EQ(r2.request.artworkKind, tfm::media::ArtworkKind::SeasonPoster);
+
+    const CliParseResult r3{CliParser::parse(
+        {"artwork", "save", "/m", "--art-kind", "extrafanart", "--url", "https://example.invalid/f.jpg"})};
+    EXPECT_EQ(r3.code, CliExitCode::Ok);
+    EXPECT_EQ(r3.request.artworkKind, tfm::media::ArtworkKind::ExtraFanart);
+
+    EXPECT_EQ(CliParser::parse(
+                  {"artwork", "save", "/m", "--art-kind", "notakind", "--url", "https://example.invalid/f.jpg"})
+                  .code,
+              CliExitCode::UsageError);
+}
+
 } // namespace

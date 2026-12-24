@@ -43,9 +43,22 @@ ArtworkChooserDialog::ArtworkChooserDialog(tfm::qt::FileManagerController& contr
     filterRow->addWidget(filterLbl.release());
     auto comboOwner{std::make_unique<QComboBox>(artPage)};
     kindFilterCombo_ = comboOwner.release();
-    kindFilterCombo_->addItems({
-        QStringLiteral("All"), QStringLiteral("Poster"), QStringLiteral("Fanart"),
-        QStringLiteral("ClearLogo"), QStringLiteral("Banner"), QStringLiteral("DiscArt")});
+    kindFilterCombo_->addItem(QStringLiteral("All"), -1);
+    kindFilterCombo_->addItem(QStringLiteral("Poster"), static_cast<int>(tfm::media::ArtworkKind::Poster));
+    kindFilterCombo_->addItem(QStringLiteral("Fanart"), static_cast<int>(tfm::media::ArtworkKind::Fanart));
+    kindFilterCombo_->addItem(QStringLiteral("Banner"), static_cast<int>(tfm::media::ArtworkKind::Banner));
+    kindFilterCombo_->addItem(QStringLiteral("ClearLogo"), static_cast<int>(tfm::media::ArtworkKind::ClearLogo));
+    kindFilterCombo_->addItem(QStringLiteral("Thumb"), static_cast<int>(tfm::media::ArtworkKind::Thumb));
+    kindFilterCombo_->addItem(QStringLiteral("DiscArt"), static_cast<int>(tfm::media::ArtworkKind::DiscArt));
+    kindFilterCombo_->addItem(QStringLiteral("ClearArt"), static_cast<int>(tfm::media::ArtworkKind::ClearArt));
+    kindFilterCombo_->addItem(QStringLiteral("KeyArt"), static_cast<int>(tfm::media::ArtworkKind::KeyArt));
+    kindFilterCombo_->addItem(QStringLiteral("CharacterArt"), static_cast<int>(tfm::media::ArtworkKind::CharacterArt));
+    kindFilterCombo_->addItem(QStringLiteral("ExtraFanart"), static_cast<int>(tfm::media::ArtworkKind::ExtraFanart));
+    kindFilterCombo_->addItem(QStringLiteral("ExtraThumbs"), static_cast<int>(tfm::media::ArtworkKind::ExtraThumbs));
+    kindFilterCombo_->addItem(QStringLiteral("SeasonPoster"), static_cast<int>(tfm::media::ArtworkKind::SeasonPoster));
+    kindFilterCombo_->addItem(QStringLiteral("SeasonFanart"), static_cast<int>(tfm::media::ArtworkKind::SeasonFanart));
+    kindFilterCombo_->addItem(QStringLiteral("SeasonBanner"), static_cast<int>(tfm::media::ArtworkKind::SeasonBanner));
+    kindFilterCombo_->addItem(QStringLiteral("SeasonThumb"), static_cast<int>(tfm::media::ArtworkKind::SeasonThumb));
     filterRow->addWidget(kindFilterCombo_);
     filterRow->addStretch();
     artLayout->addLayout(filterRow);
@@ -135,24 +148,11 @@ void ArtworkChooserDialog::updateTemplatePreview() {
 
 void ArtworkChooserDialog::onKindFilterChanged(int index) {
     std::optional<tfm::media::ArtworkKind> filter{};
-    switch (index) {
-        case 1:
-            filter = tfm::media::ArtworkKind::Poster;
-            break;
-        case 2:
-            filter = tfm::media::ArtworkKind::Fanart;
-            break;
-        case 3:
-            filter = tfm::media::ArtworkKind::ClearLogo;
-            break;
-        case 4:
-            filter = tfm::media::ArtworkKind::Banner;
-            break;
-        case 5:
-            filter = tfm::media::ArtworkKind::DiscArt;
-            break;
-        default:
-            break;
+    if ((kindFilterCombo_ != nullptr) && (index >= 0)) {
+        const int raw{kindFilterCombo_->itemData(index).toInt()};
+        if (raw >= 0) {
+            filter = static_cast<tfm::media::ArtworkKind>(raw);
+        }
     }
     controller_.artworkModel()->setKindFilter(filter);
 }

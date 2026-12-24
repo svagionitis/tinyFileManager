@@ -391,4 +391,115 @@ TEST(TestArtworkDownloader, HdTrailersAggregationAndYtDlpSafetyGuards) {
               ArtworkError::AlreadyExists);
 }
 
+TEST(TestArtworkDownloader, ExtendedArtworkCategoriesSlugsAliasesTemplatesAndFanartMapping) {
+    // 1. Round-trip canonical slug <-> parseArtworkKind for all 15 ArtworkKind values.
+    const ArtworkKind kAllKinds[]{
+        ArtworkKind::Poster, ArtworkKind::Fanart, ArtworkKind::Banner,
+        ArtworkKind::ClearLogo, ArtworkKind::Thumb, ArtworkKind::DiscArt,
+        ArtworkKind::ClearArt, ArtworkKind::KeyArt, ArtworkKind::CharacterArt,
+        ArtworkKind::ExtraFanart, ArtworkKind::ExtraThumbs,
+        ArtworkKind::SeasonPoster, ArtworkKind::SeasonFanart,
+        ArtworkKind::SeasonBanner, ArtworkKind::SeasonThumb};
+    for (const ArtworkKind kind : kAllKinds) {
+        const std::string_view slug{ArtworkDownloader::artworkKindSlug(kind)};
+        ASSERT_FALSE(slug.empty());
+        ArtworkKind parsed{};
+        ASSERT_TRUE(ArtworkDownloader::parseArtworkKind(slug, parsed)) << slug;
+        EXPECT_EQ(parsed, kind) << slug;
+    }
+
+    // 2. Aliases (case-insensitive) and unknown rejection.
+    ArtworkKind outKind{};
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("LANDSCAPE", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::Thumb);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("hdclearart", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::ClearArt);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("art", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::ClearArt);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("Character", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::CharacterArt);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("season-poster", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::SeasonPoster);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("season-fanart", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::SeasonFanart);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("season-banner", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::SeasonBanner);
+    ASSERT_TRUE(ArtworkDownloader::parseArtworkKind("season-thumb", outKind));
+    EXPECT_EQ(outKind, ArtworkKind::SeasonThumb);
+    EXPECT_FALSE(ArtworkDownloader::parseArtworkKind("unknown-art-kind", outKind));
+
+    // 3. selectTemplate() preserves subfolder & season layouts even when useStemPrefix = true.
+    ArtworkNamingConfig cfg{};
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::ClearArt, ScraperMediaKind::Movie),
+              "clearart.${ext}");
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::KeyArt, ScraperMediaKind::Movie),
+              "keyart.${ext}");
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::CharacterArt, ScraperMediaKind::TvShow),
+              "characterart.${ext}");
+    cfg.useStemPrefix = true;
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::ClearArt, ScraperMediaKind::Movie),
+              "${stem}-${kind}.${ext}");
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::ExtraFanart, ScraperMediaKind::Movie),
+              "extrafanart/fanart${index}.${ext}");
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::ExtraThumbs, ScraperMediaKind::Movie),
+              "extrathumbs/thumb${index}.${ext}");
+    EXPECT_EQ(ArtworkDownloader::selectTemplate(cfg, ArtworkKind::SeasonPoster, ScraperMediaKind::TvShow),
+              "season${index}-poster.${ext}");
+
+    std::string rendered{};
+    ASSERT_EQ(ArtworkDownloader::renderName(
+                  "extrafanart/fanart${index}.${ext}", "Dune", ArtworkKind::ExtraFanart,
+                  "en", "jpg", 3U, rendered),
+              ArtworkError::Ok);
+    EXPECT_EQ(rendered, "extrafanart/fanart3.jpg");
+
+    ASSERT_EQ(ArtworkDownloader::renderName(
+                  "season${index}-poster.${ext}", "Andor", ArtworkKind::SeasonPoster,
+                  "en", "jpg", 1U, rendered),
+              ArtworkError::Ok);
+    EXPECT_EQ(rendered, "season1-poster.jpg");
+
+    // 4. FanartScraper parses extended Movie & TV categories.
+    StubHttpClient http{};
+    const std::string movieJson{
+        "{\"hdmovieclearart\":[{\"url\":\"https://f.test/mclear.png\",\"lang\":\"en\",\"likes\":\"5\"}],"
+        "\"moviethumb\":[{\"url\":\"https://f.test/mthumb.jpg\",\"lang\":\"en\",\"likes\":\"2\"}]}"};
+    const std::string tvJson{
+        "{\"hdclearart\":[{\"url\":\"https://f.test/tclear.png\",\"lang\":\"en\",\"likes\":\"4\"}],"
+        "\"characterart\":[{\"url\":\"https://f.test/char.png\",\"lang\":\"en\",\"likes\":\"3\"}],"
+        "\"tvthumb\":[{\"url\":\"https://f.test/tthumb.jpg\",\"lang\":\"en\",\"likes\":\"2\"}],"
+        "\"seasonposter\":[{\"url\":\"https://f.test/sp.jpg\",\"lang\":\"en\",\"likes\":\"1\"}],"
+        "\"seasonbanner\":[{\"url\":\"https://f.test/sb.jpg\",\"lang\":\"en\",\"likes\":\"1\"}],"
+        "\"seasonthumb\":[{\"url\":\"https://f.test/st.jpg\",\"lang\":\"en\",\"likes\":\"1\"}]}"};
+    http.stub("https://webservice.fanart.tv/v3/movies/438631", 200U, movieJson);
+    http.stub("https://webservice.fanart.tv/v3/tv/83867", 200U, tvJson);
+
+    FanartScraper fanart{http};
+    ScraperConfig fCfg{};
+    fCfg.apiKey = ApiKey{"k"};
+    fanart.configure(fCfg);
+
+    std::vector<ArtworkCandidate> mCands{};
+    ASSERT_EQ(fanart.fetchArtworkCandidates(
+                  ExternalId{"438631", ExternalProvider::Tmdb, true},
+                  ScraperMediaKind::Movie, LanguageCode::english(), mCands),
+              ScraperError::Ok);
+    ASSERT_EQ(mCands.size(), 2U);
+    EXPECT_EQ(mCands[0U].kind, ArtworkKind::ClearArt);
+    EXPECT_EQ(mCands[1U].kind, ArtworkKind::Thumb);
+
+    std::vector<ArtworkCandidate> tvCands{};
+    ASSERT_EQ(fanart.fetchArtworkCandidates(
+                  ExternalId{"83867", ExternalProvider::Tvdb, true},
+                  ScraperMediaKind::TvShow, LanguageCode::english(), tvCands),
+              ScraperError::Ok);
+    ASSERT_EQ(tvCands.size(), 6U);
+    EXPECT_EQ(tvCands[0U].kind, ArtworkKind::ClearArt);
+    EXPECT_EQ(tvCands[1U].kind, ArtworkKind::CharacterArt);
+    EXPECT_EQ(tvCands[2U].kind, ArtworkKind::Thumb);
+    EXPECT_EQ(tvCands[3U].kind, ArtworkKind::SeasonPoster);
+    EXPECT_EQ(tvCands[4U].kind, ArtworkKind::SeasonBanner);
+    EXPECT_EQ(tvCands[5U].kind, ArtworkKind::SeasonThumb);
+}
+
 } // namespace

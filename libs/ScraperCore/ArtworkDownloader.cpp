@@ -80,7 +80,9 @@ std::uint64_t artworkScore(const ArtworkCandidate& c, std::string_view prefLang)
     if (c.providerId.has_value()) {
         const std::string_view pid{c.providerId->view()};
         if ((c.kind == tfm::media::ArtworkKind::ClearLogo ||
-             c.kind == tfm::media::ArtworkKind::DiscArt) &&
+             c.kind == tfm::media::ArtworkKind::DiscArt ||
+             c.kind == tfm::media::ArtworkKind::ClearArt ||
+             c.kind == tfm::media::ArtworkKind::CharacterArt) &&
             pid == "fanart") {
             score += 2000000ULL;
         } else if (pid == "tmdb") {
@@ -209,6 +211,24 @@ std::string_view ArtworkDownloader::artworkKindSlug(tfm::media::ArtworkKind kind
             return "thumb";
         case tfm::media::ArtworkKind::DiscArt:
             return "discart";
+        case tfm::media::ArtworkKind::ClearArt:
+            return "clearart";
+        case tfm::media::ArtworkKind::KeyArt:
+            return "keyart";
+        case tfm::media::ArtworkKind::CharacterArt:
+            return "characterart";
+        case tfm::media::ArtworkKind::ExtraFanart:
+            return "extrafanart";
+        case tfm::media::ArtworkKind::ExtraThumbs:
+            return "extrathumbs";
+        case tfm::media::ArtworkKind::SeasonPoster:
+            return "seasonposter";
+        case tfm::media::ArtworkKind::SeasonFanart:
+            return "seasonfanart";
+        case tfm::media::ArtworkKind::SeasonBanner:
+            return "seasonbanner";
+        case tfm::media::ArtworkKind::SeasonThumb:
+            return "seasonthumb";
     }
     return "poster";
 }
@@ -231,12 +251,55 @@ bool ArtworkDownloader::parseArtworkKind(std::string_view slug,
         outKind = tfm::media::ArtworkKind::ClearLogo;
         return true;
     }
-    if (tfm::file::equalsIgnoreCase(slug, "thumb")) {
+    if (tfm::file::equalsIgnoreCase(slug, "thumb") || tfm::file::equalsIgnoreCase(slug, "landscape")) {
         outKind = tfm::media::ArtworkKind::Thumb;
         return true;
     }
     if (tfm::file::equalsIgnoreCase(slug, "discart") || tfm::file::equalsIgnoreCase(slug, "cdart")) {
         outKind = tfm::media::ArtworkKind::DiscArt;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "clearart") ||
+        tfm::file::equalsIgnoreCase(slug, "hdclearart") ||
+        tfm::file::equalsIgnoreCase(slug, "art")) {
+        outKind = tfm::media::ArtworkKind::ClearArt;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "keyart")) {
+        outKind = tfm::media::ArtworkKind::KeyArt;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "characterart") ||
+        tfm::file::equalsIgnoreCase(slug, "character")) {
+        outKind = tfm::media::ArtworkKind::CharacterArt;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "extrafanart")) {
+        outKind = tfm::media::ArtworkKind::ExtraFanart;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "extrathumbs")) {
+        outKind = tfm::media::ArtworkKind::ExtraThumbs;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "seasonposter") ||
+        tfm::file::equalsIgnoreCase(slug, "season-poster")) {
+        outKind = tfm::media::ArtworkKind::SeasonPoster;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "seasonfanart") ||
+        tfm::file::equalsIgnoreCase(slug, "season-fanart")) {
+        outKind = tfm::media::ArtworkKind::SeasonFanart;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "seasonbanner") ||
+        tfm::file::equalsIgnoreCase(slug, "season-banner")) {
+        outKind = tfm::media::ArtworkKind::SeasonBanner;
+        return true;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "seasonthumb") ||
+        tfm::file::equalsIgnoreCase(slug, "season-thumb")) {
+        outKind = tfm::media::ArtworkKind::SeasonThumb;
         return true;
     }
     return false;
@@ -334,7 +397,14 @@ std::string ArtworkDownloader::selectTemplate(const ArtworkNamingConfig& cfg,
     if (mediaKind == ScraperMediaKind::Album && kind == tfm::media::ArtworkKind::Poster) {
         return cfg.albumCoverTemplate;
     }
-    if (cfg.useStemPrefix) {
+    const bool keepLayoutTemplate{
+        (kind == tfm::media::ArtworkKind::ExtraFanart) ||
+        (kind == tfm::media::ArtworkKind::ExtraThumbs) ||
+        (kind == tfm::media::ArtworkKind::SeasonPoster) ||
+        (kind == tfm::media::ArtworkKind::SeasonFanart) ||
+        (kind == tfm::media::ArtworkKind::SeasonBanner) ||
+        (kind == tfm::media::ArtworkKind::SeasonThumb)};
+    if (cfg.useStemPrefix && !keepLayoutTemplate) {
         return "${stem}-${kind}.${ext}";
     }
     switch (kind) {
@@ -350,6 +420,24 @@ std::string ArtworkDownloader::selectTemplate(const ArtworkNamingConfig& cfg,
             return cfg.thumbTemplate;
         case tfm::media::ArtworkKind::DiscArt:
             return cfg.discArtTemplate;
+        case tfm::media::ArtworkKind::ClearArt:
+            return cfg.clearArtTemplate;
+        case tfm::media::ArtworkKind::KeyArt:
+            return cfg.keyArtTemplate;
+        case tfm::media::ArtworkKind::CharacterArt:
+            return cfg.characterArtTemplate;
+        case tfm::media::ArtworkKind::ExtraFanart:
+            return cfg.extraFanartTemplate;
+        case tfm::media::ArtworkKind::ExtraThumbs:
+            return cfg.extraThumbsTemplate;
+        case tfm::media::ArtworkKind::SeasonPoster:
+            return cfg.seasonPosterTemplate;
+        case tfm::media::ArtworkKind::SeasonFanart:
+            return cfg.seasonFanartTemplate;
+        case tfm::media::ArtworkKind::SeasonBanner:
+            return cfg.seasonBannerTemplate;
+        case tfm::media::ArtworkKind::SeasonThumb:
+            return cfg.seasonThumbTemplate;
     }
     return cfg.posterTemplate;
 }

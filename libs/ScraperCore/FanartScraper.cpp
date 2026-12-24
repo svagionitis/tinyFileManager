@@ -215,6 +215,13 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         collectCandidates(root, "showbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
         collectCandidates(root, "tvbanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
         collectCandidates(root, "hdtvlogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        collectCandidates(root, "hdclearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
+        collectCandidates(root, "clearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
+        collectCandidates(root, "characterart", tfm::media::ArtworkKind::CharacterArt, id_, outCandidates);
+        collectCandidates(root, "tvthumb", tfm::media::ArtworkKind::Thumb, id_, outCandidates);
+        collectCandidates(root, "seasonposter", tfm::media::ArtworkKind::SeasonPoster, id_, outCandidates);
+        collectCandidates(root, "seasonbanner", tfm::media::ArtworkKind::SeasonBanner, id_, outCandidates);
+        collectCandidates(root, "seasonthumb", tfm::media::ArtworkKind::SeasonThumb, id_, outCandidates);
     } else if (kind == ScraperMediaKind::Artist) {
         collectCandidates(root, "artistthumb", tfm::media::ArtworkKind::Poster, id_, outCandidates);
         collectCandidates(root, "artistbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
@@ -237,6 +244,9 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         collectCandidates(root, "moviebanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
         collectCandidates(root, "hdmovielogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
         collectCandidates(root, "moviedisc", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);
+        collectCandidates(root, "hdmovieclearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
+        collectCandidates(root, "movieart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
+        collectCandidates(root, "moviethumb", tfm::media::ArtworkKind::Thumb, id_, outCandidates);
     }
     return ScraperError::Ok;
 }
