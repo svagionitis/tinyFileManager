@@ -56,6 +56,8 @@ add_library(FileCore STATIC
     RenamerEngine.cpp
     RenamerPresets.h
     RenamerPresets.cpp
+    RenamerRenderer.h
+    RenamerRenderer.cpp
     ScanSettings.h
     ScanSettings.cpp
     StreamingCopier.h

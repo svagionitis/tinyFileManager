@@ -341,4 +341,171 @@ TEST(RenamerEngineTests, SupportsConfigAlignedTvAndMusicTokens) {
               tfm::file::RenameError::InvalidTemplate);
 }
 
+TEST(RenamerEngineTests, EvaluatesJmteConditionalsNestingNegationAndRejectsMalformed) {
+    tfm::file::RenameMetadata meta{};
+    meta.title = "Dune";
+    meta.year = 2021U;
+    meta.hdr = "HDR10";
+    meta.rating = "0.0";
+
+    std::string out{};
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title}${if year} (${year})${end}${if hdr} [${hdr}]${else} [SDR]${end}",
+                  meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Dune (2021) [HDR10]");
+
+    meta.hdr.clear();
+    meta.year = 0U;
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title}${if year} (${year})${end}${if !hdr} [SDR]${end}${if rating} R${rating}${end}",
+                  meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Dune [SDR]");
+
+    // Rating "8.7" is truthy; else branch picks fallback.
+    meta.rating = "8.7";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${if rating}${title} (${rating})${else}${title}${end}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Dune (8.7)");
+
+    // Nested conditionals at exactly kMaxIfDepth (8) succeed.
+    meta.hdr = "DV";
+    std::string nestedOk{};
+    for (std::size_t i{0U}; i < tfm::file::RenamerEngine::kMaxIfDepth; ++i) {
+        nestedOk.append("${if hdr}");
+    }
+    nestedOk.append("${title}");
+    for (std::size_t i{0U}; i < tfm::file::RenamerEngine::kMaxIfDepth; ++i) {
+        nestedOk.append("${end}");
+    }
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(nestedOk, meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Dune");
+
+    // Depth kMaxIfDepth + 1 (9) must be rejected.
+    const std::string nestedTooDeep{"${if hdr}" + nestedOk + "${end}"};
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(nestedTooDeep, meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+
+    // Malformed conditionals: unclosed, orphan else/end, duplicate else, empty token, unknown token.
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${if hdr}HDR", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${else}${title}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${title}${end}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${if hdr}a${else}b${else}c${end}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${if !}x${end}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${if nope}x${end}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+
+    // Template whose only branch evaluates false yields empty -> InvalidTemplate.
+    meta.hdr.clear();
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${if hdr}${title}${end}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+}
+
+TEST(RenamerEngineTests, AppliesJmteRenderersChainingRichTokensAndBounds) {
+    tfm::file::RenameMetadata meta{};
+    meta.title = "The Am\xC3\xA9lie Story";
+    meta.originalTitle = "Le Fabuleux Destin";
+    meta.movieSet = "Favorites";
+    meta.edition = "Director's Cut";
+    meta.mediaSource = "BluRay";
+    meta.imdb = "tt0211915";
+    meta.tmdb = "194";
+    meta.certification = "R";
+    meta.rating = "8.3";
+    meta.season = 3U;
+    meta.episode = 7U;
+
+    std::string out{};
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;stripArticle;ascii;lower;underscore}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "amelie_story");
+
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;ascii;sortable}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Amelie Story, The");
+
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;ascii;upper;dot}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "THE.AMELIE.STORY");
+
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;ascii;dash}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "The-Amelie-Story");
+
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;ascii;lower;title}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "The Amelie Story");
+
+    // Additional UTF-8 Latin folding: Uber, Strasse, AEon.
+    meta.title = "\xC3\x9C" "ber Stra\xC3\x9F" "e \xC3\x86" "on";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;ascii}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Uber Strasse AEon");
+
+    // first renderer: alpha -> uppercase, digit -> '#', empty -> empty.
+    meta.title = "Blade Runner";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;first}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "B");
+    meta.title = "2001";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;first}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "#");
+
+    // stripArticle/sortable must NOT alter "Theme" or standalone "The".
+    meta.title = "Theme";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;stripArticle}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "Theme");
+    meta.title = "The";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;sortable}", meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out, "The");
+
+    // trim, replace(a,b), 02/03 padding, and rich tokens including sortTitle fallback.
+    meta.title = "  A:  B  ";
+    ASSERT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;trim;replace(:, -)} S${season;02}E${episode;03} "
+                  "${sortTitle;trim} ${movieSet} ${edition} ${mediaSource} "
+                  "${imdb} ${tmdb} ${certification} ${rating} ${originalTitle}",
+                  meta, "mkv", out),
+              tfm::file::RenameError::Ok);
+    EXPECT_EQ(out,
+              "A - B S03E007 A: B Favorites Director's Cut BluRay "
+              "tt0211915 194 R 8.3 Le Fabuleux Destin");
+
+    // Malformed renderer chains rejected cleanly.
+    meta.title = "Dune";
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;bogus}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;replace(,x)}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate("${title;replace(a,b}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;lower;upper;lower;upper;lower;upper;lower;upper;lower}",
+                  meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+
+    // Output expansion exceeding kMaxOutputLen (1024) returns InvalidTemplate.
+    meta.title = std::string(100U, 'a');
+    EXPECT_EQ(tfm::file::RenamerEngine::renderTemplate(
+                  "${title;replace(a,bbbbbbbbbbbb)}", meta, "mkv", out),
+              tfm::file::RenameError::InvalidTemplate);
+}
+
 } // namespace

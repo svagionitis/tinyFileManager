@@ -19,6 +19,7 @@
 #include "FileTypes.h"
 #include "FileValueObjects.h"
 #include "IFileSystem.h"
+#include "RenamerRenderer.h"
 
 namespace tfm::file {
 
@@ -142,6 +143,275 @@ std::string RenamerEngine::sanitizeSegment(std::string_view raw) {
     return out;
 }
 
+bool isZeroRating(std::string_view text) noexcept {
+    if (text.empty()) {
+        return true;
+    }
+    bool sawDigit{false};
+    for (const char ch : text) {
+        if (ch == '0' || ch == '.') {
+            if (ch == '0') {
+                sawDigit = true;
+            }
+            continue;
+        }
+        return false;
+    }
+    return sawDigit;
+}
+
+bool resolveToken(const RenameMetadata& meta,
+                  std::string_view ext,
+                  std::string_view token,
+                  std::string& outValue) {
+    outValue.clear();
+    if (token == "title") {
+        outValue.assign(meta.title);
+    } else if (token == "showTitle") {
+        outValue.assign(meta.showTitle.empty() ? meta.title : meta.showTitle);
+    } else if (token == "episodeTitle") {
+        outValue.assign(meta.episodeTitle);
+    } else if (token == "artist") {
+        outValue.assign(meta.artist);
+    } else if (token == "album") {
+        outValue.assign(meta.album);
+    } else if (token == "originalTitle") {
+        outValue.assign(meta.originalTitle);
+    } else if (token == "sortTitle") {
+        outValue.assign(meta.sortTitle.empty() ? meta.title : meta.sortTitle);
+    } else if (token == "movieSet") {
+        outValue.assign(meta.movieSet);
+    } else if (token == "edition") {
+        outValue.assign(meta.edition);
+    } else if (token == "mediaSource") {
+        outValue.assign(meta.mediaSource);
+    } else if (token == "imdb") {
+        outValue.assign(meta.imdb);
+    } else if (token == "tmdb") {
+        outValue.assign(meta.tmdb);
+    } else if (token == "certification") {
+        outValue.assign(meta.certification);
+    } else if (token == "rating") {
+        outValue.assign(meta.rating);
+    } else if (token == "year") {
+        if (meta.year > 0U) {
+            outValue = std::to_string(meta.year);
+        }
+    } else if (token == "season") {
+        outValue = std::to_string(meta.season);
+    } else if ((token == "season:02") || (token == "season02")) {
+        outValue = formatZeroPadded(meta.season, 2U);
+    } else if (token == "episode") {
+        outValue = std::to_string(meta.episode);
+    } else if ((token == "episode:02") || (token == "episode02")) {
+        outValue = formatZeroPadded(meta.episode, 2U);
+    } else if (token == "track") {
+        outValue = std::to_string(meta.track);
+    } else if ((token == "track:02") || (token == "track02")) {
+        outValue = formatZeroPadded(meta.track, 2U);
+    } else if (token == "disc") {
+        outValue = std::to_string(meta.disc);
+    } else if (token == "disc:02") {
+        outValue = formatZeroPadded(meta.disc, 2U);
+    } else if (token == "resolution") {
+        outValue.assign(meta.resolution);
+    } else if (token == "codec") {
+        outValue.assign(meta.codec);
+    } else if (token == "hdr") {
+        outValue.assign(meta.hdr);
+    } else if (token == "bitdepth") {
+        outValue.assign(meta.bitDepth);
+    } else if (token == "audiocodec") {
+        outValue.assign(meta.audioCodec);
+    } else if (token == "audiochannels") {
+        outValue.assign(meta.audioChannels);
+    } else if (token == "audiolangs") {
+        outValue.assign(meta.audioLangs);
+    } else if (token == "sublangs") {
+        outValue.assign(meta.subLangs);
+    } else if (token == "ext") {
+        outValue.assign(ext);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool isTokenTruthy(const RenameMetadata& meta,
+                   std::string_view ext,
+                   std::string_view rawToken,
+                   bool& outValid) {
+    bool negate{false};
+    std::string_view token{rawToken};
+    if (!token.empty() && (token.front() == '!')) {
+        negate = true;
+        token.remove_prefix(1U);
+    }
+    if (token.empty()) {
+        outValid = false;
+        return false;
+    }
+
+    bool truthy{false};
+    if (token == "year") {
+        truthy = (meta.year > 0U);
+    } else if (token == "season") {
+        truthy = (meta.season > 0U);
+    } else if (token == "episode") {
+        truthy = (meta.episode > 0U);
+    } else if (token == "track") {
+        truthy = (meta.track > 0U);
+    } else if (token == "disc") {
+        truthy = (meta.disc > 0U);
+    } else if (token == "rating") {
+        truthy = !isZeroRating(meta.rating);
+    } else {
+        std::string resolved{};
+        if (!resolveToken(meta, ext, token, resolved)) {
+            outValid = false;
+            return false;
+        }
+        truthy = !resolved.empty();
+    }
+
+    outValid = true;
+    return negate ? !truthy : truthy;
+}
+
+struct BranchBounds final {
+    std::size_t elseStart{std::string_view::npos};
+    std::size_t elseEnd{std::string_view::npos};
+    std::size_t endStart{std::string_view::npos};
+    std::size_t endAfter{std::string_view::npos};
+};
+
+bool findBranchDelims(std::string_view tmpl, std::size_t bodyStart, BranchBounds& out) {
+    std::size_t pos{bodyStart};
+    std::size_t nesting{0U};
+
+    while (pos < tmpl.size()) {
+        if ((tmpl[pos] == '$') && ((pos + 1U) < tmpl.size()) && (tmpl[pos + 1U] == '{')) {
+            const std::size_t close{tmpl.find('}', pos + 2U)};
+            if (close == std::string_view::npos) {
+                return false;
+            }
+            const std::string_view expr{tmpl.substr(pos + 2U, close - (pos + 2U))};
+            if (expr.rfind("if ", 0U) == 0U) {
+                ++nesting;
+            } else if (expr == "else") {
+                if (nesting == 0U) {
+                    if (out.elseStart != std::string_view::npos) {
+                        return false;
+                    }
+                    out.elseStart = pos;
+                    out.elseEnd = close + 1U;
+                }
+            } else if (expr == "end") {
+                if (nesting == 0U) {
+                    out.endStart = pos;
+                    out.endAfter = close + 1U;
+                    return true;
+                }
+                --nesting;
+            }
+            pos = close + 1U;
+            continue;
+        }
+        ++pos;
+    }
+    return false;
+}
+
+RenameError evalRange(std::string_view tmpl,
+                      const RenameMetadata& meta,
+                      std::string_view ext,
+                      std::size_t depth,
+                      std::size_t& tokenCount,
+                      std::string& outRendered) {
+    if (depth > RenamerEngine::kMaxIfDepth) {
+        return RenameError::InvalidTemplate;
+    }
+
+    std::size_t pos{0U};
+    while (pos < tmpl.size()) {
+        if ((tmpl[pos] == '$') && ((pos + 1U) < tmpl.size()) && (tmpl[pos + 1U] == '{')) {
+            if (tokenCount >= RenamerEngine::kMaxTokenCount) {
+                return RenameError::InvalidTemplate;
+            }
+            const std::size_t close{tmpl.find('}', pos + 2U)};
+            if (close == std::string_view::npos) {
+                return RenameError::InvalidTemplate;
+            }
+
+            const std::string_view expr{tmpl.substr(pos + 2U, close - (pos + 2U))};
+            ++tokenCount;
+
+            if ((expr == "else") || (expr == "end")) {
+                return RenameError::InvalidTemplate;
+            }
+
+            if (expr.rfind("if ", 0U) == 0U) {
+                if ((depth + 1U) > RenamerEngine::kMaxIfDepth) {
+                    return RenameError::InvalidTemplate;
+                }
+                BranchBounds bounds{};
+                if (!findBranchDelims(tmpl, close + 1U, bounds)) {
+                    return RenameError::InvalidTemplate;
+                }
+                bool valid{false};
+                const bool taken{isTokenTruthy(meta, ext, expr.substr(3U), valid)};
+                if (!valid) {
+                    return RenameError::InvalidTemplate;
+                }
+                const std::string_view thenBody{
+                    (bounds.elseStart == std::string_view::npos)
+                        ? tmpl.substr(close + 1U, bounds.endStart - (close + 1U))
+                        : tmpl.substr(close + 1U, bounds.elseStart - (close + 1U))};
+                const std::string_view elseBody{
+                    (bounds.elseStart == std::string_view::npos)
+                        ? std::string_view{}
+                        : tmpl.substr(bounds.elseEnd, bounds.endStart - bounds.elseEnd)};
+                const std::string_view chosen{taken ? thenBody : elseBody};
+                const RenameError subErr{
+                    evalRange(chosen, meta, ext, depth + 1U, tokenCount, outRendered)};
+                if (subErr != RenameError::Ok) {
+                    return subErr;
+                }
+                pos = bounds.endAfter;
+                continue;
+            }
+
+            const std::size_t semi{expr.find(';')};
+            const std::string_view token{
+                (semi == std::string_view::npos) ? expr : expr.substr(0U, semi)};
+            std::string value{};
+            if (!resolveToken(meta, ext, token, value)) {
+                return RenameError::InvalidTemplate;
+            }
+            if (semi != std::string_view::npos) {
+                const std::string_view chain{expr.substr(semi + 1U)};
+                if (!RenamerRenderer::applyChain(value, chain)) {
+                    return RenameError::InvalidTemplate;
+                }
+            }
+            if ((outRendered.size() + value.size()) > RenamerEngine::kMaxOutputLen) {
+                return RenameError::InvalidTemplate;
+            }
+            outRendered.append(value);
+            pos = close + 1U;
+            continue;
+        }
+
+        if (outRendered.size() >= RenamerEngine::kMaxOutputLen) {
+            return RenameError::InvalidTemplate;
+        }
+        outRendered.push_back(tmpl[pos]);
+        ++pos;
+    }
+
+    return RenameError::Ok;
+}
+
 RenameError RenamerEngine::renderTemplate(std::string_view tmpl,
                                           const RenameMetadata& meta,
                                           std::string_view ext,
@@ -151,82 +421,11 @@ RenameError RenamerEngine::renderTemplate(std::string_view tmpl,
         return RenameError::InvalidTemplate;
     }
 
-    std::size_t pos{0U};
     std::size_t tokenCount{0U};
-
-    while (pos < tmpl.size()) {
-        if (tmpl[pos] == '$' && (pos + 1U) < tmpl.size() && tmpl[pos + 1U] == '{') {
-            if (tokenCount >= kMaxTokenCount) {
-                return RenameError::InvalidTemplate;
-            }
-            const std::size_t close{tmpl.find('}', pos + 2U)};
-            if (close == std::string_view::npos) {
-                return RenameError::InvalidTemplate;
-            }
-
-            const std::string_view token{tmpl.substr(pos + 2U, close - (pos + 2U))};
-            ++tokenCount;
-
-            if (token == "title") {
-                outRendered.append(meta.title);
-            } else if (token == "showTitle") {
-                outRendered.append(meta.showTitle.empty() ? meta.title : meta.showTitle);
-            } else if (token == "episodeTitle") {
-                outRendered.append(meta.episodeTitle);
-            } else if (token == "artist") {
-                outRendered.append(meta.artist);
-            } else if (token == "album") {
-                outRendered.append(meta.album);
-            } else if (token == "year") {
-                if (meta.year > 0U) {
-                    outRendered.append(std::to_string(meta.year));
-                }
-            } else if (token == "season") {
-                outRendered.append(std::to_string(meta.season));
-            } else if ((token == "season:02") || (token == "season02")) {
-                outRendered.append(formatZeroPadded(meta.season, 2U));
-            } else if (token == "episode") {
-                outRendered.append(std::to_string(meta.episode));
-            } else if ((token == "episode:02") || (token == "episode02")) {
-                outRendered.append(formatZeroPadded(meta.episode, 2U));
-            } else if (token == "track") {
-                outRendered.append(std::to_string(meta.track));
-            } else if ((token == "track:02") || (token == "track02")) {
-                outRendered.append(formatZeroPadded(meta.track, 2U));
-            } else if (token == "disc") {
-                outRendered.append(std::to_string(meta.disc));
-            } else if (token == "disc:02") {
-                outRendered.append(formatZeroPadded(meta.disc, 2U));
-            } else if (token == "resolution") {
-                outRendered.append(meta.resolution);
-            } else if (token == "codec") {
-                outRendered.append(meta.codec);
-            } else if (token == "hdr") {
-                outRendered.append(meta.hdr);
-            } else if (token == "bitdepth") {
-                outRendered.append(meta.bitDepth);
-            } else if (token == "audiocodec") {
-                outRendered.append(meta.audioCodec);
-            } else if (token == "audiochannels") {
-                outRendered.append(meta.audioChannels);
-            } else if (token == "audiolangs") {
-                outRendered.append(meta.audioLangs);
-            } else if (token == "sublangs") {
-                outRendered.append(meta.subLangs);
-            } else if (token == "ext") {
-                outRendered.append(ext);
-            } else {
-                return RenameError::InvalidTemplate;
-            }
-
-            pos = close + 1U;
-            continue;
-        }
-
-        outRendered.push_back(tmpl[pos]);
-        ++pos;
+    const RenameError err{evalRange(tmpl, meta, ext, 0U, tokenCount, outRendered)};
+    if (err != RenameError::Ok) {
+        return err;
     }
-
     return outRendered.empty() ? RenameError::InvalidTemplate : RenameError::Ok;
 }
 

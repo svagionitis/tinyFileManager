@@ -47,6 +47,15 @@ struct RenameMetadata final {
     std::string album{};         ///< Album title (music).
     std::uint16_t track{0U};     ///< Track number (music, 0 if unset).
     std::uint16_t disc{0U};      ///< Disc number (music, 0 if unset).
+    std::string originalTitle{}; ///< Original-language title.
+    std::string sortTitle{};     ///< Explicit sort title (falls back to title if empty).
+    std::string movieSet{};      ///< Collection / franchise name.
+    std::string edition{};       ///< Release edition (e.g. "Director's Cut").
+    std::string mediaSource{};   ///< Source tag (e.g. "BluRay", "WEB-DL").
+    std::string imdb{};          ///< IMDb ID (e.g. "tt0133093").
+    std::string tmdb{};          ///< TMDb ID (e.g. "603").
+    std::string certification{}; ///< Content rating (e.g. "PG-13").
+    std::string rating{};        ///< Formatted rating string (e.g. "8.7").
 };
 
 /// @struct RenameItem
@@ -98,6 +107,8 @@ class RenamerEngine final {
 public:
     static constexpr std::size_t kMaxTemplateLen{512U};
     static constexpr std::size_t kMaxTokenCount{64U};
+    static constexpr std::size_t kMaxIfDepth{8U};
+    static constexpr std::size_t kMaxOutputLen{1024U};
 
     /// @brief Sanitize a single filename or directory segment for Windows and Linux portability.
     /// @details Strips control chars, replaces <>:"/\|?*, trims trailing dots/spaces, and
