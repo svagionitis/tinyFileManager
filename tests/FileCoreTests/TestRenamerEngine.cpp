@@ -1,6 +1,9 @@
 /// @file TestRenamerEngine.cpp
 /// @brief Unit tests for RenamerEngine templates, sanitization, collisions, and rollback.
 
+#include <cstddef>
+#include <cstdint>
+
 #include <string>
 #include <vector>
 
@@ -10,6 +13,7 @@
 #include "FileValueObjects.h"
 #include "MockFileSystem.h"
 #include "RenamerEngine.h"
+#include "RenamerPresets.h"
 
 namespace {
 
@@ -160,6 +164,106 @@ TEST(RenamerEngineTests, HandlesCaseOnlyRenameTemplateLimitsAndCreateDirFault) {
                   extMeta, "mkv", rendered),
               tfm::file::RenameError::Ok);
     EXPECT_EQ(rendered, "Dune (2021) [4K HDR10 10bit HEVC TrueHD 7.1 en-el sub-en-el]");
+}
+
+TEST(RenamerEngineTests, PrunesEmptySourceDirsPreservesRootAndNonEmptyAndSkipsOnRollback) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/lib/Old/Sub"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/lib/KeepDir"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/other/empty"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/Old/Sub/movie.mkv", {1U, 2U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/KeepDir/movie.mkv", {3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/KeepDir/notes.txt", {4U}), tfm::file::FileError::Ok);
+
+    // 1. Nested empty dirs Sub/ and Old/ pruned while /lib root is preserved.
+    tfm::file::RenamePlan plan{};
+    plan.items.push_back(tfm::file::RenameItem{"/lib/Old/Sub/movie.mkv", "/lib/New/movie.mkv"});
+    tfm::file::RenameApplyOptions opts{};
+    opts.cleanupEmptyDirs = true;
+    opts.rootDir = "/lib";
+    const tfm::file::RenameResult res{tfm::file::RenamerEngine::applyPlanWithOpts(plan, fs, opts)};
+    EXPECT_EQ(res.error, tfm::file::RenameError::Ok);
+    EXPECT_EQ(res.appliedCount, 1U);
+    EXPECT_EQ(res.removedDirs, 2U);
+    EXPECT_TRUE(fs.exists("/lib"));
+    EXPECT_TRUE(fs.exists("/lib/New/movie.mkv"));
+    EXPECT_FALSE(fs.exists("/lib/Old/Sub"));
+    EXPECT_FALSE(fs.exists("/lib/Old"));
+
+    // 2. Non-empty sibling preserves parent directory.
+    tfm::file::RenamePlan keepPlan{};
+    keepPlan.items.push_back(tfm::file::RenameItem{"/lib/KeepDir/movie.mkv", "/lib/Moved/movie.mkv"});
+    const tfm::file::RenameResult keepRes{
+        tfm::file::RenamerEngine::applyPlanWithOpts(keepPlan, fs, opts)};
+    EXPECT_EQ(keepRes.error, tfm::file::RenameError::Ok);
+    EXPECT_EQ(keepRes.removedDirs, 0U);
+    EXPECT_TRUE(fs.exists("/lib/KeepDir"));
+
+    // 3. Boundary escape guard never deletes directories outside rootDir.
+    EXPECT_EQ(tfm::file::RenamerEngine::pruneEmptyDirs(fs, "/lib", {"/other/empty", "/lib"}), 0U);
+    EXPECT_TRUE(fs.exists("/other/empty"));
+
+    // 4. Failed rename rollback never prunes source directories.
+    ASSERT_EQ(fs.createDirs("/lib/FailSrc"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/FailSrc/a.mkv", {5U}), tfm::file::FileError::Ok);
+    tfm::file::RenamePlan failPlan{};
+    failPlan.items.push_back(tfm::file::RenameItem{"/lib/FailSrc/a.mkv", "/lib/FailDst/a.mkv"});
+    failPlan.items.push_back(tfm::file::RenameItem{"/lib/FailSrc/missing.mkv", "/lib/FailDst/b.mkv"});
+    const tfm::file::RenameResult failRes{
+        tfm::file::RenamerEngine::applyPlanWithOpts(failPlan, fs, opts)};
+    EXPECT_NE(failRes.error, tfm::file::RenameError::Ok);
+    EXPECT_EQ(failRes.removedDirs, 0U);
+    EXPECT_TRUE(fs.exists("/lib/FailSrc/a.mkv"));
+}
+
+TEST(RenamerEngineTests, RenamerPresetsRoundTripBuiltInsCapsAndCorruptRejection) {
+    const auto builtins{tfm::file::RenamerPresets::builtInPresets()};
+    ASSERT_GE(builtins.size(), 4U);
+    ASSERT_NE(tfm::file::RenamerPresets::findPreset(builtins, "kodi movie"), nullptr);
+
+    tfm::test::MockFileSystem fs{};
+    const std::string path{tfm::file::RenamerPresets::defaultPath("/cfg_ren")};
+    std::vector<tfm::file::RenamerPreset> user{};
+    EXPECT_EQ(tfm::file::RenamerPresets::load(fs, path, user), tfm::file::FileError::Ok);
+    EXPECT_TRUE(user.empty());
+
+    // Empty name / empty template rejected.
+    EXPECT_FALSE(tfm::file::RenamerPresets::upsertPreset(
+        user, tfm::file::RenamerPreset{"   ", "", "${title}", false, false}));
+    EXPECT_FALSE(tfm::file::RenamerPresets::upsertPreset(
+        user, tfm::file::RenamerPreset{"Bad", "", "", false, false}));
+
+    // Upsert, update, save, load, and remove round-trip.
+    ASSERT_TRUE(tfm::file::RenamerPresets::upsertPreset(
+        user, tfm::file::RenamerPreset{"Custom", "${title}", "${title} [${codec}]", true, false}));
+    ASSERT_TRUE(tfm::file::RenamerPresets::upsertPreset(
+        user, tfm::file::RenamerPreset{"custom", "${title} (${year})", "${title} [${hdr}]", false, false}));
+    EXPECT_EQ(user.size(), 1U);
+    ASSERT_EQ(tfm::file::RenamerPresets::save(fs, path, user), tfm::file::FileError::Ok);
+
+    std::vector<tfm::file::RenamerPreset> loaded{};
+    ASSERT_EQ(tfm::file::RenamerPresets::load(fs, path, loaded), tfm::file::FileError::Ok);
+    ASSERT_EQ(loaded.size(), 1U);
+    EXPECT_EQ(loaded[0U].dirTemplate, "${title} (${year})");
+    EXPECT_EQ(loaded[0U].fileTemplate, "${title} [${hdr}]");
+    EXPECT_FALSE(loaded[0U].cleanupEmptyDirs);
+    EXPECT_TRUE(tfm::file::RenamerPresets::removePreset(loaded, "CUSTOM"));
+    EXPECT_TRUE(loaded.empty());
+
+    // Cap enforcement (> kMaxPresets) and corrupt-file rejection.
+    user.clear();
+    for (std::size_t i{0U}; i < tfm::file::RenamerPresets::kMaxPresets; ++i) {
+        ASSERT_TRUE(tfm::file::RenamerPresets::upsertPreset(
+            user, tfm::file::RenamerPreset{"P" + std::to_string(i), "", "${title}", false, false}));
+    }
+    EXPECT_FALSE(tfm::file::RenamerPresets::upsertPreset(
+        user, tfm::file::RenamerPreset{"Overflow", "", "${title}", false, false}));
+
+    const std::string badPath{"/cfg_ren/bad_presets.json"};
+    ASSERT_EQ(fs.writeAtomic(badPath, {static_cast<std::uint8_t>('B'), static_cast<std::uint8_t>('A')}),
+              tfm::file::FileError::Ok);
+    EXPECT_EQ(tfm::file::RenamerPresets::load(fs, badPath, loaded), tfm::file::FileError::IoError);
+    EXPECT_TRUE(loaded.empty());
 }
 
 } // namespace

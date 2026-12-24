@@ -2020,6 +2020,27 @@ TEST(FileManagerQtTest, EntityEditDialogRoundTripValidationAndPersistence) {
     EXPECT_TRUE(ctrl.tvShowModel()->showAt(0)->seasons[0U].episodes[0U].lockData);
 }
 
+TEST(FileManagerQtTest, RenamePresetsRoundTripAndBuiltInProtection) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/qt_rp_cfg"));
+
+    const auto initial{ctrl.renamePresets()};
+    ASSERT_GE(initial.size(), 4U);
+    EXPECT_FALSE(ctrl.deleteRenamePreset(QStringLiteral("Kodi Movie")));
+
+    tfm::file::RenamerPreset custom{};
+    custom.name = "My Plex Preset";
+    custom.fileTemplate = "${title} (${year}) [${resolution}]";
+    custom.cleanupEmptyDirs = true;
+    ASSERT_TRUE(ctrl.saveRenamePreset(custom));
+
+    const auto afterSave{ctrl.renamePresets()};
+    EXPECT_EQ(afterSave.size(), initial.size() + 1U);
+    ASSERT_TRUE(ctrl.deleteRenamePreset(QStringLiteral("my plex preset")));
+    EXPECT_EQ(ctrl.renamePresets().size(), initial.size());
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

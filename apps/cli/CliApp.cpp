@@ -50,6 +50,7 @@
 #include "ProcessPipe.h"
 #include "RenameJournal.h"
 #include "RenamerEngine.h"
+#include "RenamerPresets.h"
 #include "TempFileCleaner.h"
 #include "AspectRatioDetector.h"
 #include "CompositeMediaProbe.h"
@@ -462,11 +463,35 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
         req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
     const std::string journalPath{tfm::file::RenameJournalStore::defaultPath(renameDataDir)};
 
+    std::string activeDirTpl{};
+    std::string activeFileTpl{req.templateStr};
+    bool cleanEmpty{req.cleanEmptyDirs};
+    if (!req.renamePresetName.empty()) {
+        std::vector<tfm::file::RenamerPreset> allPresets{tfm::file::RenamerPresets::builtInPresets()};
+        std::vector<tfm::file::RenamerPreset> userPresets{};
+        const std::string pPath{tfm::file::RenamerPresets::defaultPath(renameDataDir)};
+        if (tfm::file::RenamerPresets::load(fs_, pPath, userPresets) == tfm::file::FileError::Ok) {
+            allPresets.insert(allPresets.end(), userPresets.begin(), userPresets.end());
+        }
+        const tfm::file::RenamerPreset* found{
+            tfm::file::RenamerPresets::findPreset(allPresets, req.renamePresetName)};
+        if (found == nullptr) {
+            err_ << "Unknown rename preset: " << req.renamePresetName << "\n";
+            return CliExitCode::UsageError;
+        }
+        activeDirTpl = found->dirTemplate;
+        if (activeFileTpl.empty()) {
+            activeFileTpl = found->fileTemplate;
+        }
+        cleanEmpty = cleanEmpty || found->cleanupEmptyDirs;
+    }
+
     std::size_t totalPlanned{0U};
     std::size_t totalApplied{0U};
+    std::size_t totalRemovedDirs{0U};
     for (const tfm::file::MediaGroup& grp : groups) {
         tfm::file::RenameRequest rReq{
-            req.targetDir, "", req.templateStr, grp.primary.path, {}, {}};
+            req.targetDir, activeDirTpl, activeFileTpl, grp.primary.path, {}, {}};
         rReq.meta.title = req.title.empty() ? std::string{grp.primary.path.fileName()} : req.title;
         rReq.meta.year = req.year;
         if (req.probeMedia) {
@@ -489,8 +514,12 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
         totalPlanned += plan.items.size();
 
         if (req.applyChanges) {
+            tfm::file::RenameApplyOptions aOpts{};
+            aOpts.journalPath = journalPath;
+            aOpts.cleanupEmptyDirs = cleanEmpty;
+            aOpts.rootDir = req.targetDir;
             const tfm::file::RenameResult res{
-                tfm::file::RenamerEngine::applyPlan(plan, fs_, journalPath)};
+                tfm::file::RenamerEngine::applyPlanWithOpts(plan, fs_, aOpts)};
             if (res.error != tfm::file::RenameError::Ok) {
                 if ((res.error == tfm::file::RenameError::Collision) &&
                     !journalPath.empty() && fs_.exists(journalPath)) {
@@ -503,13 +532,16 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
                 return CliExitCode::RuntimeError;
             }
             totalApplied += res.appliedCount;
+            totalRemovedDirs += res.removedDirs;
         }
     }
 
     if (req.jsonOutput) {
-        out_ << "{\"planned\":" << totalPlanned << ",\"applied\":" << totalApplied << "}\n";
+        out_ << "{\"planned\":" << totalPlanned << ",\"applied\":" << totalApplied
+             << ",\"removedDirs\":" << totalRemovedDirs << "}\n";
     } else {
-        out_ << "Planned " << totalPlanned << " rename(s), applied " << totalApplied << "\n";
+        out_ << "Planned " << totalPlanned << " rename(s), applied " << totalApplied
+             << ", removed " << totalRemovedDirs << " empty dir(s)\n";
     }
     return CliExitCode::Ok;
 }

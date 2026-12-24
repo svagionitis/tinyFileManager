@@ -1643,7 +1643,8 @@ void FileManagerController::setAutoWatchDebounceMs(std::uint32_t debounceMs)
 int FileManagerController::applyRename(const QString& rootDir,
     const QString& tmpl,
     const QString& title,
-    int year)
+    int year,
+    bool cleanupEmptyDirs)
 {
     const std::string root { rootDir.toUtf8().toStdString() };
     const std::string fileTpl { tmpl.trimmed().toUtf8().toStdString() };
@@ -1675,8 +1676,12 @@ int FileManagerController::applyRename(const QString& rootDir,
         emit statusChanged(QStringLiteral("Rename plan failed"));
         return 0;
     }
+    tfm::file::RenameApplyOptions opts { };
     const std::string journalPath { tfm::file::RenameJournalStore::defaultPath(workspace_.dataDir()) };
-    const tfm::file::RenameResult res { tfm::file::RenamerEngine::applyPlan(plan, fs_, journalPath) };
+    opts.journalPath = journalPath;
+    opts.cleanupEmptyDirs = cleanupEmptyDirs;
+    opts.rootDir = root;
+    const tfm::file::RenameResult res { tfm::file::RenamerEngine::applyPlanWithOpts(plan, fs_, opts) };
     if (res.error == tfm::file::RenameError::Ok) {
         emit statusChanged(QStringLiteral("Renamed %1 file(s)").arg(static_cast<int>(res.appliedCount)));
         return static_cast<int>(res.appliedCount);
@@ -1687,6 +1692,47 @@ int FileManagerController::applyRename(const QString& rootDir,
     }
     emit statusChanged(QStringLiteral("Rename failed (rolled back)"));
     return 0;
+}
+
+std::vector<tfm::file::RenamerPreset> FileManagerController::renamePresets() const
+{
+    std::vector<tfm::file::RenamerPreset> out { tfm::file::RenamerPresets::builtInPresets() };
+    const std::string path { tfm::file::RenamerPresets::defaultPath(workspace_.dataDir()) };
+    if (!path.empty()) {
+        std::vector<tfm::file::RenamerPreset> user { };
+        if (tfm::file::RenamerPresets::load(fs_, path, user) == tfm::file::FileError::Ok) {
+            out.insert(out.end(), user.begin(), user.end());
+        }
+    }
+    return out;
+}
+
+bool FileManagerController::saveRenamePreset(const tfm::file::RenamerPreset& preset)
+{
+    const std::string path { tfm::file::RenamerPresets::defaultPath(workspace_.dataDir()) };
+    if (path.empty()) {
+        return false;
+    }
+    std::vector<tfm::file::RenamerPreset> user { };
+    (void)tfm::file::RenamerPresets::load(fs_, path, user);
+    if (!tfm::file::RenamerPresets::upsertPreset(user, preset)) {
+        return false;
+    }
+    return tfm::file::RenamerPresets::save(fs_, path, user) == tfm::file::FileError::Ok;
+}
+
+bool FileManagerController::deleteRenamePreset(const QString& name)
+{
+    const std::string path { tfm::file::RenamerPresets::defaultPath(workspace_.dataDir()) };
+    if (path.empty()) {
+        return false;
+    }
+    std::vector<tfm::file::RenamerPreset> user { };
+    (void)tfm::file::RenamerPresets::load(fs_, path, user);
+    if (!tfm::file::RenamerPresets::removePreset(user, name.toUtf8().toStdString())) {
+        return false;
+    }
+    return tfm::file::RenamerPresets::save(fs_, path, user) == tfm::file::FileError::Ok;
 }
 
 QString FileManagerController::renderNfoPreview(int movieRow, tfm::media::NfoDialect dialect) const

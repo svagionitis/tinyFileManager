@@ -246,6 +246,10 @@ struct CliRequest final {
     // Custom post-processing options (`tfm-cli postprocess`).
     PostProcessCliAction postProcessAction { PostProcessCliAction::List };
     std::string postProcessName { };
+
+    // Renamer presets & empty-dir cleanup (`tfm-cli rename`).
+    std::string renamePresetName { };
+    bool cleanEmptyDirs { false };
 };
 
 /// @struct CliParseResult

@@ -511,7 +511,22 @@ tfm::file::FileError MockFileSystem::removeFile(std::string_view path) {
     }
 
     if (files_.erase(norm) == 0U) {
-        return tfm::file::FileError::NotFound;
+        if (dirs_.find(norm) == dirs_.end()) {
+            return tfm::file::FileError::NotFound;
+        }
+        // Mirror std::filesystem::remove(): allow removing strictly empty directories.
+        const std::string prefix{(norm == "/") ? norm : (norm + "/")};
+        for (const auto& kv : files_) {
+            if (kv.first.rfind(prefix, 0U) == 0U) {
+                return tfm::file::FileError::IoError;
+            }
+        }
+        for (const std::string& d : dirs_) {
+            if ((d != norm) && (d.rfind(prefix, 0U) == 0U)) {
+                return tfm::file::FileError::IoError;
+            }
+        }
+        dirs_.erase(norm);
     }
     ++syncDirCount_;
     barrierLog_.push_back("syncDir:" + parentDir(norm));

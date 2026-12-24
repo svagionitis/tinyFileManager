@@ -42,6 +42,7 @@
 #include "OsFileWatcher.h"
 #include "PostProcessRunner.h"
 #include "RenameJournal.h"
+#include "RenamerPresets.h"
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "IHttpClient.h"
@@ -266,11 +267,21 @@ public:
     /// @param[in] debounceMs Idle window in milliseconds (clamped >= 100 ms).
     void setAutoWatchDebounceMs(std::uint32_t debounceMs);
 
-    /// @brief Apply a token rename plan via RenamerEngine::applyPlan() and return applied count.
+    /// @brief Apply a token rename plan via RenamerEngine::applyPlanWithOpts() and return applied count.
     [[nodiscard]] Q_INVOKABLE int applyRename(const QString& rootDir,
                                               const QString& tmpl,
                                               const QString& title,
-                                              int year);
+                                              int year,
+                                              bool cleanupEmptyDirs = false);
+
+    /// @brief Return built-in plus saved user renamer presets.
+    [[nodiscard]] std::vector<tfm::file::RenamerPreset> renamePresets() const;
+
+    /// @brief Save or update a user renamer preset in `<dataDir>/rename_presets.json`.
+    [[nodiscard]] bool saveRenamePreset(const tfm::file::RenamerPreset& preset);
+
+    /// @brief Delete a user renamer preset by name (cannot delete built-in presets).
+    [[nodiscard]] bool deleteRenamePreset(const QString& name);
 
     /// @brief Render NFO XML preview for a Movie row in the requested NfoDialect.
     [[nodiscard]] Q_INVOKABLE QString renderNfoPreview(int movieRow,

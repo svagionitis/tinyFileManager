@@ -74,7 +74,16 @@ struct RenamePlan final {
 struct RenameResult final {
     RenameError error{RenameError::Ok}; ///< Execution status.
     std::size_t appliedCount{0U};       ///< Number of moves applied cleanly.
+    std::size_t removedDirs{0U};        ///< Number of empty source directories pruned post-apply.
     bool rolledBack{false};             ///< True if a failure triggered rollback.
+};
+
+/// @struct RenameApplyOptions
+/// @brief Optional durability and post-move cleanup settings for applyPlanWithOpts().
+struct RenameApplyOptions final {
+    std::string_view journalPath{}; ///< Optional durable journal path.
+    bool cleanupEmptyDirs{false};   ///< Prune empty source directories after a clean batch.
+    std::string_view rootDir{};     ///< Boundary root that pruneEmptyDirs() will never delete.
 };
 
 /// @class RenamerEngine
@@ -116,6 +125,24 @@ public:
     [[nodiscard]] static RenameResult applyPlan(const RenamePlan& plan,
                                                 IFileSystem& fs,
                                                 std::string_view journalPath = {});
+
+    /// @brief Execute a RenamePlan with optional durable journal and empty source-dir pruning.
+    /// @param[in] plan Dry-run plan produced by buildPlan().
+    /// @param[in,out] fs Filesystem seam to mutate.
+    /// @param[in] opts Journal and empty-directory cleanup options.
+    /// @return RenameResult indicating success, removedDirs count, or rollback status.
+    [[nodiscard]] static RenameResult applyPlanWithOpts(const RenamePlan& plan,
+                                                        IFileSystem& fs,
+                                                        const RenameApplyOptions& opts);
+
+    /// @brief Iteratively remove empty directories beneath rootDir (never deletes rootDir itself).
+    /// @param[in,out] fs Filesystem seam to mutate.
+    /// @param[in] rootDir Boundary directory that must never be removed.
+    /// @param[in] startDirs Candidate directories to inspect and climb upward from.
+    /// @return Number of empty directories removed.
+    [[nodiscard]] static std::size_t pruneEmptyDirs(IFileSystem& fs,
+                                                    std::string_view rootDir,
+                                                    const std::vector<std::string>& startDirs);
 };
 
 } // namespace tfm::file

@@ -851,6 +851,14 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (!parseLibraryKind(*v, res.request.libraryKind)) {
                 return usageErr("Invalid --type: " + *v);
             }
+        } else if (tok == "--preset") {
+            const std::string* v{needVal(tok)};
+            if (v == nullptr) {
+                return res;
+            }
+            res.request.renamePresetName = *v;
+        } else if (tok == "--clean-empty-dirs") {
+            res.request.cleanEmptyDirs = true;
         } else if (tok == "--template") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1323,8 +1331,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (positionals.size() != 1U) {
                 return usageErr("Expected <dir> argument for rename");
             }
-            if (res.request.templateStr.empty()) {
-                return usageErr("Missing required --template flag");
+            if (res.request.templateStr.empty() && res.request.renamePresetName.empty()) {
+                return usageErr("Missing required --template or --preset flag");
             }
             res.request.targetDir = positionals[0U];
             break;

@@ -798,4 +798,30 @@ TEST(TestCliApp, RenameUsesDurableJournalBlocksOnPendingAndDoctorRecovers) {
     EXPECT_FALSE(fs.exists("/ren_j_cfg/rename_journal.json"));
 }
 
+TEST(TestCliApp, RenamePresetAndCleanEmptyDirsEndToEnd) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/rp_lib/OldFolder"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/rp_lib/OldFolder/raw.mkv", toBytes("mkv")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/rp_cfg"), tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Unknown preset returns UsageError.
+    EXPECT_EQ(app.run({"rename", "/rp_lib", "--preset", "NoSuchPreset",
+                       "--title", "Dune", "--year", "2021", "--apply", "--data-dir", "/rp_cfg"}),
+              CliExitCode::UsageError);
+
+    // Built-in "Kodi Movie" preset moves into folder and prunes emptied OldFolder.
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"rename", "/rp_lib", "--preset", "Kodi Movie", "--clean-empty-dirs",
+                       "--title", "Dune", "--year", "2021", "--apply", "--json", "--data-dir", "/rp_cfg"}),
+              CliExitCode::Ok);
+    EXPECT_TRUE(fs.exists("/rp_lib/Dune (2021)/Dune (2021).mkv"));
+    EXPECT_FALSE(fs.exists("/rp_lib/OldFolder"));
+    EXPECT_NE(out.str().find("\"removedDirs\":1"), std::string::npos);
+}
+
 } // namespace

@@ -344,12 +344,21 @@ RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem&
 RenameResult RenamerEngine::applyPlan(const RenamePlan& plan,
                                       IFileSystem& fs,
                                       std::string_view journalPath) {
+    RenameApplyOptions opts{};
+    opts.journalPath = journalPath;
+    return applyPlanWithOpts(plan, fs, opts);
+}
+
+RenameResult RenamerEngine::applyPlanWithOpts(const RenamePlan& plan,
+                                              IFileSystem& fs,
+                                              const RenameApplyOptions& opts) {
     RenameResult result{};
     if (plan.error != RenameError::Ok) {
         result.error = plan.error;
         return result;
     }
 
+    const std::string_view journalPath{opts.journalPath};
     const bool useJournal{!journalPath.empty() && !plan.items.empty()};
     if (useJournal) {
         // Never overwrite an unrecovered crash journal from an earlier interrupted batch.
@@ -423,8 +432,88 @@ RenameResult RenamerEngine::applyPlan(const RenamePlan& plan,
     if (useJournal) {
         (void)fs.removeFile(journalPath);
     }
+    if (opts.cleanupEmptyDirs && !opts.rootDir.empty()) {
+        std::vector<std::string> srcParents{};
+        srcParents.reserve(plan.items.size());
+        for (const RenameItem& item : plan.items) {
+            const std::string p{parentOf(item.fromPath)};
+            if (!p.empty()) {
+                srcParents.push_back(p);
+            }
+        }
+        result.removedDirs = pruneEmptyDirs(fs, opts.rootDir, srcParents);
+    }
     result.appliedCount = completed.size();
     return result;
+}
+
+std::size_t RenamerEngine::pruneEmptyDirs(IFileSystem& fs,
+                                          std::string_view rootDir,
+                                          const std::vector<std::string>& startDirs) {
+    auto normPath = [](std::string_view p) {
+        std::string out{p};
+        for (char& ch : out) {
+            if (ch == '\\') {
+                ch = '/';
+            }
+        }
+        while ((out.size() > 1U) && (out.back() == '/')) {
+            out.pop_back();
+        }
+        return out;
+    };
+
+    const std::string normRoot{normPath(rootDir)};
+    if (normRoot.empty()) {
+        return 0U;
+    }
+
+    auto isStrictlyUnderRoot = [&normRoot](std::string_view dir) noexcept {
+        if (dir.size() <= normRoot.size()) {
+            return false;
+        }
+        if (dir.substr(0U, normRoot.size()) != normRoot) {
+            return false;
+        }
+        return (normRoot.back() == '/') || (dir[normRoot.size()] == '/');
+    };
+
+    constexpr std::size_t kMaxPruneDepth{64U};
+    std::size_t removed{0U};
+    for (const std::string& rawStart : startDirs) {
+        std::string cur{normPath(rawStart)};
+        std::size_t depth{0U};
+        while ((depth < kMaxPruneDepth) && isStrictlyUnderRoot(cur)) {
+            if (!fs.exists(cur)) {
+                break;
+            }
+            std::vector<DirEntry> entries{};
+            if (fs.listDir(cur, entries) != FileError::Ok) {
+                break;
+            }
+            bool hasRealChild{false};
+            for (const DirEntry& e : entries) {
+                if ((e.name != ".") && (e.name != "..")) {
+                    hasRealChild = true;
+                    break;
+                }
+            }
+            if (hasRealChild) {
+                break;
+            }
+            if (fs.removeFile(cur) != FileError::Ok) {
+                break;
+            }
+            ++removed;
+            const std::size_t slash{cur.find_last_of('/')};
+            if (slash == std::string::npos) {
+                break;
+            }
+            cur = (slash == 0U) ? std::string{"/"} : cur.substr(0U, slash);
+            ++depth;
+        }
+    }
+    return removed;
 }
 
 } // namespace tfm::file
