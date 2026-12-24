@@ -81,7 +81,7 @@ flowchart LR
 
 | tinyMediaManager (`core.tvshow.*`, `ui.tvshows.*`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
-| **Missing Episodes Detection** (diff local files against scraped TVDb/TMDb episode list, toggle specials/unaired) | Not implemented | Missing episode-list diff engine, `missing` episode markers, and UI toggle |
+| **Missing Episodes Detection** (diff local files against scraped TVDb/TMDb episode list, toggle specials/unaired) | *Implemented* ([missing_episodes_detection_plan.md](missing_episodes_detection_plan.md)): Tier 1 `MissingEpisodeDetector::detect()` (packed `(S,E)` keys, `!ep.files.empty()` local check, `includeSpecials`/`includeUnaired` toggles, deterministic `todayIso`, dedup & sorted output) | Tier 2/3 UI toggle wiring |
 | **Episode Groups / Ordering** (Aired, DVD, Absolute, Streaming/Digital orders + v5 Compare dialog) | `Episode` only has single `seasonNumber`/`episodeNumber` in [MediaEntities.h](../libs/MediaCore/MediaEntities.h#L141-L153) | Missing episode-group model, scraper fetch of alternate orders, and re-mapping |
 | **Hierarchical Tree View** (`Show -> Season -> Episode`) | Flat `QTableView` (`tvShowView_`) in [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp#L131) | Cannot expand seasons/episodes or inspect/edit individual episodes in GUI |
 | **Multi-Episode Files** (`S01E01E02` -> multiple `<episodedetails>` blocks in one NFO) | `NfoCodec::parseEpisodeNfo` / `writeEpisodeNfo` handle single root `<episodedetails>` | Missing multi-episode filename parsing and multi-block NFO serialization |

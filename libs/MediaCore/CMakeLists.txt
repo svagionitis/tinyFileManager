@@ -72,6 +72,8 @@ add_library(MediaCore STATIC
     MediaValueObjects.cpp
     MemoryCatalogStore.h
     MemoryCatalogStore.cpp
+    MissingEpisodeDetector.h
+    MissingEpisodeDetector.cpp
     NativeFfmpegDecoder.h
     NativeFfmpegDecoder.cpp
     NativeGStreamerDecoder.h

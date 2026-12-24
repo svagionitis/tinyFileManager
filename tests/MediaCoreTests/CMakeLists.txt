@@ -13,6 +13,7 @@ add_executable(TestMediaCore
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp
     TestMediaScanSettings.cpp
+    TestMissingEpisodes.cpp
     TestMediaLibraryIndexer.cpp
     TestLibraryWorkspace.cpp
     TestPerceptualHashZeroHeap.cpp
