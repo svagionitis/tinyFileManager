@@ -11,6 +11,7 @@
 
 #include <QAction>
 #include <QComboBox>
+#include <QEvent>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -1115,6 +1116,34 @@ void MainWindow::updateRecoveryBanner(bool pending) {
         const QString path{controller_.pendingRenameJournalPath()};
         recoveryLabel_->setText(
             QStringLiteral("Interrupted batch rename detected (%1).").arg(path));
+    }
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    if (event != nullptr && event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+    QMainWindow::changeEvent(event);
+}
+
+void MainWindow::retranslateUi() {
+    if (filterEdit_ != nullptr) {
+        filterEdit_->setPlaceholderText(tr("Filter files, movies, music..."));
+    }
+    if (navRail_ != nullptr && navRail_->count() >= 7) {
+        navRail_->item(0)->setText(tr("Files"));
+        navRail_->item(1)->setText(tr("Movies"));
+        navRail_->item(2)->setText(tr("TV Shows"));
+        navRail_->item(3)->setText(tr("Music"));
+        navRail_->item(4)->setText(tr("Sync Conflicts"));
+        navRail_->item(5)->setText(tr("Duplicates"));
+        navRail_->item(6)->setText(tr("Storage Map"));
+    }
+    if (inspectorTabs_ != nullptr && inspectorTabs_->count() >= 4) {
+        inspectorTabs_->setTabText(0, tr("Media Files"));
+        inspectorTabs_->setTabText(1, tr("Details"));
+        inspectorTabs_->setTabText(2, tr("Raw NFO"));
+        inspectorTabs_->setTabText(3, tr("Traffic"));
     }
 }
 

@@ -362,6 +362,11 @@ public:
     /// @param[in] settings New media grouping and sidecar settings.
     void updateMediaScanSettings(const tfm::media::MediaScanSettings& settings);
 
+    /// @brief Access current global application configuration (`config.json`).
+    [[nodiscard]] const tfm::media::AppConfig& appConfig() const noexcept {
+        return workspace_.moduleConfigs().app;
+    }
+
     /// @brief Access current Files module JSON configuration (`files.json`).
     [[nodiscard]] const tfm::media::FilesConfig& filesConfig() const noexcept {
         return workspace_.moduleConfigs().files;

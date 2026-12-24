@@ -50,6 +50,8 @@ add_library(GuiQtCore STATIC
     PostProcessDialog.cpp
     IconFactory.h
     IconFactory.cpp
+    I18nManager.h
+    I18nManager.cpp
     resources.qrc
 )
 
@@ -66,6 +68,19 @@ target_link_libraries(GuiQtCore
 if(TARGET Qt6::Svg)
     target_link_libraries(GuiQtCore PUBLIC Qt6::Svg)
     target_compile_definitions(GuiQtCore PUBLIC TFM_HAS_QT_SVG=1)
+endif()
+
+find_package(Qt6 COMPONENTS LinguistTools QUIET)
+if(Qt6LinguistTools_FOUND AND COMMAND qt_add_translations)
+    qt_add_translations(GuiQtCore
+        TS_FILES
+            i18n/tfm_de.ts
+            i18n/tfm_el.ts
+            i18n/tfm_fr.ts
+            i18n/tfm_es.ts
+        RESOURCE_PREFIX "/i18n"
+        LRELEASE_OPTIONS -silent
+    )
 endif()
 
 apply_compiler_flags(GuiQtCore)

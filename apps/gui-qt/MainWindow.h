@@ -62,6 +62,9 @@ public:
     /// @return True if resource loaded and applied.
     [[nodiscard]] bool applyDarkTheme();
 
+    /// @brief Re-apply translated UI strings on live QEvent::LanguageChange events.
+    void retranslateUi();
+
     /// @brief Access the embedded TrafficInspectorWidget.
     [[nodiscard]] TrafficInspectorWidget* trafficInspector() noexcept { return trafficInspector_; }
 
@@ -157,6 +160,9 @@ public:
 
     /// @brief Restore default column visibility and order for view and clear saved layout.
     void resetTableColumns(QTableView* view, const QString& tableKey);
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
     void setupUi();

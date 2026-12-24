@@ -32,6 +32,7 @@
 #include "DiagnosticsDialog.h"
 #include "EntityEditDialog.h"
 #include "IScraper.h"
+#include "I18nManager.h"
 #include "MainWindow.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
@@ -2135,6 +2136,50 @@ TEST(FileManagerQtTest, RemoveSelectedDuplicatesRespectsDeleteMode) {
     EXPECT_EQ(ctrl.removeSelectedDuplicates(tfm::file::DeleteMode::Permanent), 1);
     EXPECT_FALSE(fs.exists("/dup/c.bin"));
     EXPECT_EQ(fs.trashedPaths().size(), 1U);
+}
+
+TEST(FileManagerQtTest, I18nManagerValidatesLocaleTagsFallsBackAndRetranslates) {
+    // Valid locale tags.
+    EXPECT_TRUE(tfm::gui::I18nManager::isValidLocaleTag("en"));
+    EXPECT_TRUE(tfm::gui::I18nManager::isValidLocaleTag("el"));
+    EXPECT_TRUE(tfm::gui::I18nManager::isValidLocaleTag("de_DE"));
+    EXPECT_TRUE(tfm::gui::I18nManager::isValidLocaleTag("pt-BR"));
+    EXPECT_TRUE(tfm::gui::I18nManager::isValidLocaleTag("system"));
+
+    // Invalid / traversal / NUL / oversized tags rejected.
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag(""));
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag("../etc/passwd"));
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag("en/../../x"));
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag("en\\foo"));
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag(std::string_view{"en\0x", 4U}));
+    EXPECT_FALSE(tfm::gui::I18nManager::isValidLocaleTag("abcdefghijklmnopq"));
+
+    ASSERT_GE(tfm::gui::I18nManager::availableLanguages().size(), 6);
+
+    tfm::gui::I18nManager i18n{};
+    QCoreApplication* app{QCoreApplication::instance()};
+    ASSERT_NE(app, nullptr);
+
+    // English uses source strings with no installed QTranslator.
+    EXPECT_TRUE(i18n.applyLanguage(*app, "en"));
+    EXPECT_FALSE(i18n.hasTranslator());
+    EXPECT_EQ(i18n.activeLanguage(), "en");
+
+    // Missing catalog ("zz") falls back cleanly to English.
+    EXPECT_FALSE(i18n.applyLanguage(*app, "zz"));
+    EXPECT_FALSE(i18n.hasTranslator());
+    EXPECT_EQ(i18n.activeLanguage(), "en");
+
+    // Invalid tag rejected cleanly without throwing or leaking state.
+    EXPECT_FALSE(i18n.applyLanguage(*app, "../evil"));
+    EXPECT_FALSE(i18n.hasTranslator());
+
+    // Live QEvent::LanguageChange smoke check on MainWindow in offscreen mode.
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+    QEvent langEv{QEvent::LanguageChange};
+    QCoreApplication::sendEvent(&win, &langEv);
 }
 
 } // namespace
