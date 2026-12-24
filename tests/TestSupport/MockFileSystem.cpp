@@ -498,6 +498,30 @@ tfm::file::FileError MockFileSystem::renameFile(std::string_view fromPath,
     return tfm::file::FileError::Ok;
 }
 
+tfm::file::FileError MockFileSystem::moveToTrash(std::string_view path) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    const tfm::file::FileError injected{consumeInjectedError()};
+    if (injected != tfm::file::FileError::Ok) {
+        return injected;
+    }
+
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    if (files_.erase(norm) == 0U) {
+        return tfm::file::FileError::NotFound;
+    }
+    trashedPaths_.push_back(norm);
+    return tfm::file::FileError::Ok;
+}
+
+std::vector<std::string> MockFileSystem::trashedPaths() const {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return trashedPaths_;
+}
+
 tfm::file::FileError MockFileSystem::removeFile(std::string_view path) {
     const std::lock_guard<std::mutex> lock{mutex_};
     const tfm::file::FileError injected{consumeInjectedError()};

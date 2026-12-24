@@ -2096,6 +2096,47 @@ TEST(FileManagerQtTest, VisualInspectorWidgetDisplaysArtworkLinksCastAndLauncher
     EXPECT_FALSE(widget.openFolderButton()->isEnabled());
 }
 
+TEST(FileManagerQtTest, RemoveSelectedDuplicatesRespectsDeleteMode) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/dup"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/dup/a.bin", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/dup/b.bin", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    const auto relA{tfm::file::RelativePath::create("a.bin")};
+    const auto relB{tfm::file::RelativePath::create("b.bin")};
+    const auto relC{tfm::file::RelativePath::create("c.bin")};
+    ASSERT_TRUE(relA.has_value() && relB.has_value() && relC.has_value());
+
+    const tfm::file::ExactDupItem keepItem{"/dup", *relA, "/dup/a.bin", {}};
+    const tfm::file::ExactDupItem dropB{"/dup", *relB, "/dup/b.bin", {}};
+    tfm::file::ExactDupGroup grp{};
+    grp.fileSize = tfm::file::FileSize{3U};
+    grp.byteVerified = true;
+    grp.items = {keepItem, dropB};
+    tfm::file::ExactDupReport report{};
+    report.groups = {grp};
+    ctrl.duplicateModel()->setExactReport(report);
+    ctrl.duplicateModel()->selectNonKeep();
+
+    // Default DeleteMode::MoveToTrash routes through fs.moveToTrash().
+    EXPECT_EQ(ctrl.removeSelectedDuplicates(tfm::file::DeleteMode::MoveToTrash), 1);
+    EXPECT_FALSE(fs.exists("/dup/b.bin"));
+    ASSERT_EQ(fs.trashedPaths().size(), 1U);
+    EXPECT_EQ(fs.trashedPaths()[0U], "/dup/b.bin");
+
+    // DeleteMode::Permanent calls removeFile() -> trashedPaths() stays 1.
+    ASSERT_EQ(fs.writeAtomic("/dup/c.bin", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    const tfm::file::ExactDupItem dropC{"/dup", *relC, "/dup/c.bin", {}};
+    grp.items = {keepItem, dropC};
+    report.groups = {grp};
+    ctrl.duplicateModel()->setExactReport(report);
+    ctrl.duplicateModel()->selectNonKeep();
+    EXPECT_EQ(ctrl.removeSelectedDuplicates(tfm::file::DeleteMode::Permanent), 1);
+    EXPECT_FALSE(fs.exists("/dup/c.bin"));
+    EXPECT_EQ(fs.trashedPaths().size(), 1U);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

@@ -1,6 +1,7 @@
 /// @file LocalFileSystem.cpp
 /// @brief Cross-platform implementation of LocalFileSystem (POSIX and Win32).
 #include "LocalFileSystem.h"
+#include "OsTrash.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -929,6 +930,13 @@ FileError LocalFileSystem::renameFile(std::string_view fromPath, std::string_vie
     }
     return FileError::Ok;
 #endif
+}
+
+FileError LocalFileSystem::moveToTrash(std::string_view path) {
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+    return OsTrash::moveToOsTrash(*this, path);
 }
 
 FileError LocalFileSystem::removeFile(std::string_view path) {

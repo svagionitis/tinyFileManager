@@ -690,9 +690,11 @@ public:
         tfm::media::MediaDecoderBackend backend = tfm::media::MediaDecoderBackend::Auto,
         float minConfidence = 0.75F);
 
-    /// @brief Delete only the user-checked duplicate copies via IFileSystem::removeFile().
-    /// @return Number of files successfully deleted.
-    [[nodiscard]] Q_INVOKABLE int removeSelectedDuplicates();
+    /// @brief Delete or move to OS Trash only the user-checked duplicate copies.
+    /// @param[in] mode MoveToTrash (default) or Permanent unlink.
+    /// @return Number of files successfully removed.
+    [[nodiscard]] Q_INVOKABLE int removeSelectedDuplicates(
+        tfm::file::DeleteMode mode = tfm::file::DeleteMode::MoveToTrash);
 
     /// @brief Access the current hierarchical DiskUsageTree built from scanned files.
     [[nodiscard]] const tfm::file::DiskUsageTree& diskUsageTree() const noexcept {

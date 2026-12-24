@@ -131,6 +131,12 @@ public:
     /// @copydoc tfm::file::IFileSystem::removeFile
     [[nodiscard]] tfm::file::FileError removeFile(std::string_view path) override;
 
+    /// @copydoc tfm::file::IFileSystem::moveToTrash
+    [[nodiscard]] tfm::file::FileError moveToTrash(std::string_view path) override;
+
+    /// @brief Return normalized paths moved to Trash via moveToTrash().
+    [[nodiscard]] std::vector<std::string> trashedPaths() const;
+
     /// @copydoc tfm::file::IFileSystem::syncFile
     [[nodiscard]] tfm::file::FileError syncFile(std::string_view path) override;
 
@@ -203,6 +209,7 @@ private:
     std::size_t syncFileCount_{0U};
     std::size_t syncDirCount_{0U};
     std::vector<std::string> barrierLog_{};
+    std::vector<std::string> trashedPaths_{};
 };
 
 } // namespace tfm::test

@@ -275,14 +275,22 @@ void MainWindow::setupUi() {
         }
         const std::uint64_t bytes{controller_.duplicateModel()->checkedBytes()};
         const QString msg{
-            QStringLiteral("Permanently delete %1 checked file(s) (%2)?")
+            QStringLiteral("Remove %1 checked file(s) (%2)?")
                 .arg(static_cast<int>(paths.size()))
                 .arg(QString::fromStdString(tfm::file::formatFileSize(bytes)))};
-        const QMessageBox::StandardButton ans{
-            QMessageBox::warning(this, QStringLiteral("Confirm Duplicate Deletion"), msg,
-                                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No)};
-        if (ans == QMessageBox::Yes) {
-            (void)controller_.removeSelectedDuplicates();
+        QMessageBox box{this};
+        box.setIcon(QMessageBox::Warning);
+        box.setWindowTitle(QStringLiteral("Confirm Duplicate Removal"));
+        box.setText(msg);
+        QPushButton* trashBtn{box.addButton(QStringLiteral("Move to Trash"), QMessageBox::AcceptRole)};
+        QPushButton* permBtn{box.addButton(QStringLiteral("Delete Permanently"), QMessageBox::DestructiveRole)};
+        box.addButton(QMessageBox::Cancel);
+        box.setDefaultButton(trashBtn);
+        box.exec();
+        if (box.clickedButton() == trashBtn) {
+            (void)controller_.removeSelectedDuplicates(tfm::file::DeleteMode::MoveToTrash);
+        } else if (box.clickedButton() == permBtn) {
+            (void)controller_.removeSelectedDuplicates(tfm::file::DeleteMode::Permanent);
         }
     });
     dupBar->addStretch(1);

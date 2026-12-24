@@ -83,6 +83,13 @@ enum class SymlinkPolicy : std::uint8_t {
     FollowDirect    ///< Include direct symlink targets (still bounded by maxDepth).
 };
 
+/// @enum DeleteMode
+/// @brief File deletion strategy choosing OS Recycle Bin / Trash versus permanent unlink.
+enum class DeleteMode : std::uint8_t {
+    MoveToTrash = 0U, ///< Move target to OS Recycle Bin / FreeDesktop Trash (default).
+    Permanent         ///< Permanently unlink target via IFileSystem::removeFile().
+};
+
 /// @enum CompareVariant
 /// @brief File comparison strategy modeled after FreeFileSync comparison modes.
 enum class CompareVariant : std::uint8_t {

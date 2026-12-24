@@ -154,6 +154,13 @@ public:
     /// @return FileError::Ok on success, or an error code on failure.
     [[nodiscard]] virtual FileError removeFile(std::string_view path) = 0;
 
+    /// @brief Move a file or directory to the OS Recycle Bin / Trash.
+    /// @param[in] path Existing local path to move to Trash.
+    /// @return FileError::Ok on success, InvalidPath on unsafe input, or IoError if unsupported.
+    [[nodiscard]] virtual FileError moveToTrash(std::string_view /*path*/) {
+        return FileError::IoError;
+    }
+
     /// @brief Flush file data and metadata to non-volatile storage (fsync / FlushFileBuffers).
     /// @param[in] path Existing file path to synchronize.
     /// @return FileError::Ok on success, FileError::SyncFailed on barrier failure, or error.

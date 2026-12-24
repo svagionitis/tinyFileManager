@@ -17,6 +17,7 @@ add_executable(TestFileCore
     TestLogZeroHeap.cpp
     TestLogConcurrency.cpp
     TestFolderWatcher.cpp
+    TestOsTrash.cpp
     TestPowerCutProtection.cpp
 )
 

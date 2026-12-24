@@ -46,6 +46,8 @@ add_library(FileCore STATIC
     ConsoleSink.cpp
     OsFileWatcher.h
     OsFileWatcher.cpp
+    OsTrash.h
+    OsTrash.cpp
     RotatingFileSink.h
     RotatingFileSink.cpp
     PlatformPaths.h

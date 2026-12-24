@@ -1427,13 +1427,17 @@ void FileManagerController::startMediaDupScan(
     }
 }
 
-int FileManagerController::removeSelectedDuplicates()
+int FileManagerController::removeSelectedDuplicates(tfm::file::DeleteMode mode)
 {
     const std::vector<std::string> targets { duplicateModel_.checkedPaths() };
     std::vector<std::string> removed { };
     removed.reserve(targets.size());
     for (const std::string& path : targets) {
-        if (fs_.removeFile(path) == tfm::file::FileError::Ok) {
+        const tfm::file::FileError err {
+            (mode == tfm::file::DeleteMode::MoveToTrash)
+                ? fs_.moveToTrash(path)
+                : fs_.removeFile(path) };
+        if (err == tfm::file::FileError::Ok) {
             removed.push_back(path);
         }
     }
@@ -1442,7 +1446,11 @@ int FileManagerController::removeSelectedDuplicates()
         const int groups { static_cast<int>(duplicateModel_.groupCount()) };
         const qint64 reclaim { static_cast<qint64>(duplicateModel_.totalReclaimableBytes()) };
         emit duplicatesUpdated(groups, reclaim);
-        emit statusChanged(QStringLiteral("Deleted %1 duplicate file(s)").arg(static_cast<int>(removed.size())));
+        const QString statusMsg {
+            (mode == tfm::file::DeleteMode::MoveToTrash)
+                ? QStringLiteral("Moved %1 duplicate file(s) to Trash").arg(static_cast<int>(removed.size()))
+                : QStringLiteral("Deleted %1 duplicate file(s)").arg(static_cast<int>(removed.size())) };
+        emit statusChanged(statusMsg);
     }
     return static_cast<int>(removed.size());
 }
