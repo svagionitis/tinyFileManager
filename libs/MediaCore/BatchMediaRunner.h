@@ -75,6 +75,26 @@ public:
         const tfm::file::CancelToken& cancel,
         const ProgressFn& onProgress = {},
         std::string_view journalPath = {});
+
+    /// @brief Atomically write tvshow.nfo and <episodeStem>.nfo sidecars for TV shows.
+    [[nodiscard]] static BatchRunResult writeShowNfos(
+        tfm::file::IFileSystem& fs,
+        std::string_view rootDir,
+        const std::vector<TvShow>& shows,
+        const tfm::file::CancelToken& cancel,
+        const ProgressFn& onProgress = {},
+        const NfoWriteOpts& nfoOpts = {});
+
+    /// @brief Build and optionally apply RenamerEngine plans across TV episodes.
+    [[nodiscard]] static BatchRunResult renameEpisodes(
+        tfm::file::IFileSystem& fs,
+        std::string_view rootDir,
+        const std::vector<TvShow>& shows,
+        std::string_view fileTmpl,
+        bool applyChanges,
+        const tfm::file::CancelToken& cancel,
+        const ProgressFn& onProgress = {},
+        std::string_view journalPath = {});
 };
 
 } // namespace tfm::media

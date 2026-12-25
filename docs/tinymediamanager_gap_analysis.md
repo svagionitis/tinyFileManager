@@ -86,7 +86,7 @@ flowchart LR
 | **Hierarchical Tree View** (`Show -> Season -> Episode`) | Flat `QTableView` (`tvShowView_`) in [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp#L131) | Cannot expand seasons/episodes or inspect/edit individual episodes in GUI |
 | **Multi-Episode Files** (`S01E01E02` -> multiple `<episodedetails>` blocks in one NFO) | `NfoCodec::parseEpisodeNfo` / `writeEpisodeNfo` handle single root `<episodedetails>` | Missing multi-episode filename parsing and multi-block NFO serialization |
 | **Universal MetaScraper for TV Shows** | [MetaScraper.h](../libs/ScraperCore/MetaScraper.h#L39-L60) implements `fetchMovie`, `fetchAlbum`, `fetchArtist`, `fetchSong` | Missing `MetaScraper::fetchTvShow()` and `fetchEpisode()` |
-| **Batch NFO/Rename for TV Shows & Episodes** | [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp#L408-L458) sets `allowBatch = true` only for Movies (`page == 1`) | Missing batch NFO rewrite and batch rename wiring for TV Shows/Episodes |
+| **Batch NFO/Rename for TV Shows & Episodes** | *Implemented* ([batch_tv_nfo_rename_plan.md](batch_tv_nfo_rename_plan.md)): Tier 1 `BatchMediaRunner::writeShowNfos()` (`tvshow.nfo` lifted out of `Season`/`Specials` + `<epStem>.nfo`) and `BatchMediaRunner::renameEpisodes()` (default `${showTitle} - S${season02}E${episode02} - ${episodeTitle}`, sidecar coupling, dry-run, `journalPath`) | Tier 2/3 `allowBatch` wiring for `page == 2` |
 
 ---
 

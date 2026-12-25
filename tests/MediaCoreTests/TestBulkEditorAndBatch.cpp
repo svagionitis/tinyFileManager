@@ -267,4 +267,71 @@ TEST(TestBulkEditorAndBatch, BatchRunnerWritesNfosRenamesAndHonorsCancellation) 
     EXPECT_FALSE(fs.exists(jPath));
 }
 
+TEST(TestBulkEditorAndBatch, BatchRunnerWritesShowNfosAndRenamesEpisodes) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/tv/Andor/Season 01"), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tv/Andor/Season 01/ep1.mkv", {1U, 2U}), FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tv/Andor/Season 01/ep1.en.srt", {3U}), FileError::Ok);
+
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    show.year = ReleaseYear::create(2022U);
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    tfm::media::Episode ep1{};
+    ep1.seasonNumber = 1U;
+    ep1.episodeNumber = 1U;
+    ep1.title = "Kassa";
+    MediaFile vf{};
+    vf.relativePath = "Andor/Season 01/ep1.mkv";
+    vf.kind = MediaFileKind::Video;
+    MediaFile sf{};
+    sf.relativePath = "Andor/Season 01/ep1.en.srt";
+    sf.kind = MediaFileKind::Subtitle;
+    ep1.files = {vf, sf};
+    tfm::media::Episode noFileEp{};
+    noFileEp.seasonNumber = 1U;
+    noFileEp.episodeNumber = 2U;
+    noFileEp.title = "Missing";
+    s1.episodes = {ep1, noFileEp};
+    show.seasons = {s1};
+
+    // 1. writeShowNfos places tvshow.nfo at show root (lifted out of Season 01) and ep1.nfo beside video.
+    CancelToken cancel{};
+    const BatchRunResult nfoRes{BatchMediaRunner::writeShowNfos(fs, "/tv", {show}, cancel)};
+    EXPECT_EQ(nfoRes.totalItems, 2U);
+    EXPECT_EQ(nfoRes.succeeded, 2U);
+    EXPECT_EQ(nfoRes.failed, 0U);
+    EXPECT_TRUE(fs.exists("/tv/Andor/tvshow.nfo"));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.nfo"));
+
+    // 2. renameEpisodes dry-run does not mutate files.
+    const BatchRunResult dry{
+        BatchMediaRunner::renameEpisodes(fs, "/tv", {show}, "", false, cancel)};
+    EXPECT_EQ(dry.succeeded, 1U);
+    EXPECT_EQ(dry.failed, 1U); // noFileEp has no video file
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+
+    // 3. Invalid template fails cleanly without mutating files.
+    const BatchRunResult badTpl{
+        BatchMediaRunner::renameEpisodes(fs, "/tv", {show}, "${bogus}", true, cancel)};
+    EXPECT_EQ(badTpl.succeeded, 0U);
+    EXPECT_EQ(badTpl.failed, 2U);
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+
+    // 4. Live apply with default template renames video and couples subtitle sidecar.
+    const BatchRunResult apply{
+        BatchMediaRunner::renameEpisodes(fs, "/tv", {show}, "", true, cancel)};
+    EXPECT_EQ(apply.succeeded, 1U);
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.mkv"));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.en.srt"));
+
+    // 5. Pre-canceled token aborts immediately.
+    tfm::file::CancelSource cs{};
+    cs.cancel();
+    const BatchRunResult canceled{BatchMediaRunner::writeShowNfos(fs, "/tv", {show}, cs.token())};
+    EXPECT_TRUE(canceled.canceled);
+    EXPECT_EQ(canceled.succeeded, 0U);
+}
+
 } // namespace
