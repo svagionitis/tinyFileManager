@@ -106,7 +106,7 @@ struct EpisodeOrderDiff final {
 | :-: | :--- | :--- |
 | **1** | Add `libs/MediaCore/EpisodeOrdering.{h,cpp}` and register in `libs/MediaCore/CMakeLists.txt` | Compiles cleanly with 0 warnings |
 | **2** | Add unit & collision tests in `tests/MediaCoreTests/TestEpisodeOrdering.cpp` | Aired/DVD/Absolute/Streaming/Digital mapping, compare diffs, collision rejection, and sorting pass |
-| **3** | Optional follow-up: scraper episode-group fetch & Qt6 Compare dialog (`apps/gui-qt`) | Full CTest + static compliance checks pass |
+| **3** | Tier 2/3 Compare dialog wired (`FileManagerController` + `MainWindow`); remote scraper fetch tracked in [remote_episode_group_fetch_plan.md](remote_episode_group_fetch_plan.md) | `TestFileManagerQt` & `tfm-gui` compile cleanly with 0 warnings |
 | **4** | Mark row *Implemented* in [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md#L85) | `verify_relative_paths.py --strict` passes |
 
 ---

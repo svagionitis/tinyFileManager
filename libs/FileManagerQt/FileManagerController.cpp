@@ -2901,4 +2901,29 @@ tfm::media::MissingEpisodeReport FileManagerController::detectMissingEpisodes(
     return tfm::media::MissingEpisodeDetector::detect(*show, allKnown, opts);
 }
 
+std::vector<tfm::media::EpisodeOrderDiff> FileManagerController::compareEpisodeOrder(
+    int showRow,
+    const tfm::media::EpisodeGroup& group) const {
+    const tfm::media::TvShow* show{tvShowModel_.showAt(showRow)};
+    if (show == nullptr) {
+        return {};
+    }
+    return tfm::media::EpisodeOrdering::compareOrders(*show, group);
+}
+
+bool FileManagerController::applyEpisodeOrder(int showRow,
+                                              const tfm::media::EpisodeGroup& group,
+                                              bool writeNfo) {
+    const tfm::media::TvShow* show{tvShowModel_.showAt(showRow)};
+    if (show == nullptr) {
+        return false;
+    }
+    tfm::media::TvShow remapped{};
+    if (!tfm::media::EpisodeOrdering::remapShow(*show, group, remapped)) {
+        emit statusChanged(QStringLiteral("Episode order remap aborted: target collision"));
+        return false;
+    }
+    return updateTvShow(showRow, remapped, writeNfo);
+}
+
 } // namespace tfm::qt

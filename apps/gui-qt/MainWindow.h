@@ -120,6 +120,9 @@ public:
     /// @brief Open a compact dialog displaying missing episodes with Specials/Unaired toggles.
     void openMissingEpisodesDialog();
 
+    /// @brief Open a side-by-side Episode Order Compare dialog (Aired/DVD/Absolute/Streaming/Digital).
+    void openEpisodeOrderDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

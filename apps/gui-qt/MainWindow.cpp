@@ -227,9 +227,13 @@ void MainWindow::setupUi() {
     auto missingBtnOwner{std::make_unique<QPushButton>(tr("Missing Episodes..."), tvPage)};
     QPushButton* missingBtn{missingBtnOwner.release()};
     tvBar->addWidget(missingBtn);
+    auto orderBtnOwner{std::make_unique<QPushButton>(tr("Episode Order..."), tvPage)};
+    QPushButton* orderBtn{orderBtnOwner.release()};
+    tvBar->addWidget(orderBtn);
     tvBar->addStretch(1);
     tvLayout->addLayout(tvBar);
     connect(missingBtn, &QPushButton::clicked, this, &MainWindow::openMissingEpisodesDialog);
+    connect(orderBtn, &QPushButton::clicked, this, &MainWindow::openEpisodeOrderDialog);
 
     auto tvTreeOwner{std::make_unique<QTreeView>(tvPage)};
     tvShowTreeView_ = tvTreeOwner.release();
@@ -1422,6 +1426,97 @@ void MainWindow::openMissingEpisodesDialog() {
 
     connect(spCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
     connect(unCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
+    refresh();
+    dlg.exec();
+}
+
+void MainWindow::openEpisodeOrderDialog() {
+    int showRow{0};
+    if ((tvShowTreeView_ != nullptr) && tvShowTreeView_->isVisible() &&
+        tvShowTreeView_->currentIndex().isValid()) {
+        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(tvShowTreeView_->currentIndex())};
+        if (ref.showIdx >= 0) {
+            showRow = ref.showIdx;
+        }
+    } else if ((tvShowView_ != nullptr) && tvShowView_->currentIndex().isValid()) {
+        showRow = tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
+    }
+
+    const tfm::media::TvShow* show{controller_.tvShowModel()->showAt(showRow)};
+    if (show == nullptr) {
+        statusBar()->showMessage(tr("Select a TV show first"));
+        return;
+    }
+
+    QDialog dlg{this};
+    dlg.setWindowTitle(tr("Episode Order Compare - %1")
+                           .arg(QString::fromUtf8(show->title.c_str(),
+                                                  static_cast<qsizetype>(show->title.size()))));
+    dlg.resize(560, 380);
+    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
+    QVBoxLayout* root{rootOwner.release()};
+
+    auto topOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* top{topOwner.release()};
+    auto orderOwner{std::make_unique<QComboBox>(&dlg)};
+    QComboBox* orderCombo{orderOwner.release()};
+    orderCombo->addItem(QStringLiteral("Aired"), static_cast<int>(tfm::media::EpisodeOrder::Aired));
+    orderCombo->addItem(QStringLiteral("DVD"), static_cast<int>(tfm::media::EpisodeOrder::Dvd));
+    orderCombo->addItem(QStringLiteral("Absolute"), static_cast<int>(tfm::media::EpisodeOrder::Absolute));
+    orderCombo->addItem(QStringLiteral("Streaming"), static_cast<int>(tfm::media::EpisodeOrder::Streaming));
+    orderCombo->addItem(QStringLiteral("Digital"), static_cast<int>(tfm::media::EpisodeOrder::Digital));
+    top->addWidget(orderCombo);
+    top->addStretch(1);
+    root->addLayout(top);
+
+    auto tableOwner{std::make_unique<QPlainTextEdit>(&dlg)};
+    QPlainTextEdit* diffEdit{tableOwner.release()};
+    diffEdit->setReadOnly(true);
+    root->addWidget(diffEdit, 1);
+
+    auto buildGroup = [&](tfm::media::EpisodeOrder order) {
+        tfm::media::EpisodeGroup grp{};
+        grp.order = order;
+        if (order == tfm::media::EpisodeOrder::Absolute) {
+            std::uint16_t absEp{1U};
+            for (const tfm::media::Season& s : show->seasons) {
+                for (const tfm::media::Episode& ep : s.episodes) {
+                    if (s.seasonNumber > 0U) {
+                        grp.entries.push_back({ep.seasonNumber, ep.episodeNumber, 1U, absEp});
+                        ++absEp;
+                    }
+                }
+            }
+        }
+        return grp;
+    };
+
+    auto refresh = [&]() {
+        const auto order{static_cast<tfm::media::EpisodeOrder>(orderCombo->currentData().toInt())};
+        const auto diffs{controller_.compareEpisodeOrder(showRow, buildGroup(order))};
+        QStringList lines{};
+        for (const tfm::media::EpisodeOrderDiff& d : diffs) {
+            lines.push_back(QStringLiteral("S%1E%2 -> S%3E%4  %5%6")
+                                .arg(d.sourceSeason, 2, 10, QLatin1Char{'0'})
+                                .arg(d.sourceEpisode, 2, 10, QLatin1Char{'0'})
+                                .arg(d.targetSeason, 2, 10, QLatin1Char{'0'})
+                                .arg(d.targetEpisode, 2, 10, QLatin1Char{'0'})
+                                .arg(QString::fromUtf8(d.title.c_str(),
+                                                       static_cast<qsizetype>(d.title.size())))
+                                .arg(d.changed ? QStringLiteral("  [CHANGED]") : QString{}));
+        }
+        diffEdit->setPlainText(lines.join(QLatin1Char{'\n'}));
+    };
+
+    auto applyBtn{std::make_unique<QPushButton>(tr("Apply Order"), &dlg)};
+    connect(orderCombo, &QComboBox::currentIndexChanged, &dlg, [&](int) { refresh(); });
+    connect(applyBtn.get(), &QPushButton::clicked, &dlg, [&]() {
+        const auto order{static_cast<tfm::media::EpisodeOrder>(orderCombo->currentData().toInt())};
+        if (controller_.applyEpisodeOrder(showRow, buildGroup(order), false)) {
+            dlg.accept();
+        }
+    });
+    root->addWidget(applyBtn.release());
     refresh();
     dlg.exec();
 }

@@ -26,6 +26,7 @@
 #include "DataSourceModel.h"
 #include "DiskUsageTree.h"
 #include "DuplicateTreeModel.h"
+#include "EpisodeOrdering.h"
 #include "ExactDuplicateFinder.h"
 #include "FileTableModel.h"
 #include "FolderWatchService.h"
@@ -590,6 +591,16 @@ public:
     [[nodiscard]] tfm::media::MissingEpisodeReport detectMissingEpisodes(
         int showRow,
         const tfm::media::MissingEpisodeOptions& opts = {}) const;
+
+    /// @brief Compare a TV show's current episode ordering against an EpisodeGroup.
+    [[nodiscard]] std::vector<tfm::media::EpisodeOrderDiff> compareEpisodeOrder(
+        int showRow,
+        const tfm::media::EpisodeGroup& group) const;
+
+    /// @brief Remap a TV show's episodes to an EpisodeGroup order (rejects collisions).
+    [[nodiscard]] bool applyEpisodeOrder(int showRow,
+                                         const tfm::media::EpisodeGroup& group,
+                                         bool writeNfo = false);
 
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
