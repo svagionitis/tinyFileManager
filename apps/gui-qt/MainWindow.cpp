@@ -11,6 +11,8 @@
 
 #include <QAction>
 #include <QComboBox>
+#include <QCheckBox>
+#include <QDate>
 #include <QDialog>
 #include <QEvent>
 #include <QFile>
@@ -222,8 +224,12 @@ void MainWindow::setupUi() {
     QPushButton* treeToggle{treeToggleOwner.release()};
     treeToggle->setCheckable(true);
     tvBar->addWidget(treeToggle);
+    auto missingBtnOwner{std::make_unique<QPushButton>(tr("Missing Episodes..."), tvPage)};
+    QPushButton* missingBtn{missingBtnOwner.release()};
+    tvBar->addWidget(missingBtn);
     tvBar->addStretch(1);
     tvLayout->addLayout(tvBar);
+    connect(missingBtn, &QPushButton::clicked, this, &MainWindow::openMissingEpisodesDialog);
 
     auto tvTreeOwner{std::make_unique<QTreeView>(tvPage)};
     tvShowTreeView_ = tvTreeOwner.release();
@@ -1336,6 +1342,87 @@ void MainWindow::openServerDialog() {
     });
     root->addWidget(refreshBtn.release());
 
+    dlg.exec();
+}
+
+void MainWindow::openMissingEpisodesDialog() {
+    int showRow{0};
+    if ((tvShowTreeView_ != nullptr) && tvShowTreeView_->isVisible() &&
+        tvShowTreeView_->currentIndex().isValid()) {
+        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(tvShowTreeView_->currentIndex())};
+        if (ref.showIdx >= 0) {
+            showRow = ref.showIdx;
+        }
+    } else if ((tvShowView_ != nullptr) && tvShowView_->currentIndex().isValid()) {
+        showRow = tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
+    }
+
+    const tfm::media::TvShow* show{controller_.tvShowModel()->showAt(showRow)};
+    if (show == nullptr) {
+        statusBar()->showMessage(tr("Select a TV show first"));
+        return;
+    }
+
+    QDialog dlg{this};
+    dlg.setWindowTitle(tr("Missing Episodes - %1")
+                           .arg(QString::fromUtf8(show->title.c_str(),
+                                                  static_cast<qsizetype>(show->title.size()))));
+    dlg.resize(520, 360);
+    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
+    QVBoxLayout* root{rootOwner.release()};
+
+    auto topOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* top{topOwner.release()};
+    auto spCheckOwner{std::make_unique<QCheckBox>(tr("Include Specials"), &dlg)};
+    QCheckBox* spCheck{spCheckOwner.release()};
+    auto unCheckOwner{std::make_unique<QCheckBox>(tr("Include Unaired"), &dlg)};
+    QCheckBox* unCheck{unCheckOwner.release()};
+    top->addWidget(spCheck);
+    top->addWidget(unCheck);
+    top->addStretch(1);
+    root->addLayout(top);
+
+    auto summaryOwner{std::make_unique<QLabel>(&dlg)};
+    QLabel* summaryLbl{summaryOwner.release()};
+    root->addWidget(summaryLbl);
+
+    auto listOwner{std::make_unique<QPlainTextEdit>(&dlg)};
+    QPlainTextEdit* listEdit{listOwner.release()};
+    listEdit->setReadOnly(true);
+    root->addWidget(listEdit, 1);
+
+    const std::string todayIso{
+        QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")).toStdString()};
+    auto refresh = [&]() {
+        tfm::media::MissingEpisodeOptions opts{};
+        opts.includeSpecials = spCheck->isChecked();
+        opts.includeUnaired = unCheck->isChecked();
+        opts.todayIso = todayIso;
+        const tfm::media::MissingEpisodeReport report{
+            controller_.detectMissingEpisodes(showRow, opts)};
+        summaryLbl->setText(tr("Missing: %1 | Local: %2 | Skipped specials: %3 | Skipped unaired: %4")
+                                .arg(report.missing.size())
+                                .arg(report.localCount)
+                                .arg(report.specialsSkipped)
+                                .arg(report.unairedSkipped));
+        QStringList lines{};
+        for (const tfm::media::MissingEpisodeEntry& e : report.missing) {
+            lines.push_back(QStringLiteral("S%1E%2 - %3 (%4)")
+                                .arg(e.seasonNumber, 2, 10, QLatin1Char{'0'})
+                                .arg(e.episodeNumber, 2, 10, QLatin1Char{'0'})
+                                .arg(QString::fromUtf8(e.title.c_str(),
+                                                       static_cast<qsizetype>(e.title.size())))
+                                .arg(e.aired.empty()
+                                         ? QStringLiteral("TBD")
+                                         : QString::fromUtf8(e.aired.c_str(),
+                                                             static_cast<qsizetype>(e.aired.size()))));
+        }
+        listEdit->setPlainText(lines.join(QLatin1Char{'\n'}));
+    };
+
+    connect(spCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
+    connect(unCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
+    refresh();
     dlg.exec();
 }
 

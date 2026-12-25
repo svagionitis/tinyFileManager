@@ -117,6 +117,9 @@ public:
     /// @brief Open a compact dialog to trigger Jellyfin, Emby, or Plex library refreshes.
     void openServerDialog();
 
+    /// @brief Open a compact dialog displaying missing episodes with Specials/Unaired toggles.
+    void openMissingEpisodesDialog();
+
     /// @brief Open the modal SyncFilterDialog for configuring sync include/exclude/size/age rules.
     void openSyncFilterDialog();
 

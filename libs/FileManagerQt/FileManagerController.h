@@ -35,6 +35,7 @@
 #include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
 #include "MediaServerRefresh.h"
+#include "MissingEpisodeDetector.h"
 #include "MediaInspectorBuilder.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
@@ -584,6 +585,11 @@ public:
 
     /// @brief Trigger a library refresh on the configured Jellyfin, Emby, or Plex server.
     [[nodiscard]] tfm::scraper::ServerRefreshResult refreshMediaServer();
+
+    /// @brief Detect missing episodes for a TV show row using MissingEpisodeDetector.
+    [[nodiscard]] tfm::media::MissingEpisodeReport detectMissingEpisodes(
+        int showRow,
+        const tfm::media::MissingEpisodeOptions& opts = {}) const;
 
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.

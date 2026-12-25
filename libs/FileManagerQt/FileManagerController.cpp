@@ -2885,4 +2885,20 @@ tfm::scraper::ServerRefreshResult FileManagerController::refreshMediaServer() {
     return res;
 }
 
+tfm::media::MissingEpisodeReport FileManagerController::detectMissingEpisodes(
+    int showRow,
+    const tfm::media::MissingEpisodeOptions& opts) const {
+    const tfm::media::TvShow* show{tvShowModel_.showAt(showRow)};
+    if (show == nullptr) {
+        return {};
+    }
+    std::vector<tfm::media::Episode> allKnown{};
+    for (const tfm::media::Season& s : show->seasons) {
+        for (const tfm::media::Episode& ep : s.episodes) {
+            allKnown.push_back(ep);
+        }
+    }
+    return tfm::media::MissingEpisodeDetector::detect(*show, allKnown, opts);
+}
+
 } // namespace tfm::qt
