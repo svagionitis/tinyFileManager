@@ -2273,6 +2273,85 @@ TEST(FileManagerQtTest, FetchEpisodeGroupsEdgeCases) {
     EXPECT_TRUE(groups.empty());
 }
 
+TEST(FileManagerQtTest, BatchShowNfoWriteAndEpisodeRenameEdgeCases) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/tv/Andor/Season 01"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tv/Andor/Season 01/ep1.mkv", toBytes("mkv")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/tv/Andor/Season 01/ep1.en.srt", toBytes("srt")),
+              tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/tv_cfg"));
+    QSignalSpy statusSpy{&ctrl, &FileManagerController::statusChanged};
+
+    // Empty and out-of-range rows queue nothing.
+    ctrl.enqueueBatchShowNfoWrite(QStringLiteral("/tv"), {});
+    ctrl.enqueueBatchShowNfoWrite(QStringLiteral("/tv"), {99});
+    ctrl.enqueueBatchShowRename(QStringLiteral("/tv"), {}, {}, true);
+    ctrl.enqueueBatchShowRename(QStringLiteral("/tv"), {-1}, {}, false);
+    EXPECT_EQ(statusSpy.count(), 0);
+
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    tfm::media::Episode e1{};
+    e1.seasonNumber = 1U;
+    e1.episodeNumber = 1U;
+    e1.title = "Kassa";
+    tfm::media::MediaFile vid{};
+    vid.relativePath = "Andor/Season 01/ep1.mkv";
+    vid.kind = tfm::file::MediaFileKind::Video;
+    tfm::media::MediaFile sub{};
+    sub.relativePath = "Andor/Season 01/ep1.en.srt";
+    sub.kind = tfm::file::MediaFileKind::Subtitle;
+    e1.files = {vid, sub};
+    s1.episodes.push_back(e1);
+    show.seasons.push_back(s1);
+    ctrl.tvShowModel()->setShows({show});
+
+    auto waitForStatus = [&](const QString& needle) {
+        QEventLoop loop{};
+        bool matched{false};
+        const QMetaObject::Connection conn{QObject::connect(
+            &ctrl, &FileManagerController::statusChanged, &loop, [&](const QString& msg) {
+                if (msg.contains(needle)) {
+                    matched = true;
+                    loop.quit();
+                }
+            })};
+        QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+        loop.exec();
+        QObject::disconnect(conn);
+        QCoreApplication::processEvents();
+        return matched;
+    };
+
+    // Write NFOs (tvshow.nfo lifted out of Season 01 + ep1.nfo).
+    ctrl.enqueueBatchShowNfoWrite(QStringLiteral("/tv"), {0});
+    EXPECT_TRUE(waitForStatus(QStringLiteral("Batch show NFO complete")));
+    EXPECT_TRUE(fs.exists("/tv/Andor/tvshow.nfo"));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.nfo"));
+
+    // Dry-run rename does not move files.
+    ctrl.enqueueBatchShowRename(QStringLiteral("/tv"), {0}, QString{}, false);
+    EXPECT_TRUE(waitForStatus(QStringLiteral("Batch episode rename complete")));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+
+    // Invalid template leaves files intact.
+    ctrl.enqueueBatchShowRename(QStringLiteral("/tv"), {0}, QStringLiteral("${bad"), true);
+    EXPECT_TRUE(waitForStatus(QStringLiteral("Batch episode rename complete")));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+
+    // Empty template applies default `${showTitle} - S${season02}E${episode02} - ${episodeTitle}`.
+    ctrl.enqueueBatchShowRename(QStringLiteral("/tv"), {0}, QString{}, true);
+    EXPECT_TRUE(waitForStatus(QStringLiteral("Batch episode rename complete")));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.mkv"));
+    EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.en.srt"));
+    EXPECT_FALSE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

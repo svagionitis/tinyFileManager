@@ -717,6 +717,21 @@ public:
                             const QString& tmpl,
                             bool applyChanges);
 
+    /// @brief Enqueue a tracked background batch NFO rewrite job for selected TV shows.
+    /// @param[in] rootDir Library root directory containing the shows.
+    /// @param[in] showRows Zero-based source row indices in TvShowTableModel.
+    void enqueueBatchShowNfoWrite(const QString& rootDir, const QList<int>& showRows);
+
+    /// @brief Enqueue a tracked background batch rename job for episodes of selected TV shows.
+    /// @param[in] rootDir Library root directory containing the shows.
+    /// @param[in] showRows Zero-based source row indices in TvShowTableModel.
+    /// @param[in] tmpl Renamer template string (empty uses BatchMediaRunner default).
+    /// @param[in] applyChanges True to execute renames; false for dry-run validation.
+    void enqueueBatchShowRename(const QString& rootDir,
+                                const QList<int>& showRows,
+                                const QString& tmpl,
+                                bool applyChanges);
+
     /// @brief Render a bounded preview string of the selected catalog export.
     /// @param[in] kind Catalog kind (Movies, TvShows, Music, Files).
     /// @param[in] format Output format (Csv, Html, Markdown, Json, CustomTemplate).

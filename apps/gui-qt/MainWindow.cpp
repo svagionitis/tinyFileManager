@@ -810,12 +810,23 @@ void MainWindow::openBulkEditDialog() {
                 sourceRows.push_back(src.row());
             }
         }
-    } else if (page == 2 && tvShowView_ != nullptr && tvShowView_->selectionModel() != nullptr) {
+    } else if (page == 2) {
         label = QStringLiteral("TV Show(s)");
-        for (const QModelIndex& idx : tvShowView_->selectionModel()->selectedRows()) {
-            const QModelIndex src{tvShowProxy_.mapToSource(idx)};
-            if (src.isValid()) {
-                sourceRows.push_back(src.row());
+        allowBatch = true;
+        if (tvShowTreeView_ != nullptr && tvShowTreeView_->isVisible() &&
+            tvShowTreeView_->selectionModel() != nullptr) {
+            for (const QModelIndex& idx : tvShowTreeView_->selectionModel()->selectedRows()) {
+                const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(idx)};
+                if (ref.showIdx >= 0 && !sourceRows.contains(ref.showIdx)) {
+                    sourceRows.push_back(ref.showIdx);
+                }
+            }
+        } else if (tvShowView_ != nullptr && tvShowView_->selectionModel() != nullptr) {
+            for (const QModelIndex& idx : tvShowView_->selectionModel()->selectedRows()) {
+                const QModelIndex src{tvShowProxy_.mapToSource(idx)};
+                if (src.isValid()) {
+                    sourceRows.push_back(src.row());
+                }
             }
         }
     } else if (page == 3 && musicView_ != nullptr && musicView_->selectionModel() != nullptr) {
@@ -849,6 +860,12 @@ void MainWindow::openBulkEditDialog() {
         }
     } else if (page == 2) {
         static_cast<void>(controller_.applyBulkShowEdit(sourceRows, patch));
+        if (dlg.writeNfoRequested()) {
+            controller_.enqueueBatchShowNfoWrite(QStringLiteral("."), sourceRows);
+        }
+        if (dlg.renameRequested()) {
+            controller_.enqueueBatchShowRename(QStringLiteral("."), sourceRows, dlg.renameTemplate(), true);
+        }
     } else if (page == 3) {
         static_cast<void>(controller_.applyBulkMusicEdit(sourceRows, patch));
     }

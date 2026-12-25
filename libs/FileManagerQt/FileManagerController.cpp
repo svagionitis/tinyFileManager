@@ -1225,6 +1225,143 @@ void FileManagerController::enqueueBatchRename(const QString& rootDir,
     refreshTaskModel();
 }
 
+void FileManagerController::enqueueBatchShowNfoWrite(const QString& rootDir,
+                                                     const QList<int>& showRows)
+{
+    std::vector<tfm::media::TvShow> selected { };
+    const auto& allShows { tvShowModel_.shows() };
+    std::uint64_t total { 0U };
+    for (const int r : showRows) {
+        if (r < 0 || static_cast<std::size_t>(r) >= allShows.size()) {
+            continue;
+        }
+        const tfm::media::TvShow& show { allShows[static_cast<std::size_t>(r)] };
+        total += 1U;
+        for (const tfm::media::Season& s : show.seasons) {
+            for (const tfm::media::Episode& ep : s.episodes) {
+                if (!ep.files.empty()) {
+                    total += 1U;
+                }
+            }
+        }
+        selected.push_back(show);
+    }
+    if (selected.empty()) {
+        return;
+    }
+
+    tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
+    (void)tfm::media::NfoCodec::parseDialect(workspace_.moduleConfigs().movies.nfoFormat, nfoDialect);
+    const tfm::media::NfoWriteOpts nfoOpts { nfoDialect, false, true };
+
+    const std::string rootStd { rootDir.toUtf8().constData() };
+    const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Write Show NFO", total) };
+    emit statusChanged(
+        QStringLiteral("Queued batch NFO write for %1 show(s)").arg(static_cast<int>(selected.size())));
+
+    const auto status { scheduler_.submit(
+        [this, rootStd, selected = std::move(selected), nfoOpts, jobId = job.id, total](
+            const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::writeShowNfos(
+                fs_, rootStd, selected, cancel,
+                [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
+                    taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
+                        std::string { label });
+                },
+                nfoOpts) };
+            if (res.canceled) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+            } else if (res.failed > 0U && res.succeeded == 0U) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+            } else {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this, ok = static_cast<int>(res.succeeded), fail = static_cast<int>(res.failed)]() {
+                    refreshTaskModel();
+                    emit statusChanged(QStringLiteral("Batch show NFO complete: %1 ok, %2 failed")
+                            .arg(ok)
+                            .arg(fail));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+    refreshTaskModel();
+}
+
+void FileManagerController::enqueueBatchShowRename(const QString& rootDir,
+                                                   const QList<int>& showRows,
+                                                   const QString& tmpl,
+                                                   bool applyChanges)
+{
+    std::vector<tfm::media::TvShow> selected { };
+    const auto& allShows { tvShowModel_.shows() };
+    std::uint64_t total { 0U };
+    for (const int r : showRows) {
+        if (r < 0 || static_cast<std::size_t>(r) >= allShows.size()) {
+            continue;
+        }
+        const tfm::media::TvShow& show { allShows[static_cast<std::size_t>(r)] };
+        for (const tfm::media::Season& s : show.seasons) {
+            for (const tfm::media::Episode& ep : s.episodes) {
+                if (!ep.files.empty()) {
+                    total += 1U;
+                }
+            }
+        }
+        selected.push_back(show);
+    }
+    if (selected.empty()) {
+        return;
+    }
+
+    const std::string rootStd { rootDir.toUtf8().constData() };
+    const std::string tmplStd { tmpl.trimmed().toUtf8().constData() };
+    const std::string journalPath { tfm::file::RenameJournalStore::defaultPath(workspace_.dataDir()) };
+    const tfm::file::TrackedHandle job { taskTracker_.createTask("Batch Episode Rename", total) };
+    emit statusChanged(
+        QStringLiteral("Queued batch episode rename for %1 show(s)").arg(static_cast<int>(selected.size())));
+
+    const auto status { scheduler_.submit(
+        [this, rootStd, tmplStd, applyChanges, journalPath, selected = std::move(selected), jobId = job.id, total](
+            const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            const tfm::media::BatchRunResult res { tfm::media::BatchMediaRunner::renameEpisodes(
+                fs_, rootStd, selected, tmplStd, applyChanges, cancel,
+                [this, jobId, total](std::size_t done, std::size_t, std::string_view label) {
+                    taskTracker_.updateProgress(jobId, static_cast<std::uint64_t>(done), total,
+                        std::string { label });
+                },
+                journalPath) };
+            if (res.canceled) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Cancelled);
+            } else if (res.failed > 0U && res.succeeded == 0U) {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Failed);
+            } else {
+                taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            }
+            QMetaObject::invokeMethod(
+                this,
+                [this, ok = static_cast<int>(res.succeeded), fail = static_cast<int>(res.failed)]() {
+                    refreshTaskModel();
+                    emit statusChanged(QStringLiteral("Batch episode rename complete: %1 ok, %2 failed")
+                            .arg(ok)
+                            .arg(fail));
+                },
+                Qt::QueuedConnection);
+        },
+        job.cancel) };
+    if (status != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+    }
+    refreshTaskModel();
+}
+
 namespace {
 
 std::vector<tfm::media::ExportRow> collectExportRows(
