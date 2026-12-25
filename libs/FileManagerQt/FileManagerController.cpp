@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -2924,6 +2925,66 @@ bool FileManagerController::applyEpisodeOrder(int showRow,
         return false;
     }
     return updateTvShow(showRow, remapped, writeNfo);
+}
+
+bool FileManagerController::fetchEpisodeGroups(
+    int showRow,
+    std::vector<tfm::media::EpisodeGroup>& outGroups,
+    QString& outError) const {
+    outGroups.clear();
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::media::TvShow* show{tvShowModel_.showAt(showRow)};
+    if (show == nullptr) {
+        outError = QStringLiteral("Invalid TV show selection");
+        return false;
+    }
+
+    const tfm::media::ExternalId* tmdbId{nullptr};
+    const tfm::media::ExternalId* tvdbId{nullptr};
+    for (const tfm::media::ExternalId& eid : show->externalIds) {
+        if (eid.id.empty()) {
+            continue;
+        }
+        if (eid.provider == tfm::media::ExternalProvider::Tmdb && tmdbId == nullptr) {
+            tmdbId = &eid;
+        } else if (eid.provider == tfm::media::ExternalProvider::Tvdb && tvdbId == nullptr) {
+            tvdbId = &eid;
+        }
+    }
+
+    const tfm::media::ExternalId* chosenId{nullptr};
+    std::shared_ptr<tfm::scraper::IMetadataScraper> scraper{};
+    if (tmdbId != nullptr) {
+        scraper = std::dynamic_pointer_cast<tfm::scraper::IMetadataScraper>(
+            scraperRegistry_->findById("tmdb"));
+        if (scraper != nullptr) {
+            chosenId = tmdbId;
+        }
+    }
+    if (scraper == nullptr && tvdbId != nullptr) {
+        scraper = std::dynamic_pointer_cast<tfm::scraper::IMetadataScraper>(
+            scraperRegistry_->findById("tvdb"));
+        if (scraper != nullptr) {
+            chosenId = tvdbId;
+        }
+    }
+    if (scraper == nullptr || chosenId == nullptr) {
+        outError = QStringLiteral("No TMDb/TVDb external ID or registered scraper");
+        return false;
+    }
+
+    const tfm::scraper::ScraperError err{
+        scraper->fetchEpisodeGroups(*chosenId, tfm::scraper::LanguageCode::english(), outGroups)};
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Remote episode group fetch failed (error %1)")
+                       .arg(static_cast<int>(err));
+        return false;
+    }
+    return true;
 }
 
 } // namespace tfm::qt

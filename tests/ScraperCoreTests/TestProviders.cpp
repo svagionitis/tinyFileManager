@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "EpisodeOrdering.h"
 #include "FanartScraper.h"
 #include "IHttpClient.h"
 #include "ImdbScraper.h"
@@ -260,6 +261,222 @@ TEST(ScraperProvidersTests, EnforcesUnauthorizedWithoutApiKeyAndExercisesSearchP
     tfm::scraper::WikipediaScraper wiki{http};
     ASSERT_EQ(wiki.search(q, res), tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(res.size(), 1U);
+}
+
+TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
+    class CountingHttp final : public tfm::scraper::IHttpClient {
+    public:
+        void add(std::string substr, std::uint16_t status, std::string body) {
+            entries_.push_back({std::move(substr), status, std::move(body)});
+        }
+        bool get(const tfm::scraper::HttpRequest& req,
+                 tfm::scraper::HttpResponse& outResp) override {
+            if (req.url.find("/tv/episode_group/") != std::string::npos) {
+                ++detailCalls;
+            }
+            for (const Entry& e : entries_) {
+                if (req.url.find(e.substr) != std::string::npos) {
+                    outResp.statusCode = e.status;
+                    outResp.body = e.body;
+                    return true;
+                }
+            }
+            outResp.statusCode = 404U;
+            return true;
+        }
+        std::size_t detailCalls{0U};
+    private:
+        struct Entry final {
+            std::string substr{};
+            std::uint16_t status{200U};
+            std::string body{};
+        };
+        std::vector<Entry> entries_{};
+    };
+
+    CountingHttp http{};
+    tfm::scraper::TmdbScraper tmdb{http};
+    std::vector<tfm::media::EpisodeGroup> groups{};
+    const tfm::media::ExternalId id{"100", tfm::media::ExternalProvider::Tmdb, true};
+
+    EXPECT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Unauthorized);
+
+    tfm::scraper::ScraperConfig cfg{};
+    cfg.apiKey = tfm::scraper::ApiKey{"tmdb-key"};
+    tmdb.configure(cfg);
+
+    EXPECT_EQ(tmdb.fetchEpisodeGroups({"", tfm::media::ExternalProvider::Tmdb, true},
+                                      tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::NotFound);
+
+    // Default SPI implementation returns NotSupported for scrapers that do not override it.
+    tfm::scraper::OmdbScraper omdb{http};
+    omdb.configure(cfg);
+    EXPECT_EQ(omdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::NotSupported);
+
+    // List + detail round-trip with type mapping and out-of-range filtering.
+    http.add("/tv/100/episode_groups", 200U,
+             R"({"results":[)"
+             R"({"id":"g1","name":"Aired","type":1},)"
+             R"({"id":"g2","name":"Abs","type":2},)"
+             R"({"id":"g3","name":"DVD","type":3},)"
+             R"({"id":"g4","name":"Digital","type":4},)"
+             R"({"id":"g5","name":"Prod","type":6}]})");
+    http.add("/tv/episode_group/g1", 200U,
+             R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":1,"order":0}]}]})");
+    http.add("/tv/episode_group/g2", 200U,
+             R"({"groups":[{"order":1,"episodes":[)"
+             R"({"season_number":2,"episode_number":3,"order":12},)"
+             R"({"season_number":70000,"episode_number":1,"order":0},)"
+             R"({"season_number":-1,"episode_number":1,"order":0}]}]})");
+    http.add("/tv/episode_group/g3", 200U,
+             R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":2,"order":0}]}]})");
+    http.add("/tv/episode_group/g4", 200U,
+             R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":3,"order":1}]}]})");
+    http.add("/tv/episode_group/g5", 200U,
+             R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":4,"order":2}]}]})");
+
+    ASSERT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(groups.size(), 5U);
+    EXPECT_EQ(groups[0].order, tfm::media::EpisodeOrder::Aired);
+    EXPECT_EQ(groups[1].order, tfm::media::EpisodeOrder::Absolute);
+    ASSERT_EQ(groups[1].entries.size(), 1U);
+    EXPECT_EQ(groups[1].entries[0].sourceSeason, 2U);
+    EXPECT_EQ(groups[1].entries[0].sourceEpisode, 3U);
+    EXPECT_EQ(groups[1].entries[0].targetSeason, 1U);
+    EXPECT_EQ(groups[1].entries[0].targetEpisode, 13U);
+    EXPECT_EQ(groups[2].order, tfm::media::EpisodeOrder::Dvd);
+    EXPECT_EQ(groups[3].order, tfm::media::EpisodeOrder::Digital);
+    EXPECT_EQ(groups[4].order, tfm::media::EpisodeOrder::Streaming);
+
+    // Malformed list JSON -> ParseError.
+    CountingHttp badHttp{};
+    badHttp.add("/tv/100/episode_groups", 200U, "{bad");
+    tfm::scraper::TmdbScraper badTmdb{badHttp};
+    badTmdb.configure(cfg);
+    EXPECT_EQ(badTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::ParseError);
+
+    // HTTP 429 propagates RateLimited.
+    CountingHttp rlHttp{};
+    rlHttp.add("/tv/100/episode_groups", 429U, "");
+    tfm::scraper::TmdbScraper rlTmdb{rlHttp};
+    rlTmdb.configure(cfg);
+    EXPECT_EQ(rlTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::RateLimited);
+
+    // Cap detail calls at 16.
+    CountingHttp capHttp{};
+    std::string many{R"({"results":[)"};
+    for (int i{0}; i < 25; ++i) {
+        if (i > 0) {
+            many += ",";
+        }
+        many += R"({"id":"g)" + std::to_string(i) + R"(","name":"G","type":3})";
+    }
+    many += "]}";
+    capHttp.add("/tv/100/episode_groups", 200U, many);
+    capHttp.add("/tv/episode_group/", 200U,
+                R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":1,"order":0}]}]})");
+    tfm::scraper::TmdbScraper capTmdb{capHttp};
+    capTmdb.configure(cfg);
+    ASSERT_EQ(capTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(capHttp.detailCalls, 16U);
+    EXPECT_EQ(groups.size(), 16U);
+}
+
+TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
+    class PagedHttp final : public tfm::scraper::IHttpClient {
+    public:
+        void add(std::string substr, std::uint16_t status, std::string body) {
+            entries_.push_back({std::move(substr), status, std::move(body)});
+        }
+        bool get(const tfm::scraper::HttpRequest& req,
+                 tfm::scraper::HttpResponse& outResp) override {
+            if (req.url.find("/episodes/default") != std::string::npos) {
+                ++defaultPages;
+            }
+            for (const Entry& e : entries_) {
+                if (req.url.find(e.substr) != std::string::npos) {
+                    outResp.statusCode = e.status;
+                    outResp.body = e.body;
+                    return true;
+                }
+            }
+            outResp.statusCode = 404U;
+            return true;
+        }
+        std::size_t defaultPages{0U};
+    private:
+        struct Entry final {
+            std::string substr{};
+            std::uint16_t status{200U};
+            std::string body{};
+        };
+        std::vector<Entry> entries_{};
+    };
+
+    PagedHttp http{};
+    tfm::scraper::TvdbScraper tvdb{http};
+    std::vector<tfm::media::EpisodeGroup> groups{};
+    const tfm::media::ExternalId id{"81189", tfm::media::ExternalProvider::Tvdb, true};
+
+    EXPECT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Unauthorized);
+
+    tfm::scraper::ScraperConfig cfg{};
+    cfg.apiKey = tfm::scraper::ApiKey{"tvdb-key"};
+    tvdb.configure(cfg);
+
+    EXPECT_EQ(tvdb.fetchEpisodeGroups({"", tfm::media::ExternalProvider::Tvdb, true},
+                                      tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::NotFound);
+
+    http.add("/episodes/default", 200U,
+             R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":1},{"id":2,"seasonNumber":2,"number":1}]}})");
+    http.add("/episodes/dvd", 200U,
+             R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":2},{"id":999,"seasonNumber":1,"number":9}]}})");
+    http.add("/episodes/absolute", 200U,
+             R"({"data":{"episodes":[{"id":2,"seasonNumber":1,"number":8}]}})");
+    http.add("/episodes/alternate", 200U,
+             R"({"data":{"episodes":[]}})");
+
+    ASSERT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(groups.size(), 2U);
+    EXPECT_EQ(groups[0].order, tfm::media::EpisodeOrder::Dvd);
+    ASSERT_EQ(groups[0].entries.size(), 1U);
+    EXPECT_EQ(groups[0].entries[0].sourceSeason, 1U);
+    EXPECT_EQ(groups[0].entries[0].sourceEpisode, 1U);
+    EXPECT_EQ(groups[0].entries[0].targetSeason, 1U);
+    EXPECT_EQ(groups[0].entries[0].targetEpisode, 2U);
+    EXPECT_EQ(groups[1].order, tfm::media::EpisodeOrder::Absolute);
+    ASSERT_EQ(groups[1].entries.size(), 1U);
+    EXPECT_EQ(groups[1].entries[0].sourceSeason, 2U);
+    EXPECT_EQ(groups[1].entries[0].targetEpisode, 8U);
+
+    // Pagination cap at 20 pages.
+    PagedHttp loopHttp{};
+    loopHttp.add("/episodes/default", 200U,
+                 R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":1}]},"links":{"next":"https://api4.thetvdb.com/next"}})");
+    loopHttp.add("/episodes/", 200U, R"({"data":{"episodes":[]}})");
+    tfm::scraper::TvdbScraper loopTvdb{loopHttp};
+    loopTvdb.configure(cfg);
+    ASSERT_EQ(loopTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(loopHttp.defaultPages, 20U);
+
+    // Malformed JSON -> ParseError.
+    PagedHttp badHttp{};
+    badHttp.add("/episodes/default", 200U, "{invalid");
+    tfm::scraper::TvdbScraper badTvdb{badHttp};
+    badTvdb.configure(cfg);
+    EXPECT_EQ(badTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::ParseError);
 }
 
 } // namespace

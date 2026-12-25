@@ -2,6 +2,7 @@
 /// @brief Implementation of TMDb v3 metadata and artwork scraper.
 #include "TmdbScraper.h"
 
+#include <cstddef>
 #include <cstdint>
 
 #include <string>
@@ -9,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "EpisodeOrdering.h"
 #include "IHttpClient.h"
 #include "JsonLite.h"
 #include "MediaEntities.h"
@@ -24,6 +26,30 @@ namespace {
 constexpr std::string_view kDefaultTmdbBase{"https://api.themoviedb.org/3"};
 constexpr std::string_view kTmdbImageBase{"https://image.tmdb.org/t/p/original"};
 constexpr std::string_view kTmdbPreviewBase{"https://image.tmdb.org/t/p/w342"};
+constexpr std::size_t kMaxTmdbEpisodeGroups{16U};
+
+[[nodiscard]] bool toUint16Checked(std::int64_t val, std::uint16_t& out) noexcept {
+    if (val < 0 || val > 0xFFFF) {
+        return false;
+    }
+    out = static_cast<std::uint16_t>(val);
+    return true;
+}
+
+[[nodiscard]] tfm::media::EpisodeOrder mapTmdbGroupType(std::int64_t typeId) noexcept {
+    switch (typeId) {
+        case 1:
+            return tfm::media::EpisodeOrder::Aired;
+        case 2:
+            return tfm::media::EpisodeOrder::Absolute;
+        case 3:
+            return tfm::media::EpisodeOrder::Dvd;
+        case 4:
+            return tfm::media::EpisodeOrder::Digital;
+        default:
+            return tfm::media::EpisodeOrder::Streaming;
+    }
+}
 
 std::string buildBaseUrl(const ScraperConfig& cfg) {
     return cfg.baseUrl.empty() ? std::string{kDefaultTmdbBase} : cfg.baseUrl;
@@ -432,6 +458,123 @@ ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& ext
         tr.official = (offNode != nullptr && offNode->isBool() && offNode->boolVal);
         tr.providerId = id_;
         outTrailers.push_back(std::move(tr));
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError TmdbScraper::fetchEpisodeGroups(
+    const tfm::media::ExternalId& extId,
+    LanguageCode lang,
+    std::vector<tfm::media::EpisodeGroup>& outGroups) {
+    outGroups.clear();
+    if (config_.apiKey.empty()) {
+        return ScraperError::Unauthorized;
+    }
+    if (extId.id.empty()) {
+        return ScraperError::NotFound;
+    }
+
+    const std::string base{buildBaseUrl(config_)};
+    const std::string langStr{lang.view()};
+    const std::string keyStr{config_.apiKey.raw()};
+
+    HttpRequest listReq{};
+    listReq.url = base + "/tv/" + urlEncode(extId.id) +
+                  "/episode_groups?language=" + langStr + "&api_key=" + keyStr;
+    listReq.timeoutMs = config_.timeoutMs;
+
+    const std::string listKey{"tmdb:epgroups:" + langStr + ":" + extId.id};
+    std::string listBody{};
+    const ScraperError listErr{
+        fetchCachedGet(http_, id_.view(), listReq, listKey, limiter_, cache_, listBody)};
+    if (listErr != ScraperError::Ok) {
+        return listErr;
+    }
+
+    JsonValue listRoot{};
+    if (JsonLite::parse(listBody, listRoot) != JsonError::Ok || !listRoot.isObject()) {
+        return ScraperError::ParseError;
+    }
+    const JsonValue* const results{listRoot.find("results")};
+    if (results == nullptr || !results->isArray()) {
+        return ScraperError::ParseError;
+    }
+
+    std::size_t fetched{0U};
+    for (const JsonValue& item : results->arrayVal) {
+        if (fetched >= kMaxTmdbEpisodeGroups) {
+            break;
+        }
+        if (!item.isObject()) {
+            continue;
+        }
+        const std::string_view groupId{item.getString("id")};
+        if (groupId.empty()) {
+            continue;
+        }
+
+        HttpRequest detReq{};
+        detReq.url = base + "/tv/episode_group/" + urlEncode(groupId) +
+                     "?language=" + langStr + "&api_key=" + keyStr;
+        detReq.timeoutMs = config_.timeoutMs;
+
+        const std::string detKey{"tmdb:epgroup:" + langStr + ":" + std::string{groupId}};
+        std::string detBody{};
+        const ScraperError detErr{
+            fetchCachedGet(http_, id_.view(), detReq, detKey, limiter_, cache_, detBody)};
+        ++fetched;
+        if (detErr == ScraperError::NotFound) {
+            continue;
+        }
+        if (detErr != ScraperError::Ok) {
+            return detErr;
+        }
+
+        JsonValue detRoot{};
+        if (JsonLite::parse(detBody, detRoot) != JsonError::Ok || !detRoot.isObject()) {
+            continue;
+        }
+        const JsonValue* const buckets{detRoot.find("groups")};
+        if (buckets == nullptr || !buckets->isArray()) {
+            continue;
+        }
+
+        tfm::media::EpisodeGroup group{};
+        group.id = std::string{groupId};
+        group.name = std::string{item.getString("name")};
+        group.order = mapTmdbGroupType(item.getInt64("type", 0));
+
+        for (const JsonValue& bucket : buckets->arrayVal) {
+            if (!bucket.isObject()) {
+                continue;
+            }
+            std::uint16_t targetSeason{0U};
+            if (!toUint16Checked(bucket.getInt64("order", -1), targetSeason)) {
+                continue;
+            }
+            const JsonValue* const eps{bucket.find("episodes")};
+            if (eps == nullptr || !eps->isArray()) {
+                continue;
+            }
+            for (const JsonValue& ep : eps->arrayVal) {
+                if (!ep.isObject()) {
+                    continue;
+                }
+                std::uint16_t srcS{0U};
+                std::uint16_t srcE{0U};
+                std::uint16_t targetE{0U};
+                const std::int64_t ordRaw{ep.getInt64("order", -1)};
+                if (!toUint16Checked(ep.getInt64("season_number", -1), srcS) ||
+                    !toUint16Checked(ep.getInt64("episode_number", -1), srcE) ||
+                    ordRaw < 0 || !toUint16Checked(ordRaw + 1, targetE)) {
+                    continue;
+                }
+                group.entries.push_back({srcS, srcE, targetSeason, targetE});
+            }
+        }
+        if (!group.entries.empty()) {
+            outGroups.push_back(std::move(group));
+        }
     }
     return ScraperError::Ok;
 }

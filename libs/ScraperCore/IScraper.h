@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "EpisodeOrdering.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "ScraperTypes.h"
@@ -62,6 +63,21 @@ public:
     [[nodiscard]] virtual ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
                                                    LanguageCode lang,
                                                    tfm::media::TvShow& outShow) = 0;
+
+    /// @brief Fetch remote alternate episode orderings (DVD, Absolute, Streaming, Digital).
+    /// @param[in] extId External provider ID for the TV show.
+    /// @param[in] lang Preferred metadata language.
+    /// @param[out] outGroups Populated episode groups on ScraperError::Ok.
+    /// @return ScraperError::Ok on success; ScraperError::NotSupported by default.
+    [[nodiscard]] virtual ScraperError fetchEpisodeGroups(
+        const tfm::media::ExternalId& extId,
+        LanguageCode lang,
+        std::vector<tfm::media::EpisodeGroup>& outGroups) {
+        (void)extId;
+        (void)lang;
+        outGroups.clear();
+        return ScraperError::NotSupported;
+    }
 };
 
 /// @class IMusicScraper

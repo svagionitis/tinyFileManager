@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "EpisodeOrdering.h"
 #include "IScraper.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
@@ -56,6 +57,12 @@ public:
     [[nodiscard]] ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
                                            LanguageCode lang,
                                            tfm::media::TvShow& outShow) override;
+
+    /// @copydoc IMetadataScraper::fetchEpisodeGroups
+    [[nodiscard]] ScraperError fetchEpisodeGroups(
+        const tfm::media::ExternalId& extId,
+        LanguageCode lang,
+        std::vector<tfm::media::EpisodeGroup>& outGroups) override;
 
     /// @copydoc IArtworkScraper::fetchArtwork
     [[nodiscard]] ScraperError fetchArtwork(const tfm::media::ExternalId& extId,

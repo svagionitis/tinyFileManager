@@ -23,7 +23,8 @@ enum class ScraperError : std::uint8_t {
     NotFound,       ///< Requested media or search query yielded no match (HTTP 404).
     ParseError,     ///< Upstream JSON/HTML payload was malformed or incompatible.
     InvalidConfig,  ///< Required provider configuration missing.
-    Canceled        ///< Cooperative cancellation requested.
+    Canceled,       ///< Cooperative cancellation requested.
+    NotSupported    ///< Provider does not implement this optional endpoint.
 };
 
 /// @enum ScraperMediaKind

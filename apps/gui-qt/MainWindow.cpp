@@ -7,7 +7,9 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <QAction>
 #include <QComboBox>
@@ -1460,21 +1462,23 @@ void MainWindow::openEpisodeOrderDialog() {
     QHBoxLayout* top{topOwner.release()};
     auto orderOwner{std::make_unique<QComboBox>(&dlg)};
     QComboBox* orderCombo{orderOwner.release()};
-    orderCombo->addItem(QStringLiteral("Aired"), static_cast<int>(tfm::media::EpisodeOrder::Aired));
-    orderCombo->addItem(QStringLiteral("DVD"), static_cast<int>(tfm::media::EpisodeOrder::Dvd));
-    orderCombo->addItem(QStringLiteral("Absolute"), static_cast<int>(tfm::media::EpisodeOrder::Absolute));
-    orderCombo->addItem(QStringLiteral("Streaming"), static_cast<int>(tfm::media::EpisodeOrder::Streaming));
-    orderCombo->addItem(QStringLiteral("Digital"), static_cast<int>(tfm::media::EpisodeOrder::Digital));
+    auto fetchOwner{std::make_unique<QPushButton>(tr("Fetch Remote Groups"), &dlg)};
+    QPushButton* fetchBtn{fetchOwner.release()};
     top->addWidget(orderCombo);
+    top->addWidget(fetchBtn);
     top->addStretch(1);
     root->addLayout(top);
+
+    auto statusOwner{std::make_unique<QLabel>(&dlg)};
+    QLabel* statusLbl{statusOwner.release()};
+    root->addWidget(statusLbl);
 
     auto tableOwner{std::make_unique<QPlainTextEdit>(&dlg)};
     QPlainTextEdit* diffEdit{tableOwner.release()};
     diffEdit->setReadOnly(true);
     root->addWidget(diffEdit, 1);
 
-    auto buildGroup = [&](tfm::media::EpisodeOrder order) {
+    auto buildLocalGroup = [&](tfm::media::EpisodeOrder order) {
         tfm::media::EpisodeGroup grp{};
         grp.order = order;
         if (order == tfm::media::EpisodeOrder::Absolute) {
@@ -1491,9 +1495,37 @@ void MainWindow::openEpisodeOrderDialog() {
         return grp;
     };
 
+    std::vector<tfm::media::EpisodeGroup> groups{};
+    auto seedLocalGroups = [&]() {
+        groups.clear();
+        orderCombo->clear();
+        const struct {
+            const char* label;
+            tfm::media::EpisodeOrder order;
+        } kLocal[]{
+            {"Aired", tfm::media::EpisodeOrder::Aired},
+            {"DVD", tfm::media::EpisodeOrder::Dvd},
+            {"Absolute (Local)", tfm::media::EpisodeOrder::Absolute},
+            {"Streaming", tfm::media::EpisodeOrder::Streaming},
+            {"Digital", tfm::media::EpisodeOrder::Digital}};
+        for (const auto& item : kLocal) {
+            orderCombo->addItem(QString::fromLatin1(item.label),
+                                static_cast<int>(groups.size()));
+            groups.push_back(buildLocalGroup(item.order));
+        }
+    };
+    seedLocalGroups();
+
+    auto currentGroup = [&]() -> tfm::media::EpisodeGroup {
+        const int idx{orderCombo->currentData().toInt()};
+        if (idx >= 0 && static_cast<std::size_t>(idx) < groups.size()) {
+            return groups[static_cast<std::size_t>(idx)];
+        }
+        return tfm::media::EpisodeGroup{};
+    };
+
     auto refresh = [&]() {
-        const auto order{static_cast<tfm::media::EpisodeOrder>(orderCombo->currentData().toInt())};
-        const auto diffs{controller_.compareEpisodeOrder(showRow, buildGroup(order))};
+        const auto diffs{controller_.compareEpisodeOrder(showRow, currentGroup())};
         QStringList lines{};
         for (const tfm::media::EpisodeOrderDiff& d : diffs) {
             lines.push_back(QStringLiteral("S%1E%2 -> S%3E%4  %5%6")
@@ -1508,11 +1540,40 @@ void MainWindow::openEpisodeOrderDialog() {
         diffEdit->setPlainText(lines.join(QLatin1Char{'\n'}));
     };
 
+    connect(fetchBtn, &QPushButton::clicked, &dlg, [&]() {
+        std::vector<tfm::media::EpisodeGroup> remote{};
+        QString err{};
+        if (!controller_.fetchEpisodeGroups(showRow, remote, err)) {
+            statusLbl->setText(err.isEmpty() ? tr("Remote fetch unavailable; using local fallback.")
+                                             : err);
+            return;
+        }
+        if (remote.empty()) {
+            statusLbl->setText(tr("No remote episode groups found for this show."));
+            return;
+        }
+        seedLocalGroups();
+        const int firstRemote{orderCombo->count()};
+        for (tfm::media::EpisodeGroup& grp : remote) {
+            const auto slug{tfm::media::EpisodeOrdering::orderSlug(grp.order)};
+            const QString label{QStringLiteral("[%1] %2 (%3 eps)")
+                                    .arg(QString::fromLatin1(slug.data(),
+                                                             static_cast<qsizetype>(slug.size())))
+                                    .arg(QString::fromUtf8(grp.name.c_str(),
+                                                           static_cast<qsizetype>(grp.name.size())))
+                                    .arg(static_cast<qulonglong>(grp.entries.size()))};
+            orderCombo->addItem(label, static_cast<int>(groups.size()));
+            groups.push_back(std::move(grp));
+        }
+        orderCombo->setCurrentIndex(firstRemote);
+        statusLbl->setText(tr("Loaded %1 remote episode group(s).").arg(orderCombo->count() - firstRemote));
+        refresh();
+    });
+
     auto applyBtn{std::make_unique<QPushButton>(tr("Apply Order"), &dlg)};
     connect(orderCombo, &QComboBox::currentIndexChanged, &dlg, [&](int) { refresh(); });
     connect(applyBtn.get(), &QPushButton::clicked, &dlg, [&]() {
-        const auto order{static_cast<tfm::media::EpisodeOrder>(orderCombo->currentData().toInt())};
-        if (controller_.applyEpisodeOrder(showRow, buildGroup(order), false)) {
+        if (controller_.applyEpisodeOrder(showRow, currentGroup(), false)) {
             dlg.accept();
         }
     });

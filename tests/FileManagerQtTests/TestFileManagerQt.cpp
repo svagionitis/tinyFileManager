@@ -2249,6 +2249,30 @@ TEST(FileManagerQtTest, TvShowTreeModelExpandsHierarchyAndValidatesIndices) {
               QStringLiteral("Watched"));
 }
 
+TEST(FileManagerQtTest, FetchEpisodeGroupsEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    std::vector<tfm::media::EpisodeGroup> groups{};
+    QString err{};
+
+    EXPECT_FALSE(ctrl.fetchEpisodeGroups(0, groups, err));
+    EXPECT_FALSE(err.isEmpty());
+
+    tfm::scraper::ScraperRegistry reg{};
+    ctrl.setScraperRegistry(&reg);
+    err.clear();
+    EXPECT_FALSE(ctrl.fetchEpisodeGroups(0, groups, err));
+    EXPECT_FALSE(err.isEmpty());
+
+    tfm::media::TvShow show{};
+    show.title = "NoIdsShow";
+    ctrl.tvShowModel()->setShows({show});
+    err.clear();
+    EXPECT_FALSE(ctrl.fetchEpisodeGroups(0, groups, err));
+    EXPECT_FALSE(err.isEmpty());
+    EXPECT_TRUE(groups.empty());
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

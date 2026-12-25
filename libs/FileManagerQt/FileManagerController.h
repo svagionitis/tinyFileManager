@@ -602,6 +602,11 @@ public:
                                          const tfm::media::EpisodeGroup& group,
                                          bool writeNfo = false);
 
+    /// @brief Fetch remote alternate episode orderings (TMDb/TVDb) via scraperRegistry_.
+    [[nodiscard]] bool fetchEpisodeGroups(int showRow,
+                                          std::vector<tfm::media::EpisodeGroup>& outGroups,
+                                          QString& outError) const;
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
