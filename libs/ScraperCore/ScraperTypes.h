@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "ScraperValueObjects.h"
 
@@ -192,6 +193,13 @@ struct TrailerResult final {
     std::string language{};                                ///< Lowercase ISO-639-1 language code.
     bool official{false};                                  ///< True if marked official by provider.
     std::optional<ScraperId> providerId{};                 ///< Originating scraper slug.
+};
+
+/// @struct MovieSetResult
+/// @brief Collection metadata plus member movies returned by IMetadataScraper::fetchMovieSet().
+struct MovieSetResult final {
+    tfm::media::MovieSet set{};            ///< Collection name, overview, IDs, and artwork.
+    std::vector<tfm::media::Movie> movies{}; ///< Sorted member movies from collection parts[].
 };
 
 } // namespace tfm::scraper

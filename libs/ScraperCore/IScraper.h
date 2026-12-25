@@ -78,6 +78,21 @@ public:
         outGroups.clear();
         return ScraperError::NotSupported;
     }
+
+    /// @brief Fetch collection (MovieSet) metadata, artwork, and member movie list.
+    /// @param[in] extId External provider ID for the collection.
+    /// @param[in] lang Preferred metadata language.
+    /// @param[out] outResult Populated MovieSetResult on ScraperError::Ok.
+    /// @return ScraperError::Ok on success; ScraperError::NotSupported by default.
+    [[nodiscard]] virtual ScraperError fetchMovieSet(
+        const tfm::media::ExternalId& extId,
+        LanguageCode lang,
+        MovieSetResult& outResult) {
+        (void)extId;
+        (void)lang;
+        outResult = MovieSetResult{};
+        return ScraperError::NotSupported;
+    }
 };
 
 /// @class IMusicScraper

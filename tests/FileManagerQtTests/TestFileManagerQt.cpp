@@ -2409,6 +2409,27 @@ TEST(FileManagerQtTest, MovieSetTreeModelAndControllerRenameDelete) {
     EXPECT_TRUE(ctrl.movieModel()->movies()[1].setName.empty());
 }
 
+TEST(FileManagerQtTest, FetchMovieSetEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::scraper::MovieSetResult res{};
+    QString err{};
+
+    EXPECT_FALSE(ctrl.fetchMovieSet(QStringLiteral("2344"), res, err));
+    EXPECT_FALSE(err.isEmpty());
+
+    tfm::scraper::ScraperRegistry reg{};
+    ctrl.setScraperRegistry(&reg);
+    err.clear();
+    EXPECT_FALSE(ctrl.fetchMovieSet(QStringLiteral("   "), res, err));
+    EXPECT_FALSE(err.isEmpty());
+
+    err.clear();
+    EXPECT_FALSE(ctrl.fetchMovieSet(QStringLiteral("2344"), res, err));
+    EXPECT_FALSE(err.isEmpty());
+    EXPECT_TRUE(res.movies.empty());
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

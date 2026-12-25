@@ -64,6 +64,12 @@ public:
         LanguageCode lang,
         std::vector<tfm::media::EpisodeGroup>& outGroups) override;
 
+    /// @copydoc IMetadataScraper::fetchMovieSet
+    [[nodiscard]] ScraperError fetchMovieSet(
+        const tfm::media::ExternalId& extId,
+        LanguageCode lang,
+        MovieSetResult& outResult) override;
+
     /// @copydoc IArtworkScraper::fetchArtwork
     [[nodiscard]] ScraperError fetchArtwork(const tfm::media::ExternalId& extId,
                                             ScraperMediaKind kind,

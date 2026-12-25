@@ -3167,4 +3167,35 @@ int FileManagerController::deleteMovieSet(const QString& setName) {
     return updated;
 }
 
+bool FileManagerController::fetchMovieSet(const QString& tmdbCollectionId,
+                                          tfm::scraper::MovieSetResult& outResult,
+                                          QString& outError) const {
+    outResult = tfm::scraper::MovieSetResult{};
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const std::string idStd{tmdbCollectionId.trimmed().toUtf8().constData()};
+    if (idStd.empty()) {
+        outError = QStringLiteral("Enter a TMDb collection ID");
+        return false;
+    }
+    const auto scraper{std::dynamic_pointer_cast<tfm::scraper::IMetadataScraper>(
+        scraperRegistry_->findById("tmdb"))};
+    if (scraper == nullptr) {
+        outError = QStringLiteral("TMDb scraper is not registered");
+        return false;
+    }
+    const tfm::media::ExternalId extId{idStd, tfm::media::ExternalProvider::Tmdb, true};
+    const tfm::scraper::ScraperError err{
+        scraper->fetchMovieSet(extId, tfm::scraper::LanguageCode::english(), outResult)};
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("TMDb collection fetch failed (error %1)")
+                       .arg(static_cast<int>(err));
+        return false;
+    }
+    return true;
+}
+
 } // namespace tfm::qt

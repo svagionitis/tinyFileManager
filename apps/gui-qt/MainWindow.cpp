@@ -267,10 +267,42 @@ void MainWindow::setupUi() {
         const std::string& rawName{movieSetTreeModel_.groups()[static_cast<std::size_t>(ref.setIdx)].set.name};
         const QString setName{QString::fromUtf8(rawName.c_str(), static_cast<qsizetype>(rawName.size()))};
         QMenu menu{this};
+        QAction* scrapeAct{menu.addAction(tr("Scrape Collection..."))};
         QAction* renameAct{menu.addAction(tr("Rename Set..."))};
         QAction* delAct{menu.addAction(tr("Delete Set (Keep Movies)"))};
         QAction* chosen{menu.exec(movieSetTreeView_->viewport()->mapToGlobal(pos))};
-        if (chosen == renameAct) {
+        if (chosen == scrapeAct) {
+            bool ok{false};
+            const QString colId{QInputDialog::getText(
+                this, tr("Scrape TMDb Collection"),
+                tr("TMDb collection ID:"), QLineEdit::Normal, QString{}, &ok)};
+            if (ok) {
+                tfm::scraper::MovieSetResult res{};
+                QString err{};
+                if (!controller_.fetchMovieSet(colId, res, err)) {
+                    QMessageBox::warning(this, tr("Scrape Collection Failed"), err);
+                } else {
+                    QStringList lines{};
+                    lines.push_back(QString::fromUtf8(
+                        res.set.overview.c_str(), static_cast<qsizetype>(res.set.overview.size())));
+                    lines.push_back(tr("Artwork: %1 | Movies: %2")
+                                        .arg(static_cast<qulonglong>(res.set.artwork.size()))
+                                        .arg(static_cast<qulonglong>(res.movies.size())));
+                    for (const tfm::media::Movie& m : res.movies) {
+                        const QString title{QString::fromUtf8(
+                            m.title.c_str(), static_cast<qsizetype>(m.title.size()))};
+                        lines.push_back(m.year.has_value()
+                                            ? QStringLiteral("- %1 (%2)").arg(title).arg(m.year->value())
+                                            : QStringLiteral("- %1").arg(title));
+                    }
+                    QMessageBox::information(
+                        this,
+                        QString::fromUtf8(res.set.name.c_str(),
+                                          static_cast<qsizetype>(res.set.name.size())),
+                        lines.join(QLatin1Char{'\n'}));
+                }
+            }
+        } else if (chosen == renameAct) {
             bool ok{false};
             const QString next{QInputDialog::getText(this, tr("Rename Movie Set"),
                                                      tr("New set name:"), QLineEdit::Normal, setName, &ok)};

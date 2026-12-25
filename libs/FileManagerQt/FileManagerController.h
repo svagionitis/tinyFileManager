@@ -615,6 +615,15 @@ public:
     /// @return Number of member movies updated.
     [[nodiscard]] int deleteMovieSet(const QString& setName);
 
+    /// @brief Fetch TMDb collection metadata, artwork, and member movies by collection ID.
+    /// @param[in] tmdbCollectionId Numeric TMDb collection ID string (e.g. "2344").
+    /// @param[out] outResult Populated MovieSetResult on success.
+    /// @param[out] outError Human-readable diagnostic when returning false.
+    /// @return True on ScraperError::Ok; false otherwise.
+    [[nodiscard]] bool fetchMovieSet(const QString& tmdbCollectionId,
+                                     tfm::scraper::MovieSetResult& outResult,
+                                     QString& outError) const;
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;

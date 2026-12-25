@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "AsciiUtils.h"
 #include "EpisodeOrdering.h"
 #include "IHttpClient.h"
 #include "JsonLite.h"
@@ -27,6 +29,16 @@ constexpr std::string_view kDefaultTmdbBase{"https://api.themoviedb.org/3"};
 constexpr std::string_view kTmdbImageBase{"https://image.tmdb.org/t/p/original"};
 constexpr std::string_view kTmdbPreviewBase{"https://image.tmdb.org/t/p/w342"};
 constexpr std::size_t kMaxTmdbEpisodeGroups{16U};
+constexpr std::size_t kMaxCollectionMovies{128U};
+
+[[nodiscard]] std::string lowerAsciiCol(std::string_view sv) {
+    std::string out{};
+    out.reserve(sv.size());
+    for (const char ch : sv) {
+        out.push_back(tfm::file::toLowerAscii(ch));
+    }
+    return out;
+}
 
 [[nodiscard]] bool toUint16Checked(std::int64_t val, std::uint16_t& out) noexcept {
     if (val < 0 || val > 0xFFFF) {
@@ -575,6 +587,99 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
         if (!group.entries.empty()) {
             outGroups.push_back(std::move(group));
         }
+    }
+    return ScraperError::Ok;
+}
+
+ScraperError TmdbScraper::fetchMovieSet(const tfm::media::ExternalId& extId,
+                                        LanguageCode lang,
+                                        MovieSetResult& outResult) {
+    outResult = MovieSetResult{};
+    if (config_.apiKey.empty()) {
+        return ScraperError::Unauthorized;
+    }
+    if (extId.id.empty()) {
+        return ScraperError::NotFound;
+    }
+
+    const std::string langStr{lang.view()};
+    HttpRequest req{};
+    req.url = buildBaseUrl(config_) + "/collection/" + urlEncode(extId.id) +
+              "?language=" + langStr + "&api_key=" + std::string{config_.apiKey.raw()};
+    req.timeoutMs = config_.timeoutMs;
+
+    const std::string cacheKey{"tmdb:collection:" + langStr + ":" + extId.id};
+    std::string body{};
+    const ScraperError err{
+        fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
+    if (err != ScraperError::Ok) {
+        return err;
+    }
+
+    JsonValue root{};
+    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        return ScraperError::ParseError;
+    }
+
+    outResult.set.name = std::string{root.getString("name")};
+    outResult.set.overview = std::string{root.getString("overview")};
+    const std::int64_t colIdNum{root.getInt64("id", 0)};
+    const std::string colIdStr{(colIdNum > 0) ? std::to_string(colIdNum) : extId.id};
+    outResult.set.externalIds.push_back(
+        {colIdStr, tfm::media::ExternalProvider::Tmdb, true});
+
+    const std::string_view poster{root.getString("poster_path")};
+    if (!poster.empty()) {
+        outResult.set.artwork.push_back(
+            {std::string{kTmdbImageBase} + std::string{poster},
+             tfm::media::ArtworkKind::Poster});
+    }
+    const std::string_view backdrop{root.getString("backdrop_path")};
+    if (!backdrop.empty()) {
+        outResult.set.artwork.push_back(
+            {std::string{kTmdbImageBase} + std::string{backdrop},
+             tfm::media::ArtworkKind::Fanart});
+    }
+
+    const JsonValue* const parts{root.find("parts")};
+    if (parts != nullptr && parts->isArray()) {
+        for (const JsonValue& item : parts->arrayVal) {
+            if (outResult.movies.size() >= kMaxCollectionMovies) {
+                break;
+            }
+            if (!item.isObject()) {
+                continue;
+            }
+            const std::string_view title{item.getString("title")};
+            const std::int64_t partId{item.getInt64("id", 0)};
+            if (title.empty() || partId <= 0) {
+                continue;
+            }
+            tfm::media::Movie m{};
+            m.title = std::string{title};
+            m.originalTitle = std::string{item.getString("original_title")};
+            m.plot = std::string{item.getString("overview")};
+            m.year = parseYearPrefix(item.getString("release_date"));
+            m.setName = outResult.set.name;
+            m.externalIds.push_back(
+                {std::to_string(partId), tfm::media::ExternalProvider::Tmdb, true});
+            const std::string_view partPoster{item.getString("poster_path")};
+            if (!partPoster.empty()) {
+                m.artwork.push_back(
+                    {std::string{kTmdbImageBase} + std::string{partPoster},
+                     tfm::media::ArtworkKind::Poster});
+            }
+            outResult.movies.push_back(std::move(m));
+        }
+        std::sort(outResult.movies.begin(), outResult.movies.end(),
+                  [](const tfm::media::Movie& a, const tfm::media::Movie& b) {
+                      const auto ya{a.year.has_value() ? a.year->value() : 0U};
+                      const auto yb{b.year.has_value() ? b.year->value() : 0U};
+                      if (ya != yb) {
+                          return ya < yb;
+                      }
+                      return lowerAsciiCol(a.title) < lowerAsciiCol(b.title);
+                  });
     }
     return ScraperError::Ok;
 }

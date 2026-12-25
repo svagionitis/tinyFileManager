@@ -479,4 +479,81 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
               tfm::scraper::ScraperError::ParseError);
 }
 
+TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
+    StubHttpClient http{};
+    tfm::scraper::TmdbScraper tmdb{http};
+    tfm::scraper::MovieSetResult res{};
+    const tfm::media::ExternalId id{"2344", tfm::media::ExternalProvider::Tmdb, true};
+
+    EXPECT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::Unauthorized);
+
+    tfm::scraper::ScraperConfig cfg{};
+    cfg.apiKey = tfm::scraper::ApiKey{"tmdb-key"};
+    tmdb.configure(cfg);
+
+    EXPECT_EQ(tmdb.fetchMovieSet({"", tfm::media::ExternalProvider::Tmdb, true},
+                                 tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::NotFound);
+
+    tfm::scraper::OmdbScraper omdb{http};
+    omdb.configure(cfg);
+    EXPECT_EQ(omdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::NotSupported);
+
+    http.add("/collection/2344?", 200U,
+             R"({"id":2344,"name":"The Matrix Collection","overview":"Trilogy.","poster_path":"/p.jpg","backdrop_path":"/b.jpg","parts":[)"
+             R"({"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15","overview":"Neo returns.","poster_path":"/p2.jpg"},)"
+             R"({"id":603,"title":"The Matrix","release_date":"1999-03-31","overview":"Wake up."},)"
+             R"({"id":0,"title":"Invalid"},{"id":999}]})");
+    ASSERT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(res.set.name, "The Matrix Collection");
+    EXPECT_EQ(res.set.overview, "Trilogy.");
+    ASSERT_EQ(res.set.externalIds.size(), 1U);
+    EXPECT_EQ(res.set.externalIds[0].id, "2344");
+    ASSERT_EQ(res.set.artwork.size(), 2U);
+    ASSERT_EQ(res.movies.size(), 2U);
+    EXPECT_EQ(res.movies[0].title, "The Matrix");
+    EXPECT_EQ(res.movies[0].setName, "The Matrix Collection");
+    EXPECT_EQ(res.movies[1].title, "The Matrix Reloaded");
+    EXPECT_EQ(res.movies[1].artwork.size(), 1U);
+
+    // Malformed JSON and HTTP 429 / 500 error propagation.
+    StubHttpClient errHttp{};
+    errHttp.add("/collection/1?", 200U, "{bad");
+    errHttp.add("/collection/2?", 429U, "");
+    errHttp.add("/collection/3?", 500U, "");
+    tfm::scraper::TmdbScraper errTmdb{errHttp};
+    errTmdb.configure(cfg);
+    EXPECT_EQ(errTmdb.fetchMovieSet({"1", tfm::media::ExternalProvider::Tmdb, true},
+                                    tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::ParseError);
+    EXPECT_EQ(errTmdb.fetchMovieSet({"2", tfm::media::ExternalProvider::Tmdb, true},
+                                    tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::RateLimited);
+    EXPECT_EQ(errTmdb.fetchMovieSet({"3", tfm::media::ExternalProvider::Tmdb, true},
+                                    tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::NetworkError);
+
+    // Cap parts[] at 128 entries and handle missing optional fields cleanly.
+    std::string big{R"({"id":99,"name":"Big Set","parts":[)"};
+    for (int i{0}; i < 150; ++i) {
+        if (i > 0) {
+            big += ",";
+        }
+        big += R"({"id":)" + std::to_string(i + 1) + R"(,"title":"M)" + std::to_string(i) + R"("})";
+    }
+    big += "]}";
+    StubHttpClient capHttp{};
+    capHttp.add("/collection/99?", 200U, big);
+    tfm::scraper::TmdbScraper capTmdb{capHttp};
+    capTmdb.configure(cfg);
+    ASSERT_EQ(capTmdb.fetchMovieSet({"99", tfm::media::ExternalProvider::Tmdb, true},
+                                    tfm::scraper::LanguageCode::english(), res),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_TRUE(res.set.artwork.empty());
+    EXPECT_EQ(res.movies.size(), 128U);
+}
+
 } // namespace
