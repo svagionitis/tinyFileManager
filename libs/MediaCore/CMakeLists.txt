@@ -3,6 +3,8 @@ add_library(MediaCore STATIC
     BuiltinMediaProbe.cpp
     DiscProbeHelper.h
     DiscProbeHelper.cpp
+    EpisodeOrdering.h
+    EpisodeOrdering.cpp
     NativeFfmpegProbe.h
     NativeFfmpegProbe.cpp
     ExternalFfmpegProbe.h

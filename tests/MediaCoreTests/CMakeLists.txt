@@ -12,6 +12,7 @@ add_executable(TestMediaCore
     TestCatalogStore.cpp
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp
+    TestEpisodeOrdering.cpp
     TestMediaScanSettings.cpp
     TestMissingEpisodes.cpp
     TestMediaLibraryIndexer.cpp
