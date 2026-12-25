@@ -43,6 +43,7 @@
 #include "SubtitleSearchDialog.h"
 #include "TrafficInspectorWidget.h"
 #include "TraktSyncDialog.h"
+#include "TvShowTreeModel.h"
 #include "VisualInspectorWidget.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
@@ -2180,6 +2181,72 @@ TEST(FileManagerQtTest, I18nManagerValidatesLocaleTagsFallsBackAndRetranslates) 
     MainWindow win{ctrl};
     QEvent langEv{QEvent::LanguageChange};
     QCoreApplication::sendEvent(&win, &langEv);
+}
+
+TEST(FileManagerQtTest, TvShowTreeModelExpandsHierarchyAndValidatesIndices) {
+    tfm::qt::TvShowTreeModel model{};
+    EXPECT_EQ(model.rowCount(), 0);
+    EXPECT_FALSE(model.index(0, 0).isValid());
+    EXPECT_EQ(model.nodeRefAt(QModelIndex{}).kind, tfm::qt::TvNodeKind::Invalid);
+
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    show.year = tfm::media::ReleaseYear::create(2022U);
+    show.status = "Continuing";
+
+    tfm::media::Season s0{};
+    s0.seasonNumber = 0U;
+    tfm::media::Episode sp{};
+    sp.seasonNumber = 0U;
+    sp.episodeNumber = 1U;
+    sp.title = "Bonus";
+    s0.episodes.push_back(sp);
+
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    tfm::media::Episode e1{};
+    e1.seasonNumber = 1U;
+    e1.episodeNumber = 1U;
+    e1.title = "Kassa";
+    e1.aired = "2022-09-21";
+    e1.watched = true;
+    tfm::media::MediaFile vf{};
+    vf.relativePath = "ep1.mkv";
+    vf.kind = tfm::file::MediaFileKind::Video;
+    e1.files.push_back(vf);
+    s1.episodes.push_back(e1);
+
+    show.seasons = {s0, s1};
+    model.setShows({show});
+
+    ASSERT_EQ(model.rowCount(), 1);
+    const QModelIndex showIdx{model.index(0, 0)};
+    ASSERT_TRUE(showIdx.isValid());
+    EXPECT_FALSE(model.parent(showIdx).isValid());
+    EXPECT_EQ(model.nodeRefAt(showIdx).kind, tfm::qt::TvNodeKind::Show);
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::TvShowTreeModel::kColEpisodes)).toInt(), 2);
+
+    ASSERT_EQ(model.rowCount(showIdx), 2);
+    const QModelIndex s0Idx{model.index(0, 0, showIdx)};
+    const QModelIndex s1Idx{model.index(1, 0, showIdx)};
+    EXPECT_EQ(model.parent(s0Idx), showIdx);
+    EXPECT_EQ(model.data(s0Idx).toString(), QStringLiteral("Specials"));
+    EXPECT_EQ(model.data(s1Idx).toString(), QStringLiteral("Season 01"));
+
+    const QModelIndex spIdx{model.index(0, 0, s0Idx)};
+    EXPECT_EQ(model.parent(spIdx), s0Idx);
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::TvShowTreeModel::kColStatus, s0Idx)).toString(),
+              QStringLiteral("Missing"));
+
+    const QModelIndex e1Idx{model.index(0, 0, s1Idx)};
+    const tfm::qt::TvNodeRef eRef{model.nodeRefAt(e1Idx)};
+    EXPECT_EQ(eRef.kind, tfm::qt::TvNodeKind::Episode);
+    EXPECT_EQ(eRef.showIdx, 0);
+    EXPECT_EQ(eRef.seasonIdx, 1);
+    EXPECT_EQ(eRef.epIdx, 0);
+    EXPECT_EQ(model.data(e1Idx).toString(), QStringLiteral("S01E01 - Kassa"));
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::TvShowTreeModel::kColStatus, s1Idx)).toString(),
+              QStringLiteral("Watched"));
 }
 
 } // namespace

@@ -208,7 +208,76 @@ void MainWindow::setupUi() {
 
     centerStack_->addWidget(fileView_);
     centerStack_->addWidget(movieView_);
-    centerStack_->addWidget(tvShowView_);
+
+    // TV Shows page (index 2): flat table (default) + toggleable hierarchical Tree View.
+    auto tvPageOwner{std::make_unique<QWidget>(centerStack_)};
+    QWidget* tvPage{tvPageOwner.release()};
+    auto tvLayoutOwner{std::make_unique<QVBoxLayout>(tvPage)};
+    QVBoxLayout* tvLayout{tvLayoutOwner.release()};
+    tvLayout->setContentsMargins(0, 0, 0, 0);
+    tvLayout->setSpacing(2);
+    auto tvBarOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* tvBar{tvBarOwner.release()};
+    auto treeToggleOwner{std::make_unique<QPushButton>(tr("Tree View (Show / Season / Episode)"), tvPage)};
+    QPushButton* treeToggle{treeToggleOwner.release()};
+    treeToggle->setCheckable(true);
+    tvBar->addWidget(treeToggle);
+    tvBar->addStretch(1);
+    tvLayout->addLayout(tvBar);
+
+    auto tvTreeOwner{std::make_unique<QTreeView>(tvPage)};
+    tvShowTreeView_ = tvTreeOwner.release();
+    tvShowTreeView_->setModel(&tvShowTreeModel_);
+    tvShowTreeView_->setVisible(false);
+    tvShowTreeView_->header()->setStretchLastSection(true);
+    tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
+
+    tvLayout->addWidget(tvShowView_, 1);
+    tvLayout->addWidget(tvShowTreeView_, 1);
+    centerStack_->addWidget(tvPage);
+
+    connect(treeToggle, &QPushButton::toggled, this, [this](bool useTree) {
+        if (useTree) {
+            tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
+        }
+        tvShowView_->setVisible(!useTree);
+        tvShowTreeView_->setVisible(useTree);
+    });
+    connect(controller_.tvShowModel(), &QAbstractItemModel::modelReset, this, [this]() {
+        tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
+    });
+    connect(tvShowTreeView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
+            [this](const QModelIndex& curr, const QModelIndex&) {
+                const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(curr)};
+                if (ref.showIdx >= 0) {
+                    controller_.selectTvShow(ref.showIdx);
+                }
+            });
+    connect(tvShowTreeView_, &QTreeView::doubleClicked, this, [this](const QModelIndex& idx) {
+        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(idx)};
+        if (ref.kind == tfm::qt::TvNodeKind::Episode) {
+            const tfm::media::TvShow* show{controller_.tvShowModel()->showAt(ref.showIdx)};
+            if (show == nullptr || ref.seasonIdx < 0 ||
+                static_cast<std::size_t>(ref.seasonIdx) >= show->seasons.size()) {
+                return;
+            }
+            const auto& eps{show->seasons[static_cast<std::size_t>(ref.seasonIdx)].episodes};
+            if (ref.epIdx < 0 || static_cast<std::size_t>(ref.epIdx) >= eps.size()) {
+                return;
+            }
+            EntityEditDialog dlg{
+                eps[static_cast<std::size_t>(ref.epIdx)],
+                QString::fromUtf8(show->title.c_str(), static_cast<qsizetype>(show->title.size())),
+                this};
+            if (dlg.exec() == QDialog::Accepted) {
+                (void)controller_.updateEpisode(ref.showIdx, ref.seasonIdx, ref.epIdx,
+                                                dlg.buildEpisode());
+            }
+        } else if (ref.kind == tfm::qt::TvNodeKind::Show) {
+            openEntityEditDialog();
+        }
+    });
+
     centerStack_->addWidget(musicView_);
     centerStack_->addWidget(syncComparison_);
 

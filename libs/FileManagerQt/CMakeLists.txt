@@ -7,6 +7,8 @@ add_library(FileManagerQt STATIC
     MovieTableModel.cpp
     TvShowTableModel.h
     TvShowTableModel.cpp
+    TvShowTreeModel.h
+    TvShowTreeModel.cpp
     MediaFilesModel.h
     MediaFilesModel.cpp
     MediaFilterProxyModel.h

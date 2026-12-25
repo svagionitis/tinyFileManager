@@ -31,6 +31,7 @@
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
+#include "TvShowTreeModel.h"
 #include "VisualInspectorWidget.h"
 
 namespace tfm::gui {
@@ -196,6 +197,8 @@ private:
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};
     QTableView* tvShowView_{nullptr};
+    QTreeView* tvShowTreeView_{nullptr};
+    tfm::qt::TvShowTreeModel tvShowTreeModel_{this};
     QTableView* musicView_{nullptr};
     SyncComparisonWidget* syncComparison_{nullptr};
     QTableView* conflictView_{nullptr};
