@@ -31,6 +31,7 @@
 #include "TaskPopupDialog.h"
 #include "TaskProgressBarWidget.h"
 #include "TrafficInspectorWidget.h"
+#include "MovieSetTreeModel.h"
 #include "TvShowTreeModel.h"
 #include "VisualInspectorWidget.h"
 
@@ -202,6 +203,8 @@ private:
     QStackedWidget* centerStack_{nullptr};
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};
+    QTreeView* movieSetTreeView_{nullptr};
+    tfm::qt::MovieSetTreeModel movieSetTreeModel_{this};
     QTableView* tvShowView_{nullptr};
     QTreeView* tvShowTreeView_{nullptr};
     tfm::qt::TvShowTreeModel tvShowTreeModel_{this};

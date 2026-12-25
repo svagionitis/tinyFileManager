@@ -1,4 +1,4 @@
-# Modular JSON Configuration & SQLite3 Catalog Schema (v4)
+# Modular JSON Configuration & SQLite3 Catalog Schema (v5)
 
 > Implementation plans: [catalog_persistence_plan.md](../catalog_persistence_plan.md), [module_json_configs_plan.md](../module_json_configs_plan.md)
 
@@ -28,6 +28,13 @@ In addition to schema v1–v3 tables (`data_sources`, `movies`, `movies_fts`, `t
 - `scanned_files(source_id, rel_path, size_bytes, mtime_ms, is_dir, device_id, file_id, media_kind)` — `PRIMARY KEY (source_id, rel_path)`, `FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE`. Enables direct SQL queries and size aggregations over scanned files.
 - `source_snapshots(source_id, kind, saved_epoch_ms, payload_blob)` — `PRIMARY KEY (source_id)`, `FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE`. Stores SHA-256-verified `TFMSNAP1` payload for full-fidelity restoration of `Movies`, `TechInfo`, `TvShows`/`Seasons`/`Episodes`, and `Songs` within the same ACID transaction.
 - `replaceSourceScan()` atomically synchronizes `scanned_files`, `movies` (+ `movies_fts`), `tv_shows` + `episodes`, `songs` (+ `songs_fts`), and `source_snapshots` inside a single `BEGIN IMMEDIATE ... COMMIT` WAL transaction. `removeSourceData()` deletes all relational rows and snapshots for `source_id`.
+
+### Schema v5 Migration (Movie Sets)
+
+Migration **v5** adds:
+- `movie_sets(id, name, overview)` — `id INTEGER PRIMARY KEY AUTOINCREMENT`, `name TEXT NOT NULL UNIQUE COLLATE NOCASE`, `overview TEXT NOT NULL DEFAULT ''`.
+- Nullable `movies.set_id INTEGER` column added via `ALTER TABLE movies ADD COLUMN set_id INTEGER;` when absent on v1–v4 databases.
+- `removeMovieSet(id)` clears `movies.set_id = NULL` before deleting the `movie_sets` row so member movies are never deleted.
 
 ## 3. `TFMSNAP1` Binary Payload Layout (`source_snapshots.payload_blob`)
 

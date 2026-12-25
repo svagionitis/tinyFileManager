@@ -20,7 +20,7 @@ namespace tfm::media {
 /// @brief Deterministic in-memory implementation of ICatalogStore.
 class MemoryCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion { 4U };
+    static constexpr std::uint32_t kCurrentSchemaVersion { 5U };
 
     /// @copydoc ICatalogStore::schemaVersion
     [[nodiscard]] std::uint32_t schemaVersion() const noexcept override;
@@ -42,6 +42,18 @@ public:
 
     /// @copydoc ICatalogStore::removeMovie
     [[nodiscard]] CatalogError removeMovie(MediaId id) override;
+
+    /// @copydoc ICatalogStore::upsertMovieSet
+    [[nodiscard]] CatalogError upsertMovieSet(MovieSet& set) override;
+
+    /// @copydoc ICatalogStore::findMovieSet
+    [[nodiscard]] CatalogError findMovieSet(MediaId id, MovieSet& outSet) const override;
+
+    /// @copydoc ICatalogStore::listMovieSets
+    [[nodiscard]] CatalogError listMovieSets(std::vector<MovieSet>& outSets) const override;
+
+    /// @copydoc ICatalogStore::removeMovieSet
+    [[nodiscard]] CatalogError removeMovieSet(MediaId id) override;
 
     /// @copydoc ICatalogStore::upsertTvShow
     [[nodiscard]] CatalogError upsertTvShow(TvShow& show) override;
@@ -115,6 +127,7 @@ private:
     std::uint64_t nextId_ { 1U };
     std::map<std::uint64_t, DataSource> sources_ { };
     std::map<std::uint64_t, Movie> movies_ { };
+    std::map<std::uint64_t, MovieSet> movieSets_ { };
     std::map<std::uint64_t, TvShow> shows_ { };
     std::map<std::uint64_t, Episode> episodes_ { };
     std::map<std::uint64_t, GenericFileEntry> generics_ { };

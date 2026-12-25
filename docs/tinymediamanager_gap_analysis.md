@@ -70,7 +70,7 @@ flowchart LR
 
 | tinyMediaManager (`core.movie.entities.MovieSet`, `ui.moviesets`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
-| Dedicated Movie Sets module & tree view (`Set -> Movies`) | `MovieSet` struct exists in [MediaEntities.h](../libs/MediaCore/MediaEntities.h#L105-L111) and `Movie::setName` is parsed in `NfoCodec` | No `MovieSet` CRUD in [SqliteCatalogStore.h](../libs/MediaCore/SqliteCatalogStore.h), no indexer grouping, no Qt model or GUI page, no `tfm-cli` commands |
+| Dedicated Movie Sets module & tree view (`Set -> Movies`) | *Implemented* ([movie_sets_module_plan.md](movie_sets_module_plan.md)): Tier 1 `MovieSet` CRUD (`ICatalogStore`, `MemoryCatalogStore`, `SqliteCatalogStore` schema v5 `movie_sets` + `movies.set_id`) & `MovieSetGrouper::groupMovies()`, Tier 2 arena-backed `MovieSetTreeModel` + `FileManagerController::{rename,delete}MovieSet()`, and Tier 3 toggleable `Sets View` `QTreeView` on `MainWindow` Movies page | Optional `tfm-cli sets list|show` parity |
 | TMDb Collection scraping (`collection/{id}` overview, artwork, movie list) | Not implemented in [IScraper.h](../libs/ScraperCore/IScraper.h) or `TmdbScraper` | Missing `fetchMovieSet()` SPI & TMDb collection endpoint |
 | Shared Movie Set artwork folder (Kodi/Emby/Jellyfin `movieset-artwork` + optional TMDb ID folder naming) | Not implemented | Missing collection artwork management and folder conventions |
 | Missing movies in set detection & lock/unlock inside set view | Not implemented | Missing set-completeness diffing and per-movie lock flag |

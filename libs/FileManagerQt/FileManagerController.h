@@ -607,6 +607,14 @@ public:
                                           std::vector<tfm::media::EpisodeGroup>& outGroups,
                                           QString& outError) const;
 
+    /// @brief Rename a movie set across all member movies (case-insensitive match).
+    /// @return Number of member movies updated.
+    [[nodiscard]] int renameMovieSet(const QString& oldName, const QString& newName);
+
+    /// @brief Remove a movie set by clearing setName on all member movies (never deletes movies).
+    /// @return Number of member movies updated.
+    [[nodiscard]] int deleteMovieSet(const QString& setName);
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;

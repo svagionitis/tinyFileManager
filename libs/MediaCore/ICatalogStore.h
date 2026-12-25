@@ -80,6 +80,27 @@ public:
     /// @return CatalogError::Ok or CatalogError::NotFound.
     [[nodiscard]] virtual CatalogError removeMovie(MediaId id) = 0;
 
+    /// @brief Insert or update a MovieSet record (assigns an ID if set.id is invalid).
+    /// @param[in,out] set MovieSet entity.
+    /// @return CatalogError::Ok, ConstraintViolation (duplicate name), or IoError.
+    [[nodiscard]] virtual CatalogError upsertMovieSet(MovieSet& set) = 0;
+
+    /// @brief Look up a MovieSet by its local MediaId.
+    /// @param[in] id Target MediaId.
+    /// @param[out] outSet Populated on CatalogError::Ok.
+    /// @return CatalogError::Ok or CatalogError::NotFound.
+    [[nodiscard]] virtual CatalogError findMovieSet(MediaId id, MovieSet& outSet) const = 0;
+
+    /// @brief Retrieve all persisted MovieSet records sorted by name.
+    /// @param[out] outSets Populated with sorted MovieSet records.
+    /// @return CatalogError::Ok on success.
+    [[nodiscard]] virtual CatalogError listMovieSets(std::vector<MovieSet>& outSets) const = 0;
+
+    /// @brief Remove a MovieSet by MediaId (clears member movies' setId, never deletes movies).
+    /// @param[in] id MovieSet ID to delete.
+    /// @return CatalogError::Ok or CatalogError::NotFound.
+    [[nodiscard]] virtual CatalogError removeMovieSet(MediaId id) = 0;
+
     /// @brief Insert or update a TvShow record (assigns an ID if show.id is invalid).
     /// @param[in,out] show TvShow entity.
     /// @return CatalogError::Ok on success.

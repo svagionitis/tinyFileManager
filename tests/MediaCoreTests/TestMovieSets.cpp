@@ -1,0 +1,132 @@
+/// @file TestMovieSets.cpp
+/// @brief Unit and edge-case tests for MovieSet catalog CRUD (Memory + SQLite v5) and MovieSetGrouper.
+
+#include <cstddef>
+
+#include <string>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "ICatalogStore.h"
+#include "MediaEntities.h"
+#include "MediaValueObjects.h"
+#include "MemoryCatalogStore.h"
+#include "MovieSetGrouper.h"
+#include "SqliteCatalogStore.h"
+
+namespace {
+
+void runCatalogMovieSetSuite(tfm::media::ICatalogStore& store) {
+    tfm::media::MovieSet empty{};
+    EXPECT_EQ(store.upsertMovieSet(empty), tfm::media::CatalogError::ConstraintViolation);
+
+    tfm::media::MovieSet matrix{};
+    matrix.name = "The Matrix Collection";
+    matrix.overview = "Sci-fi trilogy.";
+    ASSERT_EQ(store.upsertMovieSet(matrix), tfm::media::CatalogError::Ok);
+    EXPECT_TRUE(matrix.id.isValid());
+
+    // Case-insensitive duplicate name rejected.
+    tfm::media::MovieSet dup{};
+    dup.name = "the matrix collection";
+    EXPECT_EQ(store.upsertMovieSet(dup), tfm::media::CatalogError::ConstraintViolation);
+
+    tfm::media::MovieSet alien{};
+    alien.name = "Alien Collection";
+    ASSERT_EQ(store.upsertMovieSet(alien), tfm::media::CatalogError::Ok);
+
+    tfm::media::MovieSet loaded{};
+    ASSERT_EQ(store.findMovieSet(matrix.id, loaded), tfm::media::CatalogError::Ok);
+    EXPECT_EQ(loaded.name, "The Matrix Collection");
+    EXPECT_EQ(loaded.overview, "Sci-fi trilogy.");
+
+    std::vector<tfm::media::MovieSet> all{};
+    ASSERT_EQ(store.listMovieSets(all), tfm::media::CatalogError::Ok);
+    ASSERT_EQ(all.size(), 2U);
+    EXPECT_EQ(all[0].name, "Alien Collection");
+    EXPECT_EQ(all[1].name, "The Matrix Collection");
+
+    // Removing a set clears association without deleting movies.
+    tfm::media::DataSource src{};
+    src.name = "Movies";
+    src.rootPath = "/movies";
+    src.kind = tfm::media::DataSourceKind::Movies;
+    ASSERT_EQ(store.upsertSource(src), tfm::media::CatalogError::Ok);
+
+    tfm::media::Movie m{};
+    m.sourceId = src.id;
+    m.setId = matrix.id;
+    m.title = "The Matrix";
+    ASSERT_EQ(store.upsertMovie(m), tfm::media::CatalogError::Ok);
+
+    EXPECT_EQ(store.removeMovieSet(matrix.id), tfm::media::CatalogError::Ok);
+    EXPECT_EQ(store.removeMovieSet(matrix.id), tfm::media::CatalogError::NotFound);
+    EXPECT_EQ(store.findMovieSet(matrix.id, loaded), tfm::media::CatalogError::NotFound);
+
+    tfm::media::Movie stillThere{};
+    ASSERT_EQ(store.findMovie(m.id, stillThere), tfm::media::CatalogError::Ok);
+    EXPECT_EQ(stillThere.title, "The Matrix");
+}
+
+TEST(MovieSetsTests, MemoryCatalogStoreCrudAndUniqueness) {
+    tfm::media::MemoryCatalogStore store{};
+    EXPECT_EQ(store.schemaVersion(), tfm::media::MemoryCatalogStore::kCurrentSchemaVersion);
+    runCatalogMovieSetSuite(store);
+}
+
+#if defined(TFM_HAS_SQLITE3)
+TEST(MovieSetsTests, SqliteCatalogStoreV5CrudAndUniqueness) {
+    tfm::media::SqliteCatalogStore store{};
+    ASSERT_EQ(store.open(":memory:"), tfm::media::CatalogError::Ok);
+    EXPECT_EQ(store.schemaVersion(), 5U);
+    runCatalogMovieSetSuite(store);
+}
+#endif
+
+TEST(MovieSetsTests, GrouperMergesCaseVariantsSortsAndPreservesMetadata) {
+    tfm::media::Movie m1{};
+    m1.title = "The Matrix Reloaded";
+    m1.year = tfm::media::ReleaseYear::create(2003U);
+    m1.setName = "  the matrix collection ";
+
+    tfm::media::Movie m2{};
+    m2.title = "The Matrix";
+    m2.year = tfm::media::ReleaseYear::create(1999U);
+    m2.setName = "The Matrix Collection";
+
+    tfm::media::Movie m3{};
+    m3.title = "Standalone";
+    m3.setName = "   ";
+
+    tfm::media::Movie m4{};
+    m4.title = "Alien";
+    m4.year = tfm::media::ReleaseYear::create(1979U);
+    m4.setName = "Alien Collection";
+
+    tfm::media::MovieSet existing{};
+    existing.id = tfm::media::MediaId{42U};
+    existing.name = "The Matrix Collection";
+    existing.overview = "Saved overview";
+
+    const auto groups{
+        tfm::media::MovieSetGrouper::groupMovies({m1, m2, m3, m4}, {existing})};
+    ASSERT_EQ(groups.size(), 2U);
+    EXPECT_EQ(groups[0].set.name, "Alien Collection");
+    ASSERT_EQ(groups[0].movieIndices.size(), 1U);
+    EXPECT_EQ(groups[0].movieIndices[0], 3U);
+
+    EXPECT_EQ(groups[1].set.id.value(), 42U);
+    EXPECT_EQ(groups[1].set.name, "The Matrix Collection");
+    EXPECT_EQ(groups[1].set.overview, "Saved overview");
+    ASSERT_EQ(groups[1].movieIndices.size(), 2U);
+    EXPECT_EQ(groups[1].movieIndices[0], 1U); // 1999 before 2003
+    EXPECT_EQ(groups[1].movieIndices[1], 0U);
+}
+
+TEST(MovieSetsTests, GrouperHandlesEmptyInput) {
+    const auto groups{tfm::media::MovieSetGrouper::groupMovies({})};
+    EXPECT_TRUE(groups.empty());
+}
+
+} // namespace

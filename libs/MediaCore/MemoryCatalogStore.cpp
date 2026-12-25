@@ -344,4 +344,61 @@ CatalogError MemoryCatalogStore::removeSourceData(MediaId sourceId) {
     return CatalogError::Ok;
 }
 
+CatalogError MemoryCatalogStore::upsertMovieSet(MovieSet& set) {
+    if (set.name.empty()) {
+        return CatalogError::ConstraintViolation;
+    }
+    for (const auto& kv : movieSets_) {
+        if (kv.first != set.id.value() && tfm::file::equalsIgnoreCase(kv.second.name, set.name)) {
+            return CatalogError::ConstraintViolation;
+        }
+    }
+    if (!set.id.isValid()) {
+        set.id = allocateId();
+    }
+    movieSets_[set.id.value()] = set;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::findMovieSet(MediaId id, MovieSet& outSet) const {
+    const auto it{movieSets_.find(id.value())};
+    if (it == movieSets_.end()) {
+        return CatalogError::NotFound;
+    }
+    outSet = it->second;
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::listMovieSets(std::vector<MovieSet>& outSets) const {
+    outSets.clear();
+    outSets.reserve(movieSets_.size());
+    for (const auto& kv : movieSets_) {
+        outSets.push_back(kv.second);
+    }
+    std::sort(outSets.begin(), outSets.end(), [](const MovieSet& a, const MovieSet& b) {
+        const std::size_t n{std::min(a.name.size(), b.name.size())};
+        for (std::size_t i{0U}; i < n; ++i) {
+            const char ca{tfm::file::toLowerAscii(a.name[i])};
+            const char cb{tfm::file::toLowerAscii(b.name[i])};
+            if (ca != cb) {
+                return ca < cb;
+            }
+        }
+        return a.name.size() < b.name.size();
+    });
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::removeMovieSet(MediaId id) {
+    if (movieSets_.erase(id.value()) == 0U) {
+        return CatalogError::NotFound;
+    }
+    for (auto& kv : movies_) {
+        if (kv.second.setId.value() == id.value()) {
+            kv.second.setId = MediaId{};
+        }
+    }
+    return CatalogError::Ok;
+}
+
 } // namespace tfm::media

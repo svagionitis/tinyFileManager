@@ -24,6 +24,7 @@
 #include "ScrapeMatchSession.h"
 
 #include "AppConfig.h"
+#include "AsciiUtils.h"
 #include "AspectRatioDetector.h"
 #include "StillFrameGrabber.h"
 #include "BackupRotator.h"
@@ -3122,6 +3123,48 @@ bool FileManagerController::fetchEpisodeGroups(
         return false;
     }
     return true;
+}
+
+int FileManagerController::renameMovieSet(const QString& oldName, const QString& newName) {
+    const std::string oldStd{oldName.trimmed().toUtf8().constData()};
+    const std::string newStd{newName.trimmed().toUtf8().constData()};
+    if (oldStd.empty() || newStd.empty()) {
+        return 0;
+    }
+    auto movies{movieModel_.movies()};
+    int updated{0};
+    for (tfm::media::Movie& m : movies) {
+        if (tfm::file::equalsIgnoreCase(m.setName, oldStd)) {
+            m.setName = newStd;
+            ++updated;
+        }
+    }
+    if (updated > 0) {
+        movieModel_.setMovies(std::move(movies));
+        emit statusChanged(QStringLiteral("Renamed movie set across %1 movie(s)").arg(updated));
+    }
+    return updated;
+}
+
+int FileManagerController::deleteMovieSet(const QString& setName) {
+    const std::string nameStd{setName.trimmed().toUtf8().constData()};
+    if (nameStd.empty()) {
+        return 0;
+    }
+    auto movies{movieModel_.movies()};
+    int updated{0};
+    for (tfm::media::Movie& m : movies) {
+        if (tfm::file::equalsIgnoreCase(m.setName, nameStd)) {
+            m.setName.clear();
+            m.setId = tfm::media::MediaId{};
+            ++updated;
+        }
+    }
+    if (updated > 0) {
+        movieModel_.setMovies(std::move(movies));
+        emit statusChanged(QStringLiteral("Removed movie set from %1 movie(s)").arg(updated));
+    }
+    return updated;
 }
 
 } // namespace tfm::qt

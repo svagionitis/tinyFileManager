@@ -211,7 +211,76 @@ void MainWindow::setupUi() {
             &MainWindow::openSyncFilterDialog);
 
     centerStack_->addWidget(fileView_);
-    centerStack_->addWidget(movieView_);
+
+    // Movies page (index 1): flat table (default) + toggleable Set -> Movie Tree View.
+    auto moviePageOwner{std::make_unique<QWidget>(centerStack_)};
+    QWidget* moviePage{moviePageOwner.release()};
+    auto movieLayoutOwner{std::make_unique<QVBoxLayout>(moviePage)};
+    QVBoxLayout* movieLayout{movieLayoutOwner.release()};
+    movieLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto movieBarOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* movieBar{movieBarOwner.release()};
+    auto setsToggleOwner{std::make_unique<QPushButton>(tr("Sets View"), moviePage)};
+    QPushButton* setsToggleBtn{setsToggleOwner.release()};
+    setsToggleBtn->setCheckable(true);
+    movieBar->addWidget(setsToggleBtn);
+    movieBar->addStretch(1);
+    movieLayout->addLayout(movieBar);
+
+    auto setTreeOwner{std::make_unique<QTreeView>(moviePage)};
+    movieSetTreeView_ = setTreeOwner.release();
+    movieSetTreeView_->setModel(&movieSetTreeModel_);
+    movieSetTreeView_->setVisible(false);
+    movieSetTreeView_->header()->setStretchLastSection(true);
+    movieSetTreeView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
+
+    movieLayout->addWidget(movieView_, 1);
+    movieLayout->addWidget(movieSetTreeView_, 1);
+    centerStack_->addWidget(moviePage);
+
+    connect(setsToggleBtn, &QPushButton::toggled, this, [this](bool useSets) {
+        if (useSets) {
+            movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
+        }
+        movieView_->setVisible(!useSets);
+        movieSetTreeView_->setVisible(useSets);
+    });
+    connect(controller_.movieModel(), &QAbstractItemModel::modelReset, this, [this]() {
+        movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
+    });
+    connect(movieSetTreeView_, &QTreeView::doubleClicked, this, [this](const QModelIndex& idx) {
+        const tfm::qt::SetNodeRef ref{movieSetTreeModel_.nodeRefAt(idx)};
+        if (ref.kind == tfm::qt::SetNodeKind::Movie && ref.movieIdx >= 0) {
+            controller_.selectMovie(ref.movieIdx);
+            openEntityEditDialog();
+        }
+    });
+    connect(movieSetTreeView_, &QTreeView::customContextMenuRequested, this, [this](const QPoint& pos) {
+        const QModelIndex idx{movieSetTreeView_->indexAt(pos)};
+        const tfm::qt::SetNodeRef ref{movieSetTreeModel_.nodeRefAt(idx)};
+        if (ref.kind != tfm::qt::SetNodeKind::Set || ref.setIdx < 0 ||
+            static_cast<std::size_t>(ref.setIdx) >= movieSetTreeModel_.groups().size()) {
+            return;
+        }
+        const std::string& rawName{movieSetTreeModel_.groups()[static_cast<std::size_t>(ref.setIdx)].set.name};
+        const QString setName{QString::fromUtf8(rawName.c_str(), static_cast<qsizetype>(rawName.size()))};
+        QMenu menu{this};
+        QAction* renameAct{menu.addAction(tr("Rename Set..."))};
+        QAction* delAct{menu.addAction(tr("Delete Set (Keep Movies)"))};
+        QAction* chosen{menu.exec(movieSetTreeView_->viewport()->mapToGlobal(pos))};
+        if (chosen == renameAct) {
+            bool ok{false};
+            const QString next{QInputDialog::getText(this, tr("Rename Movie Set"),
+                                                     tr("New set name:"), QLineEdit::Normal, setName, &ok)};
+            if (ok && !next.trimmed().isEmpty()) {
+                static_cast<void>(controller_.renameMovieSet(setName, next));
+            }
+        } else if (chosen == delAct) {
+            static_cast<void>(controller_.deleteMovieSet(setName));
+        }
+    });
 
     // TV Shows page (index 2): flat table (default) + toggleable hierarchical Tree View.
     auto tvPageOwner{std::make_unique<QWidget>(centerStack_)};

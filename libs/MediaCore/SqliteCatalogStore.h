@@ -22,7 +22,7 @@ namespace tfm::media {
 ///          WAL journaling, foreign-key enforcement, and FTS5 movie search.
 class SqliteCatalogStore final : public ICatalogStore {
 public:
-    static constexpr std::uint32_t kCurrentSchemaVersion { 4U };
+    static constexpr std::uint32_t kCurrentSchemaVersion { 5U };
 
     /// @brief Construct an unopened SqliteCatalogStore.
     SqliteCatalogStore() noexcept = default;
@@ -73,6 +73,18 @@ public:
 
     /// @copydoc ICatalogStore::removeMovie
     [[nodiscard]] CatalogError removeMovie(MediaId id) override;
+
+    /// @copydoc ICatalogStore::upsertMovieSet
+    [[nodiscard]] CatalogError upsertMovieSet(MovieSet& set) override;
+
+    /// @copydoc ICatalogStore::findMovieSet
+    [[nodiscard]] CatalogError findMovieSet(MediaId id, MovieSet& outSet) const override;
+
+    /// @copydoc ICatalogStore::listMovieSets
+    [[nodiscard]] CatalogError listMovieSets(std::vector<MovieSet>& outSets) const override;
+
+    /// @copydoc ICatalogStore::removeMovieSet
+    [[nodiscard]] CatalogError removeMovieSet(MediaId id) override;
 
     /// @copydoc ICatalogStore::upsertTvShow
     [[nodiscard]] CatalogError upsertTvShow(TvShow& show) override;

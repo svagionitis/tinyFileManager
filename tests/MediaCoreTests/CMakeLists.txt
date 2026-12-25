@@ -15,6 +15,7 @@ add_executable(TestMediaCore
     TestEpisodeOrdering.cpp
     TestMediaScanSettings.cpp
     TestMissingEpisodes.cpp
+    TestMovieSets.cpp
     TestMediaLibraryIndexer.cpp
     TestLibraryWorkspace.cpp
     TestPerceptualHashZeroHeap.cpp

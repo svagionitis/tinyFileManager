@@ -175,15 +175,40 @@ CatalogError SqliteCatalogStore::applyMigrations() {
         "  source_id INTEGER PRIMARY KEY, kind INTEGER NOT NULL DEFAULT 0,"
         "  saved_epoch_ms INTEGER NOT NULL DEFAULT 0, payload_blob BLOB NOT NULL,"
         "  FOREIGN KEY (source_id) REFERENCES data_sources(id) ON DELETE CASCADE);"
+        "CREATE TABLE IF NOT EXISTS movie_sets ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  name TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+        "  overview TEXT NOT NULL DEFAULT '');"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (4);"
+        "INSERT OR IGNORE INTO schema_migrations(version) VALUES (5);"
     };
 
     if (sqlite3_exec(db_, ddl, nullptr, nullptr, nullptr) != SQLITE_OK) {
         return CatalogError::IoError;
     }
+
+    // Add nullable set_id column to existing v1-v4 movies tables safely.
+    bool hasSetId{false};
+    sqlite3_stmt* infoRaw{nullptr};
+    if (sqlite3_prepare_v2(db_, "PRAGMA table_info(movies);", -1, &infoRaw, nullptr) == SQLITE_OK) {
+        const StmtGuard infoStmt{infoRaw};
+        while (sqlite3_step(infoStmt.get()) == SQLITE_ROW) {
+            if (colText(infoStmt.get(), 1) == "set_id") {
+                hasSetId = true;
+                break;
+            }
+        }
+    }
+    if (!hasSetId) {
+        if (sqlite3_exec(db_, "ALTER TABLE movies ADD COLUMN set_id INTEGER;",
+                         nullptr, nullptr, nullptr) != SQLITE_OK) {
+            return CatalogError::IoError;
+        }
+    }
+
     schemaVersion_ = kCurrentSchemaVersion;
     return CatalogError::Ok;
 }
@@ -1192,6 +1217,113 @@ CatalogError SqliteCatalogStore::removeSourceData(MediaId sourceId) {
     return CatalogError::Ok;
 }
 
+CatalogError SqliteCatalogStore::upsertMovieSet(MovieSet& set) {
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    if (set.name.empty()) {
+        return CatalogError::ConstraintViolation;
+    }
+    sqlite3_stmt* raw{nullptr};
+    const char* const sql{
+        set.id.isValid()
+            ? "INSERT OR REPLACE INTO movie_sets(id, name, overview) VALUES (?1, ?2, ?3);"
+            : "INSERT INTO movie_sets(name, overview) VALUES (?1, ?2);"};
+    if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    int idx{1};
+    if (set.id.isValid()) {
+        sqlite3_bind_int64(stmt.get(), idx++, static_cast<sqlite3_int64>(set.id.value()));
+    }
+    sqlite3_bind_text(stmt.get(), idx++, set.name.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt.get(), idx, set.overview.c_str(), -1, SQLITE_TRANSIENT);
+
+    const int rc{sqlite3_step(stmt.get())};
+    if (rc == SQLITE_CONSTRAINT) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (rc != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    if (!set.id.isValid()) {
+        set.id = MediaId{static_cast<std::uint64_t>(sqlite3_last_insert_rowid(db_))};
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::findMovieSet(MediaId id, MovieSet& outSet) const {
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_, "SELECT id, name, overview FROM movie_sets WHERE id = ?1;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(id.value()));
+    if (sqlite3_step(stmt.get()) != SQLITE_ROW) {
+        return CatalogError::NotFound;
+    }
+    outSet = MovieSet{};
+    outSet.id = MediaId{static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 0))};
+    outSet.name = colText(stmt.get(), 1);
+    outSet.overview = colText(stmt.get(), 2);
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::listMovieSets(std::vector<MovieSet>& outSets) const {
+    outSets.clear();
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_,
+                           "SELECT id, name, overview FROM movie_sets ORDER BY name COLLATE NOCASE;",
+                           -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        MovieSet s{};
+        s.id = MediaId{static_cast<std::uint64_t>(sqlite3_column_int64(stmt.get(), 0))};
+        s.name = colText(stmt.get(), 1);
+        s.overview = colText(stmt.get(), 2);
+        outSets.push_back(std::move(s));
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::removeMovieSet(MediaId id) {
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* clearRaw{nullptr};
+    if (sqlite3_prepare_v2(db_, "UPDATE movies SET set_id = NULL WHERE set_id = ?1;",
+                           -1, &clearRaw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard clearStmt{clearRaw};
+    sqlite3_bind_int64(clearStmt.get(), 1, static_cast<sqlite3_int64>(id.value()));
+    if (sqlite3_step(clearStmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+
+    sqlite3_stmt* delRaw{nullptr};
+    if (sqlite3_prepare_v2(db_, "DELETE FROM movie_sets WHERE id = ?1;",
+                           -1, &delRaw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard delStmt{delRaw};
+    sqlite3_bind_int64(delStmt.get(), 1, static_cast<sqlite3_int64>(id.value()));
+    if (sqlite3_step(delStmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
+}
+
 #else
 
 SqliteCatalogStore::~SqliteCatalogStore() = default;
@@ -1210,6 +1342,10 @@ CatalogError SqliteCatalogStore::upsertMovie(Movie&) { return CatalogError::IoEr
 CatalogError SqliteCatalogStore::findMovie(MediaId, Movie&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::searchMovies(std::string_view, std::vector<Movie>&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::removeMovie(MediaId) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::upsertMovieSet(MovieSet&) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::findMovieSet(MediaId, MovieSet&) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::listMovieSets(std::vector<MovieSet>&) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::removeMovieSet(MediaId) { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::upsertTvShow(TvShow&) { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::findTvShow(MediaId, TvShow&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::upsertEpisode(Episode&) { return CatalogError::IoError; }

@@ -34,6 +34,7 @@
 #include "IScraper.h"
 #include "I18nManager.h"
 #include "MainWindow.h"
+#include "MovieSetTreeModel.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
 #include "RenameJournal.h"
@@ -2350,6 +2351,62 @@ TEST(FileManagerQtTest, BatchShowNfoWriteAndEpisodeRenameEdgeCases) {
     EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.mkv"));
     EXPECT_TRUE(fs.exists("/tv/Andor/Season 01/Andor - S01E01 - Kassa.en.srt"));
     EXPECT_FALSE(fs.exists("/tv/Andor/Season 01/ep1.mkv"));
+}
+
+TEST(FileManagerQtTest, MovieSetTreeModelAndControllerRenameDelete) {
+    tfm::media::Movie m1{};
+    m1.title = "The Matrix Reloaded";
+    m1.year = tfm::media::ReleaseYear::create(2003U);
+    m1.setName = "The Matrix Collection";
+    m1.watched = false;
+
+    tfm::media::Movie m2{};
+    m2.title = "The Matrix";
+    m2.year = tfm::media::ReleaseYear::create(1999U);
+    m2.setName = "the matrix collection";
+    m2.watched = true;
+
+    tfm::media::Movie solo{};
+    solo.title = "Blade Runner";
+
+    tfm::qt::MovieSetTreeModel model{};
+    EXPECT_EQ(model.rowCount(), 0);
+    EXPECT_EQ(model.nodeRefAt(QModelIndex{}).kind, tfm::qt::SetNodeKind::Invalid);
+
+    model.setMovies({m1, m2, solo});
+    ASSERT_EQ(model.rowCount(), 1);
+
+    const QModelIndex setIdx{model.index(0, 0)};
+    EXPECT_EQ(model.nodeRefAt(setIdx).kind, tfm::qt::SetNodeKind::Set);
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::MovieSetTreeModel::kColTitle)).toString(),
+              QStringLiteral("The Matrix Collection"));
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::MovieSetTreeModel::kColCount)).toInt(), 2);
+    ASSERT_EQ(model.rowCount(setIdx), 2);
+
+    const QModelIndex firstMovie{model.index(0, 0, setIdx)};
+    EXPECT_EQ(model.parent(firstMovie), setIdx);
+    EXPECT_EQ(model.data(firstMovie).toString(), QStringLiteral("The Matrix"));
+    EXPECT_EQ(model.data(model.index(0, tfm::qt::MovieSetTreeModel::kColStatus, setIdx)).toString(),
+              QStringLiteral("Watched"));
+
+    // Invalid out-of-range index returns Invalid safely.
+    EXPECT_FALSE(model.index(99, 0).isValid());
+    EXPECT_FALSE(model.index(0, 99, setIdx).isValid());
+
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.movieModel()->setMovies({m1, m2, solo});
+    EXPECT_EQ(ctrl.renameMovieSet(QStringLiteral("the matrix collection"),
+                                  QStringLiteral("Matrix Saga")), 2);
+    EXPECT_EQ(ctrl.movieModel()->movies()[0].setName, "Matrix Saga");
+    EXPECT_EQ(ctrl.movieModel()->movies()[1].setName, "Matrix Saga");
+    EXPECT_EQ(ctrl.renameMovieSet(QString{}, QStringLiteral("X")), 0);
+
+    // Deleting a set clears setName without removing any movie rows.
+    EXPECT_EQ(ctrl.deleteMovieSet(QStringLiteral("matrix saga")), 2);
+    ASSERT_EQ(ctrl.movieModel()->movies().size(), 3U);
+    EXPECT_TRUE(ctrl.movieModel()->movies()[0].setName.empty());
+    EXPECT_TRUE(ctrl.movieModel()->movies()[1].setName.empty());
 }
 
 } // namespace
