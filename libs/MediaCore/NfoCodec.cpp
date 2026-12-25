@@ -1261,4 +1261,62 @@ std::string NfoCodec::writeAlbumNfo(const Album& album, const NfoWriteOpts& opts
     return XmlLite::serialize(root);
 }
 
+XmlError NfoCodec::parseMultiEpNfo(std::string_view xml, std::vector<Episode>& outEps) {
+    outEps.clear();
+    if (xml.empty()) {
+        return XmlError::EmptyInput;
+    }
+
+    constexpr std::string_view kOpen{"<episodedetails"};
+    constexpr std::string_view kClose{"</episodedetails>"};
+    std::size_t pos{0U};
+
+    while ((pos < xml.size()) && (outEps.size() < kMaxMultiEpBlocks)) {
+        const std::size_t start{xml.find(kOpen, pos)};
+        if (start == std::string_view::npos) {
+            break;
+        }
+        const std::size_t endTag{xml.find(kClose, start + kOpen.size())};
+        if (endTag == std::string_view::npos) {
+            outEps.clear();
+            return XmlError::MalformedSyntax;
+        }
+        const std::size_t blockEnd{endTag + kClose.size()};
+        Episode ep{};
+        const XmlError err{parseEpisodeNfo(xml.substr(start, blockEnd - start), ep)};
+        if (err != XmlError::Ok) {
+            outEps.clear();
+            return err;
+        }
+        outEps.push_back(std::move(ep));
+        pos = blockEnd;
+    }
+
+    return outEps.empty() ? XmlError::MalformedSyntax : XmlError::Ok;
+}
+
+std::string NfoCodec::writeMultiEpNfo(const std::vector<Episode>& eps, const NfoWriteOpts& opts) {
+    if (eps.empty()) {
+        return {};
+    }
+    std::string out{"<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"};
+    for (const Episode& ep : eps) {
+        std::string block{writeEpisodeNfo(ep, opts)};
+        // Strip per-block XML declaration so the multi-episode document has a single prolog.
+        if (block.rfind("<?xml", 0U) == 0U) {
+            const std::size_t declEnd{block.find("?>")};
+            if (declEnd != std::string::npos) {
+                std::size_t bodyStart{declEnd + 2U};
+                while ((bodyStart < block.size()) &&
+                       ((block[bodyStart] == '\n') || (block[bodyStart] == '\r'))) {
+                    ++bodyStart;
+                }
+                block.erase(0U, bodyStart);
+            }
+        }
+        out.append(block);
+    }
+    return out;
+}
+
 } // namespace tfm::media

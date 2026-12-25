@@ -419,4 +419,104 @@ bool FileClassifier::parseTrackPrefix(std::string_view stem,
     return true;
 }
 
+bool FileClassifier::parseMultiEp(std::string_view fileName,
+                                  std::array<EpisodeTag, kMaxMultiEp>& outTags,
+                                  std::size_t& outCount) noexcept {
+    outCount = 0U;
+    const std::string_view stem{stemOf(fileName)};
+    const std::size_t len{stem.size()};
+
+    // Pass 1: SxxEyy with optional repeated Ezz or -Ezz / -zz ranges.
+    for (std::size_t idx{0U}; idx < len; ++idx) {
+        if ((toUpperAscii(stem[idx]) != 'S') ||
+            ((idx > 0U) && !isBoundaryChar(stem[idx - 1U]))) {
+            continue;
+        }
+        std::size_t pos{idx + 1U};
+        std::uint16_t season{0U};
+        if (!parseDigits(stem, pos, 3U, season) || (pos >= len) ||
+            (toUpperAscii(stem[pos]) != 'E')) {
+            continue;
+        }
+        ++pos;
+        std::uint16_t firstEp{0U};
+        if (!parseDigits(stem, pos, 4U, firstEp) || (firstEp == 0U)) {
+            continue;
+        }
+        outTags[outCount++] = EpisodeTag{season, firstEp};
+
+        while ((pos < len) && (outCount < kMaxMultiEp)) {
+            if (toUpperAscii(stem[pos]) == 'E') {
+                std::size_t nextPos{pos + 1U};
+                std::uint16_t nextEp{0U};
+                if (parseDigits(stem, nextPos, 4U, nextEp) && (nextEp > 0U)) {
+                    outTags[outCount++] = EpisodeTag{season, nextEp};
+                    pos = nextPos;
+                    continue;
+                }
+                break;
+            }
+            if (stem[pos] == '-') {
+                std::size_t nextPos{pos + 1U};
+                if ((nextPos < len) && (toUpperAscii(stem[nextPos]) == 'E')) {
+                    ++nextPos;
+                }
+                std::uint16_t endEp{0U};
+                if (parseDigits(stem, nextPos, 4U, endEp) && (endEp > firstEp)) {
+                    std::uint16_t cur{static_cast<std::uint16_t>(firstEp + 1U)};
+                    while ((cur <= endEp) && (outCount < kMaxMultiEp)) {
+                        outTags[outCount++] = EpisodeTag{season, cur};
+                        ++cur;
+                    }
+                    firstEp = endEp;
+                    pos = nextPos;
+                    continue;
+                }
+                break;
+            }
+            break;
+        }
+        return true;
+    }
+
+    // Pass 2: NxNN with optional repeated xMM (e.g. 1x01x02).
+    for (std::size_t idx{0U}; idx < len; ++idx) {
+        if (!isAsciiDigit(stem[idx]) ||
+            ((idx > 0U) && !isBoundaryChar(stem[idx - 1U]))) {
+            continue;
+        }
+        std::size_t pos{idx};
+        std::uint16_t season{0U};
+        if (!parseDigits(stem, pos, 3U, season) || (pos >= len) ||
+            (toLowerAscii(stem[pos]) != 'x')) {
+            continue;
+        }
+        ++pos;
+        std::uint16_t ep{0U};
+        if (!parseDigits(stem, pos, 4U, ep) || (ep == 0U)) {
+            continue;
+        }
+        outTags[outCount++] = EpisodeTag{season, ep};
+        while ((pos < len) && (outCount < kMaxMultiEp) && (toLowerAscii(stem[pos]) == 'x')) {
+            std::size_t nextPos{pos + 1U};
+            std::uint16_t nextEp{0U};
+            if (parseDigits(stem, nextPos, 4U, nextEp) && (nextEp > 0U)) {
+                outTags[outCount++] = EpisodeTag{season, nextEp};
+                pos = nextPos;
+                continue;
+            }
+            break;
+        }
+        return true;
+    }
+
+    EpisodeTag single{};
+    if (parseEpisodeTag(fileName, single)) {
+        outTags[0U] = single;
+        outCount = 1U;
+        return true;
+    }
+    return false;
+}
+
 } // namespace tfm::file

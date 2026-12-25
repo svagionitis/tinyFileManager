@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -304,6 +305,37 @@ TEST(NfoCodecTests, DialectSlugParserIsZeroHeapAndMcdcBoundarySafe) {
     const char* dtdXml{"<!DOCTYPE foo><movie><title>Evil</title></movie>"};
     EXPECT_EQ(tfm::media::NfoCodec::detectDialect(dtdXml), tfm::media::NfoDialect::Kodi);
     EXPECT_NE(tfm::media::NfoCodec::parseMovieNfo(dtdXml, m), tfm::media::XmlError::Ok);
+}
+
+TEST(TestNfoCodec, MultiEpisodeNfoRoundTripsMultipleBlocksAndRejectsMalformed) {
+    tfm::media::Episode e1{};
+    e1.seasonNumber = 1U;
+    e1.episodeNumber = 1U;
+    e1.title = "Part One";
+    e1.aired = "2022-09-21";
+    tfm::media::Episode e2{};
+    e2.seasonNumber = 1U;
+    e2.episodeNumber = 2U;
+    e2.title = "Part Two";
+    e2.aired = "2022-09-21";
+
+    EXPECT_TRUE(tfm::media::NfoCodec::writeMultiEpNfo({}).empty());
+
+    const std::string xml{tfm::media::NfoCodec::writeMultiEpNfo({e1, e2})};
+    EXPECT_EQ(xml.find("<?xml", 5U), std::string::npos); // single prolog
+
+    std::vector<tfm::media::Episode> parsed{};
+    ASSERT_EQ(tfm::media::NfoCodec::parseMultiEpNfo(xml, parsed), tfm::media::XmlError::Ok);
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0U].title, "Part One");
+    EXPECT_EQ(parsed[0U].episodeNumber, 1U);
+    EXPECT_EQ(parsed[1U].title, "Part Two");
+    EXPECT_EQ(parsed[1U].episodeNumber, 2U);
+
+    EXPECT_EQ(tfm::media::NfoCodec::parseMultiEpNfo("<episodedetails><title>Cut", parsed),
+              tfm::media::XmlError::MalformedSyntax);
+    EXPECT_EQ(tfm::media::NfoCodec::parseMultiEpNfo("", parsed),
+              tfm::media::XmlError::EmptyInput);
 }
 
 } // namespace

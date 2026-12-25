@@ -1,6 +1,10 @@
 /// @file TestFileClassifierZeroHeap.cpp
 /// @brief Zero-heap verification (CERT ERR55-CPP) and functional tests for FileClassifier.
 
+#include <cstddef>
+#include <cstdint>
+
+#include <array>
 #include <string_view>
 
 #include <gtest/gtest.h>
@@ -88,6 +92,42 @@ TEST(FileClassifierTests, FastPathPerformsZeroHeapAllocations) {
 
     EXPECT_EQ(tfm::file::FileClassifier::classify("song.lrc"), tfm::file::MediaFileKind::Lyrics);
     EXPECT_EQ(tfm::file::FileClassifier::classify("album.cue"), tfm::file::MediaFileKind::CueSheet);
+    EXPECT_EQ(guard.allocCount(), 0U);
+}
+
+TEST(FileClassifierTests, ParsesMultiEpisodeTagsZeroHeapAndCapsRanges) {
+    std::array<tfm::file::EpisodeTag, tfm::file::FileClassifier::kMaxMultiEp> tags{};
+    std::size_t count{0U};
+
+    tfm::test::ZeroHeapGuard guard{};
+
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.S01E01E02.mkv", tags, count));
+    ASSERT_EQ(count, 2U);
+    EXPECT_EQ(tags[0U].season, 1U);
+    EXPECT_EQ(tags[0U].episode, 1U);
+    EXPECT_EQ(tags[1U].episode, 2U);
+
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.S01E01-E03.mkv", tags, count));
+    ASSERT_EQ(count, 3U);
+    EXPECT_EQ(tags[2U].episode, 3U);
+
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.S01E01-02.mkv", tags, count));
+    ASSERT_EQ(count, 2U);
+
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.1x01x02.mkv", tags, count));
+    ASSERT_EQ(count, 2U);
+    EXPECT_EQ(tags[0U].season, 1U);
+    EXPECT_EQ(tags[1U].episode, 2U);
+
+    // Huge range is safely capped to kMaxMultiEp.
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.S01E01-E9999.mkv", tags, count));
+    EXPECT_EQ(count, tfm::file::FileClassifier::kMaxMultiEp);
+
+    // Inverted range stops cleanly at the initial episode.
+    ASSERT_TRUE(tfm::file::FileClassifier::parseMultiEp("Show.S01E05-E02.mkv", tags, count));
+    ASSERT_EQ(count, 1U);
+    EXPECT_EQ(tags[0U].episode, 5U);
+
     EXPECT_EQ(guard.allocCount(), 0U);
 }
 

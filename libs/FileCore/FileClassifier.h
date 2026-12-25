@@ -2,8 +2,10 @@
 /// @brief Zero-heap, noexcept media/sidecar file classifier and episode tag scanner.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <array>
 #include <string_view>
 
 #include "FileValueObjects.h"
@@ -59,6 +61,14 @@ public:
     /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
     [[nodiscard]] static bool parseEpisodeTag(std::string_view fileName,
                                               EpisodeTag& outTag) noexcept;
+
+    static constexpr std::size_t kMaxMultiEp{16U};
+
+    /// @brief Parse single or multi-episode tags (S01E01E02, S01E01-E03, S01E01-02, 1x01x02).
+    /// @note Exception Safety: noexcept; performs zero dynamic heap allocations.
+    [[nodiscard]] static bool parseMultiEp(std::string_view fileName,
+                                           std::array<EpisodeTag, kMaxMultiEp>& outTags,
+                                           std::size_t& outCount) noexcept;
 
     /// @brief Return the lowercase-comparable extension slice (excluding '.').
     /// @param[in] fileName Filename or path view.

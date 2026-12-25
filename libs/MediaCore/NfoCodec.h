@@ -6,6 +6,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "MediaEntities.h"
 #include "XmlLite.h"
@@ -102,6 +103,16 @@ public:
     /// @param[in] opts Dialect and optional block controls.
     /// @return UTF-8 XML string.
     [[nodiscard]] static std::string writeEpisodeNfo(const Episode& ep, const NfoWriteOpts& opts);
+
+    static constexpr std::size_t kMaxMultiEpBlocks{64U};
+
+    /// @brief Parse multiple consecutive <episodedetails> blocks from a single NFO XML file.
+    [[nodiscard]] static XmlError parseMultiEpNfo(std::string_view xml,
+                                                  std::vector<Episode>& outEps);
+
+    /// @brief Serialize multiple Episode entities into one Kodi multi-block NFO XML string.
+    [[nodiscard]] static std::string writeMultiEpNfo(const std::vector<Episode>& eps,
+                                                     const NfoWriteOpts& opts = {});
 
     /// @brief Parse an <artist> NFO XML document (any supported dialect) into an Artist entity.
     /// @param[in] xml UTF-8 NFO XML payload.
