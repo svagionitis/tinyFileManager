@@ -59,6 +59,12 @@ public:
         LanguageCode lang,
         tfm::media::Song& outSong) const;
 
+    /// @brief Fetch and merge TV show metadata, seasons/episodes, ratings, and artwork.
+    [[nodiscard]] ScraperError fetchTvShow(
+        const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+        LanguageCode lang,
+        tfm::media::TvShow& outShow) const;
+
 private:
     const ScraperRegistry& registry_;
     MetaPolicy policy_{};

@@ -82,6 +82,104 @@ void mergeArtwork(tfm::media::Movie& dst,
     }
 }
 
+void mergeShowCoreFields(tfm::media::TvShow& dst, const tfm::media::TvShow& src) {
+    if (dst.title.empty()) {
+        dst.title = src.title;
+    }
+    if (dst.originalTitle.empty()) {
+        dst.originalTitle = src.originalTitle;
+    }
+    if (dst.plot.empty()) {
+        dst.plot = src.plot;
+    }
+    if (dst.status.empty()) {
+        dst.status = src.status;
+    }
+    if (!dst.year.has_value()) {
+        dst.year = src.year;
+    }
+    if (dst.genres.empty()) {
+        dst.genres = src.genres;
+    }
+    if (dst.cast.empty()) {
+        dst.cast = src.cast;
+    }
+    if (dst.certification.empty()) {
+        dst.certification = src.certification;
+    }
+    if (dst.studios.empty()) {
+        dst.studios = src.studios;
+    }
+    if (dst.countries.empty()) {
+        dst.countries = src.countries;
+    }
+    if (dst.spokenLanguages.empty()) {
+        dst.spokenLanguages = src.spokenLanguages;
+    }
+    if (dst.premiered.empty()) {
+        dst.premiered = src.premiered;
+    }
+    if (dst.trailerUrl.empty()) {
+        dst.trailerUrl = src.trailerUrl;
+    }
+
+    for (const tfm::media::ExternalId& ext : src.externalIds) {
+        bool exists{false};
+        for (const tfm::media::ExternalId& cur : dst.externalIds) {
+            if ((cur.provider == ext.provider) && (cur.id == ext.id)) {
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) {
+            dst.externalIds.push_back(ext);
+        }
+    }
+
+    // Merge seasons and episodes by (seasonNumber, episodeNumber) filling empty fields only.
+    for (const tfm::media::Season& srcSeason : src.seasons) {
+        tfm::media::Season* dstSeason{nullptr};
+        for (tfm::media::Season& cur : dst.seasons) {
+            if (cur.seasonNumber == srcSeason.seasonNumber) {
+                dstSeason = &cur;
+                break;
+            }
+        }
+        if (dstSeason == nullptr) {
+            dst.seasons.push_back(srcSeason);
+            continue;
+        }
+        if (dstSeason->name.empty()) {
+            dstSeason->name = srcSeason.name;
+        }
+        for (const tfm::media::Episode& srcEp : srcSeason.episodes) {
+            tfm::media::Episode* dstEp{nullptr};
+            for (tfm::media::Episode& curEp : dstSeason->episodes) {
+                if (curEp.episodeNumber == srcEp.episodeNumber) {
+                    dstEp = &curEp;
+                    break;
+                }
+            }
+            if (dstEp == nullptr) {
+                dstSeason->episodes.push_back(srcEp);
+                continue;
+            }
+            if (dstEp->title.empty()) {
+                dstEp->title = srcEp.title;
+            }
+            if (dstEp->plot.empty()) {
+                dstEp->plot = srcEp.plot;
+            }
+            if (dstEp->aired.empty()) {
+                dstEp->aired = srcEp.aired;
+            }
+            if (!dstEp->rating.has_value()) {
+                dstEp->rating = srcEp.rating;
+            }
+        }
+    }
+}
+
 } // namespace
 
 MetaScraper::MetaScraper(const ScraperRegistry& registry, MetaPolicy policy)
@@ -309,6 +407,95 @@ ScraperError MetaScraper::fetchSong(
             outSong.durationSec = partial.durationSec;
         }
     }
+    return anySuccess ? ScraperError::Ok : lastError;
+}
+
+ScraperError MetaScraper::fetchTvShow(
+    const std::map<std::string, tfm::media::ExternalId, std::less<>>& idsByProvider,
+    LanguageCode lang,
+    tfm::media::TvShow& outShow) const {
+    outShow = tfm::media::TvShow{};
+
+    bool anySuccess{false};
+    ScraperError lastError{ScraperError::NotFound};
+    std::map<std::string, tfm::media::TvShow, std::less<>> fetchedCache{};
+
+    auto fetchFromProvider = [&](const std::string& slug, tfm::media::TvShow& out) -> ScraperError {
+        const auto cached{fetchedCache.find(slug)};
+        if (cached != fetchedCache.end()) {
+            out = cached->second;
+            return ScraperError::Ok;
+        }
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            return ScraperError::NotFound;
+        }
+        const auto metaScraper{std::dynamic_pointer_cast<IMetadataScraper>(registry_.findById(slug))};
+        if (!metaScraper) {
+            return ScraperError::NotFound;
+        }
+        const ScraperError err{metaScraper->fetchTvShow(idIt->second, lang, out)};
+        if (err == ScraperError::Ok) {
+            fetchedCache[slug] = out;
+        }
+        return err;
+    };
+
+    // 1. Core metadata and episodes merged in priority order.
+    for (const std::string& slug : policy_.coreOrder) {
+        tfm::media::TvShow partial{};
+        const ScraperError err{fetchFromProvider(slug, partial)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            mergeShowCoreFields(outShow, partial);
+        } else {
+            lastError = err;
+        }
+    }
+
+    // 2. Ratings merged and deduplicated by source.
+    std::set<std::string> seenRatings{};
+    for (const std::string& slug : policy_.ratingOrder) {
+        tfm::media::TvShow partial{};
+        const ScraperError err{fetchFromProvider(slug, partial)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            for (const tfm::media::RatingEntry& r : partial.ratings) {
+                if (r.score.has_value() && seenRatings.insert(r.source).second) {
+                    outShow.ratings.push_back(r);
+                }
+            }
+        } else {
+            lastError = err;
+        }
+    }
+
+    // 3. TV show artwork merged and deduplicated by URL/path.
+    std::set<std::string> seenUrls{};
+    for (const std::string& slug : policy_.artworkOrder) {
+        const auto idIt{idsByProvider.find(slug)};
+        if (idIt == idsByProvider.end()) {
+            continue;
+        }
+        const auto artScraper{std::dynamic_pointer_cast<IArtworkScraper>(registry_.findById(slug))};
+        if (!artScraper) {
+            continue;
+        }
+        std::vector<tfm::media::ArtworkRef> arts{};
+        const ScraperError err{
+            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::TvShow, lang, arts)};
+        if (err == ScraperError::Ok) {
+            anySuccess = true;
+            for (const tfm::media::ArtworkRef& art : arts) {
+                if (!art.urlOrPath.empty() && seenUrls.insert(art.urlOrPath).second) {
+                    outShow.artwork.push_back(art);
+                }
+            }
+        } else {
+            lastError = err;
+        }
+    }
+
     return anySuccess ? ScraperError::Ok : lastError;
 }
 

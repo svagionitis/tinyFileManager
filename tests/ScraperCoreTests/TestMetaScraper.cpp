@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -137,6 +138,127 @@ TEST(MetaScraperTests, ReturnsErrorWhenAllConfiguredProvidersFail) {
     tfm::media::Movie out{};
     EXPECT_NE(meta.fetchMovie(ids, tfm::scraper::LanguageCode::english(), out),
               tfm::scraper::ScraperError::Ok);
+}
+
+TEST(MetaScraperTests, FetchesAndMergesTvShowWithEpisodesRatingsAndPartialFailure) {
+    class StubTvProvider final : public tfm::scraper::IMetadataScraper {
+    public:
+        StubTvProvider(std::string slug, tfm::scraper::ScraperError err, tfm::media::TvShow payload)
+            : id_{*tfm::scraper::ScraperId::create(slug)}, err_{err}, payload_{std::move(payload)} {}
+
+        const tfm::scraper::ScraperId& id() const noexcept override { return id_; }
+        std::string_view displayName() const noexcept override { return id_.view(); }
+        tfm::scraper::ScraperCaps capabilities() const noexcept override {
+            return tfm::scraper::ScraperCaps{};
+        }
+        void configure(const tfm::scraper::ScraperConfig&) override {}
+        tfm::scraper::ScraperError search(const tfm::scraper::ScraperQuery&,
+                                          std::vector<tfm::scraper::SearchResult>&) override {
+            return tfm::scraper::ScraperError::NotFound;
+        }
+        tfm::scraper::ScraperError fetchMovie(const tfm::media::ExternalId&,
+                                              tfm::scraper::LanguageCode,
+                                              tfm::media::Movie&) override {
+            return tfm::scraper::ScraperError::NotFound;
+        }
+        tfm::scraper::ScraperError fetchTvShow(const tfm::media::ExternalId&,
+                                               tfm::scraper::LanguageCode,
+                                               tfm::media::TvShow& outShow) override {
+            ++calls;
+            if (err_ != tfm::scraper::ScraperError::Ok) {
+                return err_;
+            }
+            outShow = payload_;
+            return tfm::scraper::ScraperError::Ok;
+        }
+
+        int calls{0};
+
+    private:
+        tfm::scraper::ScraperId id_;
+        tfm::scraper::ScraperError err_;
+        tfm::media::TvShow payload_;
+    };
+
+    tfm::media::TvShow p1{};
+    p1.title = "Andor";
+    p1.year = tfm::media::ReleaseYear::create(2022U);
+    p1.ratings.push_back({"tvdb", 100U, tfm::media::RatingScore::create(8.4F), true});
+    tfm::media::Season s1a{};
+    s1a.seasonNumber = 1U;
+    tfm::media::Episode e1a{};
+    e1a.seasonNumber = 1U;
+    e1a.episodeNumber = 1U;
+    e1a.title = "Kassa";
+    s1a.episodes = {e1a};
+    p1.seasons = {s1a};
+
+    tfm::media::TvShow p2{};
+    p2.title = "Andor Alt";
+    p2.plot = "Secondary plot.";
+    p2.ratings.push_back({"tmdb", 200U, tfm::media::RatingScore::create(8.2F), false});
+    p2.ratings.push_back({"tvdb", 99U, tfm::media::RatingScore::create(1.0F), false}); // duplicate source
+    tfm::media::Season s1b{};
+    s1b.seasonNumber = 1U;
+    tfm::media::Episode e1b{};
+    e1b.seasonNumber = 1U;
+    e1b.episodeNumber = 1U;
+    e1b.title = "Kassa Alt";
+    e1b.plot = "Episode 1 plot.";
+    e1b.aired = "2022-09-21";
+    tfm::media::Episode e2b{};
+    e2b.seasonNumber = 1U;
+    e2b.episodeNumber = 2U;
+    e2b.title = "That Would Be Me";
+    s1b.episodes = {e1b, e2b};
+    p2.seasons = {s1b};
+
+    auto provA{std::make_shared<StubTvProvider>("tvdb", tfm::scraper::ScraperError::Ok, p1)};
+    auto provB{std::make_shared<StubTvProvider>("tmdb", tfm::scraper::ScraperError::Ok, p2)};
+    auto provFail{std::make_shared<StubTvProvider>("bad", tfm::scraper::ScraperError::RateLimited,
+                                                   tfm::media::TvShow{})};
+
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(provA));
+    ASSERT_TRUE(reg.registerProvider(provB));
+    ASSERT_TRUE(reg.registerProvider(provFail));
+
+    tfm::scraper::MetaPolicy policy{};
+    policy.coreOrder = {"bad", "tvdb", "tmdb"};
+    policy.ratingOrder = {"tvdb", "tmdb"};
+    const tfm::scraper::MetaScraper meta{reg, policy};
+
+    const std::map<std::string, tfm::media::ExternalId, std::less<>> ids{
+        {"bad", {"1", tfm::media::ExternalProvider::Custom, false}},
+        {"tvdb", {"393189", tfm::media::ExternalProvider::Tvdb, true}},
+        {"tmdb", {"83867", tfm::media::ExternalProvider::Tmdb, false}}
+    };
+
+    tfm::media::TvShow merged{};
+    ASSERT_EQ(meta.fetchTvShow(ids, tfm::scraper::LanguageCode::english(), merged),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(merged.title, "Andor");
+    EXPECT_EQ(merged.plot, "Secondary plot.");
+    ASSERT_EQ(merged.ratings.size(), 2U);
+    EXPECT_EQ(merged.ratings[0U].source, "tvdb");
+    EXPECT_EQ(merged.ratings[1U].source, "tmdb");
+    ASSERT_EQ(merged.seasons.size(), 1U);
+    ASSERT_EQ(merged.seasons[0U].episodes.size(), 2U);
+    EXPECT_EQ(merged.seasons[0U].episodes[0U].title, "Kassa");
+    EXPECT_EQ(merged.seasons[0U].episodes[0U].plot, "Episode 1 plot.");
+    EXPECT_EQ(merged.seasons[0U].episodes[0U].aired, "2022-09-21");
+    EXPECT_EQ(merged.seasons[0U].episodes[1U].title, "That Would Be Me");
+    // Cached per call: each provider queried only once despite appearing in both coreOrder & ratingOrder.
+    EXPECT_EQ(provA->calls, 1);
+    EXPECT_EQ(provB->calls, 1);
+
+    // All-fail returns last error cleanly.
+    tfm::scraper::MetaPolicy failOnly{};
+    failOnly.coreOrder = {"bad"};
+    const tfm::scraper::MetaScraper failMeta{reg, failOnly};
+    tfm::media::TvShow failOut{};
+    EXPECT_EQ(failMeta.fetchTvShow(ids, tfm::scraper::LanguageCode::english(), failOut),
+              tfm::scraper::ScraperError::RateLimited);
 }
 
 } // namespace
