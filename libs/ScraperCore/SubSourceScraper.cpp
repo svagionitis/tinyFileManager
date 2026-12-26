@@ -102,11 +102,11 @@ ScraperError SubSourceScraper::searchByQuery(const SubtitleQuery& query,
         return sErr;
     }
 
-    JsonValue sRoot{};
-    if (JsonLite::parse(sResp.body, sRoot) != JsonError::Ok || !sRoot.isObject()) {
+    tfm::file::JsonValue sRoot{};
+    if (tfm::file::JsonLite::parse(sResp.body, sRoot) != tfm::file::JsonError::Ok || !sRoot.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const found{sRoot.find("found")};
+    const tfm::file::JsonValue* const found{sRoot.find("found")};
     if (found == nullptr || !found->isArray() || found->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
@@ -132,20 +132,20 @@ ScraperError SubSourceScraper::searchByQuery(const SubtitleQuery& query,
         return gErr;
     }
 
-    JsonValue gRoot{};
-    if (JsonLite::parse(gResp.body, gRoot) != JsonError::Ok || !gRoot.isObject()) {
+    tfm::file::JsonValue gRoot{};
+    if (tfm::file::JsonLite::parse(gResp.body, gRoot) != tfm::file::JsonError::Ok || !gRoot.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const subs{gRoot.find("subs")};
+    const tfm::file::JsonValue* const subs{gRoot.find("subs")};
     if (subs == nullptr || !subs->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : subs->arrayVal) {
+    for (const tfm::file::JsonValue& item : subs->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
-        const JsonValue* const hiNode{item.find("hi")};
+        const tfm::file::JsonValue* const hiNode{item.find("hi")};
         const bool isHi{(hiNode != nullptr && hiNode->isBool()) ? hiNode->boolVal : false};
         if (!matchesHiPolicy(isHi, query.hiPolicy)) {
             continue;

@@ -74,16 +74,16 @@ ScraperError ItunesScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -133,16 +133,16 @@ ScraperError ItunesScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
 
-    const JsonValue& item{arr->arrayVal[0U]};
+    const tfm::file::JsonValue& item{arr->arrayVal[0U]};
     const std::string_view title{item.getString("trackName")};
     if (title.empty()) {
         return ScraperError::NotFound;
@@ -197,16 +197,16 @@ ScraperError ItunesScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
 
-    const JsonValue& item{arr->arrayVal[0U]};
+    const tfm::file::JsonValue& item{arr->arrayVal[0U]};
     const std::string_view title{item.getString("collectionName")};
     if (title.empty()) {
         return ScraperError::NotFound;
@@ -256,16 +256,16 @@ ScraperError ItunesScraper::searchMusic(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -318,16 +318,16 @@ ScraperError ItunesScraper::fetchArtist(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
 
-    const JsonValue& item{arr->arrayVal[0U]};
+    const tfm::file::JsonValue& item{arr->arrayVal[0U]};
     const std::string_view name{item.getString("artistName")};
     if (name.empty()) {
         return ScraperError::NotFound;
@@ -365,17 +365,17 @@ ScraperError ItunesScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
 
     outAlbum = tfm::media::Album{};
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -443,16 +443,16 @@ ScraperError ItunesScraper::fetchSong(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return ScraperError::NotFound;
     }
 
-    const JsonValue& item{arr->arrayVal[0U]};
+    const tfm::file::JsonValue& item{arr->arrayVal[0U]};
     const std::string_view title{item.getString("trackName")};
     if (title.empty()) {
         return ScraperError::NotFound;

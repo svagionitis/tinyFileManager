@@ -147,5 +147,6 @@ Measured line counts in the current working tree:
    - ~~Table-drive `CliParser.cpp` to eliminate MSVC `C1061`.~~ **Done** ([cli_parser_table_drive_plan.md](cli_parser_table_drive_plan.md)).
    - ~~Extract inline dialogs from `MainWindow.cpp` and split `FileManagerController.cpp` translation units~~ **Done** ([qt_ui_controller_split_plan.md](qt_ui_controller_split_plan.md)).
 4. **Longer-Term Consolidation:**
-   - Promote `JsonLite` to `FileCore` and retire duplicate `ConfigJsonReader`.
+   - ~~Promote `JsonLite` to `FileCore` and retire duplicate `ConfigJsonReader`~~ **Done** ([json_lite_promotion_plan.md](json_lite_promotion_plan.md)).
+   - ~~Consolidate common helpers (`JsonValue` field readers, `trimAscii`, `joinPath`, `writeAtomicJson` reuse)~~ **Done** ([common_helpers_dedup_plan.md](common_helpers_dedup_plan.md)).
    - Add IPv6/dual-stack `getaddrinfo()` in `HttpApiServer`.

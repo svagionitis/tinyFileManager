@@ -15,8 +15,8 @@
 #include "AsciiUtils.h"
 #include "BuiltinMediaProbe.h"
 #include "CancelToken.h"
-#include "ConfigJson.h"
 #include "IFileSystem.h"
+#include "JsonLite.h"
 #include "ProcessPipe.h"
 
 namespace tfm::media {
@@ -86,114 +86,66 @@ std::uint8_t bitDepthFromPixFmt(std::string_view pixFmt) noexcept {
     return 0U;
 }
 
-bool parseJsonValueAsString(ConfigJsonReader& p, std::string& out) {
-    if (p.peekChar('"')) {
-        return p.parseString(out);
+bool readJsonAsString(const tfm::file::JsonValue* node, std::string& out) {
+    if (node == nullptr) {
+        return false;
+    }
+    if (node->isString()) {
+        out = node->stringVal;
+        return true;
     }
     std::uint64_t u{0U};
-    if (p.parseUint64(u)) {
+    if (node->readUint64(u)) {
         out = std::to_string(u);
         return true;
     }
-    return p.skipValue(3U);
+    return false;
 }
 
-bool parseFormatObj(ConfigJsonReader& p, TechInfo& outInfo) {
-    if (!p.consumeChar('{')) {
+bool parseFormatObj(const tfm::file::JsonValue& obj, TechInfo& outInfo) {
+    if (!obj.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return true;
-    }
-    for (;;) {
-        std::string k{};
-        if (!p.parseString(k) || !p.consumeChar(':')) {
+    if (const auto* n{obj.find("format_name")}; n != nullptr) {
+        if (!n->isString()) {
             return false;
         }
-        if (k == "format_name") {
-            std::string names{};
-            if (!p.parseString(names)) {
-                return false;
-            }
-            const std::size_t comma{names.find(',')};
-            outInfo.container = (comma == std::string::npos) ? names : names.substr(0U, comma);
-        } else if (k == "duration") {
-            std::string durStr{};
-            if (!parseJsonValueAsString(p, durStr)) {
-                return false;
-            }
-            double sec{0.0};
-            if (parseDecimalDouble(durStr, sec)) {
-                outInfo.durationMs = static_cast<std::uint64_t>(sec * 1000.0);
-            }
-        } else if (k == "bit_rate") {
-            std::string brStr{};
-            if (!parseJsonValueAsString(p, brStr)) {
-                return false;
-            }
-            double bps{0.0};
-            if (parseDecimalDouble(brStr, bps)) {
-                outInfo.overallBitrateKbps = static_cast<std::uint32_t>(bps / 1000.0);
-            }
-        } else {
-            if (!p.skipValue(2U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            return true;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
+        const std::size_t comma{n->stringVal.find(',')};
+        outInfo.container = (comma == std::string::npos)
+                                ? n->stringVal
+                                : n->stringVal.substr(0U, comma);
+    }
+    if (const auto* n{obj.find("duration")}; n != nullptr) {
+        std::string durStr{};
+        double sec{0.0};
+        if (readJsonAsString(n, durStr) && parseDecimalDouble(durStr, sec)) {
+            outInfo.durationMs = static_cast<std::uint64_t>(sec * 1000.0);
         }
     }
+    if (const auto* n{obj.find("bit_rate")}; n != nullptr) {
+        std::string brStr{};
+        double bps{0.0};
+        if (readJsonAsString(n, brStr) && parseDecimalDouble(brStr, bps)) {
+            outInfo.overallBitrateKbps = static_cast<std::uint32_t>(bps / 1000.0);
+        }
+    }
+    return true;
 }
 
-bool parseSideDataList(ConfigJsonReader& p, HdrFormat& hdr, Stereo3DFormat& s3d) {
-    if (!p.consumeChar('[')) {
+bool parseSideDataList(const tfm::file::JsonValue& arr, HdrFormat& hdr, Stereo3DFormat& s3d) {
+    if (!arr.isArray() || (arr.arrayVal.size() > 128U)) {
         return false;
     }
-    if (p.consumeChar(']')) {
-        return true;
-    }
-    std::size_t count{0U};
-    for (;;) {
-        if (++count > 128U || !p.consumeChar('{')) {
+    for (const tfm::file::JsonValue& item : arr.arrayVal) {
+        if (!item.isObject()) {
             return false;
         }
-        std::string sdType{};
-        std::string stereoType{};
-        if (!p.consumeChar('}')) {
-            for (;;) {
-                std::string k{};
-                if (!p.parseString(k) || !p.consumeChar(':')) {
-                    return false;
-                }
-                if (k == "side_data_type") {
-                    if (!p.parseString(sdType)) {
-                        return false;
-                    }
-                } else if (k == "type") {
-                    if (!p.parseString(stereoType)) {
-                        return false;
-                    }
-                } else {
-                    if (!p.skipValue(4U)) {
-                        return false;
-                    }
-                }
-                if (p.consumeChar('}')) {
-                    break;
-                }
-                if (!p.consumeChar(',')) {
-                    return false;
-                }
-            }
-        }
+        const std::string_view sdType{item.getString("side_data_type")};
+        const std::string_view stereoType{item.getString("type")};
         if (containsIgnoreCase(sdType, "DOVI")) {
             hdr = HdrFormat::DolbyVision;
         } else if (containsIgnoreCase(sdType, "HDR Dynamic Metadata SMPTE2094-40") &&
-                   hdr != HdrFormat::DolbyVision) {
+                   (hdr != HdrFormat::DolbyVision)) {
             hdr = HdrFormat::Hdr10Plus;
         } else if (containsIgnoreCase(sdType, "Stereo 3D")) {
             if (containsIgnoreCase(stereoType, "side by side")) {
@@ -204,30 +156,22 @@ bool parseSideDataList(ConfigJsonReader& p, HdrFormat& hdr, Stereo3DFormat& s3d)
                 s3d = Stereo3DFormat::FrameSequential;
             }
         }
-        if (p.consumeChar(']')) {
-            return true;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
     }
+    return true;
 }
 
-bool parseStreamObj(ConfigJsonReader& p, TechInfo& outInfo) {
-    if (!p.consumeChar('{')) {
+bool parseStreamObj(const tfm::file::JsonValue& obj, TechInfo& outInfo) {
+    if (!obj.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return true;
-    }
-    std::string codecType{};
-    std::string codecName{};
-    std::string pixFmt{};
-    std::string colorTransfer{};
-    std::string avgFps{};
-    std::string rFps{};
-    std::string darStr{};
-    std::string sarStr{};
+    const std::string codecType{obj.getString("codec_type")};
+    const std::string codecName{obj.getString("codec_name")};
+    const std::string pixFmt{obj.getString("pix_fmt")};
+    const std::string colorTransfer{obj.getString("color_transfer")};
+    const std::string avgFps{obj.getString("avg_frame_rate")};
+    const std::string rFps{obj.getString("r_frame_rate")};
+    const std::string darStr{obj.getString("display_aspect_ratio")};
+    const std::string sarStr{obj.getString("sample_aspect_ratio")};
     std::string lang{};
     std::string title{};
     std::uint32_t width{0U};
@@ -241,150 +185,68 @@ bool parseStreamObj(ConfigJsonReader& p, TechInfo& outInfo) {
     HdrFormat hdr{HdrFormat::Sdr};
     Stereo3DFormat s3d{Stereo3DFormat::None};
 
-    for (;;) {
-        std::string k{};
-        if (!p.parseString(k) || !p.consumeChar(':')) {
+    if (const auto* n{obj.find("width")}; n != nullptr) {
+        if (!n->readUint32(width)) {
             return false;
         }
-        if (k == "codec_type") {
-            if (!p.parseString(codecType)) {
-                return false;
+    }
+    if (const auto* n{obj.find("height")}; n != nullptr) {
+        if (!n->readUint32(height)) {
+            return false;
+        }
+    }
+    if (const auto* n{obj.find("channels")}; n != nullptr) {
+        std::uint32_t ch{0U};
+        if (!n->readUint32(ch)) {
+            return false;
+        }
+        channels = (ch <= 16U) ? static_cast<std::uint8_t>(ch) : 0U;
+    }
+    if (const auto* n{obj.find("sample_rate")}; n != nullptr) {
+        std::string srStr{};
+        double srVal{0.0};
+        if (readJsonAsString(n, srStr) && parseDecimalDouble(srStr, srVal)) {
+            sampleRate = static_cast<std::uint32_t>(srVal);
+        }
+    }
+    if (const auto* n{obj.find("bit_rate")}; n != nullptr) {
+        std::string brStr{};
+        double brVal{0.0};
+        if (readJsonAsString(n, brStr) && parseDecimalDouble(brStr, brVal)) {
+            bitrateKbps = static_cast<std::uint32_t>(brVal / 1000.0);
+        }
+    }
+    if (const auto* tags{obj.find("tags")}; (tags != nullptr) && tags->isObject()) {
+        for (const auto& [tk, tv] : tags->objectVal) {
+            if (!tv.isString()) {
+                continue;
             }
-        } else if (k == "codec_name") {
-            if (!p.parseString(codecName)) {
-                return false;
-            }
-        } else if (k == "pix_fmt") {
-            if (!p.parseString(pixFmt)) {
-                return false;
-            }
-        } else if (k == "color_transfer") {
-            if (!p.parseString(colorTransfer)) {
-                return false;
-            }
-        } else if (k == "avg_frame_rate") {
-            if (!p.parseString(avgFps)) {
-                return false;
-            }
-        } else if (k == "r_frame_rate") {
-            if (!p.parseString(rFps)) {
-                return false;
-            }
-        } else if (k == "display_aspect_ratio") {
-            if (!p.parseString(darStr)) {
-                return false;
-            }
-        } else if (k == "sample_aspect_ratio") {
-            if (!p.parseString(sarStr)) {
-                return false;
-            }
-        } else if (k == "width") {
-            if (!p.parseUint32(width)) {
-                return false;
-            }
-        } else if (k == "height") {
-            if (!p.parseUint32(height)) {
-                return false;
-            }
-        } else if (k == "channels") {
-            std::uint32_t ch{0U};
-            if (!p.parseUint32(ch)) {
-                return false;
-            }
-            channels = (ch <= 16U) ? static_cast<std::uint8_t>(ch) : 0U;
-        } else if (k == "sample_rate") {
-            std::string srStr{};
-            if (!parseJsonValueAsString(p, srStr)) {
-                return false;
-            }
-            double srVal{0.0};
-            if (parseDecimalDouble(srStr, srVal)) {
-                sampleRate = static_cast<std::uint32_t>(srVal);
-            }
-        } else if (k == "bit_rate") {
-            std::string brStr{};
-            if (!parseJsonValueAsString(p, brStr)) {
-                return false;
-            }
-            double brVal{0.0};
-            if (parseDecimalDouble(brStr, brVal)) {
-                bitrateKbps = static_cast<std::uint32_t>(brVal / 1000.0);
-            }
-        } else if (k == "tags") {
-            if (!p.consumeChar('{')) {
-                return false;
-            }
-            if (!p.consumeChar('}')) {
-                for (;;) {
-                    std::string tk{};
-                    if (!p.parseString(tk) || !p.consumeChar(':')) {
-                        return false;
-                    }
-                    if (tfm::file::equalsIgnoreCase(tk, "language")) {
-                        if (!p.parseString(lang)) {
-                            return false;
-                        }
-                    } else if (tfm::file::equalsIgnoreCase(tk, "title")) {
-                        if (!p.parseString(title)) {
-                            return false;
-                        }
-                    } else if (!p.skipValue(3U)) {
-                        return false;
-                    }
-                    if (p.consumeChar('}')) {
-                        break;
-                    }
-                    if (!p.consumeChar(',')) {
-                        return false;
-                    }
-                }
-            }
-        } else if (k == "disposition") {
-            if (!p.consumeChar('{')) {
-                return false;
-            }
-            if (!p.consumeChar('}')) {
-                for (;;) {
-                    std::string dk{};
-                    std::uint32_t dv{0U};
-                    if (!p.parseString(dk) || !p.consumeChar(':')) {
-                        return false;
-                    }
-                    if (dk == "default" && p.parseUint32(dv)) {
-                        isDefault = (dv != 0U);
-                    } else if (dk == "forced" && p.parseUint32(dv)) {
-                        isForced = (dv != 0U);
-                    } else if (dk == "hearing_impaired" && p.parseUint32(dv)) {
-                        isHi = (dv != 0U);
-                    } else if (!p.skipValue(3U)) {
-                        return false;
-                    }
-                    if (p.consumeChar('}')) {
-                        break;
-                    }
-                    if (!p.consumeChar(',')) {
-                        return false;
-                    }
-                }
-            }
-        } else if (k == "side_data_list") {
-            if (!parseSideDataList(p, hdr, s3d)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(2U)) {
-                return false;
+            if (tfm::file::equalsIgnoreCase(tk, "language")) {
+                lang = tv.stringVal;
+            } else if (tfm::file::equalsIgnoreCase(tk, "title")) {
+                title = tv.stringVal;
             }
         }
-        if (p.consumeChar('}')) {
-            break;
+    }
+    if (const auto* disp{obj.find("disposition")}; (disp != nullptr) && disp->isObject()) {
+        std::uint32_t dv{0U};
+        if (const auto* n{disp->find("default")}; (n != nullptr) && n->readUint32(dv)) {
+            isDefault = (dv != 0U);
         }
-        if (!p.consumeChar(',')) {
+        if (const auto* n{disp->find("forced")}; (n != nullptr) && n->readUint32(dv)) {
+            isForced = (dv != 0U);
+        }
+        if (const auto* n{disp->find("hearing_impaired")}; (n != nullptr) && n->readUint32(dv)) {
+            isHi = (dv != 0U);
+        }
+    }
+    if (const auto* sd{obj.find("side_data_list")}; sd != nullptr) {
+        if (!parseSideDataList(*sd, hdr, s3d)) {
             return false;
         }
     }
 
-    if (codecType == "video" && outInfo.width == 0U) {
+    if ((codecType == "video") && (outInfo.width == 0U)) {
         outInfo.videoCodec = codecName;
         outInfo.width = width;
         outInfo.height = height;
@@ -399,20 +261,20 @@ bool parseStreamObj(ConfigJsonReader& p, TechInfo& outInfo) {
         outInfo.hdrFormat = hdr;
         outInfo.stereo3D = s3d;
         double fpsVal{0.0};
-        if ((parseRatio(avgFps, '/', fpsVal) && fpsVal > 0.0) ||
-            (parseRatio(rFps, '/', fpsVal) && fpsVal > 0.0)) {
+        if ((parseRatio(avgFps, '/', fpsVal) && (fpsVal > 0.0)) ||
+            (parseRatio(rFps, '/', fpsVal) && (fpsVal > 0.0))) {
             outInfo.frameRateFps = fpsVal;
         }
         double darVal{0.0};
-        if (parseRatio(darStr, ':', darVal) && darVal > 0.0) {
+        if (parseRatio(darStr, ':', darVal) && (darVal > 0.0)) {
             outInfo.aspectRatio = darVal;
-        } else if (width > 0U && height > 0U) {
+        } else if ((width > 0U) && (height > 0U)) {
             double sarVal{1.0};
             (void)parseRatio(sarStr, ':', sarVal);
             outInfo.aspectRatio = (static_cast<double>(width) * sarVal) / static_cast<double>(height);
         }
-    } else if (codecType == "audio" &&
-               outInfo.audioStreams.size() < BuiltinMediaProbe::kMaxStreamsPerKind) {
+    } else if ((codecType == "audio") &&
+               (outInfo.audioStreams.size() < BuiltinMediaProbe::kMaxStreamsPerKind)) {
         AudioStreamInfo a{};
         a.codec = codecName;
         a.language = lang;
@@ -430,8 +292,8 @@ bool parseStreamObj(ConfigJsonReader& p, TechInfo& outInfo) {
             outInfo.bitrateKbps = a.bitrateKbps;
         }
         outInfo.audioStreams.push_back(std::move(a));
-    } else if (codecType == "subtitle" &&
-               outInfo.subtitleStreams.size() < BuiltinMediaProbe::kMaxStreamsPerKind) {
+    } else if ((codecType == "subtitle") &&
+               (outInfo.subtitleStreams.size() < BuiltinMediaProbe::kMaxStreamsPerKind)) {
         SubtitleStreamInfo s{};
         s.codec = codecName;
         s.language = lang;
@@ -462,56 +324,30 @@ std::string_view ExternalFfmpegProbe::backendName() const noexcept {
 
 bool ExternalFfmpegProbe::parseFfprobeJson(std::string_view jsonText, TechInfo& outInfo) {
     outInfo = TechInfo{};
-    if (jsonText.empty() || jsonText.size() > kMaxJsonBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxJsonBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
-    }
-    for (;;) {
-        std::string k{};
-        if (!p.parseString(k) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (k == "format") {
-            if (!parseFormatObj(p, outInfo)) {
-                return false;
-            }
-        } else if (k == "streams") {
-            if (!p.consumeChar('[')) {
-                return false;
-            }
-            if (!p.consumeChar(']')) {
-                std::size_t streamCount{0U};
-                for (;;) {
-                    if (++streamCount > 256U || !parseStreamObj(p, outInfo)) {
-                        return false;
-                    }
-                    if (p.consumeChar(']')) {
-                        break;
-                    }
-                    if (!p.consumeChar(',')) {
-                        return false;
-                    }
-                }
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
+    if (const auto* fmt{root.find("format")}; fmt != nullptr) {
+        if (!parseFormatObj(*fmt, outInfo)) {
             return false;
         }
     }
-    return p.atEnd();
+    if (const auto* streams{root.find("streams")}; streams != nullptr) {
+        if (!streams->isArray() || (streams->arrayVal.size() > 256U)) {
+            return false;
+        }
+        for (const tfm::file::JsonValue& item : streams->arrayVal) {
+            if (!parseStreamObj(item, outInfo)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 ProbeError ExternalFfmpegProbe::probe(const tfm::file::IFileSystem& fs,

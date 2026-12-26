@@ -18,20 +18,6 @@ namespace tfm::media {
 
 namespace {
 
-[[nodiscard]] bool isAsciiSpace(char ch) noexcept {
-    return (ch == ' ') || (ch == '\t') || (ch == '\r') || (ch == '\n');
-}
-
-[[nodiscard]] std::string_view trimAscii(std::string_view text) noexcept {
-    while (!text.empty() && isAsciiSpace(text.front())) {
-        text.remove_prefix(1U);
-    }
-    while (!text.empty() && isAsciiSpace(text.back())) {
-        text.remove_suffix(1U);
-    }
-    return text;
-}
-
 [[nodiscard]] bool containsIgnoreCase(const std::vector<std::string>& list,
                                       std::string_view needle) noexcept {
     for (const std::string& item : list) {
@@ -46,7 +32,7 @@ namespace {
     std::vector<std::string> out{};
     out.reserve(raw.size());
     for (const std::string& item : raw) {
-        const std::string_view trimmed{trimAscii(item)};
+        const std::string_view trimmed{tfm::file::trimAsciiView(item)};
         if (trimmed.empty()) {
             continue;
         }
@@ -113,7 +99,7 @@ namespace {
         return false;
     }
 
-    const std::string_view srcTrim{trimAscii(patch.ratingSource)};
+    const std::string_view srcTrim{tfm::file::trimAsciiView(patch.ratingSource)};
     const std::string source{srcTrim.empty() ? std::string{"user"} : std::string{srcTrim}};
 
     for (RatingEntry& entry : ratings) {
@@ -184,7 +170,7 @@ std::vector<std::string> BulkMetadataEditor::parseTokenList(std::string_view csv
                 break;
             }
         }
-        const std::string_view tok{trimAscii(csv.substr(pos, sep - pos))};
+        const std::string_view tok{tfm::file::trimAsciiView(csv.substr(pos, sep - pos))};
         if (!tok.empty() && !containsIgnoreCase(out, tok)) {
             out.emplace_back(tok);
         }

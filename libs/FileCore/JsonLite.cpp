@@ -6,13 +6,15 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "AsciiUtils.h"
 
-namespace tfm::scraper {
+namespace tfm::file {
 
 namespace {
 
@@ -40,7 +42,8 @@ void appendUtf8(std::uint32_t cp, std::string& out) {
 
 class JsonParser final {
 public:
-    explicit JsonParser(std::string_view src) noexcept : src_{src} {}
+    explicit JsonParser(std::string_view src, std::size_t maxDepth) noexcept
+        : src_{src}, maxDepth_{maxDepth} {}
 
     [[nodiscard]] JsonError parseRoot(JsonValue& outValue) {
         skipWs();
@@ -57,7 +60,7 @@ public:
 
 private:
     void skipWs() noexcept {
-        while (pos_ < src_.size() && isJsonWs(src_[pos_])) {
+        while ((pos_ < src_.size()) && isJsonWs(src_[pos_])) {
             ++pos_;
         }
     }
@@ -80,7 +83,7 @@ private:
         std::uint32_t acc{0U};
         for (std::size_t i{0U}; i < 4U; ++i) {
             std::uint8_t nib{0U};
-            if (!tfm::file::parseHexNibble(src_[pos_ + i], nib)) {
+            if (!parseHexNibble(src_[pos_ + i], nib)) {
                 return false;
             }
             acc = (acc << 4U) | nib;
@@ -92,7 +95,7 @@ private:
 
     [[nodiscard]] JsonError parseString(std::string& outStr) {
         outStr.clear();
-        if (pos_ >= src_.size() || src_[pos_] != '"') {
+        if ((pos_ >= src_.size()) || (src_[pos_] != '"')) {
             return JsonError::MalformedSyntax;
         }
         ++pos_;
@@ -147,9 +150,9 @@ private:
                     if (!parseHex4(cp)) {
                         return JsonError::MalformedSyntax;
                     }
-                    if (cp >= 0xD800U && cp <= 0xDBFFU && matchLiteral("\\u")) {
+                    if ((cp >= 0xD800U) && (cp <= 0xDBFFU) && matchLiteral("\\u")) {
                         std::uint32_t low{0U};
-                        if (!parseHex4(low) || low < 0xDC00U || low > 0xDFFFU) {
+                        if (!parseHex4(low) || (low < 0xDC00U) || (low > 0xDFFFU)) {
                             return JsonError::MalformedSyntax;
                         }
                         cp = 0x10000U + (((cp - 0xD800U) << 10U) | (low - 0xDC00U));
@@ -166,37 +169,37 @@ private:
 
     [[nodiscard]] JsonError parseNumber(JsonValue& outVal) {
         const std::size_t start{pos_};
-        if (pos_ < src_.size() && src_[pos_] == '-') {
+        if ((pos_ < src_.size()) && (src_[pos_] == '-')) {
             ++pos_;
         }
-        if (pos_ >= src_.size() || !tfm::file::isAsciiDigit(src_[pos_])) {
+        if ((pos_ >= src_.size()) || !isAsciiDigit(src_[pos_])) {
             return JsonError::MalformedSyntax;
         }
         if (src_[pos_] == '0') {
             ++pos_;
         } else {
-            while (pos_ < src_.size() && tfm::file::isAsciiDigit(src_[pos_])) {
+            while ((pos_ < src_.size()) && isAsciiDigit(src_[pos_])) {
                 ++pos_;
             }
         }
-        if (pos_ < src_.size() && src_[pos_] == '.') {
+        if ((pos_ < src_.size()) && (src_[pos_] == '.')) {
             ++pos_;
-            if (pos_ >= src_.size() || !tfm::file::isAsciiDigit(src_[pos_])) {
+            if ((pos_ >= src_.size()) || !isAsciiDigit(src_[pos_])) {
                 return JsonError::MalformedSyntax;
             }
-            while (pos_ < src_.size() && tfm::file::isAsciiDigit(src_[pos_])) {
+            while ((pos_ < src_.size()) && isAsciiDigit(src_[pos_])) {
                 ++pos_;
             }
         }
-        if (pos_ < src_.size() && (src_[pos_] == 'e' || src_[pos_] == 'E')) {
+        if ((pos_ < src_.size()) && ((src_[pos_] == 'e') || (src_[pos_] == 'E'))) {
             ++pos_;
-            if (pos_ < src_.size() && (src_[pos_] == '+' || src_[pos_] == '-')) {
+            if ((pos_ < src_.size()) && ((src_[pos_] == '+') || (src_[pos_] == '-'))) {
                 ++pos_;
             }
-            if (pos_ >= src_.size() || !tfm::file::isAsciiDigit(src_[pos_])) {
+            if ((pos_ >= src_.size()) || !isAsciiDigit(src_[pos_])) {
                 return JsonError::MalformedSyntax;
             }
-            while (pos_ < src_.size() && tfm::file::isAsciiDigit(src_[pos_])) {
+            while ((pos_ < src_.size()) && isAsciiDigit(src_[pos_])) {
                 ++pos_;
             }
         }
@@ -205,7 +208,7 @@ private:
         try {
             std::size_t consumed{0U};
             const double val{std::stod(token, &consumed)};
-            if (consumed != token.size() || !std::isfinite(val)) {
+            if ((consumed != token.size()) || !std::isfinite(val)) {
                 return JsonError::MalformedSyntax;
             }
             outVal.kind = JsonKind::Number;
@@ -220,7 +223,7 @@ private:
         outVal.kind = JsonKind::Array;
         ++pos_; // skip '['
         skipWs();
-        if (pos_ < src_.size() && src_[pos_] == ']') {
+        if ((pos_ < src_.size()) && (src_[pos_] == ']')) {
             ++pos_;
             return JsonError::Ok;
         }
@@ -253,7 +256,7 @@ private:
         outVal.kind = JsonKind::Object;
         ++pos_; // skip '{'
         skipWs();
-        if (pos_ < src_.size() && src_[pos_] == '}') {
+        if ((pos_ < src_.size()) && (src_[pos_] == '}')) {
             ++pos_;
             return JsonError::Ok;
         }
@@ -267,7 +270,7 @@ private:
             }
 
             skipWs();
-            if (pos_ >= src_.size() || src_[pos_] != ':') {
+            if ((pos_ >= src_.size()) || (src_[pos_] != ':')) {
                 return JsonError::MalformedSyntax;
             }
             ++pos_;
@@ -297,7 +300,7 @@ private:
 
     [[nodiscard]] JsonError parseValue(JsonValue& outVal, std::size_t depth) {
         // Explicit internal recursion depth bound inside the recursive parser.
-        if (depth > JsonLite::kMaxDepth) {
+        if (depth > maxDepth_) {
             return JsonError::DepthLimitExceeded;
         }
         if (pos_ >= src_.size()) {
@@ -315,21 +318,21 @@ private:
             outVal.kind = JsonKind::String;
             return parseString(outVal.stringVal);
         }
-        if (ch == 't' && matchLiteral("true")) {
+        if ((ch == 't') && matchLiteral("true")) {
             outVal.kind = JsonKind::Bool;
             outVal.boolVal = true;
             return JsonError::Ok;
         }
-        if (ch == 'f' && matchLiteral("false")) {
+        if ((ch == 'f') && matchLiteral("false")) {
             outVal.kind = JsonKind::Bool;
             outVal.boolVal = false;
             return JsonError::Ok;
         }
-        if (ch == 'n' && matchLiteral("null")) {
+        if ((ch == 'n') && matchLiteral("null")) {
             outVal.kind = JsonKind::Null;
             return JsonError::Ok;
         }
-        if (ch == '-' || tfm::file::isAsciiDigit(ch)) {
+        if ((ch == '-') || isAsciiDigit(ch)) {
             return parseNumber(outVal);
         }
         return JsonError::MalformedSyntax;
@@ -337,6 +340,7 @@ private:
 
     std::string_view src_{};
     std::size_t pos_{0U};
+    std::size_t maxDepth_{JsonLite::kMaxDepth};
 };
 
 } // namespace
@@ -354,15 +358,23 @@ const JsonValue* JsonValue::find(std::string_view key) const noexcept {
 
 std::string_view JsonValue::getString(std::string_view key) const noexcept {
     const JsonValue* const node{find(key)};
-    if (node == nullptr || !node->isString()) {
+    if ((node == nullptr) || !node->isString()) {
         return std::string_view{};
     }
     return node->stringVal;
 }
 
+bool JsonValue::getBool(std::string_view key, bool fallback) const noexcept {
+    const JsonValue* const node{find(key)};
+    if ((node == nullptr) || !node->isBool()) {
+        return fallback;
+    }
+    return node->boolVal;
+}
+
 double JsonValue::getNumber(std::string_view key, double fallback) const noexcept {
     const JsonValue* const node{find(key)};
-    if (node == nullptr || !node->isNumber()) {
+    if ((node == nullptr) || !node->isNumber()) {
         return fallback;
     }
     return node->numberVal;
@@ -370,13 +382,120 @@ double JsonValue::getNumber(std::string_view key, double fallback) const noexcep
 
 std::int64_t JsonValue::getInt64(std::string_view key, std::int64_t fallback) const noexcept {
     const JsonValue* const node{find(key)};
-    if (node == nullptr || !node->isNumber()) {
+    if ((node == nullptr) || !node->isNumber()) {
         return fallback;
     }
     return static_cast<std::int64_t>(node->numberVal);
 }
 
-JsonError JsonLite::parse(std::string_view json, JsonValue& outValue) {
+bool JsonValue::readUint64(std::uint64_t& out) const noexcept {
+    if ((kind != JsonKind::Number) || !std::isfinite(numberVal) || (numberVal < 0.0) ||
+        (std::floor(numberVal) != numberVal)) {
+        return false;
+    }
+    // 2^64 is exact in IEEE-754 double and is the strict exclusive upper bound for uint64_t.
+    constexpr double kUpperExclusive{18446744073709551616.0};
+    if (numberVal >= kUpperExclusive) {
+        return false;
+    }
+    out = static_cast<std::uint64_t>(numberVal);
+    return true;
+}
+
+bool JsonValue::readInt64(std::int64_t& out) const noexcept {
+    if ((kind != JsonKind::Number) || !std::isfinite(numberVal) ||
+        (std::floor(numberVal) != numberVal)) {
+        return false;
+    }
+    // -2^63 and 2^63 are exact in IEEE-754 double.
+    constexpr double kMinInclusive{-9223372036854775808.0};
+    constexpr double kUpperExclusive{9223372036854775808.0};
+    if ((numberVal < kMinInclusive) || (numberVal >= kUpperExclusive)) {
+        return false;
+    }
+    out = static_cast<std::int64_t>(numberVal);
+    return true;
+}
+
+bool JsonValue::readUint32(std::uint32_t& out) const noexcept {
+    std::uint64_t v{0U};
+    if (!readUint64(v) || (v > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()))) {
+        return false;
+    }
+    out = static_cast<std::uint32_t>(v);
+    return true;
+}
+
+bool JsonValue::readStr(std::string_view key, std::string& dst) const {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    if (!n->isString()) {
+        return false;
+    }
+    dst = n->stringVal;
+    return true;
+}
+
+bool JsonValue::readBool(std::string_view key, bool& dst) const noexcept {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    if (!n->isBool()) {
+        return false;
+    }
+    dst = n->boolVal;
+    return true;
+}
+
+bool JsonValue::readU32(std::string_view key, std::uint32_t& dst) const noexcept {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    return n->readUint32(dst);
+}
+
+bool JsonValue::readU64(std::string_view key, std::uint64_t& dst) const noexcept {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    return n->readUint64(dst);
+}
+
+bool JsonValue::readI64(std::string_view key, std::int64_t& dst) const noexcept {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    return n->readInt64(dst);
+}
+
+bool JsonValue::readStrArr(std::string_view key,
+                           std::vector<std::string>& dst,
+                           std::size_t maxItems) const {
+    const JsonValue* const n{find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    if (!n->isArray() || (n->arrayVal.size() > maxItems)) {
+        return false;
+    }
+    dst.clear();
+    dst.reserve(n->arrayVal.size());
+    for (const JsonValue& item : n->arrayVal) {
+        if (!item.isString()) {
+            return false;
+        }
+        dst.push_back(item.stringVal);
+    }
+    return true;
+}
+
+JsonError JsonLite::parse(std::string_view json, JsonValue& outValue, std::size_t maxDepth) {
     outValue = JsonValue{};
     if (json.empty()) {
         return JsonError::EmptyInput;
@@ -384,8 +503,9 @@ JsonError JsonLite::parse(std::string_view json, JsonValue& outValue) {
     if (json.size() > kMaxPayloadBytes) {
         return JsonError::PayloadTooLarge;
     }
-    JsonParser parser{json};
+    const std::size_t effectiveDepth{(maxDepth > 0U && maxDepth <= kMaxDepth) ? maxDepth : kMaxDepth};
+    JsonParser parser{json, effectiveDepth};
     return parser.parseRoot(outValue);
 }
 
-} // namespace tfm::scraper
+} // namespace tfm::file

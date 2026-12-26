@@ -36,35 +36,13 @@ namespace {
     return false;
 }
 
-[[nodiscard]] std::string joinPath(std::string_view a, std::string_view b) {
-    if (a.empty()) {
-        return std::string{b};
-    }
-    if (b.empty()) {
-        return std::string{a};
-    }
-    std::string out{a};
-    while (!out.empty() && (out.back() == '/' || out.back() == '\\')) {
-        out.pop_back();
-    }
-    while (!b.empty() && (b.front() == '/' || b.front() == '\\')) {
-        b.remove_prefix(1U);
-    }
-    if (out.empty()) {
-        return std::string{b};
-    }
-    out.push_back('/');
-    out.append(b);
-    return out;
-}
-
 [[nodiscard]] bool findExistingActorFile(const tfm::file::IFileSystem& fs,
                                          std::string_view actorsDir,
                                          std::string_view stem,
                                          std::string& outExt) {
     static constexpr std::string_view kExts[3]{"jpg", "png", "webp"};
     for (const std::string_view ext : kExts) {
-        const std::string cand{joinPath(actorsDir, std::string{stem} + "." + std::string{ext})};
+        const std::string cand{tfm::file::joinRelPath(actorsDir, std::string{stem} + "." + std::string{ext})};
         if (fs.exists(cand)) {
             outExt = std::string{ext};
             return true;
@@ -147,8 +125,8 @@ std::string ActorThumbCache::resolveActorPath(std::string_view entityDir,
     if (stem.empty()) {
         return std::string{};
     }
-    const std::string actorsDir{joinPath(entityDir, actorsSubdir)};
-    return joinPath(actorsDir, stem + "." + std::string{ext});
+    const std::string actorsDir{tfm::file::joinRelPath(entityDir, actorsSubdir)};
+    return tfm::file::joinRelPath(actorsDir, stem + "." + std::string{ext});
 }
 
 ActorCacheReport ActorThumbCache::cacheCast(IHttpClient& http,
@@ -162,7 +140,7 @@ ActorCacheReport ActorThumbCache::cacheCast(IHttpClient& http,
     if (!isSafeSubdir(opts.actorsSubdir) || entityDir.empty()) {
         return rep;
     }
-    const std::string actorsDir{joinPath(entityDir, opts.actorsSubdir)};
+    const std::string actorsDir{tfm::file::joinRelPath(entityDir, opts.actorsSubdir)};
     const std::size_t cap{(opts.maxActors == 0U) ? 50U : opts.maxActors};
     const std::size_t maxBytes{(opts.maxImageBytes == 0U) ? (4U * 1024U * 1024U) : opts.maxImageBytes};
 
@@ -240,7 +218,7 @@ ActorCacheReport ActorThumbCache::cacheCast(IHttpClient& http,
             (void)fs.createDirs(actorsDir);
             createdDir = true;
         }
-        const std::string destPath{joinPath(actorsDir, stem + "." + std::string{ext})};
+        const std::string destPath{tfm::file::joinRelPath(actorsDir, stem + "." + std::string{ext})};
         if (fs.writeAtomic(destPath, bytes) != tfm::file::FileError::Ok) {
             ++rep.failed;
             continue;
@@ -274,7 +252,7 @@ ActorCacheReport ActorThumbCache::cacheMovieActors(IHttpClient& http,
         primaryRel = movie.files.front().relativePath;
     }
     const std::string movieRelDir{tfm::media::NfoNamingPolicy::movieRootDirOf(primaryRel)};
-    const std::string entityDir{joinPath(libraryRoot, movieRelDir)};
+    const std::string entityDir{tfm::file::joinRelPath(libraryRoot, movieRelDir)};
     return cacheCast(http, fs, entityDir, movie.cast, opts, cancel, limiter);
 }
 

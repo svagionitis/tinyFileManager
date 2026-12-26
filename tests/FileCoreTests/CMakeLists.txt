@@ -1,5 +1,6 @@
 add_executable(TestFileCore
     TestFileValueObjects.cpp
+    TestJsonLite.cpp
     TestLocalFileSystem.cpp
     TestFileClassifierZeroHeap.cpp
     TestContentHasher.cpp

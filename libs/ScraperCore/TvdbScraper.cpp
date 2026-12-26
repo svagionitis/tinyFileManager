@@ -48,12 +48,12 @@ struct TvdbEpNum final {
     return true;
 }
 
-[[nodiscard]] bool tvdbHasNextPage(const JsonValue& root) noexcept {
-    const JsonValue* const links{root.find("links")};
+[[nodiscard]] bool tvdbHasNextPage(const tfm::file::JsonValue& root) noexcept {
+    const tfm::file::JsonValue* const links{root.find("links")};
     if (links == nullptr || !links->isObject()) {
         return false;
     }
-    const JsonValue* const next{links->find("next")};
+    const tfm::file::JsonValue* const next{links->find("next")};
     if (next == nullptr) {
         return false;
     }
@@ -86,19 +86,19 @@ struct TvdbEpNum final {
         if (err != ScraperError::Ok) {
             return err;
         }
-        JsonValue root{};
-        if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+        tfm::file::JsonValue root{};
+        if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
             return ScraperError::ParseError;
         }
-        const JsonValue* const data{root.find("data")};
+        const tfm::file::JsonValue* const data{root.find("data")};
         if (data == nullptr || !data->isObject()) {
             return ScraperError::ParseError;
         }
-        const JsonValue* const eps{data->find("episodes")};
+        const tfm::file::JsonValue* const eps{data->find("episodes")};
         if (eps == nullptr || !eps->isArray()) {
             break;
         }
-        for (const JsonValue& ep : eps->arrayVal) {
+        for (const tfm::file::JsonValue& ep : eps->arrayVal) {
             if (!ep.isObject()) {
                 continue;
             }
@@ -155,16 +155,16 @@ ScraperError TvdbScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const data{root.find("data")};
+    const tfm::file::JsonValue* const data{root.find("data")};
     if (data == nullptr || !data->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : data->arrayVal) {
+    for (const tfm::file::JsonValue& item : data->arrayVal) {
         SearchResult res{};
         res.title = std::string{item.getString("name")};
         res.overview = std::string{item.getString("overview")};
@@ -213,11 +213,11 @@ ScraperError TvdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const data{root.find("data")};
+    const tfm::file::JsonValue* const data{root.find("data")};
     if (data == nullptr || !data->isObject()) {
         return ScraperError::ParseError;
     }
@@ -226,7 +226,7 @@ ScraperError TvdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     outShow.title = std::string{data->getString("name")};
     outShow.plot = std::string{data->getString("overview")};
     outShow.year = parseYearPrefix(data->getString("firstAired"));
-    if (const JsonValue* const st{data->find("status")}; st != nullptr && st->isObject()) {
+    if (const tfm::file::JsonValue* const st{data->find("status")}; st != nullptr && st->isObject()) {
         outShow.status = std::string{st->getString("name")};
     }
     outShow.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Tvdb, true});
@@ -253,20 +253,20 @@ ScraperError TvdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const data{root.find("data")};
+    const tfm::file::JsonValue* const data{root.find("data")};
     if (data == nullptr || !data->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arts{data->find("artworks")};
+    const tfm::file::JsonValue* const arts{data->find("artworks")};
     if (arts == nullptr || !arts->isArray()) {
         return ScraperError::Ok;
     }
 
-    for (const JsonValue& a : arts->arrayVal) {
+    for (const tfm::file::JsonValue& a : arts->arrayVal) {
         const std::string_view img{a.getString("image")};
         if (!img.empty()) {
             outArtwork.push_back({std::string{img}, tfm::media::ArtworkKind::Poster});

@@ -28,6 +28,8 @@ add_library(FileCore STATIC
     IFileSystem.h
     IFileWatcher.h
     ILogSink.h
+    JsonLite.h
+    JsonLite.cpp
     LocalFileSystem.h
     LocalFileSystem.cpp
     LogEngine.h

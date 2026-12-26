@@ -15,19 +15,12 @@
 #include "BackupRotator.h"
 #include "CatalogExporter.h"
 #include "ConfigJson.h"
+#include "FileTypes.h"
+#include "JsonLite.h"
 
 namespace tfm::media {
 
 namespace {
-
-std::string joinPath(std::string_view dir, std::string_view file) {
-    std::string out{dir};
-    if (!out.empty() && out.back() != '/' && out.back() != '\\') {
-        out.push_back('/');
-    }
-    out.append(file);
-    return out;
-}
 
 std::string_view modeToSlug(tfm::file::ConcurrencyMode mode) noexcept {
     return (mode == tfm::file::ConcurrencyMode::Fixed) ? "fixed" : "auto";
@@ -112,119 +105,117 @@ MusicLayoutMode slugToLayout(std::string_view slug) noexcept {
     return MusicLayoutMode::Auto;
 }
 
-bool parseScanObject(ConfigJsonReader& p, tfm::file::ScanSettings& scan) {
-    if (!p.consumeChar('{')) {
-        return false;
-    }
-    if (p.consumeChar('}')) {
+constexpr std::size_t kMaxArrayItems{4096U};
+constexpr std::size_t kConfigMaxDepth{16U};
+
+bool readSourcesField(const tfm::file::JsonValue& obj,
+                      DataSourceKind defaultKind,
+                      std::vector<ManagedDataSource>& out) {
+    const tfm::file::JsonValue* const n{obj.find("dataSources")};
+    if (n == nullptr) {
         return true;
     }
-    for (;;) {
-        std::string k{};
-        if (!p.parseString(k) || !p.consumeChar(':')) {
+    if (!n->isArray() || (n->arrayVal.size() > kMaxArrayItems)) {
+        return false;
+    }
+    out.clear();
+    for (const tfm::file::JsonValue& item : n->arrayVal) {
+        if (!item.isObject()) {
             return false;
         }
-        if (k == "concurrencyMode") {
-            std::string s{};
-            if (!p.parseString(s)) {
-                return false;
-            }
-            scan.concurrencyMode = slugToMode(s);
-        } else if (k == "fixedParallelOps") {
-            std::uint32_t v{0U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            scan.fixedParallelOps = tfm::file::ScanSettings::clampParallelOps(v);
-        } else if (k == "ssdParallelOps") {
-            std::uint32_t v{0U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            scan.ssdParallelOps = tfm::file::ScanSettings::clampParallelOps(v);
-        } else if (k == "hddParallelOps") {
-            std::uint32_t v{0U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            scan.hddParallelOps = tfm::file::ScanSettings::clampParallelOps(v);
-        } else if (k == "networkParallelOps") {
-            std::uint32_t v{0U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            scan.networkParallelOps = tfm::file::ScanSettings::clampParallelOps(v);
-        } else if (k == "unknownParallelOps") {
-            std::uint32_t v{0U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            scan.unknownParallelOps = tfm::file::ScanSettings::clampParallelOps(v);
-        } else if (k == "deviceOverrides") {
-            if (!p.parseUintMap(scan.deviceOverrides)) {
-                return false;
-            }
-            for (auto& kv : scan.deviceOverrides) {
-                kv.second = tfm::file::ScanSettings::clampParallelOps(kv.second);
-            }
-        } else if (k == "compareVariant") {
-            std::string s{};
-            if (!p.parseString(s)) {
-                return false;
-            }
-            scan.compareVariant = slugToCompare(s);
-        } else if (k == "exactCompareStrategy") {
-            std::string s{};
-            if (!p.parseString(s)) {
-                return false;
-            }
-            scan.exactCompareStrategy = slugToExact(s);
-        } else if (k == "mtimeToleranceMs") {
-            std::int64_t v{0};
-            if (!p.parseInt64(v)) {
-                return false;
-            }
-            scan.mtimeToleranceMs = tfm::file::ScanSettings::clampMtimeTolerance(v);
-        } else if (k == "symlinkPolicy") {
-            std::string s{};
-            if (!p.parseString(s)) {
-                return false;
-            }
-            scan.symlinkPolicy = slugToSymlink(s);
-        } else if (k == "maxDepth") {
-            std::uint64_t v{0U};
-            if (!p.parseUint64(v)) {
-                return false;
-            }
-            scan.maxDepth = tfm::file::ScanSettings::clampMaxDepth(static_cast<std::size_t>(v));
-        } else if (k == "includeHidden") {
-            if (!p.parseBool(scan.includeHidden)) {
-                return false;
-            }
-        } else if (k == "ignoreGlobs") {
-            if (!p.parseStringArray(scan.ignoreGlobs)) {
-                return false;
-            }
-        } else if (k == "ignoreMarkerFiles") {
-            if (!p.parseStringArray(scan.ignoreMarkerFiles)) {
-                return false;
-            }
-        } else if (k == "excludeFolderNames") {
-            if (!p.parseStringArray(scan.excludeFolderNames)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(2U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            return true;
-        }
-        if (!p.consumeChar(',')) {
+        ManagedDataSource ms{};
+        ms.source.kind = defaultKind;
+        std::uint64_t idVal{0U};
+        std::uint64_t cnt{0U};
+        std::string kindStr{};
+        if (!item.readU64("id", idVal) ||
+            !item.readStr("name", ms.source.name) ||
+            !item.readStr("rootPath", ms.source.rootPath) ||
+            !item.readStr("kind", kindStr) ||
+            !item.readBool("enabled", ms.enabled) ||
+            !item.readU64("lastItemCount", cnt)) {
             return false;
+        }
+        ms.source.id = MediaId{idVal};
+        ms.lastItemCount = static_cast<std::size_t>(cnt);
+        if (!ms.source.rootPath.empty()) {
+            ms.source.kind = defaultKind;
+            out.push_back(std::move(ms));
         }
     }
+    return true;
+}
+
+bool parseScanObject(const tfm::file::JsonValue& obj, tfm::file::ScanSettings& scan) {
+    if (!obj.isObject()) {
+        return false;
+    }
+    std::string modeStr{};
+    std::string cmpStr{};
+    std::string exactStr{};
+    std::string symStr{};
+    std::uint32_t fixedOps{scan.fixedParallelOps};
+    std::uint32_t ssdOps{scan.ssdParallelOps};
+    std::uint32_t hddOps{scan.hddParallelOps};
+    std::uint32_t netOps{scan.networkParallelOps};
+    std::uint32_t unkOps{scan.unknownParallelOps};
+    std::int64_t mtimeTol{scan.mtimeToleranceMs};
+    std::uint64_t maxDepth{static_cast<std::uint64_t>(scan.maxDepth)};
+
+    if (!obj.readStr("concurrencyMode", modeStr) ||
+        !obj.readU32("fixedParallelOps", fixedOps) ||
+        !obj.readU32("ssdParallelOps", ssdOps) ||
+        !obj.readU32("hddParallelOps", hddOps) ||
+        !obj.readU32("networkParallelOps", netOps) ||
+        !obj.readU32("unknownParallelOps", unkOps) ||
+        !obj.readStr("compareVariant", cmpStr) ||
+        !obj.readStr("exactCompareStrategy", exactStr) ||
+        !obj.readI64("mtimeToleranceMs", mtimeTol) ||
+        !obj.readStr("symlinkPolicy", symStr) ||
+        !obj.readU64("maxDepth", maxDepth) ||
+        !obj.readBool("includeHidden", scan.includeHidden) ||
+        !obj.readStrArr("ignoreGlobs", scan.ignoreGlobs, kMaxArrayItems) ||
+        !obj.readStrArr("ignoreMarkerFiles", scan.ignoreMarkerFiles, kMaxArrayItems) ||
+        !obj.readStrArr("excludeFolderNames", scan.excludeFolderNames, kMaxArrayItems)) {
+        return false;
+    }
+
+    if (!modeStr.empty()) {
+        scan.concurrencyMode = slugToMode(modeStr);
+    }
+    scan.fixedParallelOps = tfm::file::ScanSettings::clampParallelOps(fixedOps);
+    scan.ssdParallelOps = tfm::file::ScanSettings::clampParallelOps(ssdOps);
+    scan.hddParallelOps = tfm::file::ScanSettings::clampParallelOps(hddOps);
+    scan.networkParallelOps = tfm::file::ScanSettings::clampParallelOps(netOps);
+    scan.unknownParallelOps = tfm::file::ScanSettings::clampParallelOps(unkOps);
+    if (!cmpStr.empty()) {
+        scan.compareVariant = slugToCompare(cmpStr);
+    }
+    if (!exactStr.empty()) {
+        scan.exactCompareStrategy = slugToExact(exactStr);
+    }
+    scan.mtimeToleranceMs = tfm::file::ScanSettings::clampMtimeTolerance(mtimeTol);
+    if (!symStr.empty()) {
+        scan.symlinkPolicy = slugToSymlink(symStr);
+    }
+    scan.maxDepth = tfm::file::ScanSettings::clampMaxDepth(static_cast<std::size_t>(maxDepth));
+
+    if (const auto* ov{obj.find("deviceOverrides")}; ov != nullptr) {
+        if (!ov->isObject() || (ov->objectVal.size() > kMaxArrayItems)) {
+            return false;
+        }
+        scan.deviceOverrides.clear();
+        for (const auto& [k, v] : ov->objectVal) {
+            std::uint32_t ops{0U};
+            if (!v.readUint32(ops)) {
+                return false;
+            }
+            if (!k.empty()) {
+                scan.deviceOverrides[k] = tfm::file::ScanSettings::clampParallelOps(ops);
+            }
+        }
+    }
+    return true;
 }
 
 template <typename ConfigT>
@@ -238,7 +229,7 @@ void loadWithRecovery(tfm::file::IFileSystem& fs,
     if (configDir.empty()) {
         return;
     }
-    const std::string fullPath{joinPath(configDir, fileName)};
+    const std::string fullPath{tfm::file::joinRelPath(configDir, fileName)};
     if (!fs.exists(fullPath)) {
         return;
     }
@@ -261,7 +252,7 @@ tfm::file::FileError saveWithBackup(tfm::file::IFileSystem& fs,
     if (configDir.empty()) {
         return tfm::file::FileError::InvalidPath;
     }
-    const std::string fullPath{joinPath(configDir, fileName)};
+    const std::string fullPath{tfm::file::joinRelPath(configDir, fileName)};
     if (!backupDir.empty() && fs.exists(fullPath)) {
         static_cast<void>(BackupRotator::rotate(fs, fullPath, backupDir));
     }
@@ -322,57 +313,26 @@ std::string FilesConfig::toJson(const FilesConfig& cfg) {
 
 bool FilesConfig::fromJson(std::string_view jsonText, FilesConfig& outCfg) {
     outCfg = FilesConfig{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root, kConfigMaxDepth) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
+    if (!root.readU32("version", outCfg.version) ||
+        !root.readBool("autoIndexMedia", outCfg.autoIndexMedia) ||
+        !root.readStr("renamerTemplate", outCfg.renamerTemplate) ||
+        !readSourcesField(root, DataSourceKind::GenericFiles, outCfg.dataSources)) {
+        return false;
     }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outCfg.version)) {
-                return false;
-            }
-        } else if (key == "autoIndexMedia") {
-            if (!p.parseBool(outCfg.autoIndexMedia)) {
-                return false;
-            }
-        } else if (key == "renamerTemplate") {
-            if (!p.parseString(outCfg.renamerTemplate)) {
-                return false;
-            }
-        } else if (key == "dataSources") {
-            if (!p.parseSources(DataSourceKind::GenericFiles, outCfg.dataSources)) {
-                return false;
-            }
-            for (ManagedDataSource& ms : outCfg.dataSources) {
-                ms.source.kind = DataSourceKind::GenericFiles;
-            }
-        } else if (key == "scan") {
-            if (!parseScanObject(p, outCfg.scan)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
+    if (const auto* scan{root.find("scan")}; scan != nullptr) {
+        if (!parseScanObject(*scan, outCfg.scan)) {
             return false;
         }
     }
-    return p.atEnd();
+    return true;
 }
 
 tfm::file::FileError FilesConfig::load(const tfm::file::IFileSystem& fs,
@@ -553,173 +513,47 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
 
 bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
     outCfg = MoviesConfig{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root, kConfigMaxDepth) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
-    }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outCfg.version)) {
-                return false;
-            }
-        } else if (key == "dataSources") {
-            if (!p.parseSources(DataSourceKind::Movies, outCfg.dataSources)) {
-                return false;
-            }
-            for (ManagedDataSource& ms : outCfg.dataSources) {
-                ms.source.kind = DataSourceKind::Movies;
-            }
-        } else if (key == "preferredScraper") {
-            if (!p.parseString(outCfg.preferredScraper)) {
-                return false;
-            }
-        } else if (key == "fallbackScrapers") {
-            if (!p.parseStringArray(outCfg.fallbackScrapers)) {
-                return false;
-            }
-        } else if (key == "artworkScrapers") {
-            if (!p.parseStringArray(outCfg.artworkScrapers)) {
-                return false;
-            }
-        } else if (key == "subtitleScrapers") {
-            if (!p.parseStringArray(outCfg.subtitleScrapers)) {
-                return false;
-            }
-        } else if (key == "nfoFormat") {
-            if (!p.parseString(outCfg.nfoFormat)) {
-                return false;
-            }
-        } else if (key == "nfoFilename") {
-            if (!p.parseString(outCfg.nfoFilename)) {
-                return false;
-            }
-        } else if (key == "nfoFilenames") {
-            if (!p.parseStringArray(outCfg.nfoFilenames)) {
-                return false;
-            }
-        } else if (key == "discNfoPlacement") {
-            if (!p.parseString(outCfg.discNfoPlacement)) {
-                return false;
-            }
-        } else if (key == "setArtworkFolder") {
-            if (!p.parseString(outCfg.setArtworkFolder)) {
-                return false;
-            }
-        } else if (key == "setArtworkLayout") {
-            if (!p.parseString(outCfg.setArtworkLayout)) {
-                return false;
-            }
-        } else if (key == "setArtworkIdSuffix") {
-            if (!p.parseString(outCfg.setArtworkIdSuffix)) {
-                return false;
-            }
-        } else if (key == "skipGenericNfoMultiMovie") {
-            if (!p.parseBool(outCfg.skipGenericNfoMultiMovie)) {
-                return false;
-            }
-        } else if (key == "parseNfoOnScan") {
-            if (!p.parseBool(outCfg.parseNfoOnScan)) {
-                return false;
-            }
-        } else if (key == "renamerFolderPattern") {
-            if (!p.parseString(outCfg.renamerFolderPattern)) {
-                return false;
-            }
-        } else if (key == "renamerFilePattern") {
-            if (!p.parseString(outCfg.renamerFilePattern)) {
-                return false;
-            }
-        } else if (key == "posterTemplate") {
-            if (!p.parseString(outCfg.posterTemplate)) {
-                return false;
-            }
-        } else if (key == "fanartTemplate") {
-            if (!p.parseString(outCfg.fanartTemplate)) {
-                return false;
-            }
-        } else if (key == "cacheActorThumbs") {
-            if (!p.parseBool(outCfg.cacheActorThumbs)) {
-                return false;
-            }
-        } else if (key == "trailerTemplate") {
-            if (!p.parseString(outCfg.trailerTemplate)) {
-                return false;
-            }
-        } else if (key == "cacheActorThumbs") {
-            if (!p.parseBool(outCfg.cacheActorThumbs)) {
-                return false;
-            }
-        } else if (key == "subtitleLanguages") {
-            if (!p.parseStringArray(outCfg.subtitleLanguages)) {
-                return false;
-            }
-        } else if (key == "autoDownloadSubtitles") {
-            if (!p.parseBool(outCfg.autoDownloadSubtitles)) {
-                return false;
-            }
-        } else if (key == "minVideoSizeBytes") {
-            if (!p.parseUint64(outCfg.minVideoSizeBytes)) {
-                return false;
-            }
-        } else if (key == "enableStacking") {
-            if (!p.parseBool(outCfg.enableStacking)) {
-                return false;
-            }
-        } else if (key == "detectDiscFolders") {
-            if (!p.parseBool(outCfg.detectDiscFolders)) {
-                return false;
-            }
-        } else if (key == "ignoreSamples") {
-            if (!p.parseBool(outCfg.ignoreSamples)) {
-                return false;
-            }
-        } else if (key == "probeMediaOnScan") {
-            if (!p.parseBool(outCfg.probeMediaOnScan)) {
-                return false;
-            }
-        } else if (key == "extrasFolderNames") {
-            if (!p.parseStringArray(outCfg.extrasFolderNames)) {
-                return false;
-            }
-        } else if (key == "trailerFolderNames") {
-            if (!p.parseStringArray(outCfg.trailerFolderNames)) {
-                return false;
-            }
-        } else if (key == "subtitleFolderNames") {
-            if (!p.parseStringArray(outCfg.subtitleFolderNames)) {
-                return false;
-            }
-        } else if (key == "artworkFolderNames") {
-            if (!p.parseStringArray(outCfg.artworkFolderNames)) {
-                return false;
-            }
-        } else if (key == "cleanTitleTokens") {
-            if (!p.parseStringArray(outCfg.cleanTitleTokens)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
-    }
-    return p.atEnd();
+    return root.readU32("version", outCfg.version) &&
+           readSourcesField(root, DataSourceKind::Movies, outCfg.dataSources) &&
+           root.readStr("preferredScraper", outCfg.preferredScraper) &&
+           root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) &&
+           root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) &&
+           root.readStrArr("subtitleScrapers", outCfg.subtitleScrapers, kMaxArrayItems) &&
+           root.readStr("nfoFormat", outCfg.nfoFormat) &&
+           root.readStr("nfoFilename", outCfg.nfoFilename) &&
+           root.readStrArr("nfoFilenames", outCfg.nfoFilenames, kMaxArrayItems) &&
+           root.readStr("discNfoPlacement", outCfg.discNfoPlacement) &&
+           root.readStr("setArtworkFolder", outCfg.setArtworkFolder) &&
+           root.readStr("setArtworkLayout", outCfg.setArtworkLayout) &&
+           root.readStr("setArtworkIdSuffix", outCfg.setArtworkIdSuffix) &&
+           root.readBool("skipGenericNfoMultiMovie", outCfg.skipGenericNfoMultiMovie) &&
+           root.readBool("parseNfoOnScan", outCfg.parseNfoOnScan) &&
+           root.readStr("renamerFolderPattern", outCfg.renamerFolderPattern) &&
+           root.readStr("renamerFilePattern", outCfg.renamerFilePattern) &&
+           root.readStr("posterTemplate", outCfg.posterTemplate) &&
+           root.readStr("fanartTemplate", outCfg.fanartTemplate) &&
+           root.readBool("cacheActorThumbs", outCfg.cacheActorThumbs) &&
+           root.readStr("trailerTemplate", outCfg.trailerTemplate) &&
+           root.readStrArr("subtitleLanguages", outCfg.subtitleLanguages, kMaxArrayItems) &&
+           root.readBool("autoDownloadSubtitles", outCfg.autoDownloadSubtitles) &&
+           root.readU64("minVideoSizeBytes", outCfg.minVideoSizeBytes) &&
+           root.readBool("enableStacking", outCfg.enableStacking) &&
+           root.readBool("detectDiscFolders", outCfg.detectDiscFolders) &&
+           root.readBool("ignoreSamples", outCfg.ignoreSamples) &&
+           root.readBool("probeMediaOnScan", outCfg.probeMediaOnScan) &&
+           root.readStrArr("extrasFolderNames", outCfg.extrasFolderNames, kMaxArrayItems) &&
+           root.readStrArr("trailerFolderNames", outCfg.trailerFolderNames, kMaxArrayItems) &&
+           root.readStrArr("subtitleFolderNames", outCfg.subtitleFolderNames, kMaxArrayItems) &&
+           root.readStrArr("artworkFolderNames", outCfg.artworkFolderNames, kMaxArrayItems) &&
+           root.readStrArr("cleanTitleTokens", outCfg.cleanTitleTokens, kMaxArrayItems);
 }
 
 tfm::file::FileError MoviesConfig::load(const tfm::file::IFileSystem& fs,
@@ -830,137 +664,39 @@ std::string TvShowsConfig::toJson(const TvShowsConfig& cfg) {
 
 bool TvShowsConfig::fromJson(std::string_view jsonText, TvShowsConfig& outCfg) {
     outCfg = TvShowsConfig{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root, kConfigMaxDepth) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
-    }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outCfg.version)) {
-                return false;
-            }
-        } else if (key == "dataSources") {
-            if (!p.parseSources(DataSourceKind::TvShows, outCfg.dataSources)) {
-                return false;
-            }
-            for (ManagedDataSource& ms : outCfg.dataSources) {
-                ms.source.kind = DataSourceKind::TvShows;
-            }
-        } else if (key == "preferredScraper") {
-            if (!p.parseString(outCfg.preferredScraper)) {
-                return false;
-            }
-        } else if (key == "fallbackScrapers") {
-            if (!p.parseStringArray(outCfg.fallbackScrapers)) {
-                return false;
-            }
-        } else if (key == "artworkScrapers") {
-            if (!p.parseStringArray(outCfg.artworkScrapers)) {
-                return false;
-            }
-        } else if (key == "subtitleScrapers") {
-            if (!p.parseStringArray(outCfg.subtitleScrapers)) {
-                return false;
-            }
-        } else if (key == "nfoFormat") {
-            if (!p.parseString(outCfg.nfoFormat)) {
-                return false;
-            }
-        } else if (key == "showNfoFilename") {
-            if (!p.parseString(outCfg.showNfoFilename)) {
-                return false;
-            }
-        } else if (key == "episodeNfoFilename") {
-            if (!p.parseString(outCfg.episodeNfoFilename)) {
-                return false;
-            }
-        } else if (key == "parseNfoOnScan") {
-            if (!p.parseBool(outCfg.parseNfoOnScan)) {
-                return false;
-            }
-        } else if (key == "renamerShowFolderPattern") {
-            if (!p.parseString(outCfg.renamerShowFolderPattern)) {
-                return false;
-            }
-        } else if (key == "renamerSeasonFolderPattern") {
-            if (!p.parseString(outCfg.renamerSeasonFolderPattern)) {
-                return false;
-            }
-        } else if (key == "renamerEpisodeFilePattern") {
-            if (!p.parseString(outCfg.renamerEpisodeFilePattern)) {
-                return false;
-            }
-        } else if (key == "specialsFolderName") {
-            if (!p.parseString(outCfg.specialsFolderName)) {
-                return false;
-            }
-        } else if (key == "posterTemplate") {
-            if (!p.parseString(outCfg.posterTemplate)) {
-                return false;
-            }
-        } else if (key == "fanartTemplate") {
-            if (!p.parseString(outCfg.fanartTemplate)) {
-                return false;
-            }
-        } else if (key == "cacheActorThumbs") {
-            if (!p.parseBool(outCfg.cacheActorThumbs)) {
-                return false;
-            }
-        } else if (key == "subtitleLanguages") {
-            if (!p.parseStringArray(outCfg.subtitleLanguages)) {
-                return false;
-            }
-        } else if (key == "autoDownloadSubtitles") {
-            if (!p.parseBool(outCfg.autoDownloadSubtitles)) {
-                return false;
-            }
-        } else if (key == "minVideoSizeBytes") {
-            if (!p.parseUint64(outCfg.minVideoSizeBytes)) {
-                return false;
-            }
-        } else if (key == "ignoreSamples") {
-            if (!p.parseBool(outCfg.ignoreSamples)) {
-                return false;
-            }
-        } else if (key == "probeMediaOnScan") {
-            if (!p.parseBool(outCfg.probeMediaOnScan)) {
-                return false;
-            }
-        } else if (key == "subtitleFolderNames") {
-            if (!p.parseStringArray(outCfg.subtitleFolderNames)) {
-                return false;
-            }
-        } else if (key == "artworkFolderNames") {
-            if (!p.parseStringArray(outCfg.artworkFolderNames)) {
-                return false;
-            }
-        } else if (key == "cleanTitleTokens") {
-            if (!p.parseStringArray(outCfg.cleanTitleTokens)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
-    }
-    return p.atEnd();
+    return root.readU32("version", outCfg.version) &&
+           readSourcesField(root, DataSourceKind::TvShows, outCfg.dataSources) &&
+           root.readStr("preferredScraper", outCfg.preferredScraper) &&
+           root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) &&
+           root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) &&
+           root.readStrArr("subtitleScrapers", outCfg.subtitleScrapers, kMaxArrayItems) &&
+           root.readStr("nfoFormat", outCfg.nfoFormat) &&
+           root.readStr("showNfoFilename", outCfg.showNfoFilename) &&
+           root.readStr("episodeNfoFilename", outCfg.episodeNfoFilename) &&
+           root.readBool("parseNfoOnScan", outCfg.parseNfoOnScan) &&
+           root.readStr("renamerShowFolderPattern", outCfg.renamerShowFolderPattern) &&
+           root.readStr("renamerSeasonFolderPattern", outCfg.renamerSeasonFolderPattern) &&
+           root.readStr("renamerEpisodeFilePattern", outCfg.renamerEpisodeFilePattern) &&
+           root.readStr("specialsFolderName", outCfg.specialsFolderName) &&
+           root.readStr("posterTemplate", outCfg.posterTemplate) &&
+           root.readStr("fanartTemplate", outCfg.fanartTemplate) &&
+           root.readBool("cacheActorThumbs", outCfg.cacheActorThumbs) &&
+           root.readStrArr("subtitleLanguages", outCfg.subtitleLanguages, kMaxArrayItems) &&
+           root.readBool("autoDownloadSubtitles", outCfg.autoDownloadSubtitles) &&
+           root.readU64("minVideoSizeBytes", outCfg.minVideoSizeBytes) &&
+           root.readBool("ignoreSamples", outCfg.ignoreSamples) &&
+           root.readBool("probeMediaOnScan", outCfg.probeMediaOnScan) &&
+           root.readStrArr("subtitleFolderNames", outCfg.subtitleFolderNames, kMaxArrayItems) &&
+           root.readStrArr("artworkFolderNames", outCfg.artworkFolderNames, kMaxArrayItems) &&
+           root.readStrArr("cleanTitleTokens", outCfg.cleanTitleTokens, kMaxArrayItems);
 }
 
 tfm::file::FileError TvShowsConfig::load(const tfm::file::IFileSystem& fs,
@@ -1053,103 +789,37 @@ std::string MusicConfig::toJson(const MusicConfig& cfg) {
 
 bool MusicConfig::fromJson(std::string_view jsonText, MusicConfig& outCfg) {
     outCfg = MusicConfig{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root, kConfigMaxDepth) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
+    std::string layoutStr{};
+    if (!root.readU32("version", outCfg.version) ||
+        !readSourcesField(root, DataSourceKind::Music, outCfg.dataSources) ||
+        !root.readStr("preferredScraper", outCfg.preferredScraper) ||
+        !root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) ||
+        !root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) ||
+        !root.readBool("parseNfoOnScan", outCfg.parseNfoOnScan) ||
+        !root.readStr("renamerArtistFolderPattern", outCfg.renamerArtistFolderPattern) ||
+        !root.readStr("renamerAlbumFolderPattern", outCfg.renamerAlbumFolderPattern) ||
+        !root.readStr("renamerTrackFilePattern", outCfg.renamerTrackFilePattern) ||
+        !root.readStr("coverTemplate", outCfg.coverTemplate) ||
+        !root.readStr("musicLayout", layoutStr) ||
+        !root.readU64("minAudioSizeBytes", outCfg.minAudioSizeBytes) ||
+        !root.readBool("attachMusicSidecars", outCfg.attachMusicSidecars) ||
+        !root.readBool("probeMediaOnScan", outCfg.probeMediaOnScan) ||
+        !root.readStrArr("artworkFolderNames", outCfg.artworkFolderNames, kMaxArrayItems) ||
+        !root.readStrArr("cleanTitleTokens", outCfg.cleanTitleTokens, kMaxArrayItems)) {
+        return false;
     }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outCfg.version)) {
-                return false;
-            }
-        } else if (key == "dataSources") {
-            if (!p.parseSources(DataSourceKind::Music, outCfg.dataSources)) {
-                return false;
-            }
-            for (ManagedDataSource& ms : outCfg.dataSources) {
-                ms.source.kind = DataSourceKind::Music;
-            }
-        } else if (key == "preferredScraper") {
-            if (!p.parseString(outCfg.preferredScraper)) {
-                return false;
-            }
-        } else if (key == "fallbackScrapers") {
-            if (!p.parseStringArray(outCfg.fallbackScrapers)) {
-                return false;
-            }
-        } else if (key == "artworkScrapers") {
-            if (!p.parseStringArray(outCfg.artworkScrapers)) {
-                return false;
-            }
-        } else if (key == "parseNfoOnScan") {
-            if (!p.parseBool(outCfg.parseNfoOnScan)) {
-                return false;
-            }
-        } else if (key == "renamerArtistFolderPattern") {
-            if (!p.parseString(outCfg.renamerArtistFolderPattern)) {
-                return false;
-            }
-        } else if (key == "renamerAlbumFolderPattern") {
-            if (!p.parseString(outCfg.renamerAlbumFolderPattern)) {
-                return false;
-            }
-        } else if (key == "renamerTrackFilePattern") {
-            if (!p.parseString(outCfg.renamerTrackFilePattern)) {
-                return false;
-            }
-        } else if (key == "coverTemplate") {
-            if (!p.parseString(outCfg.coverTemplate)) {
-                return false;
-            }
-        } else if (key == "musicLayout") {
-            std::string s{};
-            if (!p.parseString(s)) {
-                return false;
-            }
-            outCfg.musicLayout = slugToLayout(s);
-        } else if (key == "minAudioSizeBytes") {
-            if (!p.parseUint64(outCfg.minAudioSizeBytes)) {
-                return false;
-            }
-        } else if (key == "attachMusicSidecars") {
-            if (!p.parseBool(outCfg.attachMusicSidecars)) {
-                return false;
-            }
-        } else if (key == "probeMediaOnScan") {
-            if (!p.parseBool(outCfg.probeMediaOnScan)) {
-                return false;
-            }
-        } else if (key == "artworkFolderNames") {
-            if (!p.parseStringArray(outCfg.artworkFolderNames)) {
-                return false;
-            }
-        } else if (key == "cleanTitleTokens") {
-            if (!p.parseStringArray(outCfg.cleanTitleTokens)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
+    if (!layoutStr.empty()) {
+        outCfg.musicLayout = slugToLayout(layoutStr);
     }
-    return p.atEnd();
+    return true;
 }
 
 tfm::file::FileError MusicConfig::load(const tfm::file::IFileSystem& fs,

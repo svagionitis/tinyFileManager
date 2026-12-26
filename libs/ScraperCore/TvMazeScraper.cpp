@@ -43,7 +43,7 @@ std::string stripHtmlTags(std::string_view raw) {
     return out;
 }
 
-void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
+void parseShowObject(const tfm::file::JsonValue& show, tfm::media::TvShow& outShow) {
     outShow = tfm::media::TvShow{};
     outShow.title = std::string{show.getString("name")};
     outShow.status = std::string{show.getString("status")};
@@ -55,7 +55,7 @@ void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
         outShow.externalIds.push_back(
             {std::to_string(id), tfm::media::ExternalProvider::TvMaze, true});
     }
-    if (const JsonValue* const ext{show.find("externals")}; ext != nullptr && ext->isObject()) {
+    if (const tfm::file::JsonValue* const ext{show.find("externals")}; ext != nullptr && ext->isObject()) {
         const std::string_view imdb{ext->getString("imdb")};
         if (!imdb.empty()) {
             outShow.externalIds.push_back(
@@ -68,7 +68,7 @@ void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
         }
     }
 
-    if (const JsonValue* const rat{show.find("rating")}; rat != nullptr && rat->isObject()) {
+    if (const tfm::file::JsonValue* const rat{show.find("rating")}; rat != nullptr && rat->isObject()) {
         const double avg{rat->getNumber("average", 0.0)};
         if (avg > 0.0) {
             const auto sc{tfm::media::RatingScore::create(static_cast<float>(avg))};
@@ -82,15 +82,15 @@ void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
         }
     }
 
-    if (const JsonValue* const genres{show.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{show.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outShow.genres.push_back(g.stringVal);
             }
         }
     }
 
-    if (const JsonValue* const img{show.find("image")}; img != nullptr && img->isObject()) {
+    if (const tfm::file::JsonValue* const img{show.find("image")}; img != nullptr && img->isObject()) {
         const std::string_view orig{img->getString("original")};
         const std::string_view med{img->getString("medium")};
         const std::string_view url{orig.empty() ? med : orig};
@@ -99,14 +99,14 @@ void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
         }
     }
 
-    if (const JsonValue* const emb{show.find("_embedded")}; emb != nullptr && emb->isObject()) {
-        if (const JsonValue* const cast{emb->find("cast")}; cast != nullptr && cast->isArray()) {
-            for (const JsonValue& entry : cast->arrayVal) {
+    if (const tfm::file::JsonValue* const emb{show.find("_embedded")}; emb != nullptr && emb->isObject()) {
+        if (const tfm::file::JsonValue* const cast{emb->find("cast")}; cast != nullptr && cast->isArray()) {
+            for (const tfm::file::JsonValue& entry : cast->arrayVal) {
                 if (!entry.isObject()) {
                     continue;
                 }
-                const JsonValue* const pNode{entry.find("person")};
-                const JsonValue* const cNode{entry.find("character")};
+                const tfm::file::JsonValue* const pNode{entry.find("person")};
+                const tfm::file::JsonValue* const cNode{entry.find("character")};
                 if (pNode == nullptr || !pNode->isObject()) {
                     continue;
                 }
@@ -115,7 +115,7 @@ void parseShowObject(const JsonValue& show, tfm::media::TvShow& outShow) {
                 if (cNode != nullptr && cNode->isObject()) {
                     person.role = std::string{cNode->getString("name")};
                 }
-                if (const JsonValue* const pImg{pNode->find("image")};
+                if (const tfm::file::JsonValue* const pImg{pNode->find("image")};
                     pImg != nullptr && pImg->isObject()) {
                     person.thumbUrl = std::string{pImg->getString("medium")};
                 }
@@ -169,13 +169,13 @@ ScraperError TvMazeScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isArray()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& entry : root.arrayVal) {
-        const JsonValue* const show{entry.find("show")};
+    for (const tfm::file::JsonValue& entry : root.arrayVal) {
+        const tfm::file::JsonValue* const show{entry.find("show")};
         if (show == nullptr || !show->isObject()) {
             continue;
         }
@@ -188,7 +188,7 @@ ScraperError TvMazeScraper::search(const ScraperQuery& query,
         sr.title = std::string{name};
         sr.overview = stripHtmlTags(show->getString("summary"));
         sr.year = parseYearPrefix(show->getString("premiered"));
-        if (const JsonValue* const img{show->find("image")}; img != nullptr && img->isObject()) {
+        if (const tfm::file::JsonValue* const img{show->find("image")}; img != nullptr && img->isObject()) {
             sr.posterUrl = std::string{img->getString("medium")};
         }
         sr.externalId = {std::to_string(sid), tfm::media::ExternalProvider::TvMaze, true};
@@ -236,8 +236,8 @@ ScraperError TvMazeScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 

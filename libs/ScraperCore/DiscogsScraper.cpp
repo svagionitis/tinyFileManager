@@ -70,16 +70,16 @@ ScraperError DiscogsScraper::searchMusic(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("results")};
+    const tfm::file::JsonValue* const arr{root.find("results")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         SearchResult res{};
         res.title = std::string{item.getString("title")};
         res.posterUrl = std::string{item.getString("cover_image")};
@@ -106,8 +106,8 @@ ScraperError DiscogsScraper::fetchArtist(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -131,8 +131,8 @@ ScraperError DiscogsScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -142,16 +142,16 @@ ScraperError DiscogsScraper::fetchAlbum(const tfm::media::ExternalId& extId,
     if (yr > 0 && yr <= 0xFFFF) {
         outAlbum.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yr));
     }
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outAlbum.genres.push_back(g.stringVal);
             }
         }
     }
-    if (const JsonValue* const tracks{root.find("tracklist")}; tracks != nullptr && tracks->isArray()) {
+    if (const tfm::file::JsonValue* const tracks{root.find("tracklist")}; tracks != nullptr && tracks->isArray()) {
         std::uint16_t idx{1U};
-        for (const JsonValue& t : tracks->arrayVal) {
+        for (const tfm::file::JsonValue& t : tracks->arrayVal) {
             tfm::media::Song s{};
             s.title = std::string{t.getString("title")};
             s.albumTitle = outAlbum.title;

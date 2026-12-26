@@ -85,16 +85,16 @@ ScraperError MusicBrainzScraper::searchMusic(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find(listKey)};
+    const tfm::file::JsonValue* const arr{root.find(listKey)};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         SearchResult res{};
         res.title = std::string{item.getString(nameKey)};
         res.year = parseYearPrefix(item.getString("date"));
@@ -125,8 +125,8 @@ ScraperError MusicBrainzScraper::fetchArtist(const tfm::media::ExternalId& extId
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -134,8 +134,8 @@ ScraperError MusicBrainzScraper::fetchArtist(const tfm::media::ExternalId& extId
     outArtist.name = std::string{root.getString("name")};
     outArtist.sortName = std::string{root.getString("sort-name")};
     outArtist.externalIds.push_back({extId.id, tfm::media::ExternalProvider::MusicBrainz, true});
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             const std::string_view name{g.getString("name")};
             if (!name.empty()) {
                 outArtist.genres.emplace_back(name);
@@ -163,8 +163,8 @@ ScraperError MusicBrainzScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -175,20 +175,20 @@ ScraperError MusicBrainzScraper::fetchAlbum(const tfm::media::ExternalId& extId,
     outAlbum.artwork.push_back({std::string{kCoverArtBase} + extId.id + "/front",
                                 tfm::media::ArtworkKind::Poster});
 
-    if (const JsonValue* const credits{root.find("artist-credit")};
+    if (const tfm::file::JsonValue* const credits{root.find("artist-credit")};
         credits != nullptr && credits->isArray() && !credits->arrayVal.empty()) {
         outAlbum.artistName = std::string{credits->arrayVal[0].getString("name")};
     }
 
-    if (const JsonValue* const media{root.find("media")}; media != nullptr && media->isArray()) {
+    if (const tfm::file::JsonValue* const media{root.find("media")}; media != nullptr && media->isArray()) {
         std::uint16_t discIdx{1U};
-        for (const JsonValue& medium : media->arrayVal) {
-            const JsonValue* const tracks{medium.find("tracks")};
+        for (const tfm::file::JsonValue& medium : media->arrayVal) {
+            const tfm::file::JsonValue* const tracks{medium.find("tracks")};
             if (tracks == nullptr || !tracks->isArray()) {
                 ++discIdx;
                 continue;
             }
-            for (const JsonValue& trk : tracks->arrayVal) {
+            for (const tfm::file::JsonValue& trk : tracks->arrayVal) {
                 tfm::media::Song s{};
                 s.title = std::string{trk.getString("title")};
                 s.artistName = outAlbum.artistName;
@@ -229,8 +229,8 @@ ScraperError MusicBrainzScraper::fetchSong(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -240,11 +240,11 @@ ScraperError MusicBrainzScraper::fetchSong(const tfm::media::ExternalId& extId,
     if (lenMs > 0) {
         outSong.durationSec = static_cast<std::uint32_t>(lenMs / 1000);
     }
-    if (const JsonValue* const credits{root.find("artist-credit")};
+    if (const tfm::file::JsonValue* const credits{root.find("artist-credit")};
         credits != nullptr && credits->isArray() && !credits->arrayVal.empty()) {
         outSong.artistName = std::string{credits->arrayVal[0].getString("name")};
     }
-    if (const JsonValue* const rels{root.find("releases")};
+    if (const tfm::file::JsonValue* const rels{root.find("releases")};
         rels != nullptr && rels->isArray() && !rels->arrayVal.empty()) {
         outSong.albumTitle = std::string{rels->arrayVal[0].getString("title")};
         outSong.year = parseYearPrefix(rels->arrayVal[0].getString("date"));

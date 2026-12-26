@@ -18,7 +18,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         text.push_back(static_cast<char>(data[i]));
     }
 
-    tfm::scraper::JsonValue root{};
-    static_cast<void>(tfm::scraper::JsonLite::parse(text, root));
+    tfm::file::JsonValue root{};
+    static_cast<void>(tfm::file::JsonLite::parse(text, root));
     return 0;
 }

@@ -73,14 +73,14 @@ std::optional<tfm::media::ReleaseYear> findYearInText(std::string_view text) noe
     return std::nullopt;
 }
 
-std::string extractLangText(const JsonValue& entityObj,
+std::string extractLangText(const tfm::file::JsonValue& entityObj,
                             std::string_view fieldName,
                             LanguageCode lang) {
-    const JsonValue* const mapObj{entityObj.find(fieldName)};
+    const tfm::file::JsonValue* const mapObj{entityObj.find(fieldName)};
     if (mapObj == nullptr || !mapObj->isObject()) {
         return std::string{};
     }
-    const JsonValue* entry{mapObj->find(lang.view())};
+    const tfm::file::JsonValue* entry{mapObj->find(lang.view())};
     if (entry == nullptr || !entry->isObject()) {
         entry = mapObj->find("en");
     }
@@ -90,41 +90,41 @@ std::string extractLangText(const JsonValue& entityObj,
     return std::string{entry->getString("value")};
 }
 
-const JsonValue* firstClaimDatavalue(const JsonValue& claimsObj, std::string_view prop) {
-    const JsonValue* const arr{claimsObj.find(prop)};
+const tfm::file::JsonValue* firstClaimDatavalue(const tfm::file::JsonValue& claimsObj, std::string_view prop) {
+    const tfm::file::JsonValue* const arr{claimsObj.find(prop)};
     if (arr == nullptr || !arr->isArray() || arr->arrayVal.empty()) {
         return nullptr;
     }
-    const JsonValue* const snak{arr->arrayVal[0U].find("mainsnak")};
+    const tfm::file::JsonValue* const snak{arr->arrayVal[0U].find("mainsnak")};
     if (snak == nullptr || !snak->isObject()) {
         return nullptr;
     }
-    const JsonValue* const dv{snak->find("datavalue")};
+    const tfm::file::JsonValue* const dv{snak->find("datavalue")};
     if (dv == nullptr || !dv->isObject()) {
         return nullptr;
     }
     return dv->find("value");
 }
 
-std::string extractClaimString(const JsonValue& claimsObj, std::string_view prop) {
-    const JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
+std::string extractClaimString(const tfm::file::JsonValue& claimsObj, std::string_view prop) {
+    const tfm::file::JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
     if (val == nullptr || !val->isString()) {
         return std::string{};
     }
     return val->stringVal;
 }
 
-std::string extractMonoText(const JsonValue& claimsObj, std::string_view prop) {
-    const JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
+std::string extractMonoText(const tfm::file::JsonValue& claimsObj, std::string_view prop) {
+    const tfm::file::JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
     if (val == nullptr || !val->isObject()) {
         return std::string{};
     }
     return std::string{val->getString("text")};
 }
 
-std::optional<tfm::media::ReleaseYear> extractClaimYear(const JsonValue& claimsObj,
+std::optional<tfm::media::ReleaseYear> extractClaimYear(const tfm::file::JsonValue& claimsObj,
                                                         std::string_view prop) noexcept {
-    const JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
+    const tfm::file::JsonValue* const val{firstClaimDatavalue(claimsObj, prop)};
     if (val == nullptr || !val->isObject()) {
         return std::nullopt;
     }
@@ -160,8 +160,8 @@ std::uint32_t parsePositiveUint(std::string_view sv) noexcept {
     return (digits > 0U) ? static_cast<std::uint32_t>(acc) : 0U;
 }
 
-std::uint32_t extractDurationSec(const JsonValue& claimsObj) noexcept {
-    const JsonValue* const val{firstClaimDatavalue(claimsObj, "P2047")};
+std::uint32_t extractDurationSec(const tfm::file::JsonValue& claimsObj) noexcept {
+    const tfm::file::JsonValue* const val{firstClaimDatavalue(claimsObj, "P2047")};
     if (val == nullptr || !val->isObject()) {
         return 0U;
     }
@@ -177,23 +177,23 @@ std::uint32_t extractDurationSec(const JsonValue& claimsObj) noexcept {
     return amount * 60U;
 }
 
-void extractClaimQids(const JsonValue& claimsObj,
+void extractClaimQids(const tfm::file::JsonValue& claimsObj,
                       std::string_view prop,
                       std::vector<std::string>& outQids) {
-    const JsonValue* const arr{claimsObj.find(prop)};
+    const tfm::file::JsonValue* const arr{claimsObj.find(prop)};
     if (arr == nullptr || !arr->isArray()) {
         return;
     }
-    for (const JsonValue& stmt : arr->arrayVal) {
-        const JsonValue* const snak{stmt.find("mainsnak")};
+    for (const tfm::file::JsonValue& stmt : arr->arrayVal) {
+        const tfm::file::JsonValue* const snak{stmt.find("mainsnak")};
         if (snak == nullptr || !snak->isObject()) {
             continue;
         }
-        const JsonValue* const dv{snak->find("datavalue")};
+        const tfm::file::JsonValue* const dv{snak->find("datavalue")};
         if (dv == nullptr || !dv->isObject()) {
             continue;
         }
-        const JsonValue* const val{dv->find("value")};
+        const tfm::file::JsonValue* const val{dv->find("value")};
         if (val == nullptr || !val->isObject()) {
             continue;
         }
@@ -208,7 +208,7 @@ std::string commonsImageUrl(std::string_view fileName) {
     return "https://commons.wikimedia.org/wiki/Special:FilePath/" + urlEncode(fileName);
 }
 
-void addExtIdIfPresent(const JsonValue& claimsObj,
+void addExtIdIfPresent(const tfm::file::JsonValue& claimsObj,
                        std::string_view prop,
                        tfm::media::ExternalProvider provider,
                        std::vector<tfm::media::ExternalId>& outIds) {
@@ -218,7 +218,7 @@ void addExtIdIfPresent(const JsonValue& claimsObj,
     }
 }
 
-void parseExternalIds(const JsonValue& claimsObj,
+void parseExternalIds(const tfm::file::JsonValue& claimsObj,
                       std::string_view qid,
                       std::vector<tfm::media::ExternalId>& outIds) {
     outIds.push_back(tfm::media::ExternalId{
@@ -241,7 +241,7 @@ ScraperError fetchEntityJson(IHttpClient& http,
                              ResponseCache* cache,
                              std::string_view qid,
                              LanguageCode lang,
-                             JsonValue& outRoot) {
+                             tfm::file::JsonValue& outRoot) {
     const std::string base{wikidataBaseUrl(cfg)};
     const std::string langParam{std::string{lang.view()} + "|en"};
     HttpRequest req{};
@@ -259,7 +259,7 @@ ScraperError fetchEntityJson(IHttpClient& http,
         return err;
     }
 
-    if (JsonLite::parse(body, outRoot) != JsonError::Ok || !outRoot.isObject()) {
+    if (tfm::file::JsonLite::parse(body, outRoot) != tfm::file::JsonError::Ok || !outRoot.isObject()) {
         return ScraperError::ParseError;
     }
     return ScraperError::Ok;
@@ -312,17 +312,17 @@ std::map<std::string, std::string, std::less<>> resolveQidLabels(
         return labels;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return labels;
     }
-    const JsonValue* const entities{root.find("entities")};
+    const tfm::file::JsonValue* const entities{root.find("entities")};
     if (entities == nullptr || !entities->isObject()) {
         return labels;
     }
 
     for (auto& kv : labels) {
-        const JsonValue* const ent{entities->find(kv.first)};
+        const tfm::file::JsonValue* const ent{entities->find(kv.first)};
         if (ent != nullptr && ent->isObject()) {
             kv.second = extractLangText(*ent, "labels", lang);
         }
@@ -392,16 +392,16 @@ ScraperError WikidataScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("search")};
+    const tfm::file::JsonValue* const arr{root.find("search")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view qid{item.getString("id")};
         const std::string_view label{item.getString("label")};
         if (!isValidQid(qid) || label.empty()) {
@@ -428,18 +428,18 @@ ScraperError WikidataScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return ScraperError::NotFound;
     }
 
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     const ScraperError err{
         fetchEntityJson(http_, id_.view(), config_, limiter_, cache_, qid, lang, root)};
     if (err != ScraperError::Ok) {
         return err;
     }
 
-    const JsonValue* const entities{root.find("entities")};
+    const tfm::file::JsonValue* const entities{root.find("entities")};
     if (entities == nullptr || !entities->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const entity{entities->find(qid)};
+    const tfm::file::JsonValue* const entity{entities->find(qid)};
     if (entity == nullptr || !entity->isObject()) {
         return ScraperError::NotFound;
     }
@@ -449,7 +449,7 @@ ScraperError WikidataScraper::fetchMovie(const tfm::media::ExternalId& extId,
     outMovie.tagline = extractLangText(*entity, "descriptions", lang);
     outMovie.plot = outMovie.tagline;
 
-    const JsonValue* const claims{entity->find("claims")};
+    const tfm::file::JsonValue* const claims{entity->find("claims")};
     if (claims != nullptr && claims->isObject()) {
         outMovie.originalTitle = extractMonoText(*claims, "P1476");
         outMovie.year = extractClaimYear(*claims, "P577");
@@ -512,18 +512,18 @@ ScraperError WikidataScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return ScraperError::NotFound;
     }
 
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     const ScraperError err{
         fetchEntityJson(http_, id_.view(), config_, limiter_, cache_, qid, lang, root)};
     if (err != ScraperError::Ok) {
         return err;
     }
 
-    const JsonValue* const entities{root.find("entities")};
+    const tfm::file::JsonValue* const entities{root.find("entities")};
     if (entities == nullptr || !entities->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const entity{entities->find(qid)};
+    const tfm::file::JsonValue* const entity{entities->find(qid)};
     if (entity == nullptr || !entity->isObject()) {
         return ScraperError::NotFound;
     }
@@ -532,7 +532,7 @@ ScraperError WikidataScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     outShow.title = extractLangText(*entity, "labels", lang);
     outShow.plot = extractLangText(*entity, "descriptions", lang);
 
-    const JsonValue* const claims{entity->find("claims")};
+    const tfm::file::JsonValue* const claims{entity->find("claims")};
     if (claims != nullptr && claims->isObject()) {
         outShow.originalTitle = extractMonoText(*claims, "P1476");
         outShow.year = extractClaimYear(*claims, "P580");
@@ -594,18 +594,18 @@ ScraperError WikidataScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return ScraperError::NotFound;
     }
 
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     const ScraperError err{
         fetchEntityJson(http_, id_.view(), config_, limiter_, cache_, qid, lang, root)};
     if (err != ScraperError::Ok) {
         return err;
     }
 
-    const JsonValue* const entities{root.find("entities")};
+    const tfm::file::JsonValue* const entities{root.find("entities")};
     if (entities == nullptr || !entities->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const entity{entities->find(qid)};
+    const tfm::file::JsonValue* const entity{entities->find(qid)};
     if (entity == nullptr || !entity->isObject()) {
         return ScraperError::NotFound;
     }
@@ -614,7 +614,7 @@ ScraperError WikidataScraper::fetchAlbum(const tfm::media::ExternalId& extId,
     outAlbum.title = extractLangText(*entity, "labels", lang);
     outAlbum.review = extractLangText(*entity, "descriptions", lang);
 
-    const JsonValue* const claims{entity->find("claims")};
+    const tfm::file::JsonValue* const claims{entity->find("claims")};
     if (claims != nullptr && claims->isObject()) {
         outAlbum.year = extractClaimYear(*claims, "P577");
         parseExternalIds(*claims, qid, outAlbum.externalIds);
@@ -659,18 +659,18 @@ ScraperError WikidataScraper::fetchSong(const tfm::media::ExternalId& extId,
         return ScraperError::NotFound;
     }
 
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     const ScraperError err{
         fetchEntityJson(http_, id_.view(), config_, limiter_, cache_, qid, lang, root)};
     if (err != ScraperError::Ok) {
         return err;
     }
 
-    const JsonValue* const entities{root.find("entities")};
+    const tfm::file::JsonValue* const entities{root.find("entities")};
     if (entities == nullptr || !entities->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const entity{entities->find(qid)};
+    const tfm::file::JsonValue* const entity{entities->find(qid)};
     if (entity == nullptr || !entity->isObject()) {
         return ScraperError::NotFound;
     }
@@ -678,7 +678,7 @@ ScraperError WikidataScraper::fetchSong(const tfm::media::ExternalId& extId,
     outSong = tfm::media::Song{};
     outSong.title = extractLangText(*entity, "labels", lang);
 
-    const JsonValue* const claims{entity->find("claims")};
+    const tfm::file::JsonValue* const claims{entity->find("claims")};
     if (claims != nullptr && claims->isObject()) {
         outSong.year = extractClaimYear(*claims, "P577");
         outSong.durationSec = extractDurationSec(*claims);

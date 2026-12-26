@@ -2,6 +2,7 @@
 /// @brief Implementation of FileCore error formatting helpers.
 #include "FileTypes.h"
 
+#include <string>
 #include <string_view>
 
 #include "AsciiUtils.h"
@@ -69,6 +70,31 @@ bool parseCompareStrategy(std::string_view text,
         return true;
     }
     return false;
+}
+
+std::string joinRelPath(std::string_view base, std::string_view rel) {
+    if (base.empty()) {
+        return std::string{rel};
+    }
+    if (rel.empty()) {
+        return std::string{base};
+    }
+    std::string out{base};
+    while (!out.empty() && ((out.back() == '/') || (out.back() == '\\'))) {
+        out.pop_back();
+    }
+    while (!rel.empty() && ((rel.front() == '/') || (rel.front() == '\\'))) {
+        rel.remove_prefix(1U);
+    }
+    if (out.empty()) {
+        return std::string{rel};
+    }
+    if (rel.empty()) {
+        return out;
+    }
+    out.push_back('/');
+    out.append(rel);
+    return out;
 }
 
 } // namespace tfm::file

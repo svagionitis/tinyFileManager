@@ -70,16 +70,16 @@ ScraperError DeezerScraper::searchMusic(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("data")};
+    const tfm::file::JsonValue* const arr{root.find("data")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -126,8 +126,8 @@ ScraperError DeezerScraper::fetchArtist(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view name{root.getString("name")};
@@ -167,8 +167,8 @@ ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view title{root.getString("title")};
@@ -178,7 +178,7 @@ ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 
     outAlbum = tfm::media::Album{};
     outAlbum.title = std::string{title};
-    if (const JsonValue* const art{root.find("artist")}; art != nullptr && art->isObject()) {
+    if (const tfm::file::JsonValue* const art{root.find("artist")}; art != nullptr && art->isObject()) {
         outAlbum.artistName = std::string{art->getString("name")};
     }
     outAlbum.year = parseYearPrefix(root.getString("release_date"));
@@ -189,9 +189,9 @@ ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         outAlbum.artwork.push_back({std::string{cov}, tfm::media::ArtworkKind::Poster});
     }
 
-    if (const JsonValue* const gObj{root.find("genres")}; gObj != nullptr && gObj->isObject()) {
-        if (const JsonValue* const gArr{gObj->find("data")}; gArr != nullptr && gArr->isArray()) {
-            for (const JsonValue& g : gArr->arrayVal) {
+    if (const tfm::file::JsonValue* const gObj{root.find("genres")}; gObj != nullptr && gObj->isObject()) {
+        if (const tfm::file::JsonValue* const gArr{gObj->find("data")}; gArr != nullptr && gArr->isArray()) {
+            for (const tfm::file::JsonValue& g : gArr->arrayVal) {
                 const std::string_view nm{g.getString("name")};
                 if (!nm.empty()) {
                     outAlbum.genres.emplace_back(nm);
@@ -200,10 +200,10 @@ ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         }
     }
 
-    if (const JsonValue* const tObj{root.find("tracks")}; tObj != nullptr && tObj->isObject()) {
-        if (const JsonValue* const tArr{tObj->find("data")}; tArr != nullptr && tArr->isArray()) {
+    if (const tfm::file::JsonValue* const tObj{root.find("tracks")}; tObj != nullptr && tObj->isObject()) {
+        if (const tfm::file::JsonValue* const tArr{tObj->find("data")}; tArr != nullptr && tArr->isArray()) {
             std::uint16_t pos{1U};
-            for (const JsonValue& t : tArr->arrayVal) {
+            for (const tfm::file::JsonValue& t : tArr->arrayVal) {
                 if (!t.isObject()) {
                     continue;
                 }
@@ -251,8 +251,8 @@ ScraperError DeezerScraper::fetchSong(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view title{root.getString("title")};
@@ -262,10 +262,10 @@ ScraperError DeezerScraper::fetchSong(const tfm::media::ExternalId& extId,
 
     outSong = tfm::media::Song{};
     outSong.title = std::string{title};
-    if (const JsonValue* const art{root.find("artist")}; art != nullptr && art->isObject()) {
+    if (const tfm::file::JsonValue* const art{root.find("artist")}; art != nullptr && art->isObject()) {
         outSong.artistName = std::string{art->getString("name")};
     }
-    if (const JsonValue* const alb{root.find("album")}; alb != nullptr && alb->isObject()) {
+    if (const tfm::file::JsonValue* const alb{root.find("album")}; alb != nullptr && alb->isObject()) {
         outSong.albumTitle = std::string{alb->getString("title")};
     }
     const std::int64_t tp{root.getInt64("track_position", 0)};

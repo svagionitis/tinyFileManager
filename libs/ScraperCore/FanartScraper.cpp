@@ -26,15 +26,15 @@ namespace {
 
 constexpr std::string_view kDefaultFanartBase{"https://webservice.fanart.tv/v3"};
 
-void collectUrls(const JsonValue& root,
+void collectUrls(const tfm::file::JsonValue& root,
                  std::string_view key,
                  tfm::media::ArtworkKind kind,
                  std::vector<tfm::media::ArtworkRef>& out) {
-    const JsonValue* const arr{root.find(key)};
+    const tfm::file::JsonValue* const arr{root.find(key)};
     if (arr == nullptr || !arr->isArray()) {
         return;
     }
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view url{item.getString("url")};
         if (!url.empty()) {
             out.push_back({std::string{url}, kind});
@@ -42,7 +42,7 @@ void collectUrls(const JsonValue& root,
     }
 }
 
-std::uint32_t parseLikes(const JsonValue& item) noexcept {
+std::uint32_t parseLikes(const tfm::file::JsonValue& item) noexcept {
     const std::string_view s{item.getString("likes")};
     if (!s.empty()) {
         std::uint64_t acc{0U};
@@ -72,16 +72,16 @@ std::string toPreviewUrl(std::string_view url) {
     return out;
 }
 
-void collectCandidates(const JsonValue& root,
+void collectCandidates(const tfm::file::JsonValue& root,
                        std::string_view key,
                        tfm::media::ArtworkKind kind,
                        const ScraperId& providerId,
                        std::vector<ArtworkCandidate>& out) {
-    const JsonValue* const arr{root.find(key)};
+    const tfm::file::JsonValue* const arr{root.find(key)};
     if (arr == nullptr || !arr->isArray()) {
         return;
     }
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view url{item.getString("url")};
         if (url.empty()) {
             continue;
@@ -154,8 +154,8 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -205,8 +205,8 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -229,7 +229,7 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         collectCandidates(root, "hdmusiclogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
     } else if (kind == ScraperMediaKind::Album) {
         // Fanart.tv /music/albums/{mbid} nests albumcover/cdart under "albums": {"<mbid>": {...}}.
-        if (const JsonValue* const albums{root.find("albums")}; albums != nullptr && albums->isObject()) {
+        if (const tfm::file::JsonValue* const albums{root.find("albums")}; albums != nullptr && albums->isObject()) {
             for (const auto& kv : albums->objectVal) {
                 collectCandidates(kv.second, "albumcover", tfm::media::ArtworkKind::Poster, id_, outCandidates);
                 collectCandidates(kv.second, "cdart", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);

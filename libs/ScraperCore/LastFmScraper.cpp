@@ -63,18 +63,18 @@ ScraperError LastFmScraper::searchMusic(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const resObj{root.find("results")};
-    const JsonValue* const matches{(resObj != nullptr) ? resObj->find("trackmatches") : nullptr};
-    const JsonValue* const tracks{(matches != nullptr) ? matches->find("track") : nullptr};
+    const tfm::file::JsonValue* const resObj{root.find("results")};
+    const tfm::file::JsonValue* const matches{(resObj != nullptr) ? resObj->find("trackmatches") : nullptr};
+    const tfm::file::JsonValue* const tracks{(matches != nullptr) ? matches->find("track") : nullptr};
     if (tracks == nullptr || !tracks->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& t : tracks->arrayVal) {
+    for (const tfm::file::JsonValue& t : tracks->arrayVal) {
         SearchResult res{};
         res.title = std::string{t.getString("name")};
         res.externalId = {std::string{t.getString("mbid")},
@@ -106,23 +106,23 @@ ScraperError LastFmScraper::fetchArtist(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const artist{root.find("artist")};
+    const tfm::file::JsonValue* const artist{root.find("artist")};
     if (artist == nullptr || !artist->isObject()) {
         return ScraperError::NotFound;
     }
 
     outArtist = tfm::media::Artist{};
     outArtist.name = std::string{artist->getString("name")};
-    if (const JsonValue* const bio{artist->find("bio")}; bio != nullptr && bio->isObject()) {
+    if (const tfm::file::JsonValue* const bio{artist->find("bio")}; bio != nullptr && bio->isObject()) {
         outArtist.biography = std::string{bio->getString("summary")};
     }
-    if (const JsonValue* const tags{artist->find("tags")}; tags != nullptr && tags->isObject()) {
-        if (const JsonValue* const arr{tags->find("tag")}; arr != nullptr && arr->isArray()) {
-            for (const JsonValue& t : arr->arrayVal) {
+    if (const tfm::file::JsonValue* const tags{artist->find("tags")}; tags != nullptr && tags->isObject()) {
+        if (const tfm::file::JsonValue* const arr{tags->find("tag")}; arr != nullptr && arr->isArray()) {
+            for (const tfm::file::JsonValue& t : arr->arrayVal) {
                 const std::string_view name{t.getString("name")};
                 if (!name.empty()) {
                     outArtist.genres.emplace_back(name);
@@ -154,11 +154,11 @@ ScraperError LastFmScraper::fetchAlbum(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const album{root.find("album")};
+    const tfm::file::JsonValue* const album{root.find("album")};
     if (album == nullptr || !album->isObject()) {
         return ScraperError::NotFound;
     }
@@ -166,7 +166,7 @@ ScraperError LastFmScraper::fetchAlbum(const tfm::media::ExternalId& extId,
     outAlbum = tfm::media::Album{};
     outAlbum.title = std::string{album->getString("name")};
     outAlbum.artistName = std::string{album->getString("artist")};
-    if (const JsonValue* const wiki{album->find("wiki")}; wiki != nullptr && wiki->isObject()) {
+    if (const tfm::file::JsonValue* const wiki{album->find("wiki")}; wiki != nullptr && wiki->isObject()) {
         outAlbum.review = std::string{wiki->getString("summary")};
     }
     return ScraperError::Ok;
@@ -192,18 +192,18 @@ ScraperError LastFmScraper::fetchSong(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const track{root.find("track")};
+    const tfm::file::JsonValue* const track{root.find("track")};
     if (track == nullptr || !track->isObject()) {
         return ScraperError::NotFound;
     }
 
     outSong = tfm::media::Song{};
     outSong.title = std::string{track->getString("name")};
-    if (const JsonValue* const art{track->find("artist")}; art != nullptr && art->isObject()) {
+    if (const tfm::file::JsonValue* const art{track->find("artist")}; art != nullptr && art->isObject()) {
         outSong.artistName = std::string{art->getString("name")};
     }
     const std::int64_t durMs{track->getInt64("duration", 0)};

@@ -132,4 +132,10 @@ enum class ExactCompareStrategy : std::uint8_t {
 [[nodiscard]] bool parseCompareStrategy(std::string_view text,
                                         ExactCompareStrategy& outStrategy) noexcept;
 
+/// @brief Join two path segments with a single forward slash separator.
+/// @param[in] base Directory prefix (trailing '/' and '\\' trimmed).
+/// @param[in] rel Relative suffix (leading '/' and '\\' trimmed).
+/// @return Combined path string, or the non-empty argument if the other is empty.
+[[nodiscard]] std::string joinRelPath(std::string_view base, std::string_view rel);
+
 } // namespace tfm::file

@@ -60,18 +60,18 @@ ScraperError RottenTomatoesScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
     const std::string_view secKey{(query.mediaKind == ScraperMediaKind::TvShow) ? "tvSeries" : "movies"};
-    const JsonValue* const items{root.find(secKey)};
+    const tfm::file::JsonValue* const items{root.find(secKey)};
     if (items == nullptr || !items->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : items->arrayVal) {
+    for (const tfm::file::JsonValue& item : items->arrayVal) {
         SearchResult res{};
         res.title = std::string{item.getString("name")};
         res.year = parseYearPrefix(item.getString("releaseYear"));
@@ -108,8 +108,8 @@ ScraperError RottenTomatoesScraper::fetchMovie(const tfm::media::ExternalId& ext
         return ScraperError::ParseError;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(jsonLd, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(jsonLd, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -119,7 +119,7 @@ ScraperError RottenTomatoesScraper::fetchMovie(const tfm::media::ExternalId& ext
     outMovie.year = parseYearPrefix(root.getString("dateCreated"));
 
     // Normalize 0..100 Tomatometer percentage to MediaCore [0.0f, 10.0f].
-    if (const JsonValue* const agg{root.find("aggregateRating")}; agg != nullptr && agg->isObject()) {
+    if (const tfm::file::JsonValue* const agg{root.find("aggregateRating")}; agg != nullptr && agg->isObject()) {
         const double rawPct{agg->getNumber("ratingValue", -1.0)};
         const float scaled{static_cast<float>(rawPct / 10.0)};
         const auto score{tfm::media::RatingScore::create(scaled)};
@@ -159,8 +159,8 @@ ScraperError RottenTomatoesScraper::fetchTvShow(const tfm::media::ExternalId& ex
         return ScraperError::ParseError;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(jsonLd, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(jsonLd, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 

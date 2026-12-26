@@ -10,6 +10,7 @@
 
 #include "CatalogExporter.h"
 #include "ConfigJson.h"
+#include "JsonLite.h"
 
 namespace tfm::media {
 
@@ -62,128 +63,50 @@ std::string AppConfig::toJson(const AppConfig& config) {
 
 bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
     outConfig = AppConfig{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
 
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
+
+    std::uint32_t rawPort{outConfig.apiPort};
+    if (!root.readU32("version", outConfig.version) ||
+        !root.readStr("catalogDbPath", outConfig.catalogDbPath) ||
+        !root.readStr("language", outConfig.language) ||
+        !root.readStr("uiTheme", outConfig.uiTheme) ||
+        !root.readStr("ffmpegPath", outConfig.ffmpegPath) ||
+        !root.readStr("gstreamerPath", outConfig.gstreamerPath) ||
+        !root.readStr("whisperPath", outConfig.whisperPath) ||
+        !root.readStr("ytDlpPath", outConfig.ytDlpPath) ||
+        !root.readStr("probeBackend", outConfig.probeBackend) ||
+        !root.readStr("logLevel", outConfig.logLevel) ||
+        !root.readBool("logFileEnabled", outConfig.logFileEnabled) ||
+        !root.readU32("logMaxFileMb", outConfig.logMaxFileMb) ||
+        !root.readU32("logMaxRotatedFiles", outConfig.logMaxRotatedFiles) ||
+        !root.readStr("logOverflowPolicy", outConfig.logOverflowPolicy) ||
+        !root.readBool("autoWatchEnabled", outConfig.autoWatchEnabled) ||
+        !root.readU32("autoWatchDebounceMs", outConfig.autoWatchDebounceMs) ||
+        !root.readBool("apiEnabled", outConfig.apiEnabled) ||
+        !root.readStr("apiHost", outConfig.apiHost) ||
+        !root.readU32("apiPort", rawPort) ||
+        !root.readStr("apiKey", outConfig.apiKey)) {
+        return false;
     }
 
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outConfig.version)) {
-                return false;
-            }
-        } else if (key == "catalogDbPath") {
-            if (!p.parseString(outConfig.catalogDbPath)) {
-                return false;
-            }
-        } else if (key == "language") {
-            if (!p.parseString(outConfig.language)) {
-                return false;
-            }
-        } else if (key == "uiTheme") {
-            if (!p.parseString(outConfig.uiTheme)) {
-                return false;
-            }
-        } else if (key == "ffmpegPath") {
-            if (!p.parseString(outConfig.ffmpegPath)) {
-                return false;
-            }
-        } else if (key == "gstreamerPath") {
-            if (!p.parseString(outConfig.gstreamerPath)) {
-                return false;
-            }
-        } else if (key == "whisperPath") {
-            if (!p.parseString(outConfig.whisperPath)) {
-                return false;
-            }
-        } else if (key == "ytDlpPath") {
-            if (!p.parseString(outConfig.ytDlpPath)) {
-                return false;
-            }
-        } else if (key == "probeBackend") {
-            if (!p.parseString(outConfig.probeBackend)) {
-                return false;
-            }
-        } else if (key == "logLevel") {
-            if (!p.parseString(outConfig.logLevel)) {
-                return false;
-            }
-        } else if (key == "logFileEnabled") {
-            if (!p.parseBool(outConfig.logFileEnabled)) {
-                return false;
-            }
-        } else if (key == "logMaxFileMb") {
-            if (!p.parseUint32(outConfig.logMaxFileMb)) {
-                return false;
-            }
-        } else if (key == "logMaxRotatedFiles") {
-            if (!p.parseUint32(outConfig.logMaxRotatedFiles)) {
-                return false;
-            }
-        } else if (key == "logOverflowPolicy") {
-            if (!p.parseString(outConfig.logOverflowPolicy)) {
-                return false;
-            }
-        } else if (key == "autoWatchEnabled") {
-            if (!p.parseBool(outConfig.autoWatchEnabled)) {
-                return false;
-            }
-        } else if (key == "autoWatchDebounceMs") {
-            if (!p.parseUint32(outConfig.autoWatchDebounceMs)) {
-                return false;
-            }
-        } else if (key == "apiEnabled") {
-            if (!p.parseBool(outConfig.apiEnabled)) {
-                return false;
-            }
-        } else if (key == "apiHost") {
-            if (!p.parseString(outConfig.apiHost)) {
-                return false;
-            }
-        } else if (key == "apiPort") {
-            std::uint32_t rawPort{7878U};
-            if (!p.parseUint32(rawPort)) {
-                return false;
-            }
-            outConfig.apiPort = (rawPort > 0U && rawPort <= 65535U)
-                                    ? static_cast<std::uint16_t>(rawPort)
-                                    : 7878U;
-        } else if (key == "apiKey") {
-            if (!p.parseString(outConfig.apiKey)) {
-                return false;
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
-    }
-
+    outConfig.apiPort = ((rawPort > 0U) && (rawPort <= 65535U))
+                            ? static_cast<std::uint16_t>(rawPort)
+                            : 7878U;
     if (outConfig.apiHost.empty()) {
         outConfig.apiHost = "127.0.0.1";
     }
     if (outConfig.apiPort == 0U) {
         outConfig.apiPort = 7878U;
     }
-    return p.atEnd();
+    return true;
 }
 
 tfm::file::FileError AppConfig::load(const tfm::file::IFileSystem& fs,

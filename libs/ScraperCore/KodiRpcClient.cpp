@@ -67,17 +67,17 @@ namespace {
     return {};
 }
 
-[[nodiscard]] KodiRpcResult checkRpcEnvelope(std::string_view body, JsonValue& outRoot) {
+[[nodiscard]] KodiRpcResult checkRpcEnvelope(std::string_view body, tfm::file::JsonValue& outRoot) {
     if (body.size() > KodiRpcClient::kMaxResponseBytes) {
         return KodiRpcResult{KodiRpcError::ParseError, 0, "Response exceeds maximum size"};
     }
-    if (JsonLite::parse(body, outRoot) != JsonError::Ok || !outRoot.isObject()) {
+    if (tfm::file::JsonLite::parse(body, outRoot) != tfm::file::JsonError::Ok || !outRoot.isObject()) {
         return KodiRpcResult{KodiRpcError::ParseError, 0, "Malformed JSON-RPC response"};
     }
     if (outRoot.getString("jsonrpc") != "2.0") {
         return KodiRpcResult{KodiRpcError::ParseError, 0, "Missing jsonrpc 2.0 marker"};
     }
-    const JsonValue* errObj{outRoot.find("error")};
+    const tfm::file::JsonValue* errObj{outRoot.find("error")};
     if ((errObj != nullptr) && errObj->isObject()) {
         const std::int64_t code{errObj->getInt64("code", -1)};
         const std::string_view msg{errObj->getString("message")};
@@ -207,7 +207,7 @@ KodiRpcResult KodiRpcClient::ping() const {
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     res = checkRpcEnvelope(body, root);
     if (res.error != KodiRpcError::Ok) {
         return res;
@@ -226,7 +226,7 @@ KodiRpcResult KodiRpcClient::scanVideo(std::string_view directory) const {
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     return checkRpcEnvelope(body, root);
 }
 
@@ -238,7 +238,7 @@ KodiRpcResult KodiRpcClient::scanAudio(std::string_view directory) const {
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     return checkRpcEnvelope(body, root);
 }
 
@@ -248,7 +248,7 @@ KodiRpcResult KodiRpcClient::cleanVideo() const {
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     return checkRpcEnvelope(body, root);
 }
 
@@ -258,7 +258,7 @@ KodiRpcResult KodiRpcClient::cleanAudio() const {
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     return checkRpcEnvelope(body, root);
 }
 
@@ -272,20 +272,20 @@ KodiRpcResult KodiRpcClient::getMovies(std::vector<KodiMovieEntry>& outMovies) c
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     res = checkRpcEnvelope(body, root);
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
 
-    const JsonValue* resultObj{root.find("result")};
-    const JsonValue* moviesArr{(resultObj != nullptr) ? resultObj->find("movies") : nullptr};
+    const tfm::file::JsonValue* resultObj{root.find("result")};
+    const tfm::file::JsonValue* moviesArr{(resultObj != nullptr) ? resultObj->find("movies") : nullptr};
     if ((moviesArr == nullptr) || !moviesArr->isArray()) {
         return KodiRpcResult{};
     }
 
     outMovies.reserve(moviesArr->arrayVal.size());
-    for (const JsonValue& item : moviesArr->arrayVal) {
+    for (const tfm::file::JsonValue& item : moviesArr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -300,7 +300,7 @@ KodiRpcResult KodiRpcClient::getMovies(std::vector<KodiMovieEntry>& outMovies) c
         if (pc > 0) {
             entry.playCount = static_cast<std::uint32_t>(pc);
         }
-        const JsonValue* uid{item.find("uniqueid")};
+        const tfm::file::JsonValue* uid{item.find("uniqueid")};
         if ((uid != nullptr) && uid->isObject()) {
             entry.imdbId = std::string{uid->getString("imdb")};
             entry.tmdbId = std::string{uid->getString("tmdb")};
@@ -320,7 +320,7 @@ KodiRpcResult KodiRpcClient::setMovieWatched(std::int64_t movieId,
     if (res.error != KodiRpcError::Ok) {
         return res;
     }
-    JsonValue root{};
+    tfm::file::JsonValue root{};
     return checkRpcEnvelope(body, root);
 }
 

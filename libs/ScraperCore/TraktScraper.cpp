@@ -32,7 +32,7 @@ HttpRequest makeTraktReq(const ScraperConfig& cfg, std::string url) {
     return req;
 }
 
-void extractTraktIds(const JsonValue* idsNode, std::vector<tfm::media::ExternalId>& outIds) {
+void extractTraktIds(const tfm::file::JsonValue* idsNode, std::vector<tfm::media::ExternalId>& outIds) {
     if (idsNode == nullptr || !idsNode->isObject()) {
         return;
     }
@@ -91,13 +91,13 @@ ScraperError TraktScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isArray()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : root.arrayVal) {
-        const JsonValue* const obj{item.find(kind)};
+    for (const tfm::file::JsonValue& item : root.arrayVal) {
+        const tfm::file::JsonValue* const obj{item.find(kind)};
         if (obj == nullptr || !obj->isObject()) {
             continue;
         }
@@ -107,7 +107,7 @@ ScraperError TraktScraper::search(const ScraperQuery& query,
         if (yr > 0 && yr <= 0xFFFF) {
             res.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yr));
         }
-        if (const JsonValue* const ids{obj->find("ids")}; ids != nullptr && ids->isObject()) {
+        if (const tfm::file::JsonValue* const ids{obj->find("ids")}; ids != nullptr && ids->isObject()) {
             res.externalId = {std::string{ids->getString("slug")},
                               tfm::media::ExternalProvider::Trakt, true};
         }
@@ -136,8 +136,8 @@ ScraperError TraktScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -185,8 +185,8 @@ ScraperError TraktScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 

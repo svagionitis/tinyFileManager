@@ -130,20 +130,20 @@ ScraperError SubdlScraper::searchByQuery(const SubtitleQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("subtitles")};
+    const tfm::file::JsonValue* const arr{root.find("subtitles")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
-        const JsonValue* const hiNode{item.find("hi")};
+        const tfm::file::JsonValue* const hiNode{item.find("hi")};
         const bool isHi{(hiNode != nullptr && hiNode->isBool()) ? hiNode->boolVal : false};
         if (!matchesHiPolicy(isHi, query.hiPolicy)) {
             continue;

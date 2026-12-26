@@ -1,16 +1,17 @@
 /// @file JsonLite.h
-/// @brief Zero-dependency, bounded-depth RFC 8259 JSON parser for untrusted scraper payloads.
+/// @brief Zero-dependency, bounded-depth RFC 8259 JSON parser for untrusted payloads.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace tfm::scraper {
+namespace tfm::file {
 
 /// @enum JsonError
 /// @brief Status codes returned by JsonLite::parse().
@@ -69,11 +70,58 @@ struct JsonValue final {
     /// @brief Extract a child string member, returning empty view if missing or wrong type.
     [[nodiscard]] std::string_view getString(std::string_view key) const noexcept;
 
+    /// @brief Extract a child boolean member, returning fallback if missing or wrong type.
+    [[nodiscard]] bool getBool(std::string_view key, bool fallback = false) const noexcept;
+
     /// @brief Extract a child number member, returning fallback if missing or wrong type.
     [[nodiscard]] double getNumber(std::string_view key, double fallback = 0.0) const noexcept;
 
     /// @brief Extract a child integer member, returning fallback if missing or wrong type.
     [[nodiscard]] std::int64_t getInt64(std::string_view key, std::int64_t fallback = 0) const noexcept;
+
+    /// @brief Strictly read this number node as an unsigned 64-bit integer.
+    /// @param[out] out Populated on success.
+    /// @return True if node is a finite, non-negative, integral number in uint64 range.
+    [[nodiscard]] bool readUint64(std::uint64_t& out) const noexcept;
+
+    /// @brief Strictly read this number node as a signed 64-bit integer.
+    /// @param[out] out Populated on success.
+    /// @return True if node is a finite, integral number in int64 range.
+    [[nodiscard]] bool readInt64(std::int64_t& out) const noexcept;
+
+    /// @brief Strictly read this number node as an unsigned 32-bit integer.
+    /// @param[out] out Populated on success.
+    /// @return True if node is a finite, non-negative, integral number in uint32 range.
+    [[nodiscard]] bool readUint32(std::uint32_t& out) const noexcept;
+
+    /// @brief Read an optional string field from this object node.
+    /// @return True if key is absent (dst unchanged) or holds a string; false on wrong type.
+    [[nodiscard]] bool readStr(std::string_view key, std::string& dst) const;
+
+    /// @brief Read an optional boolean field from this object node.
+    /// @return True if key is absent (dst unchanged) or holds a bool; false on wrong type.
+    [[nodiscard]] bool readBool(std::string_view key, bool& dst) const noexcept;
+
+    /// @brief Read an optional uint32 field from this object node.
+    /// @return True if key is absent (dst unchanged) or holds a valid uint32; false otherwise.
+    [[nodiscard]] bool readU32(std::string_view key, std::uint32_t& dst) const noexcept;
+
+    /// @brief Read an optional uint64 field from this object node.
+    /// @return True if key is absent (dst unchanged) or holds a valid uint64; false otherwise.
+    [[nodiscard]] bool readU64(std::string_view key, std::uint64_t& dst) const noexcept;
+
+    /// @brief Read an optional int64 field from this object node.
+    /// @return True if key is absent (dst unchanged) or holds a valid int64; false otherwise.
+    [[nodiscard]] bool readI64(std::string_view key, std::int64_t& dst) const noexcept;
+
+    /// @brief Read an optional string-array field from this object node.
+    /// @param[in] key Member key.
+    /// @param[out] dst Replaced with array strings when key is present.
+    /// @param[in] maxItems Maximum permitted element count.
+    /// @return True if key is absent or holds a bounded array of strings; false otherwise.
+    [[nodiscard]] bool readStrArr(std::string_view key,
+                                  std::vector<std::string>& dst,
+                                  std::size_t maxItems = 4096U) const;
 };
 
 /// @class JsonLite
@@ -86,8 +134,11 @@ public:
     /// @brief Parse a UTF-8 JSON payload into a JsonValue tree.
     /// @param[in] json Raw UTF-8 JSON text.
     /// @param[out] outValue Populated on JsonError::Ok.
+    /// @param[in] maxDepth Maximum nesting depth (capped at kMaxDepth).
     /// @return JsonError::Ok on success, or an error code on malformed/unsafe input.
-    [[nodiscard]] static JsonError parse(std::string_view json, JsonValue& outValue);
+    [[nodiscard]] static JsonError parse(std::string_view json,
+                                         JsonValue& outValue,
+                                         std::size_t maxDepth = kMaxDepth);
 };
 
-} // namespace tfm::scraper
+} // namespace tfm::file

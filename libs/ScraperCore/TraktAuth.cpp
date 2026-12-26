@@ -47,8 +47,8 @@ namespace {
 }
 
 [[nodiscard]] bool parseTokenResponse(std::string_view body, TraktTokenSet& outTokens) {
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return false;
     }
     const std::string_view acc{root.getString("access_token")};
@@ -145,8 +145,8 @@ bool TraktAuthStore::fromJson(std::string_view jsonText,
     if (jsonText.empty() || jsonText.size() > kMaxAuthBytes) {
         return false;
     }
-    JsonValue root{};
-    if (JsonLite::parse(jsonText, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return false;
     }
     outCreds.clientId = std::string{root.getString("clientId")};
@@ -264,8 +264,8 @@ TraktAuthStatus TraktAuthClient::requestDeviceCode(const TraktCredentials& creds
     if (resp.statusCode != 200U) {
         return TraktAuthStatus::NetworkError;
     }
-    JsonValue root{};
-    if (JsonLite::parse(resp.body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(resp.body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return TraktAuthStatus::ParseError;
     }
     outCode.deviceCode = std::string{root.getString("device_code")};

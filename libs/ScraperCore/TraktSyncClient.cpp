@@ -97,25 +97,25 @@ struct PushEpisodeItem final {
     return req;
 }
 
-[[nodiscard]] TraktMediaIds parseIdsObj(const JsonValue* idsObj) {
+[[nodiscard]] TraktMediaIds parseIdsObj(const tfm::file::JsonValue* idsObj) {
     TraktMediaIds out{};
     if (idsObj == nullptr || !idsObj->isObject()) {
         return out;
     }
     out.imdb = std::string{idsObj->getString("imdb")};
-    const JsonValue* tmdbV{idsObj->find("tmdb")};
+    const tfm::file::JsonValue* tmdbV{idsObj->find("tmdb")};
     if (tmdbV != nullptr && tmdbV->isNumber() && tmdbV->numberVal > 0.0) {
         out.tmdb = std::to_string(static_cast<std::int64_t>(tmdbV->numberVal));
     } else if (tmdbV != nullptr && tmdbV->isString()) {
         out.tmdb = tmdbV->stringVal;
     }
-    const JsonValue* tvdbV{idsObj->find("tvdb")};
+    const tfm::file::JsonValue* tvdbV{idsObj->find("tvdb")};
     if (tvdbV != nullptr && tvdbV->isNumber() && tvdbV->numberVal > 0.0) {
         out.tvdb = std::to_string(static_cast<std::int64_t>(tvdbV->numberVal));
     } else if (tvdbV != nullptr && tvdbV->isString()) {
         out.tvdb = tvdbV->stringVal;
     }
-    const JsonValue* traktV{idsObj->find("trakt")};
+    const tfm::file::JsonValue* traktV{idsObj->find("trakt")};
     if (traktV != nullptr && traktV->isNumber() && traktV->numberVal > 0.0) {
         out.trakt = std::to_string(static_cast<std::int64_t>(traktV->numberVal));
     } else if (traktV != nullptr && traktV->isString()) {
@@ -270,7 +270,7 @@ void appendIdsJson(std::string& out, const TraktMediaIds& ids) {
                                   const TraktCredentials& creds,
                                   const TraktTokenSet& tokens,
                                   std::string_view endpoint,
-                                  JsonValue& outArray,
+                                  tfm::file::JsonValue& outArray,
                                   TraktAuthStatus& outStatus) {
     if (limiter != nullptr && !limiter->tryAcquire("trakt")) {
         outStatus = TraktAuthStatus::SlowDown;
@@ -296,7 +296,7 @@ void appendIdsJson(std::string& out, const TraktMediaIds& ids) {
         outStatus = TraktAuthStatus::NetworkError;
         return false;
     }
-    if (JsonLite::parse(resp.body, outArray) != JsonError::Ok || !outArray.isArray()) {
+    if (tfm::file::JsonLite::parse(resp.body, outArray) != tfm::file::JsonError::Ok || !outArray.isArray()) {
         outStatus = TraktAuthStatus::ParseError;
         return false;
     }
@@ -593,14 +593,14 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
     };
 
     if (opts.syncCollection) {
-        JsonValue arr{};
+        tfm::file::JsonValue arr{};
         if (!fetchJsonArray(http_, limiter_, creds, tokens, "/sync/collection/movies", arr, st)) {
             outReport.authStatus = st;
             outReport.errorMessage = "Failed to fetch Trakt movie collection";
             return false;
         }
-        for (const JsonValue& item : arr.arrayVal) {
-            const JsonValue* mv{item.find("movie")};
+        for (const tfm::file::JsonValue& item : arr.arrayVal) {
+            const tfm::file::JsonValue* mv{item.find("movie")};
             const TraktMediaIds ids{parseIdsObj(mv != nullptr ? mv->find("ids") : nullptr)};
             indexMovieEntry(ids, [](RemoteMovieEntry& e) { e.inCollection = true; });
         }
@@ -608,26 +608,26 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
             outReport.canceled = true;
             return false;
         }
-        JsonValue showArr{};
+        tfm::file::JsonValue showArr{};
         if (!fetchJsonArray(http_, limiter_, creds, tokens, "/sync/collection/shows", showArr, st)) {
             outReport.authStatus = st;
             outReport.errorMessage = "Failed to fetch Trakt show collection";
             return false;
         }
-        for (const JsonValue& item : showArr.arrayVal) {
-            const JsonValue* sh{item.find("show")};
+        for (const tfm::file::JsonValue& item : showArr.arrayVal) {
+            const tfm::file::JsonValue* sh{item.find("show")};
             const TraktMediaIds showIds{parseIdsObj(sh != nullptr ? sh->find("ids") : nullptr)};
-            const JsonValue* seasons{item.find("seasons")};
+            const tfm::file::JsonValue* seasons{item.find("seasons")};
             if (seasons == nullptr || !seasons->isArray()) {
                 continue;
             }
-            for (const JsonValue& sea : seasons->arrayVal) {
+            for (const tfm::file::JsonValue& sea : seasons->arrayVal) {
                 const std::int64_t sNum{sea.getInt64("number", -1)};
-                const JsonValue* eps{sea.find("episodes")};
+                const tfm::file::JsonValue* eps{sea.find("episodes")};
                 if (sNum < 0 || sNum > 9999 || eps == nullptr || !eps->isArray()) {
                     continue;
                 }
-                for (const JsonValue& ep : eps->arrayVal) {
+                for (const tfm::file::JsonValue& ep : eps->arrayVal) {
                     const std::int64_t eNum{ep.getInt64("number", -1)};
                     if (eNum < 0 || eNum > 9999) {
                         continue;
@@ -645,14 +645,14 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
             outReport.canceled = true;
             return false;
         }
-        JsonValue arr{};
+        tfm::file::JsonValue arr{};
         if (!fetchJsonArray(http_, limiter_, creds, tokens, "/sync/watched/movies", arr, st)) {
             outReport.authStatus = st;
             outReport.errorMessage = "Failed to fetch Trakt watched movies";
             return false;
         }
-        for (const JsonValue& item : arr.arrayVal) {
-            const JsonValue* mv{item.find("movie")};
+        for (const tfm::file::JsonValue& item : arr.arrayVal) {
+            const tfm::file::JsonValue* mv{item.find("movie")};
             const TraktMediaIds ids{parseIdsObj(mv != nullptr ? mv->find("ids") : nullptr)};
             const std::int64_t plays{item.getInt64("plays", 1)};
             const std::uint32_t pCount{(plays > 0) ? static_cast<std::uint32_t>(plays) : 1U};
@@ -667,26 +667,26 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
             outReport.canceled = true;
             return false;
         }
-        JsonValue showArr{};
+        tfm::file::JsonValue showArr{};
         if (!fetchJsonArray(http_, limiter_, creds, tokens, "/sync/watched/shows", showArr, st)) {
             outReport.authStatus = st;
             outReport.errorMessage = "Failed to fetch Trakt watched shows";
             return false;
         }
-        for (const JsonValue& item : showArr.arrayVal) {
-            const JsonValue* sh{item.find("show")};
+        for (const tfm::file::JsonValue& item : showArr.arrayVal) {
+            const tfm::file::JsonValue* sh{item.find("show")};
             const TraktMediaIds showIds{parseIdsObj(sh != nullptr ? sh->find("ids") : nullptr)};
-            const JsonValue* seasons{item.find("seasons")};
+            const tfm::file::JsonValue* seasons{item.find("seasons")};
             if (seasons == nullptr || !seasons->isArray()) {
                 continue;
             }
-            for (const JsonValue& sea : seasons->arrayVal) {
+            for (const tfm::file::JsonValue& sea : seasons->arrayVal) {
                 const std::int64_t sNum{sea.getInt64("number", -1)};
-                const JsonValue* eps{sea.find("episodes")};
+                const tfm::file::JsonValue* eps{sea.find("episodes")};
                 if (sNum < 0 || sNum > 9999 || eps == nullptr || !eps->isArray()) {
                     continue;
                 }
-                for (const JsonValue& ep : eps->arrayVal) {
+                for (const tfm::file::JsonValue& ep : eps->arrayVal) {
                     const std::int64_t eNum{ep.getInt64("number", -1)};
                     if (eNum < 0 || eNum > 9999) {
                         continue;
@@ -711,18 +711,18 @@ bool TraktSyncClient::syncLibrary(const TraktCredentials& creds,
             outReport.canceled = true;
             return false;
         }
-        JsonValue arr{};
+        tfm::file::JsonValue arr{};
         if (!fetchJsonArray(http_, limiter_, creds, tokens, "/sync/ratings/movies", arr, st)) {
             outReport.authStatus = st;
             outReport.errorMessage = "Failed to fetch Trakt movie ratings";
             return false;
         }
-        for (const JsonValue& item : arr.arrayVal) {
+        for (const tfm::file::JsonValue& item : arr.arrayVal) {
             const std::int64_t r{item.getInt64("rating", 0)};
             if (r < 1 || r > 10) {
                 continue;
             }
-            const JsonValue* mv{item.find("movie")};
+            const tfm::file::JsonValue* mv{item.find("movie")};
             const TraktMediaIds ids{parseIdsObj(mv != nullptr ? mv->find("ids") : nullptr)};
             const std::uint8_t score{static_cast<std::uint8_t>(r)};
             indexMovieEntry(ids, [score](RemoteMovieEntry& e) { e.rating = score; });

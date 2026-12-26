@@ -56,4 +56,23 @@ std::string toLowerAsciiCopy(std::string_view text) {
     return out;
 }
 
+std::string_view trimAsciiView(std::string_view text) noexcept {
+    std::size_t lo{0U};
+    while ((lo < text.size()) &&
+           ((text[lo] == ' ') || (text[lo] == '\t') || (text[lo] == '\r') || (text[lo] == '\n'))) {
+        ++lo;
+    }
+    std::size_t hi{text.size()};
+    while ((hi > lo) &&
+           ((text[hi - 1U] == ' ') || (text[hi - 1U] == '\t') ||
+            (text[hi - 1U] == '\r') || (text[hi - 1U] == '\n'))) {
+        --hi;
+    }
+    return text.substr(lo, hi - lo);
+}
+
+std::string trimAscii(std::string_view text) {
+    return std::string{trimAsciiView(text)};
+}
+
 } // namespace tfm::file

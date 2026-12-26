@@ -14,23 +14,11 @@
 #include "AsciiUtils.h"
 #include "CatalogExporter.h"
 #include "ConfigJson.h"
+#include "JsonLite.h"
 #include "MediaValueObjects.h"
 
 namespace tfm::media {
 namespace {
-
-[[nodiscard]] std::string trimAscii(std::string_view s) {
-    std::size_t lo{0U};
-    while ((lo < s.size()) && (s[lo] == ' ' || s[lo] == '\t' || s[lo] == '\r' || s[lo] == '\n')) {
-        ++lo;
-    }
-    std::size_t hi{s.size()};
-    while ((hi > lo) &&
-           (s[hi - 1U] == ' ' || s[hi - 1U] == '\t' || s[hi - 1U] == '\r' || s[hi - 1U] == '\n')) {
-        --hi;
-    }
-    return std::string{s.substr(lo, hi - lo)};
-}
 
 void appendToken(std::string& out, std::string_view tok) {
     if (tok.empty()) {
@@ -69,32 +57,21 @@ void appendKeyVal(std::string& out, std::string_view key, std::string_view val) 
     appendToken(out, tok);
 }
 
-[[nodiscard]] bool parseU16Array(ConfigJsonReader& reader,
+[[nodiscard]] bool parseU16Array(const tfm::file::JsonValue& node,
                                  std::vector<std::uint16_t>& out,
                                  std::size_t maxItems) {
     out.clear();
-    if (!reader.consumeChar('[')) {
+    if (!node.isArray() || (node.arrayVal.size() > maxItems)) {
         return false;
     }
-    if (reader.consumeChar(']')) {
-        return true;
-    }
-    while (true) {
-        if (out.size() >= maxItems) {
-            return false;
-        }
+    for (const tfm::file::JsonValue& elem : node.arrayVal) {
         std::uint32_t v{0U};
-        if (!reader.parseUint32(v) || (v > 0xFFFFU)) {
+        if (!elem.readUint32(v) || (v > 0xFFFFU)) {
             return false;
         }
         out.push_back(static_cast<std::uint16_t>(v));
-        if (reader.consumeChar(']')) {
-            return true;
-        }
-        if (!reader.consumeChar(',')) {
-            return false;
-        }
     }
+    return true;
 }
 
 void writeU16Array(std::string& out, const std::vector<std::uint16_t>& arr) {
@@ -108,94 +85,51 @@ void writeU16Array(std::string& out, const std::vector<std::uint16_t>& arr) {
     out.push_back(']');
 }
 
-[[nodiscard]] bool parseTableObject(ConfigJsonReader& reader, TableColumnLayout& out) {
+[[nodiscard]] bool parseTableObject(const tfm::file::JsonValue& node, TableColumnLayout& out) {
     out = TableColumnLayout{};
-    if (!reader.consumeChar('{')) {
+    if (!node.isObject()) {
         return false;
     }
-    if (reader.consumeChar('}')) {
-        return !out.tableKey.empty();
+    if (!node.readStr("tableKey", out.tableKey)) {
+        return false;
     }
-    while (true) {
-        std::string key{};
-        if (!reader.parseString(key) || !reader.consumeChar(':')) {
-            return false;
-        }
-        if (key == "tableKey") {
-            if (!reader.parseString(out.tableKey)) {
-                return false;
-            }
-        } else if (key == "visualOrder") {
-            if (!parseU16Array(reader, out.visualOrder, TableColumnLayout::kMaxColumns)) {
-                return false;
-            }
-        } else if (key == "hiddenColumns") {
-            if (!parseU16Array(reader, out.hiddenColumns, TableColumnLayout::kMaxColumns)) {
-                return false;
-            }
-        } else if (key == "columnWidths") {
-            if (!parseU16Array(reader, out.columnWidths, TableColumnLayout::kMaxColumns)) {
-                return false;
-            }
-        } else if (key == "sortColumn") {
-            std::uint32_t sc{0U};
-            if (!reader.parseUint32(sc) || (sc > 0xFFFFU)) {
-                return false;
-            }
-            out.sortColumn = static_cast<std::uint16_t>(sc);
-        } else if (key == "sortDescending") {
-            if (!reader.parseBool(out.sortDescending)) {
-                return false;
-            }
-        } else {
-            if (!reader.skipValue(0U)) {
-                return false;
-            }
-        }
-        if (reader.consumeChar('}')) {
-            return !out.tableKey.empty();
-        }
-        if (!reader.consumeChar(',')) {
+    if (const auto* n{node.find("visualOrder")}; n != nullptr) {
+        if (!parseU16Array(*n, out.visualOrder, TableColumnLayout::kMaxColumns)) {
             return false;
         }
     }
+    if (const auto* n{node.find("hiddenColumns")}; n != nullptr) {
+        if (!parseU16Array(*n, out.hiddenColumns, TableColumnLayout::kMaxColumns)) {
+            return false;
+        }
+    }
+    if (const auto* n{node.find("columnWidths")}; n != nullptr) {
+        if (!parseU16Array(*n, out.columnWidths, TableColumnLayout::kMaxColumns)) {
+            return false;
+        }
+    }
+    std::uint32_t sc{0U};
+    if (!node.readU32("sortColumn", sc) || (sc > 0xFFFFU)) {
+        return false;
+    }
+    out.sortColumn = static_cast<std::uint16_t>(sc);
+    if (!node.readBool("sortDescending", out.sortDescending)) {
+        return false;
+    }
+    return !out.tableKey.empty();
 }
 
-[[nodiscard]] bool parsePresetObject(ConfigJsonReader& reader, SavedFilterPreset& out) {
+[[nodiscard]] bool parsePresetObject(const tfm::file::JsonValue& node, SavedFilterPreset& out) {
     out = SavedFilterPreset{};
-    if (!reader.consumeChar('{')) {
+    if (!node.isObject()) {
         return false;
     }
-    if (reader.consumeChar('}')) {
-        return !out.name.empty();
+    if (!node.readStr("name", out.name) || !node.readStr("queryExpr", out.queryExpr)) {
+        return false;
     }
-    while (true) {
-        std::string key{};
-        if (!reader.parseString(key) || !reader.consumeChar(':')) {
-            return false;
-        }
-        if (key == "name") {
-            if (!reader.parseString(out.name)) {
-                return false;
-            }
-        } else if (key == "queryExpr") {
-            if (!reader.parseString(out.queryExpr)) {
-                return false;
-            }
-        } else {
-            if (!reader.skipValue(0U)) {
-                return false;
-            }
-        }
-        if (reader.consumeChar('}')) {
-            out.name = trimAscii(out.name);
-            return !out.name.empty() && (out.name.size() <= SavedFilterPreset::kMaxNameLen) &&
-                   (out.queryExpr.size() <= SavedFilterPreset::kMaxExprLen);
-        }
-        if (!reader.consumeChar(',')) {
-            return false;
-        }
-    }
+    out.name = tfm::file::trimAscii(out.name);
+    return !out.name.empty() && (out.name.size() <= SavedFilterPreset::kMaxNameLen) &&
+           (out.queryExpr.size() <= SavedFilterPreset::kMaxExprLen);
 }
 
 } // namespace
@@ -302,7 +236,7 @@ const SavedFilterPreset* UiViewPrefs::findPreset(std::string_view name) const no
 }
 
 bool UiViewPrefs::upsertPreset(std::string name, std::string queryExpr) {
-    const std::string cleanName{trimAscii(name)};
+    const std::string cleanName{tfm::file::trimAscii(name)};
     if (cleanName.empty() || (cleanName.size() > SavedFilterPreset::kMaxNameLen) ||
         (queryExpr.size() > SavedFilterPreset::kMaxExprLen)) {
         return false;
@@ -493,80 +427,40 @@ bool UiViewPrefs::fromJson(std::string_view jsonText, UiViewPrefs& outPrefs) {
     if (jsonText.size() > kMaxPrefsBytes) {
         return false;
     }
-    ConfigJsonReader reader{jsonText};
-    if (!reader.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
     UiViewPrefs parsed{};
-    if (!reader.consumeChar('}')) {
-        while (true) {
-            std::string key{};
-            if (!reader.parseString(key) || !reader.consumeChar(':')) {
-                return false;
-            }
-            if (key == "version") {
-                if (!reader.parseUint32(parsed.version)) {
-                    return false;
-                }
-            } else if (key == "tables") {
-                if (!reader.consumeChar('[')) {
-                    return false;
-                }
-                if (!reader.consumeChar(']')) {
-                    while (true) {
-                        if (parsed.tables.size() >= kMaxTables) {
-                            return false;
-                        }
-                        TableColumnLayout tbl{};
-                        if (!parseTableObject(reader, tbl)) {
-                            return false;
-                        }
-                        parsed.upsertTable(std::move(tbl));
-                        if (reader.consumeChar(']')) {
-                            break;
-                        }
-                        if (!reader.consumeChar(',')) {
-                            return false;
-                        }
-                    }
-                }
-            } else if (key == "filterPresets") {
-                if (!reader.consumeChar('[')) {
-                    return false;
-                }
-                if (!reader.consumeChar(']')) {
-                    while (true) {
-                        if (parsed.filterPresets.size() >= kMaxPresets) {
-                            return false;
-                        }
-                        SavedFilterPreset pr{};
-                        if (!parsePresetObject(reader, pr)) {
-                            return false;
-                        }
-                        static_cast<void>(parsed.upsertPreset(std::move(pr.name), std::move(pr.queryExpr)));
-                        if (reader.consumeChar(']')) {
-                            break;
-                        }
-                        if (!reader.consumeChar(',')) {
-                            return false;
-                        }
-                    }
-                }
-            } else {
-                if (!reader.skipValue(0U)) {
-                    return false;
-                }
-            }
-            if (reader.consumeChar('}')) {
-                break;
-            }
-            if (!reader.consumeChar(',')) {
-                return false;
-            }
+    if (const auto* n{root.find("version")}; n != nullptr) {
+        if (!n->readUint32(parsed.version)) {
+            return false;
         }
     }
-    if (!reader.atEnd()) {
-        return false;
+    if (const auto* n{root.find("tables")}; n != nullptr) {
+        if (!n->isArray() || (n->arrayVal.size() > kMaxTables)) {
+            return false;
+        }
+        for (const tfm::file::JsonValue& elem : n->arrayVal) {
+            TableColumnLayout tbl{};
+            if (!parseTableObject(elem, tbl)) {
+                return false;
+            }
+            parsed.upsertTable(std::move(tbl));
+        }
+    }
+    if (const auto* n{root.find("filterPresets")}; n != nullptr) {
+        if (!n->isArray() || (n->arrayVal.size() > kMaxPresets)) {
+            return false;
+        }
+        for (const tfm::file::JsonValue& elem : n->arrayVal) {
+            SavedFilterPreset pr{};
+            if (!parsePresetObject(elem, pr)) {
+                return false;
+            }
+            static_cast<void>(parsed.upsertPreset(std::move(pr.name), std::move(pr.queryExpr)));
+        }
     }
     outPrefs = std::move(parsed);
     return true;
@@ -595,17 +489,7 @@ tfm::file::FileError UiViewPrefs::load(const tfm::file::IFileSystem& fs,
 tfm::file::FileError UiViewPrefs::save(tfm::file::IFileSystem& fs,
                                        std::string_view filePath,
                                        const UiViewPrefs& prefs) {
-    const std::size_t slash{filePath.find_last_of("/\\")};
-    if ((slash != std::string_view::npos) && (slash > 0U)) {
-        (void)fs.createDirs(filePath.substr(0U, slash));
-    }
-    const std::string json{toJson(prefs)};
-    std::vector<std::uint8_t> bytes{};
-    bytes.reserve(json.size());
-    for (const char ch : json) {
-        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
-    }
-    return fs.writeAtomic(filePath, bytes);
+    return ConfigJsonWriter::writeAtomicJson(fs, filePath, toJson(prefs));
 }
 
 } // namespace tfm::media

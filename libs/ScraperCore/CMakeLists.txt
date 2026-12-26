@@ -27,8 +27,6 @@ add_library(ScraperCore STATIC
     ItunesScraper.cpp
     JimakuScraper.h
     JimakuScraper.cpp
-    JsonLite.h
-    JsonLite.cpp
     KodiRpcClient.h
     KodiRpcClient.cpp
     LastFmScraper.h

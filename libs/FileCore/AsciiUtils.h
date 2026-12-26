@@ -70,4 +70,14 @@ namespace tfm::file {
 /// @return New std::string with bytes in ['A', 'Z'] converted to ['a', 'z'].
 [[nodiscard]] std::string toLowerAsciiCopy(std::string_view text);
 
+/// @brief Trim leading and trailing ASCII whitespace (' ', '\t', '\r', '\n') as a view.
+/// @param[in] text Input view.
+/// @return Sub-view without leading/trailing ASCII whitespace (zero-heap, noexcept).
+[[nodiscard]] std::string_view trimAsciiView(std::string_view text) noexcept;
+
+/// @brief Trim leading and trailing ASCII whitespace (' ', '\t', '\r', '\n') as a copy.
+/// @param[in] text Input view.
+/// @return New std::string without leading/trailing ASCII whitespace.
+[[nodiscard]] std::string trimAscii(std::string_view text);
+
 } // namespace tfm::file

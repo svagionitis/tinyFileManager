@@ -105,20 +105,20 @@ ScraperError WikipediaScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const qObj{root.find("query")};
+    const tfm::file::JsonValue* const qObj{root.find("query")};
     if (qObj == nullptr || !qObj->isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{qObj->find("search")};
+    const tfm::file::JsonValue* const arr{qObj->find("search")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view title{item.getString("title")};
         if (title.empty()) {
             continue;
@@ -155,8 +155,8 @@ ScraperError WikipediaScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -170,7 +170,7 @@ ScraperError WikipediaScraper::fetchMovie(const tfm::media::ExternalId& extId,
     }
     outMovie.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Custom, false});
 
-    if (const JsonValue* const thumb{root.find("originalimage")}; thumb != nullptr && thumb->isObject()) {
+    if (const tfm::file::JsonValue* const thumb{root.find("originalimage")}; thumb != nullptr && thumb->isObject()) {
         const std::string_view src{thumb->getString("source")};
         if (!src.empty()) {
             outMovie.artwork.push_back({std::string{src}, tfm::media::ArtworkKind::Poster});

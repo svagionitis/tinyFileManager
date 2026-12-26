@@ -89,7 +89,7 @@ struct AniListMedia final {
     std::vector<std::string> genres{};
 };
 
-void parseMediaNode(const JsonValue& m, AniListMedia& out) {
+void parseMediaNode(const tfm::file::JsonValue& m, AniListMedia& out) {
     const std::int64_t id{m.getInt64("id", 0)};
     if (id > 0) {
         out.id = std::to_string(id);
@@ -98,7 +98,7 @@ void parseMediaNode(const JsonValue& m, AniListMedia& out) {
     if (mal > 0) {
         out.malId = std::to_string(mal);
     }
-    if (const JsonValue* const t{m.find("title")}; t != nullptr && t->isObject()) {
+    if (const tfm::file::JsonValue* const t{m.find("title")}; t != nullptr && t->isObject()) {
         const std::string_view en{t->getString("english")};
         const std::string_view rom{t->getString("romaji")};
         const std::string_view nat{t->getString("native")};
@@ -108,7 +108,7 @@ void parseMediaNode(const JsonValue& m, AniListMedia& out) {
     out.plot = std::string{m.getString("description")};
     out.status = std::string{m.getString("status")};
 
-    if (const JsonValue* const sd{m.find("startDate")}; sd != nullptr && sd->isObject()) {
+    if (const tfm::file::JsonValue* const sd{m.find("startDate")}; sd != nullptr && sd->isObject()) {
         const std::int64_t yr{sd->getInt64("year", 0)};
         if (yr >= 1888 && yr <= 2150) {
             out.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yr));
@@ -127,15 +127,15 @@ void parseMediaNode(const JsonValue& m, AniListMedia& out) {
         }
     }
 
-    if (const JsonValue* const cov{m.find("coverImage")}; cov != nullptr && cov->isObject()) {
+    if (const tfm::file::JsonValue* const cov{m.find("coverImage")}; cov != nullptr && cov->isObject()) {
         const std::string_view xl{cov->getString("extraLarge")};
         const std::string_view lg{cov->getString("large")};
         out.posterUrl = std::string{!xl.empty() ? xl : lg};
     }
     out.bannerUrl = std::string{m.getString("bannerImage")};
 
-    if (const JsonValue* const genres{m.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{m.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 out.genres.push_back(g.stringVal);
             }
@@ -171,15 +171,15 @@ ScraperError fetchAniListMedia(IHttpClient& http,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const data{root.find("data")};
+    const tfm::file::JsonValue* const data{root.find("data")};
     if (data == nullptr || !data->isObject()) {
         return ScraperError::NotFound;
     }
-    const JsonValue* const media{data->find("Media")};
+    const tfm::file::JsonValue* const media{data->find("Media")};
     if (media == nullptr || !media->isObject()) {
         return ScraperError::NotFound;
     }
@@ -234,18 +234,18 @@ ScraperError AniListScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const data{root.find("data")};
-    const JsonValue* const page{(data != nullptr && data->isObject()) ? data->find("Page") : nullptr};
-    const JsonValue* const arr{(page != nullptr && page->isObject()) ? page->find("media") : nullptr};
+    const tfm::file::JsonValue* const data{root.find("data")};
+    const tfm::file::JsonValue* const page{(data != nullptr && data->isObject()) ? data->find("Page") : nullptr};
+    const tfm::file::JsonValue* const arr{(page != nullptr && page->isObject()) ? page->find("media") : nullptr};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }

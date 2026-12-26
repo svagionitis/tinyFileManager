@@ -14,6 +14,8 @@
 #include "CatalogExporter.h"
 #include "ConfigJson.h"
 #include "FileClassifier.h"
+#include "FileTypes.h"
+#include "JsonLite.h"
 #include "MediaValueObjects.h"
 #include "NfoNamingPolicy.h"
 
@@ -28,28 +30,6 @@ namespace {
         }
     }
     return false;
-}
-
-[[nodiscard]] std::string joinPath(std::string_view a, std::string_view b) {
-    if (a.empty()) {
-        return std::string{b};
-    }
-    if (b.empty()) {
-        return std::string{a};
-    }
-    std::string out{a};
-    while (!out.empty() && (out.back() == '/' || out.back() == '\\')) {
-        out.pop_back();
-    }
-    while (!b.empty() && (b.front() == '/' || b.front() == '\\')) {
-        b.remove_prefix(1U);
-    }
-    if (out.empty()) {
-        return std::string{b};
-    }
-    out.push_back('/');
-    out.append(b);
-    return out;
 }
 
 [[nodiscard]] std::string_view leafName(std::string_view path) noexcept {
@@ -153,68 +133,35 @@ void populateIds(const std::vector<ExternalId>& ids, PostProcessContext& ctx) {
     return ms;
 }
 
-[[nodiscard]] bool parseActionObject(ConfigJsonReader& p, PostProcessAction& out) {
+[[nodiscard]] bool parseActionObject(const tfm::file::JsonValue& node, PostProcessAction& out) {
     out = PostProcessAction{};
-    if (!p.consumeChar('{')) {
+    if (!node.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return !out.name.empty() && !out.command.empty();
+    std::string modeStr{};
+    std::string triggerStr{};
+    std::string scopeStr{};
+    std::uint32_t timeoutMs{out.timeoutMs};
+    if (!node.readStr("name", out.name) ||
+        !node.readStr("mode", modeStr) ||
+        !node.readStr("trigger", triggerStr) ||
+        !node.readStr("scope", scopeStr) ||
+        !node.readBool("enabled", out.enabled) ||
+        !node.readStr("command", out.command) ||
+        !node.readStrArr("args", out.args) ||
+        !node.readU32("timeoutMs", timeoutMs)) {
+        return false;
     }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "name") {
-            if (!p.parseString(out.name)) {
-                return false;
-            }
-        } else if (key == "mode") {
-            std::string s{};
-            if (!p.parseString(s) || !PostProcessRunner::parseMode(s, out.mode)) {
-                return false;
-            }
-        } else if (key == "trigger") {
-            std::string s{};
-            if (!p.parseString(s) || !PostProcessRunner::parseTrigger(s, out.trigger)) {
-                return false;
-            }
-        } else if (key == "scope") {
-            std::string s{};
-            if (!p.parseString(s) || !PostProcessRunner::parseScope(s, out.scope)) {
-                return false;
-            }
-        } else if (key == "enabled") {
-            if (!p.parseBool(out.enabled)) {
-                return false;
-            }
-        } else if (key == "command") {
-            if (!p.parseString(out.command)) {
-                return false;
-            }
-        } else if (key == "args") {
-            if (!p.parseStringArray(out.args)) {
-                return false;
-            }
-        } else if (key == "timeoutMs") {
-            std::uint32_t v{30000U};
-            if (!p.parseUint32(v)) {
-                return false;
-            }
-            out.timeoutMs = clampTimeout(v);
-        } else {
-            if (!p.skipValue(2U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            break;
-        }
-        if (!p.consumeChar(',')) {
-            return false;
-        }
+    if (!modeStr.empty() && !PostProcessRunner::parseMode(modeStr, out.mode)) {
+        return false;
     }
+    if (!triggerStr.empty() && !PostProcessRunner::parseTrigger(triggerStr, out.trigger)) {
+        return false;
+    }
+    if (!scopeStr.empty() && !PostProcessRunner::parseScope(scopeStr, out.scope)) {
+        return false;
+    }
+    out.timeoutMs = clampTimeout(timeoutMs);
     if (out.args.size() > PostProcessAction::kMaxArgs) {
         out.args.resize(PostProcessAction::kMaxArgs);
     }
@@ -248,9 +195,9 @@ PostProcessContext PostProcessContext::fromMovie(std::string_view rootDir, const
         primaryRel = movie.files.front().relativePath;
     }
     ctx.relPath = primaryRel;
-    ctx.path = joinPath(rootDir, primaryRel);
+    ctx.path = tfm::file::joinRelPath(rootDir, primaryRel);
     const std::string movieRelDir{NfoNamingPolicy::movieRootDirOf(primaryRel)};
-    ctx.dir = joinPath(rootDir, movieRelDir);
+    ctx.dir = tfm::file::joinRelPath(rootDir, movieRelDir);
     ctx.filename = std::string{leafName(primaryRel)};
     ctx.stem = std::string{tfm::file::FileClassifier::stemOf(ctx.filename)};
     ctx.ext = std::string{tfm::file::FileClassifier::extensionOf(ctx.filename)};
@@ -266,7 +213,7 @@ PostProcessContext PostProcessContext::fromTvShow(std::string_view rootDir, cons
         ctx.year = std::to_string(show.year->value());
     }
     populateIds(show.externalIds, ctx);
-    ctx.dir = joinPath(rootDir, show.title);
+    ctx.dir = tfm::file::joinRelPath(rootDir, show.title);
     ctx.path = ctx.dir;
     return ctx;
 }
@@ -279,8 +226,8 @@ PostProcessContext PostProcessContext::fromSong(std::string_view rootDir, const 
         ctx.year = std::to_string(song.year->value());
     }
     ctx.relPath = song.file.relativePath;
-    ctx.path = joinPath(rootDir, song.file.relativePath);
-    ctx.dir = joinPath(rootDir, NfoNamingPolicy::movieRootDirOf(song.file.relativePath));
+    ctx.path = tfm::file::joinRelPath(rootDir, song.file.relativePath);
+    ctx.dir = tfm::file::joinRelPath(rootDir, NfoNamingPolicy::movieRootDirOf(song.file.relativePath));
     ctx.filename = std::string{leafName(song.file.relativePath)};
     ctx.stem = std::string{tfm::file::FileClassifier::stemOf(ctx.filename)};
     ctx.ext = std::string{tfm::file::FileClassifier::extensionOf(ctx.filename)};
@@ -646,59 +593,32 @@ std::string PostProcessStore::toJson(const PostProcessStore& store) {
 
 bool PostProcessStore::fromJson(std::string_view jsonText, PostProcessStore& outStore) {
     outStore = PostProcessStore{};
-    if (jsonText.empty() || jsonText.size() > kMaxConfigBytes) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
         return false;
     }
-    ConfigJsonReader p{jsonText};
-    if (!p.consumeChar('{')) {
+    tfm::file::JsonValue root{};
+    if ((tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok) ||
+        !root.isObject()) {
         return false;
     }
-    if (p.consumeChar('}')) {
-        return p.atEnd();
-    }
-    for (;;) {
-        std::string key{};
-        if (!p.parseString(key) || !p.consumeChar(':')) {
-            return false;
-        }
-        if (key == "version") {
-            if (!p.parseUint32(outStore.version)) {
-                return false;
-            }
-        } else if (key == "actions") {
-            if (!p.consumeChar('[')) {
-                return false;
-            }
-            if (!p.consumeChar(']')) {
-                for (;;) {
-                    if (outStore.actions.size() >= kMaxActions) {
-                        return false;
-                    }
-                    PostProcessAction act{};
-                    if (!parseActionObject(p, act)) {
-                        return false;
-                    }
-                    outStore.actions.push_back(std::move(act));
-                    if (p.consumeChar(']')) {
-                        break;
-                    }
-                    if (!p.consumeChar(',')) {
-                        return false;
-                    }
-                }
-            }
-        } else {
-            if (!p.skipValue(1U)) {
-                return false;
-            }
-        }
-        if (p.consumeChar('}')) {
-            return p.atEnd();
-        }
-        if (!p.consumeChar(',')) {
+    if (const auto* n{root.find("version")}; n != nullptr) {
+        if (!n->readUint32(outStore.version)) {
             return false;
         }
     }
+    if (const auto* n{root.find("actions")}; n != nullptr) {
+        if (!n->isArray() || (n->arrayVal.size() > kMaxActions)) {
+            return false;
+        }
+        for (const tfm::file::JsonValue& elem : n->arrayVal) {
+            PostProcessAction act{};
+            if (!parseActionObject(elem, act)) {
+                return false;
+            }
+            outStore.actions.push_back(std::move(act));
+        }
+    }
+    return true;
 }
 
 tfm::file::FileError PostProcessStore::load(const tfm::file::IFileSystem& fs,
@@ -724,17 +644,7 @@ tfm::file::FileError PostProcessStore::load(const tfm::file::IFileSystem& fs,
 tfm::file::FileError PostProcessStore::save(tfm::file::IFileSystem& fs,
                                             std::string_view filePath,
                                             const PostProcessStore& store) {
-    const std::size_t slash{filePath.find_last_of("/\\")};
-    if ((slash != std::string_view::npos) && (slash > 0U)) {
-        (void)fs.createDirs(filePath.substr(0U, slash));
-    }
-    const std::string json{toJson(store)};
-    std::vector<std::uint8_t> bytes{};
-    bytes.reserve(json.size());
-    for (const char ch : json) {
-        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
-    }
-    return fs.writeAtomic(filePath, bytes);
+    return ConfigJsonWriter::writeAtomicJson(fs, filePath, toJson(store));
 }
 
 } // namespace tfm::media

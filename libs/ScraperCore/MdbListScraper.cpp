@@ -41,12 +41,12 @@ float normalizeRating(std::string_view source, double value, double score100) no
     return -1.0F;
 }
 
-void parseMdbListRatings(const JsonValue& root, std::vector<tfm::media::RatingEntry>& out) {
-    const JsonValue* const arr{root.find("ratings")};
+void parseMdbListRatings(const tfm::file::JsonValue& root, std::vector<tfm::media::RatingEntry>& out) {
+    const tfm::file::JsonValue* const arr{root.find("ratings")};
     if (arr == nullptr || !arr->isArray()) {
         return;
     }
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -71,7 +71,7 @@ void parseMdbListRatings(const JsonValue& root, std::vector<tfm::media::RatingEn
     }
 }
 
-void parseMdbListIds(const JsonValue& root, std::vector<tfm::media::ExternalId>& out) {
+void parseMdbListIds(const tfm::file::JsonValue& root, std::vector<tfm::media::ExternalId>& out) {
     const std::string_view imdb{root.getString("imdbid")};
     if (!imdb.empty()) {
         out.push_back({std::string{imdb}, tfm::media::ExternalProvider::Imdb, true});
@@ -142,17 +142,17 @@ ScraperError MdbListScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const arr{root.find("search")};
+    const tfm::file::JsonValue* const arr{root.find("search")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -202,8 +202,8 @@ ScraperError MdbListScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view title{root.getString("title")};
@@ -225,8 +225,8 @@ ScraperError MdbListScraper::fetchMovie(const tfm::media::ExternalId& extId,
     parseMdbListIds(root, outMovie.externalIds);
     parseMdbListRatings(root, outMovie.ratings);
 
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outMovie.genres.push_back(g.stringVal);
             }
@@ -261,8 +261,8 @@ ScraperError MdbListScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view title{root.getString("title")};
@@ -281,8 +281,8 @@ ScraperError MdbListScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     parseMdbListIds(root, outShow.externalIds);
     parseMdbListRatings(root, outShow.ratings);
 
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outShow.genres.push_back(g.stringVal);
             }

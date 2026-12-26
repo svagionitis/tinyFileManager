@@ -76,10 +76,10 @@ ScraperError NextEpisodeScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) == JsonError::Ok && root.isObject()) {
-        if (const JsonValue* const arr{root.find("shows")}; arr != nullptr && arr->isArray()) {
-            for (const JsonValue& item : arr->arrayVal) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) == tfm::file::JsonError::Ok && root.isObject()) {
+        if (const tfm::file::JsonValue* const arr{root.find("shows")}; arr != nullptr && arr->isArray()) {
+            for (const tfm::file::JsonValue& item : arr->arrayVal) {
                 SearchResult res{};
                 res.title = std::string{item.getString("name")};
                 res.externalId = {std::string{item.getString("slug")},

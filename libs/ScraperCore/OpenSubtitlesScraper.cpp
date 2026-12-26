@@ -87,8 +87,8 @@ namespace {
     return text.find('\0') != std::string_view::npos;
 }
 
-[[nodiscard]] bool getBoolField(const JsonValue& obj, std::string_view key) noexcept {
-    const JsonValue* const v{obj.find(key)};
+[[nodiscard]] bool getBoolField(const tfm::file::JsonValue& obj, std::string_view key) noexcept {
+    const tfm::file::JsonValue* const v{obj.find(key)};
     return (v != nullptr && v->isBool()) ? v->boolVal : false;
 }
 
@@ -177,30 +177,30 @@ ScraperError OpenSubtitlesScraper::executeSearch(std::string_view queryParams,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const dataArr{root.find("data")};
+    const tfm::file::JsonValue* const dataArr{root.find("data")};
     if (dataArr == nullptr || !dataArr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : dataArr->arrayVal) {
+    for (const tfm::file::JsonValue& item : dataArr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
-        const JsonValue* const attrs{item.find("attributes")};
+        const tfm::file::JsonValue* const attrs{item.find("attributes")};
         if (attrs == nullptr || !attrs->isObject()) {
             continue;
         }
 
-        const JsonValue* const filesArr{attrs->find("files")};
+        const tfm::file::JsonValue* const filesArr{attrs->find("files")};
         if (filesArr == nullptr || !filesArr->isArray() || filesArr->arrayVal.empty()) {
             continue;
         }
-        const JsonValue& firstFile{filesArr->arrayVal[0U]};
+        const tfm::file::JsonValue& firstFile{filesArr->arrayVal[0U]};
         if (!firstFile.isObject()) {
             continue;
         }
@@ -341,8 +341,8 @@ ScraperError OpenSubtitlesScraper::downloadSubtitle(const SubtitleResult& candid
             return postErr;
         }
 
-        JsonValue parsed{};
-        if (JsonLite::parse(postResp.body, parsed) != JsonError::Ok || !parsed.isObject()) {
+        tfm::file::JsonValue parsed{};
+        if (tfm::file::JsonLite::parse(postResp.body, parsed) != tfm::file::JsonError::Ok || !parsed.isObject()) {
             return ScraperError::ParseError;
         }
         link = std::string{parsed.getString("link")};

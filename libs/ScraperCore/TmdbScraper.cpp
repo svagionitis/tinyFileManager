@@ -108,17 +108,17 @@ ScraperError TmdbScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const results{root.find("results")};
+    const tfm::file::JsonValue* const results{root.find("results")};
     if (results == nullptr || !results->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : results->arrayVal) {
+    for (const tfm::file::JsonValue& item : results->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -169,8 +169,8 @@ ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -203,8 +203,8 @@ ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         outMovie.externalIds.push_back({std::string{imdbId}, tfm::media::ExternalProvider::Imdb, false});
     }
 
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             const std::string_view name{g.getString("name")};
             if (!name.empty()) {
                 outMovie.genres.emplace_back(name);
@@ -249,8 +249,8 @@ ScraperError TmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -262,8 +262,8 @@ ScraperError TmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     outShow.year = parseYearPrefix(root.getString("first_air_date"));
     outShow.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Tmdb, true});
 
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             const std::string_view name{g.getString("name")};
             if (!name.empty()) {
                 outShow.genres.emplace_back(name);
@@ -295,13 +295,13 @@ ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    if (const JsonValue* const posters{root.find("posters")}; posters != nullptr && posters->isArray()) {
-        for (const JsonValue& p : posters->arrayVal) {
+    if (const tfm::file::JsonValue* const posters{root.find("posters")}; posters != nullptr && posters->isArray()) {
+        for (const tfm::file::JsonValue& p : posters->arrayVal) {
             const std::string_view fp{p.getString("file_path")};
             if (!fp.empty()) {
                 outArtwork.push_back({std::string{kTmdbImageBase} + std::string{fp},
@@ -309,8 +309,8 @@ ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
             }
         }
     }
-    if (const JsonValue* const backdrops{root.find("backdrops")}; backdrops != nullptr && backdrops->isArray()) {
-        for (const JsonValue& b : backdrops->arrayVal) {
+    if (const tfm::file::JsonValue* const backdrops{root.find("backdrops")}; backdrops != nullptr && backdrops->isArray()) {
+        for (const tfm::file::JsonValue& b : backdrops->arrayVal) {
             const std::string_view fp{b.getString("file_path")};
             if (!fp.empty()) {
                 outArtwork.push_back({std::string{kTmdbImageBase} + std::string{fp},
@@ -318,8 +318,8 @@ ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
             }
         }
     }
-    if (const JsonValue* const logos{root.find("logos")}; logos != nullptr && logos->isArray()) {
-        for (const JsonValue& l : logos->arrayVal) {
+    if (const tfm::file::JsonValue* const logos{root.find("logos")}; logos != nullptr && logos->isArray()) {
+        for (const tfm::file::JsonValue& l : logos->arrayVal) {
             const std::string_view fp{l.getString("file_path")};
             if (!fp.empty()) {
                 outArtwork.push_back({std::string{kTmdbImageBase} + std::string{fp},
@@ -352,17 +352,17 @@ ScraperError TmdbScraper::fetchArtworkCandidates(const tfm::media::ExternalId& e
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
     auto collect = [&](std::string_view key, tfm::media::ArtworkKind artKind) {
-        const JsonValue* const arr{root.find(key)};
+        const tfm::file::JsonValue* const arr{root.find(key)};
         if (arr == nullptr || !arr->isArray()) {
             return;
         }
-        for (const JsonValue& item : arr->arrayVal) {
+        for (const tfm::file::JsonValue& item : arr->arrayVal) {
             const std::string_view fp{item.getString("file_path")};
             if (fp.empty()) {
                 continue;
@@ -421,16 +421,16 @@ ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& ext
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const results{root.find("results")};
+    const tfm::file::JsonValue* const results{root.find("results")};
     if (results == nullptr || !results->isArray()) {
         return ScraperError::Ok;
     }
 
-    for (const JsonValue& item : results->arrayVal) {
+    for (const tfm::file::JsonValue& item : results->arrayVal) {
         const std::string_view typeStr{item.getString("type")};
         if (typeStr != "Trailer" && typeStr != "Teaser") {
             continue;
@@ -457,7 +457,7 @@ ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& ext
         }
         tr.site = std::string{site};
         tr.language = std::string{item.getString("iso_639_1")};
-        const JsonValue* const offNode{item.find("official")};
+        const tfm::file::JsonValue* const offNode{item.find("official")};
         tr.official = (offNode != nullptr && offNode->isBool() && offNode->boolVal);
         tr.providerId = id_;
         outTrailers.push_back(std::move(tr));
@@ -494,17 +494,17 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
         return listErr;
     }
 
-    JsonValue listRoot{};
-    if (JsonLite::parse(listBody, listRoot) != JsonError::Ok || !listRoot.isObject()) {
+    tfm::file::JsonValue listRoot{};
+    if (tfm::file::JsonLite::parse(listBody, listRoot) != tfm::file::JsonError::Ok || !listRoot.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const results{listRoot.find("results")};
+    const tfm::file::JsonValue* const results{listRoot.find("results")};
     if (results == nullptr || !results->isArray()) {
         return ScraperError::ParseError;
     }
 
     std::size_t fetched{0U};
-    for (const JsonValue& item : results->arrayVal) {
+    for (const tfm::file::JsonValue& item : results->arrayVal) {
         if (fetched >= kMaxTmdbEpisodeGroups) {
             break;
         }
@@ -533,11 +533,11 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
             return detErr;
         }
 
-        JsonValue detRoot{};
-        if (JsonLite::parse(detBody, detRoot) != JsonError::Ok || !detRoot.isObject()) {
+        tfm::file::JsonValue detRoot{};
+        if (tfm::file::JsonLite::parse(detBody, detRoot) != tfm::file::JsonError::Ok || !detRoot.isObject()) {
             continue;
         }
-        const JsonValue* const buckets{detRoot.find("groups")};
+        const tfm::file::JsonValue* const buckets{detRoot.find("groups")};
         if (buckets == nullptr || !buckets->isArray()) {
             continue;
         }
@@ -547,7 +547,7 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
         group.name = std::string{item.getString("name")};
         group.order = mapTmdbGroupType(item.getInt64("type", 0));
 
-        for (const JsonValue& bucket : buckets->arrayVal) {
+        for (const tfm::file::JsonValue& bucket : buckets->arrayVal) {
             if (!bucket.isObject()) {
                 continue;
             }
@@ -555,11 +555,11 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
             if (!toUint16Checked(bucket.getInt64("order", -1), targetSeason)) {
                 continue;
             }
-            const JsonValue* const eps{bucket.find("episodes")};
+            const tfm::file::JsonValue* const eps{bucket.find("episodes")};
             if (eps == nullptr || !eps->isArray()) {
                 continue;
             }
-            for (const JsonValue& ep : eps->arrayVal) {
+            for (const tfm::file::JsonValue& ep : eps->arrayVal) {
                 if (!ep.isObject()) {
                     continue;
                 }
@@ -607,8 +607,8 @@ ScraperError TmdbScraper::fetchMovieSet(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -632,9 +632,9 @@ ScraperError TmdbScraper::fetchMovieSet(const tfm::media::ExternalId& extId,
              tfm::media::ArtworkKind::Fanart});
     }
 
-    const JsonValue* const parts{root.find("parts")};
+    const tfm::file::JsonValue* const parts{root.find("parts")};
     if (parts != nullptr && parts->isArray()) {
-        for (const JsonValue& item : parts->arrayVal) {
+        for (const tfm::file::JsonValue& item : parts->arrayVal) {
             if (outResult.movies.size() >= kMaxCollectionMovies) {
                 break;
             }

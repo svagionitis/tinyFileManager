@@ -65,17 +65,17 @@ ScraperError MpdbScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const arr{root.find("movies")};
+    const tfm::file::JsonValue* const arr{root.find("movies")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         if (!item.isObject()) {
             continue;
         }
@@ -118,8 +118,8 @@ ScraperError MpdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
     const std::string_view title{root.getString("title")};
@@ -160,22 +160,22 @@ ScraperError MpdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         }
     }
 
-    if (const JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outMovie.genres.push_back(g.stringVal);
             }
         }
     }
-    if (const JsonValue* const dirs{root.find("directors")}; dirs != nullptr && dirs->isArray()) {
-        for (const JsonValue& d : dirs->arrayVal) {
+    if (const tfm::file::JsonValue* const dirs{root.find("directors")}; dirs != nullptr && dirs->isArray()) {
+        for (const tfm::file::JsonValue& d : dirs->arrayVal) {
             if (d.isString() && !d.stringVal.empty()) {
                 outMovie.directors.push_back(d.stringVal);
             }
         }
     }
-    if (const JsonValue* const actors{root.find("actors")}; actors != nullptr && actors->isArray()) {
-        for (const JsonValue& a : actors->arrayVal) {
+    if (const tfm::file::JsonValue* const actors{root.find("actors")}; actors != nullptr && actors->isArray()) {
+        for (const tfm::file::JsonValue& a : actors->arrayVal) {
             if (!a.isObject()) {
                 continue;
             }

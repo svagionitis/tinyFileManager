@@ -107,8 +107,8 @@ ScraperError JimakuScraper::searchByQuery(const SubtitleQuery& query,
         return sErr;
     }
 
-    JsonValue sRoot{};
-    if (JsonLite::parse(sBody, sRoot) != JsonError::Ok || !sRoot.isArray() || sRoot.arrayVal.empty()) {
+    tfm::file::JsonValue sRoot{};
+    if (tfm::file::JsonLite::parse(sBody, sRoot) != tfm::file::JsonError::Ok || !sRoot.isArray() || sRoot.arrayVal.empty()) {
         return sRoot.isArray() ? ScraperError::NotFound : ScraperError::ParseError;
     }
 
@@ -134,12 +134,12 @@ ScraperError JimakuScraper::searchByQuery(const SubtitleQuery& query,
         return fErr;
     }
 
-    JsonValue fRoot{};
-    if (JsonLite::parse(fBody, fRoot) != JsonError::Ok || !fRoot.isArray()) {
+    tfm::file::JsonValue fRoot{};
+    if (tfm::file::JsonLite::parse(fBody, fRoot) != tfm::file::JsonError::Ok || !fRoot.isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : fRoot.arrayVal) {
+    for (const tfm::file::JsonValue& item : fRoot.arrayVal) {
         if (!item.isObject()) {
             continue;
         }

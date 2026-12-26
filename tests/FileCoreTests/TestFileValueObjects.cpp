@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "AsciiUtils.h"
+#include "FileTypes.h"
 #include "FileValueObjects.h"
 
 namespace {
@@ -68,6 +69,20 @@ TEST(FileValueObjects, ToLowerAsciiCopyHandlesEdgesAndHighBits) {
     const std::string highBits{"A\xC3\x89Z\xFF\x80", 6U};
     const std::string expected{"a\xC3\x89z\xFF\x80", 6U};
     EXPECT_EQ(tfm::file::toLowerAsciiCopy(highBits), expected);
+}
+
+TEST(FileCoreHelpersTest, TrimAsciiAndJoinRelPathEdgeCases) {
+    EXPECT_EQ(tfm::file::trimAsciiView(""), "");
+    EXPECT_EQ(tfm::file::trimAsciiView(" \t\r\n "), "");
+    EXPECT_EQ(tfm::file::trimAsciiView(" \t hello world \r\n"), "hello world");
+    EXPECT_EQ(tfm::file::trimAscii("  abc\t\n"), "abc");
+
+    EXPECT_EQ(tfm::file::joinRelPath("", ""), "");
+    EXPECT_EQ(tfm::file::joinRelPath("", "/sub/a.mkv"), "/sub/a.mkv");
+    EXPECT_EQ(tfm::file::joinRelPath("/root/", ""), "/root/");
+    EXPECT_EQ(tfm::file::joinRelPath("/root///", "\\\\sub/a.mkv"), "/root/sub/a.mkv");
+    EXPECT_EQ(tfm::file::joinRelPath("///", "/a"), "a");
+    EXPECT_EQ(tfm::file::joinRelPath("/root", "///"), "/root");
 }
 
 } // namespace

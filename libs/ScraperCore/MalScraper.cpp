@@ -37,7 +37,7 @@ struct MalParsed final {
     std::vector<std::string> genres{};
 };
 
-void parseMalNode(const JsonValue& node, MalParsed& out) {
+void parseMalNode(const tfm::file::JsonValue& node, MalParsed& out) {
     const std::int64_t malId{node.getInt64("mal_id", node.getInt64("id", 0))};
     if (malId > 0) {
         out.id = std::to_string(malId);
@@ -54,7 +54,7 @@ void parseMalNode(const JsonValue& node, MalParsed& out) {
     if (!titleJa.empty()) {
         out.originalTitle = std::string{titleJa};
     }
-    if (const JsonValue* const alt{node.find("alternative_titles")}; alt != nullptr && alt->isObject()) {
+    if (const tfm::file::JsonValue* const alt{node.find("alternative_titles")}; alt != nullptr && alt->isObject()) {
         const std::string_view en{alt->getString("en")};
         const std::string_view ja{alt->getString("ja")};
         if (!en.empty()) {
@@ -89,18 +89,18 @@ void parseMalNode(const JsonValue& node, MalParsed& out) {
         }
     }
 
-    if (const JsonValue* const mp{node.find("main_picture")}; mp != nullptr && mp->isObject()) {
+    if (const tfm::file::JsonValue* const mp{node.find("main_picture")}; mp != nullptr && mp->isObject()) {
         const std::string_view large{mp->getString("large")};
         out.posterUrl = std::string{large.empty() ? mp->getString("medium") : large};
-    } else if (const JsonValue* const imgs{node.find("images")}; imgs != nullptr && imgs->isObject()) {
-        if (const JsonValue* const jpg{imgs->find("jpg")}; jpg != nullptr && jpg->isObject()) {
+    } else if (const tfm::file::JsonValue* const imgs{node.find("images")}; imgs != nullptr && imgs->isObject()) {
+        if (const tfm::file::JsonValue* const jpg{imgs->find("jpg")}; jpg != nullptr && jpg->isObject()) {
             const std::string_view large{jpg->getString("large_image_url")};
             out.posterUrl = std::string{large.empty() ? jpg->getString("image_url") : large};
         }
     }
 
-    if (const JsonValue* const genres{node.find("genres")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{node.find("genres")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             const std::string_view name{g.getString("name")};
             if (!name.empty()) {
                 out.genres.emplace_back(name);
@@ -155,18 +155,18 @@ ScraperError MalScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const arr{root.find("data")};
+    const tfm::file::JsonValue* const arr{root.find("data")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::NotFound;
     }
 
-    for (const JsonValue& entry : arr->arrayVal) {
-        const JsonValue* const item{entry.find("node") != nullptr ? entry.find("node") : &entry};
+    for (const tfm::file::JsonValue& entry : arr->arrayVal) {
+        const tfm::file::JsonValue* const item{entry.find("node") != nullptr ? entry.find("node") : &entry};
         if (item == nullptr || !item->isObject()) {
             continue;
         }
@@ -218,12 +218,12 @@ ScraperError MalScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const node{root.find("data") != nullptr ? root.find("data") : &root};
+    const tfm::file::JsonValue* const node{root.find("data") != nullptr ? root.find("data") : &root};
     if (node == nullptr || !node->isObject()) {
         return ScraperError::NotFound;
     }
@@ -279,12 +279,12 @@ ScraperError MalScraper::fetchTvShow(const tfm::media::ExternalId& extId,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
-    const JsonValue* const node{root.find("data") != nullptr ? root.find("data") : &root};
+    const tfm::file::JsonValue* const node{root.find("data") != nullptr ? root.find("data") : &root};
     if (node == nullptr || !node->isObject()) {
         return ScraperError::NotFound;
     }

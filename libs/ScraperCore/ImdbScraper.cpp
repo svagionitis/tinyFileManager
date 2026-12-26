@@ -63,16 +63,16 @@ ScraperError ImdbScraper::search(const ScraperQuery& query,
         return err;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(body, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(body, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
-    const JsonValue* const arr{root.find("d")};
+    const tfm::file::JsonValue* const arr{root.find("d")};
     if (arr == nullptr || !arr->isArray()) {
         return ScraperError::ParseError;
     }
 
-    for (const JsonValue& item : arr->arrayVal) {
+    for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view imdbId{item.getString("id")};
         if (imdbId.empty()) {
             continue;
@@ -83,7 +83,7 @@ ScraperError ImdbScraper::search(const ScraperQuery& query,
         if (yr > 0 && yr <= 0xFFFF) {
             res.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yr));
         }
-        if (const JsonValue* const img{item.find("i")}; img != nullptr && img->isObject()) {
+        if (const tfm::file::JsonValue* const img{item.find("i")}; img != nullptr && img->isObject()) {
             res.posterUrl = std::string{img->getString("imageUrl")};
         }
         res.externalId = {std::string{imdbId}, tfm::media::ExternalProvider::Imdb, true};
@@ -118,8 +118,8 @@ ScraperError ImdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         return ScraperError::ParseError;
     }
 
-    JsonValue root{};
-    if (JsonLite::parse(jsonLd, root) != JsonError::Ok || !root.isObject()) {
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(jsonLd, root) != tfm::file::JsonError::Ok || !root.isObject()) {
         return ScraperError::ParseError;
     }
 
@@ -129,15 +129,15 @@ ScraperError ImdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
     outMovie.year = parseYearPrefix(root.getString("datePublished"));
     outMovie.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Imdb, true});
 
-    if (const JsonValue* const genres{root.find("genre")}; genres != nullptr && genres->isArray()) {
-        for (const JsonValue& g : genres->arrayVal) {
+    if (const tfm::file::JsonValue* const genres{root.find("genre")}; genres != nullptr && genres->isArray()) {
+        for (const tfm::file::JsonValue& g : genres->arrayVal) {
             if (g.isString() && !g.stringVal.empty()) {
                 outMovie.genres.push_back(g.stringVal);
             }
         }
     }
 
-    if (const JsonValue* const agg{root.find("aggregateRating")}; agg != nullptr && agg->isObject()) {
+    if (const tfm::file::JsonValue* const agg{root.find("aggregateRating")}; agg != nullptr && agg->isObject()) {
         const auto score{tfm::media::RatingScore::create(
             static_cast<float>(agg->getNumber("ratingValue", 0.0)))};
         if (score.has_value()) {
@@ -151,8 +151,8 @@ ScraperError ImdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
         }
     }
 
-    if (const JsonValue* const actors{root.find("actor")}; actors != nullptr && actors->isArray()) {
-        for (const JsonValue& a : actors->arrayVal) {
+    if (const tfm::file::JsonValue* const actors{root.find("actor")}; actors != nullptr && actors->isArray()) {
+        for (const tfm::file::JsonValue& a : actors->arrayVal) {
             const std::string_view name{a.getString("name")};
             if (!name.empty()) {
                 outMovie.cast.push_back({std::string{name}, "", ""});
