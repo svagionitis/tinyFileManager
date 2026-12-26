@@ -196,13 +196,36 @@ tfm-cli serve [--host 127.0.0.1] [--port 7878] [--api-key <secret>] [--data-dir 
   - Bind an `IApiJobSink` backed by a bounded FIFO queue (`maxQueuedJobs = 64U`) tracking `jobId`, `kind`, `state` (`queued`/`running`/`done`/`failed`), and exposing `statusJson()`.
   - Run until `SIGINT`/`SIGTERM` (or `CancelToken` in tests), stopping `HttpApiServer` cleanly before exit.
 
-### 3.5 Optional Tier 2 Adapter (`libs/FileManagerQt/FileManagerController.{h,cpp}`)
+### 3.5 Tier 2 Qt Adapter (`libs/FileManagerQt/FileManagerController.{h,cpp}`)
 
-- Only needed when controlling the REST server from `tfm-gui`:
-  - `startApiServer(const tfm::media::HttpServerConfig&, const QString& apiKey)`
-  - `stopApiServer()`
-  - `isApiServerRunning() const noexcept`
-- Reuses `HttpApiRouter` + `HttpApiServer` directly and forwards `IApiJobSink::enqueue()` into existing `scheduler_` / `taskTracker_` jobs.
+Add a lightweight start/stop wrapper owning `std::unique_ptr<tfm::media::HttpApiRouter>` and `std::unique_ptr<tfm::media::HttpApiServer>` (plus a small `IApiJobSink` forwarding queued requests to `statusChanged` / `scheduler_`):
+
+```cpp
+/// @brief Start the embedded HTTP REST API server on cfg.host:cfg.port.
+/// @param[in] cfg Bind/timeout/queue settings (default loopback 127.0.0.1:7878).
+/// @param[in] apiKey Non-empty secret required on protected /api/v1/* routes.
+/// @return True if running; false if apiKey is empty or bind fails.
+[[nodiscard]] bool startApiServer(const tfm::media::HttpServerConfig& cfg,
+                                  const QString& apiKey);
+
+/// @brief Stop the embedded HTTP REST API server and join its accept thread.
+void stopApiServer() noexcept;
+
+/// @brief Check whether the embedded HTTP REST API server is running.
+[[nodiscard]] bool isApiServerRunning() const noexcept;
+
+/// @brief Return the actual bound port (0 when stopped).
+[[nodiscard]] std::uint16_t apiServerPort() const noexcept;
+```
+
+- **Fail-closed guard:** Empty trimmed `apiKey` returns `false` without starting the listener.
+- **Idempotent restart:** Calling `startApiServer()` while already running calls `stopApiServer()` first cleanly.
+- **Destructor safety:** `~FileManagerController()` calls `stopApiServer()` so background threads never outlive the controller.
+- **Job sink:** Bounded FIFO (`cfg.maxQueuedJobs`), mutex-protected, returns `202` with `jobId` (or `429` when full) and reports `{"queued":N}` on `GET /api/v1/status`. Emits `statusChanged()` via `Qt::QueuedConnection` when a remote job arrives.
+
+### 3.6 Tier 3 TUI Parity (`apps/tui/TuiActions.{h,cpp}`)
+
+- `TuiActions::startApiServer(state, ctx, cfg, apiKey)` / `stopApiServer(state, ctx)` manage a `HttpApiRouter` + `HttpApiServer` owned by `TuiActionContext` with the same fail-closed empty-`apiKey` guard and bounded `TuiJobSink`.
 
 ---
 
@@ -223,11 +246,11 @@ tfm-cli serve [--host 127.0.0.1] [--port 7878] [--api-key <secret>] [--data-dir 
 | :-: | :--- | :--- |
 | **1** | *(Done)* Add `libs/MediaCore/HttpApiRouter.{h,cpp}` and register in `libs/MediaCore/CMakeLists.txt` | `MediaCore` compiles cleanly with 0 warnings |
 | **2** | *(Done)* Add unit, MC/DC auth, and fault-injection tests in `tests/MediaCoreTests/TestHttpApiRouter.cpp` | Health/auth/401/404/405/413/202/429, constant-time compare, all 6 job kinds, traversal/chunked rejection pass |
-| **3** | Add `apiEnabled`/`apiHost`/`apiPort`/`apiKey` in `libs/MediaCore/AppConfig.{h,cpp}` | `TestAppConfigAndSqliteScan` JSON round-trip + port clamping + default fallback pass |
-| **4** | Add `libs/MediaCore/HttpApiServer.{h,cpp}` (POSIX/Winsock2 loopback listener, RAII stop, ephemeral port `0`) | Live loopback tests (`GET /api/v1/health`, auth `401`, `POST /api/v1/queue/scan` `202`, clean `stop()`) pass |
-| **5** | Add `tfm-cli serve` (`CliTypes.h`, `CliParser.cpp`, `CliApp.cpp`) with bounded `IApiJobSink` queue | `TestCliParser` & `TestCliApp` tests pass |
-| **6** | Optional Tier 2: `FileManagerController::{start,stop}ApiServer()` | `TestFileManagerQt` & `tfm-gui` build cleanly |
-| **7** | Update [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md#L145) and run `verify_relative_paths.py --strict` | All checks pass |
+| **3** | *(Done)* Add `apiEnabled`/`apiHost`/`apiPort`/`apiKey` in `libs/MediaCore/AppConfig.{h,cpp}` | `TestAppConfigAndSqliteScan` JSON round-trip + port clamping + default fallback pass |
+| **4** | *(Done)* Add `libs/MediaCore/HttpApiServer.{h,cpp}` (POSIX/Winsock2 loopback listener, RAII stop, ephemeral port `0`) | Live loopback tests (`GET /api/v1/health`, auth `401`, `POST /api/v1/queue/scan` `202`, clean `stop()`) pass |
+| **5** | *(Done)* Add `tfm-cli serve` (`CliTypes.h`, `CliParser.cpp`, `CliApp.cpp`) with bounded `IApiJobSink` queue | `TestCliParser` & `TestCliApp` tests pass |
+| **6** | Add `FileManagerController::{start,stop}ApiServer()` + `apiServerPort()` | `TestFileManagerQt` & `tfm-gui` build cleanly with 0 warnings |
+| **7** | Add `ApiServerLifecycleAndAuth` in `tests/FileManagerQtTests/TestFileManagerQt.cpp` and mark gap *None* in [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md#L145) | All checks pass |
 
 ---
 
@@ -236,5 +259,6 @@ tfm-cli serve [--host 127.0.0.1] [--port 7878] [--api-key <secret>] [--data-dir 
 | Test Target | Cases Covered |
 | :--- | :--- |
 | `TestHttpApiRouter.cpp` | *(Done)* 1. `GET /api/v1/health` succeeds (`200`) without `api-key` and never leaks secrets.<br>2. Empty configured `apiKey` fails closed (`401`) on all protected routes.<br>3. Wrong/missing `api-key` returns `401`; valid `api-key` or `X-Api-Key` (case-insensitive header name) succeeds.<br>4. All 6 `POST /api/v1/queue/{scan,scrape,rename,subs,export,postproc}` routes dispatch matching `ApiJobKind` and return `202` with JSON `jobId`.<br>5. Queue sink rejection returns `429`.<br>6. Unknown path returns `404`; wrong verb returns `405`.<br>7. Path traversal (`..`, `\0`), malformed request line, `Transfer-Encoding: chunked`, and oversized header/body return `400`/`413`.<br>8. `formatHttpResponse()` emits valid `HTTP/1.1 <status>` with accurate `Content-Length`. |
-| `TestHttpApiRouter.cpp` (loopback) | 1. `HttpApiServer` binds `127.0.0.1:0`, reports non-zero `boundPort()`, serves `/api/v1/health` `200`, rejects missing key `401`, queues `scan` `202`, and exits cleanly on `stop()`.<br>2. Calling `start()` twice is safe; destructor calls `stop()` without hanging. |
-| `TestCliParser.cpp` / `TestCliApp.cpp` | 1. Parses `serve --host 127.0.0.1 --port 8080 --api-key secret`.<br>2. Rejects out-of-range port (`0`, `70000`) and missing `api-key` with `UsageError`.<br>3. `AppConfig` JSON round-trips `apiEnabled`/`apiHost`/`apiPort`/`apiKey` with safe defaults on absent keys. |
+| `TestHttpApiRouter.cpp` (loopback) | *(Done)* 1. `HttpApiServer` binds `127.0.0.1:0`, reports non-zero `boundPort()`, serves `/api/v1/health` `200`, rejects missing key `401`, queues `scan` `202`, and exits cleanly on `stop()`.<br>2. Calling `start()` twice is safe; destructor calls `stop()` without hanging. |
+| `TestCliParser.cpp` / `TestAppConfigAndSqliteScan.cpp` | *(Done)* 1. Parses `serve --host 127.0.0.1 --port 8080 --api-key secret`.<br>2. Rejects out-of-range port (`0`, `70000`) with `UsageError`.<br>3. `AppConfig` JSON round-trips `apiEnabled`/`apiHost`/`apiPort`/`apiKey` with safe defaults on absent keys. |
+| `TestFileManagerQt.cpp` | 1. `startApiServer()` rejects empty/whitespace `apiKey` cleanly.<br>2. `startApiServer()` with port `0` sets `isApiServerRunning() == true` and non-zero `apiServerPort()`.<br>3. `stopApiServer()` is idempotent and resets `apiServerPort()` to `0`. |

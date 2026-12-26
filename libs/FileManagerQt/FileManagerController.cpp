@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -92,6 +93,7 @@ FileManagerController::FileManagerController(tfm::file::IFileSystem& fs, QObject
 
 FileManagerController::~FileManagerController()
 {
+    stopApiServer();
     workspace_.setEventNotifier(nullptr);
     workspace_.setTaskObserver(nullptr);
     taskTracker_.setObserver(nullptr);
@@ -3214,6 +3216,80 @@ bool FileManagerController::setMovieLocked(int movieRow, bool locked) {
     emit statusChanged(locked ? QStringLiteral("Movie metadata locked")
                               : QStringLiteral("Movie metadata unlocked"));
     return true;
+}
+
+bool FileManagerController::startApiServer(const tfm::media::HttpServerConfig& cfg,
+                                           const QString& apiKey) {
+    const std::string keyStd{apiKey.trimmed().toUtf8().constData()};
+    if (keyStd.empty()) {
+        return false;
+    }
+    stopApiServer();
+
+    class QtApiJobSink final : public tfm::media::IApiJobSink {
+    public:
+        QtApiJobSink(FileManagerController& ctrl, std::size_t maxJobs)
+            : ctrl_{ctrl}, maxJobs_{maxJobs} {}
+        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
+                                           std::string_view) override {
+            std::string id{};
+            {
+                std::lock_guard<std::mutex> lk{mu_};
+                if (jobs_.size() >= maxJobs_) {
+                    return {false, {}, "Queue full"};
+                }
+                id = "job-" + std::to_string(++nextId_);
+                jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
+            }
+            QMetaObject::invokeMethod(
+                &ctrl_,
+                [this, id]() {
+                    emit ctrl_.statusChanged(
+                        QStringLiteral("Queued remote API job %1")
+                            .arg(QString::fromUtf8(id.c_str(), static_cast<qsizetype>(id.size()))));
+                },
+                Qt::QueuedConnection);
+            return {true, id, "queued"};
+        }
+        std::string statusJson() const override {
+            std::lock_guard<std::mutex> lk{mu_};
+            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
+        }
+    private:
+        struct Entry final {
+            std::string id{};
+            std::uint8_t kind{0U};
+        };
+        FileManagerController& ctrl_;
+        std::size_t maxJobs_{64U};
+        std::uint64_t nextId_{0U};
+        mutable std::mutex mu_{};
+        std::vector<Entry> jobs_{};
+    };
+
+    apiSink_ = std::make_unique<QtApiJobSink>(*this, cfg.maxQueuedJobs);
+    apiRouter_ = std::make_unique<tfm::media::HttpApiRouter>(
+        tfm::media::ApiAuthConfig{keyStd}, *apiSink_);
+    apiServer_ = std::make_unique<tfm::media::HttpApiServer>(cfg, *apiRouter_);
+    if (!apiServer_->start()) {
+        stopApiServer();
+        return false;
+    }
+    return true;
+}
+
+void FileManagerController::stopApiServer() noexcept {
+    apiServer_.reset();
+    apiRouter_.reset();
+    apiSink_.reset();
+}
+
+bool FileManagerController::isApiServerRunning() const noexcept {
+    return (apiServer_ != nullptr) && apiServer_->isRunning();
+}
+
+std::uint16_t FileManagerController::apiServerPort() const noexcept {
+    return (apiServer_ != nullptr) ? apiServer_->boundPort() : 0U;
 }
 
 } // namespace tfm::qt

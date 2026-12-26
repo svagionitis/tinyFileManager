@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -25,9 +26,12 @@
 #include "DisplayFormat.h"
 #include "ExternalWhisperGenerator.h"
 #include "FileValueObjects.h"
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
 #include "IScraper.h"
 #include "LocalFolderSyncChannel.h"
 #include "MediaDuplicateFinder.h"
+#include "MovieSetGrouper.h"
 #include "MediaFilter.h"
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
@@ -958,6 +962,98 @@ void TuiActions::runServerRefresh(TuiState& state,
     const bool ok{res.error == tfm::scraper::ServerRefreshError::Ok};
     state.modalLines.push_back(res.detail);
     state.statusText = ok ? res.detail : ("Refresh failed: " + res.detail);
+}
+
+void TuiActions::listMovieSets(TuiState& state, TuiActionContext& ctx) {
+    state.modalLines.clear();
+    if (ctx.workspace == nullptr) {
+        state.modalLines.push_back("Movie sets unavailable: missing workspace");
+        state.statusText = "Movie sets unavailable";
+        return;
+    }
+    const auto& movies{ctx.workspace->movies()};
+    const auto groups{tfm::media::MovieSetGrouper::groupMovies(movies)};
+    if (groups.empty()) {
+        state.modalLines.push_back("No movie sets found");
+        state.statusText = "0 movie sets";
+        return;
+    }
+    for (const auto& g : groups) {
+        state.modalLines.push_back(g.set.name + " (" + std::to_string(g.movieIndices.size()) + ")");
+        for (const std::size_t idx : g.movieIndices) {
+            const tfm::media::Movie& m{movies[idx]};
+            std::string line{"  - " + m.title};
+            if (m.year.has_value()) {
+                line += " (" + std::to_string(m.year->value()) + ")";
+            }
+            if (m.lockData) {
+                line += " [Locked]";
+            }
+            state.modalLines.push_back(std::move(line));
+        }
+    }
+    state.statusText = "Loaded " + std::to_string(groups.size()) + " movie set(s)";
+}
+
+bool TuiActions::startApiServer(TuiState& state,
+                                TuiActionContext& ctx,
+                                const tfm::media::HttpServerConfig& cfg,
+                                std::string_view apiKey) {
+    state.modalLines.clear();
+    if (apiKey.empty()) {
+        state.modalLines.push_back("HTTP API denied: empty apiKey");
+        state.statusText = "HTTP API requires apiKey";
+        return false;
+    }
+    stopApiServer(state, ctx);
+
+    class TuiJobSink final : public tfm::media::IApiJobSink {
+    public:
+        explicit TuiJobSink(std::size_t maxJobs) : maxJobs_{maxJobs} {}
+        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
+                                           std::string_view) override {
+            std::lock_guard<std::mutex> lk{mu_};
+            if (jobs_.size() >= maxJobs_) {
+                return {false, {}, "Queue full"};
+            }
+            const std::string id{"tui-job-" + std::to_string(++nextId_)};
+            jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
+            return {true, id, "queued"};
+        }
+        std::string statusJson() const override {
+            std::lock_guard<std::mutex> lk{mu_};
+            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
+        }
+    private:
+        struct Entry final {
+            std::string id{};
+            std::uint8_t kind{0U};
+        };
+        std::size_t maxJobs_{64U};
+        std::uint64_t nextId_{0U};
+        mutable std::mutex mu_{};
+        std::vector<Entry> jobs_{};
+    };
+
+    ctx.apiSink = std::make_unique<TuiJobSink>(cfg.maxQueuedJobs);
+    ctx.apiRouter = std::make_unique<tfm::media::HttpApiRouter>(
+        tfm::media::ApiAuthConfig{std::string{apiKey}}, *ctx.apiSink);
+    ctx.apiServer = std::make_unique<tfm::media::HttpApiServer>(cfg, *ctx.apiRouter);
+    if (!ctx.apiServer->start()) {
+        stopApiServer(state, ctx);
+        state.statusText = "HTTP API bind failed";
+        return false;
+    }
+    state.statusText = "HTTP API listening on " + cfg.host + ":" +
+                       std::to_string(ctx.apiServer->boundPort());
+    return true;
+}
+
+void TuiActions::stopApiServer(TuiState& state, TuiActionContext& ctx) noexcept {
+    ctx.apiServer.reset();
+    ctx.apiRouter.reset();
+    ctx.apiSink.reset();
+    state.statusText.assign("HTTP API stopped");
 }
 
 } // namespace tfm::tui

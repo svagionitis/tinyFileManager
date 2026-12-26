@@ -2464,6 +2464,31 @@ TEST(FileManagerQtTest, MovieSetLockToggleAndMissingDetection) {
     EXPECT_EQ(missing[0].title, "The Matrix Reloaded");
 }
 
+TEST(FileManagerQtTest, ApiServerLifecycleAndAuth) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    tfm::media::HttpServerConfig cfg{};
+    cfg.host = "127.0.0.1";
+    cfg.port = 0U;
+
+    // Empty/whitespace apiKey fails closed.
+    EXPECT_FALSE(ctrl.startApiServer(cfg, QString{}));
+    EXPECT_FALSE(ctrl.startApiServer(cfg, QStringLiteral("   ")));
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+    EXPECT_EQ(ctrl.apiServerPort(), 0U);
+
+    // Valid key starts on an ephemeral loopback port; stop is idempotent.
+    ASSERT_TRUE(ctrl.startApiServer(cfg, QStringLiteral("qt-secret")));
+    EXPECT_TRUE(ctrl.isApiServerRunning());
+    EXPECT_GT(ctrl.apiServerPort(), 0U);
+
+    ctrl.stopApiServer();
+    ctrl.stopApiServer();
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+    EXPECT_EQ(ctrl.apiServerPort(), 0U);
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

@@ -3,10 +3,13 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "KodiRpcClient.h"
@@ -41,6 +44,10 @@ struct TuiActionContext final {
     std::vector<tfm::scraper::SubtitleResult> subCandidates{};
     tfm::sync::SyncPlan syncPlan{};
     bool hasSyncPlan{false};
+
+    std::unique_ptr<tfm::media::IApiJobSink> apiSink{};
+    std::unique_ptr<tfm::media::HttpApiRouter> apiRouter{};
+    std::unique_ptr<tfm::media::HttpApiServer> apiServer{};
 };
 
 /// @class TuiActions
@@ -133,6 +140,18 @@ public:
     static void runServerRefresh(TuiState& state,
                                  TuiActionContext& ctx,
                                  const tfm::scraper::MediaServerConfig& cfg);
+
+    /// @brief Populate modalLines with grouped Movie Sets from ctx.workspace->movies().
+    static void listMovieSets(TuiState& state, TuiActionContext& ctx);
+
+    /// @brief Start the embedded HTTP REST API server owned by ctx (fail-closed on empty apiKey).
+    [[nodiscard]] static bool startApiServer(TuiState& state,
+                                             TuiActionContext& ctx,
+                                             const tfm::media::HttpServerConfig& cfg,
+                                             std::string_view apiKey);
+
+    /// @brief Stop the embedded HTTP REST API server owned by ctx cleanly.
+    static void stopApiServer(TuiState& state, TuiActionContext& ctx) noexcept;
 
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);

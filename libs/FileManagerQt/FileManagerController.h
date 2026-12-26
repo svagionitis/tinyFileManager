@@ -6,6 +6,7 @@
 #include <cstdint>
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -29,6 +30,8 @@
 #include "EpisodeOrdering.h"
 #include "ExactDuplicateFinder.h"
 #include "FileTableModel.h"
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
 #include "FolderWatchService.h"
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
@@ -633,6 +636,20 @@ public:
     /// @brief Toggle Movie::lockData on movieRow without modifying other fields.
     [[nodiscard]] bool setMovieLocked(int movieRow, bool locked);
 
+    /// @brief Start the embedded HTTP REST API server on cfg.host:cfg.port.
+    /// @return True if running; false if apiKey is empty or bind fails.
+    [[nodiscard]] bool startApiServer(const tfm::media::HttpServerConfig& cfg,
+                                      const QString& apiKey);
+
+    /// @brief Stop the embedded HTTP REST API server and join its accept thread.
+    void stopApiServer() noexcept;
+
+    /// @brief Check whether the embedded HTTP REST API server is currently running.
+    [[nodiscard]] bool isApiServerRunning() const noexcept;
+
+    /// @brief Return the actual bound port (0 when stopped).
+    [[nodiscard]] std::uint16_t apiServerPort() const noexcept;
+
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
     [[nodiscard]] std::vector<tfm::file::DeviceRootInfo> detectedDevices() const;
@@ -958,6 +975,9 @@ private:
     DataSourceModel dataSourceModel_{this};
     TaskListModel taskListModel_{this};
     DuplicateTreeModel duplicateModel_{this};
+    std::unique_ptr<tfm::media::IApiJobSink> apiSink_{};
+    std::unique_ptr<tfm::media::HttpApiRouter> apiRouter_{};
+    std::unique_ptr<tfm::media::HttpApiServer> apiServer_{};
     SubtitleTableModel subtitleModel_{this};
     tfm::file::DiskUsageTree diskUsageTree_{};
     std::uint32_t diskUsageRoot_{0U};

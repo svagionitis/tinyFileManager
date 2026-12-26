@@ -174,6 +174,7 @@ tfm-cli sets show <name> --root <dir> [--json]
   - `list`: print table (`Name`, `Movies`, `Years`) or JSON array `[{"name":"...","count":N,"movies":[...]}]`.
   - `show <name>`: case-insensitive lookup via `AsciiUtils::equalsIgnoreCase`; print member movies (`title (year)`) or JSON object; return `CliExitCode::RuntimeError` (or exit `1`) with clear error if set is not found.
 - **Safety:** Read-only (no filesystem mutations); uses existing `CatalogExporter::escapeJson()` for JSON output.
+- **TUI parity (`apps/tui/TuiActions.{h,cpp}`):** `TuiActions::listMovieSets(state, ctx)` populates `state.modalLines` via `MovieSetGrouper::groupMovies()`, including `[Locked]` badges when `Movie::lockData` is `true`.
 
 ---
 

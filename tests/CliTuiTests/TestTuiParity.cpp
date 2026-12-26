@@ -19,6 +19,7 @@
 #include "RenameJournal.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
+#include "TuiActions.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
 
@@ -436,6 +437,30 @@ TEST(TestTuiParity, StartupDetectsPendingJournalAndDoctorRecoversAndCleansTemp) 
     EXPECT_FALSE(fs.exists("/tui_rec_lib/renamed.mkv"));
     EXPECT_FALSE(fs.exists(jPath));
     EXPECT_FALSE(fs.exists("/tui_rec/data/.tfm-tmp-888888-1"));
+}
+
+TEST(TestTuiParity, MovieSetsAndApiServerLifecycle) {
+    tfm::tui::TuiState state{};
+    tfm::tui::TuiActionContext ctx{};
+
+    // Missing workspace reports cleanly.
+    tfm::tui::TuiActions::listMovieSets(state, ctx);
+    EXPECT_EQ(state.statusText, "Movie sets unavailable");
+
+    // Empty apiKey fails closed.
+    tfm::media::HttpServerConfig cfg{};
+    cfg.host = "127.0.0.1";
+    cfg.port = 0U;
+    EXPECT_FALSE(tfm::tui::TuiActions::startApiServer(state, ctx, cfg, ""));
+    EXPECT_EQ(ctx.apiServer, nullptr);
+
+    // Valid apiKey starts on ephemeral port and stops cleanly.
+    ASSERT_TRUE(tfm::tui::TuiActions::startApiServer(state, ctx, cfg, "tui-secret"));
+    ASSERT_NE(ctx.apiServer, nullptr);
+    EXPECT_TRUE(ctx.apiServer->isRunning());
+    EXPECT_GT(ctx.apiServer->boundPort(), 0U);
+    tfm::tui::TuiActions::stopApiServer(state, ctx);
+    EXPECT_EQ(ctx.apiServer, nullptr);
 }
 
 } // namespace
