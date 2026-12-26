@@ -11,6 +11,10 @@
 #include "IHttpClient.h"
 #include "PostProcessRunner.h"
 
+namespace tfm::file {
+class CancelToken;
+} // namespace tfm::file
+
 namespace tfm::cli {
 
 /// @class CliApp
@@ -33,6 +37,9 @@ public:
 
     /// @brief Inject an optional non-owning IProcessRunner for offline post-process tests.
     void setProcessRunner(tfm::media::IProcessRunner* runner) noexcept { processRunner_ = runner; }
+
+    /// @brief Inject an optional cooperative CancelToken for deterministic `serve` shutdown.
+    void setServeCancel(const tfm::file::CancelToken* cancel) noexcept { serveCancel_ = cancel; }
 
 private:
     [[nodiscard]] CliExitCode runInit(const CliRequest& req);
@@ -66,6 +73,7 @@ private:
     std::ostream& err_;
     tfm::scraper::IHttpClient* httpClient_{nullptr};
     tfm::media::IProcessRunner* processRunner_{nullptr};
+    const tfm::file::CancelToken* serveCancel_{nullptr};
 };
 
 } // namespace tfm::cli

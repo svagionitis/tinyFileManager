@@ -2215,12 +2215,41 @@ CliExitCode CliApp::runServe(const CliRequest& req) {
     CliJobSink sink{sCfg.maxQueuedJobs};
     tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{apiKey}, sink};
     tfm::media::HttpApiServer server{sCfg, router};
+
+    static volatile std::sig_atomic_t gServeStop{0};
+    struct ServeSigGuard final {
+        using SigFn = void (*)(int);
+        SigFn prevInt{SIG_DFL};
+        SigFn prevTerm{SIG_DFL};
+        static void onSignal(int) noexcept { gServeStop = 1; }
+        ServeSigGuard() noexcept {
+            gServeStop = 0;
+            prevInt = std::signal(SIGINT, onSignal);
+            prevTerm = std::signal(SIGTERM, onSignal);
+        }
+        ~ServeSigGuard() noexcept {
+            static_cast<void>(std::signal(SIGINT, prevInt));
+            static_cast<void>(std::signal(SIGTERM, prevTerm));
+        }
+        ServeSigGuard(const ServeSigGuard&) = delete;
+        ServeSigGuard& operator=(const ServeSigGuard&) = delete;
+    };
+
+    const ServeSigGuard sigGuard{};
     if (!server.start()) {
         err_ << "Failed to bind HTTP API on " << sCfg.host << ":" << sCfg.port << "\n";
         return CliExitCode::RuntimeError;
     }
     out_ << "Listening on http://" << sCfg.host << ":" << server.boundPort() << "\n";
+    out_.flush();
+
+    while (gServeStop == 0 && (serveCancel_ == nullptr || !serveCancel_->isCanceled())) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{50});
+    }
+
     server.stop();
+    out_ << "HTTP API stopped\n";
+    out_.flush();
     return CliExitCode::Ok;
 }
 

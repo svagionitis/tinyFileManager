@@ -1,13 +1,33 @@
 /// @file TestCliApp.cpp
 /// @brief End-to-end offline tests for CliApp over MockFileSystem.
 #include <cstdint>
+#include <atomic>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include <gtest/gtest.h>
 
+#include "CancelToken.h"
 #include "CliApp.h"
 #include "CliTypes.h"
 #include "MockFileSystem.h"
@@ -853,6 +873,86 @@ TEST(TestCliApp, SetsListAndShowGroupFromNfoAndHandleMissing) {
     err.str("");
     EXPECT_EQ(app.run({"sets", "show", "Unknown Set", "--root", "/sets_lib"}),
               CliExitCode::RuntimeError);
+}
+
+TEST(TestCliApp, ServeWaitsUntilCanceledAndServesHealth) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Missing apiKey returns UsageError without starting listener.
+    EXPECT_EQ(app.run({"serve", "--port", "18764", "--data-dir", "/no_cfg"}),
+              CliExitCode::UsageError);
+
+    // Pre-canceled token exits cleanly immediately after bind/start.
+    tfm::file::CancelSource preSrc{};
+    preSrc.cancel();
+    const tfm::file::CancelToken preCancel{preSrc.token()};
+    app.setServeCancel(&preCancel);
+    out.str("");
+    err.str("");
+    ASSERT_EQ(app.run({"serve", "--host", "127.0.0.1", "--port", "18764",
+                       "--api-key", "k1", "--data-dir", "/no_cfg"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Listening on http://127.0.0.1:18764"), std::string::npos);
+    EXPECT_NE(out.str().find("HTTP API stopped"), std::string::npos);
+
+    // Active runServe() stays alive serving GET /api/v1/health until canceled.
+    tfm::file::CancelSource liveSrc{};
+    const tfm::file::CancelToken liveCancel{liveSrc.token()};
+    std::atomic<CliExitCode> exitCode{CliExitCode::RuntimeError};
+    std::atomic<bool> done{false};
+    std::ostringstream liveOut{};
+    std::ostringstream liveErr{};
+    CliApp liveApp{fs, liveOut, liveErr};
+    liveApp.setServeCancel(&liveCancel);
+
+    std::thread worker{[&]() {
+        exitCode.store(liveApp.run({"serve", "--host", "127.0.0.1", "--port", "18765",
+                                    "--api-key", "k1", "--data-dir", "/no_cfg"}));
+        done.store(true);
+    }};
+
+    std::this_thread::sleep_for(std::chrono::milliseconds{150});
+    EXPECT_FALSE(done.load());
+
+#if defined(_WIN32)
+    WSADATA wsa{};
+    static_cast<void>(WSAStartup(MAKEWORD(2, 2), &wsa));
+    const SOCKET s{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
+    ASSERT_NE(s, INVALID_SOCKET);
+#else
+    const int s{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
+    ASSERT_GE(s, 0);
+#endif
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(18765U);
+    inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    ASSERT_EQ(connect(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)), 0);
+    const std::string req{"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"};
+#if defined(_WIN32)
+    send(s, req.data(), static_cast<int>(req.size()), 0);
+    char buf[512]{};
+    const int n{recv(s, buf, static_cast<int>(sizeof(buf)), 0)};
+    closesocket(s);
+#else
+    send(s, req.data(), req.size(), 0);
+    char buf[512]{};
+    const auto n{recv(s, buf, sizeof(buf), 0)};
+    close(s);
+#endif
+    ASSERT_GT(n, 0);
+    const std::string resp{buf, static_cast<std::size_t>(n)};
+    EXPECT_NE(resp.find("HTTP/1.1 200 OK"), std::string::npos);
+    EXPECT_NE(resp.find("{\"ok\":true}"), std::string::npos);
+
+    liveSrc.cancel();
+    worker.join();
+    EXPECT_TRUE(done.load());
+    EXPECT_EQ(exitCode.load(), CliExitCode::Ok);
+    EXPECT_NE(liveOut.str().find("HTTP API stopped"), std::string::npos);
 }
 
 } // namespace
