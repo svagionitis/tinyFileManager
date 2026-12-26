@@ -3198,4 +3198,22 @@ bool FileManagerController::fetchMovieSet(const QString& tmdbCollectionId,
     return true;
 }
 
+std::vector<tfm::media::Movie> FileManagerController::detectMissingSetMovies(
+    const std::vector<tfm::media::Movie>& collectionMovies,
+    const tfm::media::MissingSetMovieOpts& opts) const {
+    return tfm::media::MissingSetMovieDetector::detect(movieModel_.movies(), collectionMovies, opts);
+}
+
+bool FileManagerController::setMovieLocked(int movieRow, bool locked) {
+    auto movies{movieModel_.movies()};
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return false;
+    }
+    movies[static_cast<std::size_t>(movieRow)].lockData = locked;
+    movieModel_.setMovies(std::move(movies));
+    emit statusChanged(locked ? QStringLiteral("Movie metadata locked")
+                              : QStringLiteral("Movie metadata unlocked"));
+    return true;
+}
+
 } // namespace tfm::qt

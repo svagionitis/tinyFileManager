@@ -260,6 +260,17 @@ void MainWindow::setupUi() {
     connect(movieSetTreeView_, &QTreeView::customContextMenuRequested, this, [this](const QPoint& pos) {
         const QModelIndex idx{movieSetTreeView_->indexAt(pos)};
         const tfm::qt::SetNodeRef ref{movieSetTreeModel_.nodeRefAt(idx)};
+        if (ref.kind == tfm::qt::SetNodeKind::Movie && ref.movieIdx >= 0 &&
+            static_cast<std::size_t>(ref.movieIdx) < controller_.movieModel()->movies().size()) {
+            const bool isLocked{
+                controller_.movieModel()->movies()[static_cast<std::size_t>(ref.movieIdx)].lockData};
+            QMenu menu{this};
+            QAction* lockAct{menu.addAction(isLocked ? tr("Unlock Metadata") : tr("Lock Metadata"))};
+            if (menu.exec(movieSetTreeView_->viewport()->mapToGlobal(pos)) == lockAct) {
+                static_cast<void>(controller_.setMovieLocked(ref.movieIdx, !isLocked));
+            }
+            return;
+        }
         if (ref.kind != tfm::qt::SetNodeKind::Set || ref.setIdx < 0 ||
             static_cast<std::size_t>(ref.setIdx) >= movieSetTreeModel_.groups().size()) {
             return;
@@ -268,10 +279,11 @@ void MainWindow::setupUi() {
         const QString setName{QString::fromUtf8(rawName.c_str(), static_cast<qsizetype>(rawName.size()))};
         QMenu menu{this};
         QAction* scrapeAct{menu.addAction(tr("Scrape Collection..."))};
+        QAction* missingAct{menu.addAction(tr("Check Missing Movies..."))};
         QAction* renameAct{menu.addAction(tr("Rename Set..."))};
         QAction* delAct{menu.addAction(tr("Delete Set (Keep Movies)"))};
         QAction* chosen{menu.exec(movieSetTreeView_->viewport()->mapToGlobal(pos))};
-        if (chosen == scrapeAct) {
+        if (chosen == scrapeAct || chosen == missingAct) {
             bool ok{false};
             const QString colId{QInputDialog::getText(
                 this, tr("Scrape TMDb Collection"),
@@ -281,6 +293,22 @@ void MainWindow::setupUi() {
                 QString err{};
                 if (!controller_.fetchMovieSet(colId, res, err)) {
                     QMessageBox::warning(this, tr("Scrape Collection Failed"), err);
+                } else if (chosen == missingAct) {
+                    const auto missing{controller_.detectMissingSetMovies(res.movies)};
+                    QStringList lines{};
+                    if (missing.empty()) {
+                        lines.push_back(tr("No missing movies found in this collection."));
+                    } else {
+                        for (const tfm::media::Movie& m : missing) {
+                            const QString title{QString::fromUtf8(
+                                m.title.c_str(), static_cast<qsizetype>(m.title.size()))};
+                            lines.push_back(m.year.has_value()
+                                                ? QStringLiteral("- %1 (%2)").arg(title).arg(m.year->value())
+                                                : QStringLiteral("- %1").arg(title));
+                        }
+                    }
+                    QMessageBox::information(this, tr("Missing Movies - %1").arg(setName),
+                                             lines.join(QLatin1Char{'\n'}));
                 } else {
                     QStringList lines{};
                     lines.push_back(QString::fromUtf8(

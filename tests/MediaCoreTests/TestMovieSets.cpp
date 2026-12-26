@@ -12,6 +12,7 @@
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MemoryCatalogStore.h"
+#include "MissingSetMovieDetector.h"
 #include "MockFileSystem.h"
 #include "MovieSetArtwork.h"
 #include "MovieSetGrouper.h"
@@ -190,6 +191,52 @@ TEST(MovieSetsTests, ArtworkFolderLayoutsSuffixesSanitizationAndDiscovery) {
     ASSERT_EQ(found.size(), 2U);
     EXPECT_EQ(found[0].kind, tfm::media::ArtworkKind::Poster);
     EXPECT_EQ(found[1].kind, tfm::media::ArtworkKind::Fanart);
+}
+
+TEST(MovieSetsTests, MissingSetMovieDetectorMatchesIdsFallbackDedupsAndFilters) {
+    tfm::media::Movie localById{};
+    localById.title = "Renamed Matrix";
+    localById.externalIds.push_back({"603", tfm::media::ExternalProvider::Tmdb, true});
+
+    tfm::media::Movie localByTitle{};
+    localByTitle.title = "The Matrix Reloaded";
+    localByTitle.year = tfm::media::ReleaseYear::create(2003U);
+
+    tfm::media::Movie c1{};
+    c1.title = "The Matrix";
+    c1.year = tfm::media::ReleaseYear::create(1999U);
+    c1.externalIds.push_back({"603", tfm::media::ExternalProvider::Tmdb, true});
+
+    tfm::media::Movie c2{};
+    c2.title = "the matrix reloaded";
+    c2.year = tfm::media::ReleaseYear::create(2003U);
+
+    tfm::media::Movie c3{};
+    c3.title = "The Matrix Revolutions";
+    c3.year = tfm::media::ReleaseYear::create(2003U);
+    c3.externalIds.push_back({"605", tfm::media::ExternalProvider::Tmdb, true});
+
+    tfm::media::Movie c4Dup{c3};
+    tfm::media::Movie c5Future{};
+    c5Future.title = "Matrix 5";
+    c5Future.year = tfm::media::ReleaseYear::create(2028U);
+    c5Future.externalIds.push_back({"99999", tfm::media::ExternalProvider::Tmdb, true});
+
+    const auto allMissing{tfm::media::MissingSetMovieDetector::detect(
+        {localById, localByTitle}, {c1, c2, c3, c4Dup, c5Future})};
+    ASSERT_EQ(allMissing.size(), 2U);
+    EXPECT_EQ(allMissing[0].title, "The Matrix Revolutions");
+    EXPECT_EQ(allMissing[1].title, "Matrix 5");
+
+    tfm::media::MissingSetMovieOpts opts{};
+    opts.includeUnreleased = false;
+    opts.currentYear = 2026U;
+    const auto releasedOnly{tfm::media::MissingSetMovieDetector::detect(
+        {localById, localByTitle}, {c1, c2, c3, c4Dup, c5Future}, opts)};
+    ASSERT_EQ(releasedOnly.size(), 1U);
+    EXPECT_EQ(releasedOnly[0].title, "The Matrix Revolutions");
+
+    EXPECT_TRUE(tfm::media::MissingSetMovieDetector::detect({}, {}).empty());
 }
 
 } // namespace

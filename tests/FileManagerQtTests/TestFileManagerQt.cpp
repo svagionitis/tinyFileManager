@@ -2430,6 +2430,40 @@ TEST(FileManagerQtTest, FetchMovieSetEdgeCases) {
     EXPECT_TRUE(res.movies.empty());
 }
 
+TEST(FileManagerQtTest, MovieSetLockToggleAndMissingDetection) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    tfm::media::Movie m1{};
+    m1.title = "The Matrix";
+    m1.year = tfm::media::ReleaseYear::create(1999U);
+    m1.setName = "The Matrix Collection";
+    m1.externalIds.push_back({"603", tfm::media::ExternalProvider::Tmdb, true});
+    ctrl.movieModel()->setMovies({m1});
+
+    EXPECT_FALSE(ctrl.setMovieLocked(-1, true));
+    EXPECT_FALSE(ctrl.setMovieLocked(5, true));
+    EXPECT_TRUE(ctrl.setMovieLocked(0, true));
+    EXPECT_TRUE(ctrl.movieModel()->movies()[0].lockData);
+
+    tfm::qt::MovieSetTreeModel tree{};
+    tree.setMovies(ctrl.movieModel()->movies());
+    const QModelIndex setIdx{tree.index(0, 0)};
+    EXPECT_EQ(tree.data(tree.index(0, tfm::qt::MovieSetTreeModel::kColStatus, setIdx)).toString(),
+              QStringLiteral("Unwatched [Locked]"));
+
+    EXPECT_TRUE(ctrl.setMovieLocked(0, false));
+    EXPECT_FALSE(ctrl.movieModel()->movies()[0].lockData);
+
+    tfm::media::Movie m2{};
+    m2.title = "The Matrix Reloaded";
+    m2.year = tfm::media::ReleaseYear::create(2003U);
+    m2.externalIds.push_back({"604", tfm::media::ExternalProvider::Tmdb, true});
+    const auto missing{ctrl.detectMissingSetMovies({m1, m2})};
+    ASSERT_EQ(missing.size(), 1U);
+    EXPECT_EQ(missing[0].title, "The Matrix Reloaded");
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {

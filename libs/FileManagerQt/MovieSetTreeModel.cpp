@@ -165,8 +165,13 @@ QVariant MovieSetTreeModel::data(const QModelIndex& idx, int role) const {
                 return QString::number(static_cast<double>(m.ratings[0].score->value()), 'f', 1);
             }
             return QVariant{};
-        case kColStatus:
-            return m.watched ? QStringLiteral("Watched") : QStringLiteral("Unwatched");
+        case kColStatus: {
+            QString s{m.watched ? QStringLiteral("Watched") : QStringLiteral("Unwatched")};
+            if (m.lockData) {
+                s += QStringLiteral(" [Locked]");
+            }
+            return s;
+        }
         default:
             return QVariant{};
     }

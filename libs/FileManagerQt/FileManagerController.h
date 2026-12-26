@@ -37,6 +37,7 @@
 #include "LibraryWorkspace.h"
 #include "MediaServerRefresh.h"
 #include "MissingEpisodeDetector.h"
+#include "MissingSetMovieDetector.h"
 #include "MediaInspectorBuilder.h"
 #include "MediaDuplicateFinder.h"
 #include "MediaFilesModel.h"
@@ -623,6 +624,14 @@ public:
     [[nodiscard]] bool fetchMovieSet(const QString& tmdbCollectionId,
                                      tfm::scraper::MovieSetResult& outResult,
                                      QString& outError) const;
+
+    /// @brief Diff current catalog movies against a scraped collection's member list.
+    [[nodiscard]] std::vector<tfm::media::Movie> detectMissingSetMovies(
+        const std::vector<tfm::media::Movie>& collectionMovies,
+        const tfm::media::MissingSetMovieOpts& opts = {}) const;
+
+    /// @brief Toggle Movie::lockData on movieRow without modifying other fields.
+    [[nodiscard]] bool setMovieLocked(int movieRow, bool locked);
 
     /// @brief Resolve unique physical device roots across all configured data sources.
     /// @return Deduplicated list of DeviceRootInfo records.
