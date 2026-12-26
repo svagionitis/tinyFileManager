@@ -13,7 +13,9 @@
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "IScraper.h"
+#include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "MovieSetArtwork.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
 
@@ -256,6 +258,24 @@ public:
         const YtDlpOptions& ytOpts,
         const tfm::file::CancelToken& cancel,
         std::string& outSavedPath);
+
+    /// @brief Download a single MovieSet artwork asset into the shared movieset-artwork folder.
+    /// @param[in,out] http HTTP client seam.
+    /// @param[in,out] fs Filesystem seam for atomic write.
+    /// @param[in] rootDir Library root directory.
+    /// @param[in] policy Shared Movie Set artwork folder policy.
+    /// @param[in] set Target MovieSet entity.
+    /// @param[in] candidate Artwork candidate to fetch.
+    /// @param[in] collision Collision handling policy.
+    /// @return ArtworkError::Ok on success, or deterministic error code.
+    [[nodiscard]] static ArtworkError downloadSetArtwork(
+        IHttpClient& http,
+        tfm::file::IFileSystem& fs,
+        std::string_view rootDir,
+        const tfm::media::SetArtworkPolicy& policy,
+        const tfm::media::MovieSet& set,
+        const ArtworkCandidate& candidate,
+        ArtworkCollisionPolicy collision = ArtworkCollisionPolicy::SkipExisting);
 };
 
 } // namespace tfm::scraper

@@ -274,4 +274,33 @@ TEST(TestModuleConfigs, DefaultRenamerPatternsRenderCleanlyInRenamerEngine) {
     EXPECT_EQ(rendered, "03 - Inception");
 }
 
+TEST(ModuleConfigsTest, MoviesConfigSetArtworkPolicyRoundTripAndDefaults) {
+    MoviesConfig cfg{};
+    cfg.setArtworkFolder = "collections";
+    cfg.setArtworkLayout = "FLAT-PREFIXED";
+    cfg.setArtworkIdSuffix = "TMDB-CURLY";
+    const std::string json{MoviesConfig::toJson(cfg)};
+
+    MoviesConfig loaded{};
+    ASSERT_TRUE(MoviesConfig::fromJson(json, loaded));
+    EXPECT_EQ(loaded.setArtworkFolder, "collections");
+    const tfm::media::SetArtworkPolicy pol{loaded.toSetArtworkPolicy()};
+    EXPECT_EQ(pol.artworkFolder, "collections");
+    EXPECT_EQ(pol.layout, tfm::media::SetArtworkLayout::FlatPrefixed);
+    EXPECT_EQ(pol.idSuffix, tfm::media::SetIdSuffix::TmdbCurly);
+
+    // Absent keys keep defaults; unknown slugs fall back safely.
+    MoviesConfig fallback{};
+    ASSERT_TRUE(MoviesConfig::fromJson(
+        R"({"setArtworkLayout":"bogus","setArtworkIdSuffix":"invalid"})", fallback));
+    const tfm::media::SetArtworkPolicy fbPol{fallback.toSetArtworkPolicy()};
+    EXPECT_EQ(fbPol.artworkFolder, "movieset-artwork");
+    EXPECT_EQ(fbPol.layout, tfm::media::SetArtworkLayout::KodiSubfolder);
+    EXPECT_EQ(fbPol.idSuffix, tfm::media::SetIdSuffix::None);
+
+    MoviesConfig bracket{};
+    bracket.setArtworkIdSuffix = "tmdb-bracket";
+    EXPECT_EQ(bracket.toSetArtworkPolicy().idSuffix, tfm::media::SetIdSuffix::TmdbBracket);
+}
+
 } // namespace

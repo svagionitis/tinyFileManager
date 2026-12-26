@@ -458,6 +458,26 @@ NfoNamingPolicy MoviesConfig::toNfoNamingPolicy() const {
     return pol;
 }
 
+SetArtworkPolicy MoviesConfig::toSetArtworkPolicy() const {
+    SetArtworkPolicy pol{};
+    if (!setArtworkFolder.empty()) {
+        pol.artworkFolder = setArtworkFolder;
+    }
+    if (tfm::file::equalsIgnoreCase(setArtworkLayout, "flat-prefixed")) {
+        pol.layout = SetArtworkLayout::FlatPrefixed;
+    } else {
+        pol.layout = SetArtworkLayout::KodiSubfolder;
+    }
+    if (tfm::file::equalsIgnoreCase(setArtworkIdSuffix, "tmdb-curly")) {
+        pol.idSuffix = SetIdSuffix::TmdbCurly;
+    } else if (tfm::file::equalsIgnoreCase(setArtworkIdSuffix, "tmdb-bracket")) {
+        pol.idSuffix = SetIdSuffix::TmdbBracket;
+    } else {
+        pol.idSuffix = SetIdSuffix::None;
+    }
+    return pol;
+}
+
 std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     std::string out{};
     out.reserve(1024U);
@@ -495,6 +515,12 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.fanartTemplate));
     out.append("\",\n  \"trailerTemplate\": \"");
     out.append(CatalogExporter::escapeJson(cfg.trailerTemplate));
+    out.append("\",\n  \"setArtworkFolder\": \"");
+    out.append(CatalogExporter::escapeJson(cfg.setArtworkFolder));
+    out.append("\",\n  \"setArtworkLayout\": \"");
+    out.append(CatalogExporter::escapeJson(cfg.setArtworkLayout));
+    out.append("\",\n  \"setArtworkIdSuffix\": \"");
+    out.append(CatalogExporter::escapeJson(cfg.setArtworkIdSuffix));
     out.append("\",\n  \"cacheActorThumbs\": ");
     out.append(cfg.cacheActorThumbs ? "true" : "false");
     out.append(",\n  \"subtitleLanguages\": ");
@@ -583,6 +609,18 @@ bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
             }
         } else if (key == "discNfoPlacement") {
             if (!p.parseString(outCfg.discNfoPlacement)) {
+                return false;
+            }
+        } else if (key == "setArtworkFolder") {
+            if (!p.parseString(outCfg.setArtworkFolder)) {
+                return false;
+            }
+        } else if (key == "setArtworkLayout") {
+            if (!p.parseString(outCfg.setArtworkLayout)) {
+                return false;
+            }
+        } else if (key == "setArtworkIdSuffix") {
+            if (!p.parseString(outCfg.setArtworkIdSuffix)) {
                 return false;
             }
         } else if (key == "skipGenericNfoMultiMovie") {

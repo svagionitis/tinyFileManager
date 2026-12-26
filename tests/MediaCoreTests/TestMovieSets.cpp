@@ -12,6 +12,8 @@
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "MemoryCatalogStore.h"
+#include "MockFileSystem.h"
+#include "MovieSetArtwork.h"
 #include "MovieSetGrouper.h"
 #include "SqliteCatalogStore.h"
 
@@ -127,6 +129,67 @@ TEST(MovieSetsTests, GrouperMergesCaseVariantsSortsAndPreservesMetadata) {
 TEST(MovieSetsTests, GrouperHandlesEmptyInput) {
     const auto groups{tfm::media::MovieSetGrouper::groupMovies({})};
     EXPECT_TRUE(groups.empty());
+}
+
+TEST(MovieSetsTests, ArtworkFolderLayoutsSuffixesSanitizationAndDiscovery) {
+    tfm::media::MovieSet set{};
+    set.name = "The Matrix Collection";
+    set.externalIds.push_back({"2344", tfm::media::ExternalProvider::Tmdb, true});
+
+    tfm::media::SetArtworkPolicy pol{};
+    EXPECT_EQ(tfm::media::MovieSetArtwork::resolvePath(
+                  pol, set, tfm::media::ArtworkKind::Poster, "JPG"),
+              "movieset-artwork/The Matrix Collection/poster.jpg");
+
+    pol.layout = tfm::media::SetArtworkLayout::FlatPrefixed;
+    EXPECT_EQ(tfm::media::MovieSetArtwork::resolvePath(
+                  pol, set, tfm::media::ArtworkKind::Fanart, ".png"),
+              "movieset-artwork/The Matrix Collection-fanart.png");
+
+    pol.layout = tfm::media::SetArtworkLayout::KodiSubfolder;
+    pol.idSuffix = tfm::media::SetIdSuffix::TmdbCurly;
+    EXPECT_EQ(tfm::media::MovieSetArtwork::resolvePath(
+                  pol, set, tfm::media::ArtworkKind::ClearLogo, "webp"),
+              "movieset-artwork/The Matrix Collection {tmdb-2344}/clearlogo.webp");
+
+    pol.idSuffix = tfm::media::SetIdSuffix::TmdbBracket;
+    EXPECT_EQ(tfm::media::MovieSetArtwork::resolvePath(
+                  pol, set, tfm::media::ArtworkKind::Banner, "jpg"),
+              "movieset-artwork/The Matrix Collection [tmdbid=2344]/banner.jpg");
+
+    // Crafted non-digit TMDb ID omits suffix safely.
+    tfm::media::MovieSet evil{};
+    evil.name = "Foo: Bar/Baz?...  ";
+    evil.externalIds.push_back({"../evil", tfm::media::ExternalProvider::Tmdb, true});
+    EXPECT_EQ(tfm::media::MovieSetArtwork::resolveFolderName(
+                  evil, tfm::media::SetIdSuffix::TmdbCurly),
+              "Foo_ Bar_Baz_");
+
+    // Traversal, dot-dot, invalid folder, and bad ext return empty string.
+    tfm::media::MovieSet dots{};
+    dots.name = "..";
+    EXPECT_TRUE(tfm::media::MovieSetArtwork::resolvePath(
+                    pol, dots, tfm::media::ArtworkKind::Poster, "jpg").empty());
+    tfm::media::SetArtworkPolicy badPol{};
+    badPol.artworkFolder = "../outside";
+    EXPECT_TRUE(tfm::media::MovieSetArtwork::resolvePath(
+                    badPol, set, tfm::media::ArtworkKind::Poster, "jpg").empty());
+    EXPECT_TRUE(tfm::media::MovieSetArtwork::resolvePath(
+                    pol, set, tfm::media::ArtworkKind::Poster, "exe").empty());
+
+    // Local discovery finds existing assets via MockFileSystem.
+    tfm::test::MockFileSystem fs{};
+    const tfm::media::SetArtworkPolicy discPol{};
+    ASSERT_EQ(fs.createDirs("/lib/movieset-artwork/The Matrix Collection"),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/movieset-artwork/The Matrix Collection/poster.jpg", {}),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/lib/movieset-artwork/The Matrix Collection/fanart.png", {}),
+              tfm::file::FileError::Ok);
+    const auto found{tfm::media::MovieSetArtwork::discoverLocal(fs, "/lib", discPol, set)};
+    ASSERT_EQ(found.size(), 2U);
+    EXPECT_EQ(found[0].kind, tfm::media::ArtworkKind::Poster);
+    EXPECT_EQ(found[1].kind, tfm::media::ArtworkKind::Fanart);
 }
 
 } // namespace

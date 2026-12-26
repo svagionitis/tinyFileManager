@@ -21,6 +21,8 @@
 #include "IMediaDecoder.h"
 #include "IScraper.h"
 #include "MediaValueObjects.h"
+#include "MediaEntities.h"
+#include "MovieSetArtwork.h"
 #include "ProcessPipe.h"
 #include "RenamerEngine.h"
 #include "ScraperTypes.h"
@@ -800,6 +802,65 @@ ArtworkError ArtworkDownloader::downloadTrailerYtDlp(tfm::file::IFileSystem& fs,
     }
 
     outSavedPath = std::move(destPath);
+    return ArtworkError::Ok;
+}
+
+ArtworkError ArtworkDownloader::downloadSetArtwork(
+    IHttpClient& http,
+    tfm::file::IFileSystem& fs,
+    std::string_view rootDir,
+    const tfm::media::SetArtworkPolicy& policy,
+    const tfm::media::MovieSet& set,
+    const ArtworkCandidate& candidate,
+    ArtworkCollisionPolicy collision) {
+    if (!isSafeHttpUrl(candidate.url)) {
+        return ArtworkError::InvalidUrl;
+    }
+
+    HttpRequest req{};
+    req.url = candidate.url;
+    HttpResponse resp{};
+    if (!http.get(req, resp) || resp.statusCode < 200U || resp.statusCode >= 300U) {
+        return ArtworkError::NetworkError;
+    }
+    if (resp.body.empty() || resp.body.size() > kMaxArtworkBytes) {
+        return ArtworkError::InvalidImage;
+    }
+
+    const auto* bytes{reinterpret_cast<const std::uint8_t*>(resp.body.data())};
+    const std::string_view ext{sniffImageExt(bytes, resp.body.size())};
+    if (ext.empty()) {
+        return ArtworkError::InvalidImage;
+    }
+
+    const std::string rel{
+        tfm::media::MovieSetArtwork::resolvePath(policy, set, candidate.kind, ext)};
+    if (rel.empty()) {
+        return ArtworkError::InvalidTemplate;
+    }
+
+    std::string prefix{rootDir};
+    while (!prefix.empty() && (prefix.back() == '/' || prefix.back() == '\\')) {
+        prefix.pop_back();
+    }
+    const std::string full{prefix.empty() ? rel : (prefix + "/" + rel)};
+
+    if (collision == ArtworkCollisionPolicy::SkipExisting && fs.exists(full)) {
+        return ArtworkError::AlreadyExists;
+    }
+
+    const std::size_t slash{full.find_last_of('/')};
+    if (slash != std::string::npos) {
+        const std::string dir{full.substr(0U, slash)};
+        if (!dir.empty()) {
+            (void)fs.createDirs(dir);
+        }
+    }
+
+    const std::vector<std::uint8_t> payload{bytes, bytes + resp.body.size()};
+    if (fs.writeAtomic(full, payload) != tfm::file::FileError::Ok) {
+        return ArtworkError::IoError;
+    }
     return ArtworkError::Ok;
 }
 

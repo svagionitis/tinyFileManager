@@ -14,6 +14,7 @@
 #include "FileTypes.h"
 #include "IFileSystem.h"
 #include "MediaScanSettings.h"
+#include "MovieSetArtwork.h"
 #include "NfoNamingPolicy.h"
 #include "ScanSettings.h"
 
@@ -75,6 +76,9 @@ struct MoviesConfig final {
     std::string posterTemplate{"poster.jpg"};
     std::string fanartTemplate{"fanart.jpg"};
     std::string trailerTemplate{"${stem}-trailer.strm"};
+    std::string setArtworkFolder{"movieset-artwork"};
+    std::string setArtworkLayout{"kodi-subfolder"};
+    std::string setArtworkIdSuffix{"none"};
     bool cacheActorThumbs{false};
 
     std::vector<std::string> subtitleLanguages{"en"};
@@ -101,6 +105,9 @@ struct MoviesConfig final {
 
     /// @brief Build an NfoNamingPolicy from configured NFO filenames and disc placement.
     [[nodiscard]] NfoNamingPolicy toNfoNamingPolicy() const;
+
+    /// @brief Build a SetArtworkPolicy from configured collection artwork fields.
+    [[nodiscard]] SetArtworkPolicy toSetArtworkPolicy() const;
 
     /// @brief Copy relevant grouping/scanner fields from MediaScanSettings.
     void applyMediaScanSettings(const MediaScanSettings& s);

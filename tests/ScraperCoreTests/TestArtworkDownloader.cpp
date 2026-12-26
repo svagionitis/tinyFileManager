@@ -502,4 +502,50 @@ TEST(TestArtworkDownloader, ExtendedArtworkCategoriesSlugsAliasesTemplatesAndFan
     EXPECT_EQ(tvCands[5U].kind, ArtworkKind::SeasonThumb);
 }
 
+TEST(TestArtworkDownloader, DownloadSetArtworkSavesAtomicallyAndGuardsPaths) {
+    const std::string kPng{
+        "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", 16U};
+    StubHttpClient http{};
+    http.stub("https://img.test/set-poster.png", 200U, kPng);
+    http.stub("https://img.test/bad.txt", 200U, "not-an-image");
+
+    tfm::test::MockFileSystem fs{};
+    tfm::media::MovieSet set{};
+    set.name = "The Matrix Collection";
+    set.externalIds.push_back({"2344", ExternalProvider::Tmdb, true});
+
+    tfm::media::SetArtworkPolicy pol{};
+    pol.idSuffix = tfm::media::SetIdSuffix::TmdbCurly;
+
+    ArtworkCandidate cand{};
+    cand.url = "https://img.test/set-poster.png";
+    cand.kind = ArtworkKind::Poster;
+
+    ASSERT_EQ(ArtworkDownloader::downloadSetArtwork(http, fs, "/lib", pol, set, cand),
+              ArtworkError::Ok);
+    EXPECT_TRUE(fs.exists("/lib/movieset-artwork/The Matrix Collection {tmdb-2344}/poster.png"));
+
+    // SkipExisting blocks overwrite.
+    EXPECT_EQ(ArtworkDownloader::downloadSetArtwork(
+                  http, fs, "/lib", pol, set, cand, ArtworkCollisionPolicy::SkipExisting),
+              ArtworkError::AlreadyExists);
+
+    // Invalid URL, non-image payload, and traversal artworkFolder are rejected.
+    ArtworkCandidate badUrl{cand};
+    badUrl.url = "file:///etc/passwd";
+    EXPECT_EQ(ArtworkDownloader::downloadSetArtwork(http, fs, "/lib", pol, set, badUrl),
+              ArtworkError::InvalidUrl);
+
+    ArtworkCandidate badImg{cand};
+    badImg.url = "https://img.test/bad.txt";
+    EXPECT_EQ(ArtworkDownloader::downloadSetArtwork(http, fs, "/lib", pol, set, badImg),
+              ArtworkError::InvalidImage);
+
+    tfm::media::SetArtworkPolicy badPol{pol};
+    badPol.artworkFolder = "../escape";
+    EXPECT_EQ(ArtworkDownloader::downloadSetArtwork(
+                  http, fs, "/lib", badPol, set, cand, ArtworkCollisionPolicy::Overwrite),
+              ArtworkError::InvalidTemplate);
+}
+
 } // namespace
