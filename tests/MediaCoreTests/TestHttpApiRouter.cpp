@@ -264,4 +264,48 @@ TEST(HttpApiRouterTests, BoundedApiJobQueueDrainsFifoHandlesErrorsAndBackpressur
     EXPECT_NE(status.find("\"history\":2"), std::string::npos);
 }
 
+TEST(HttpApiRouterTests, HttpApiServerSupportsDualStackIpv6HostnamesAndInvalidHost) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"secret"}, sink};
+
+    // Invalid host fails cleanly without starting or leaking sockets.
+    tfm::media::HttpServerConfig badCfg{};
+    badCfg.host = "not a valid host !!!";
+    badCfg.port = 0U;
+    tfm::media::HttpApiServer badSrv{badCfg, router};
+    EXPECT_FALSE(badSrv.start());
+    EXPECT_FALSE(badSrv.isRunning());
+    EXPECT_EQ(badSrv.boundPort(), 0U);
+
+    // Hostname resolution (`localhost:0`).
+    tfm::media::HttpServerConfig localCfg{};
+    localCfg.host = "localhost";
+    localCfg.port = 0U;
+    tfm::media::HttpApiServer localSrv{localCfg, router};
+    ASSERT_TRUE(localSrv.start());
+    EXPECT_TRUE(localSrv.isRunning());
+    EXPECT_GT(localSrv.boundPort(), 0U);
+    localSrv.stop();
+
+    // IPv6 loopback (`::1:0`) and bracketed (`[::1]:0`) when host IPv6 is enabled.
+    tfm::media::HttpServerConfig v6Cfg{};
+    v6Cfg.host = "::1";
+    v6Cfg.port = 0U;
+    v6Cfg.dualStack = true;
+    tfm::media::HttpApiServer v6Srv{v6Cfg, router};
+    if (v6Srv.start()) {
+        EXPECT_GT(v6Srv.boundPort(), 0U);
+        v6Srv.stop();
+
+        tfm::media::HttpServerConfig brCfg{};
+        brCfg.host = "[::1]";
+        brCfg.port = 0U;
+        brCfg.dualStack = false;
+        tfm::media::HttpApiServer brSrv{brCfg, router};
+        ASSERT_TRUE(brSrv.start());
+        EXPECT_GT(brSrv.boundPort(), 0U);
+        brSrv.stop();
+    }
+}
+
 } // namespace

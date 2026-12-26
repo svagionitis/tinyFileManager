@@ -7,7 +7,9 @@
 #include <cstring>
 
 #include <array>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #if defined(_WIN32)
@@ -18,6 +20,7 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -97,6 +100,36 @@ NativeSock fromHandle(std::intptr_t h) noexcept {
 constexpr std::size_t kMaxRequestWireBytes{
     HttpApiRouter::kMaxHeaderBytes + HttpApiRouter::kMaxBodyBytes + 4U};
 
+struct AddrInfoDeleter final {
+    void operator()(addrinfo* p) const noexcept {
+        if (p != nullptr) {
+            freeaddrinfo(p);
+        }
+    }
+};
+
+[[nodiscard]] std::string normalizeHost(std::string_view raw) {
+    if (raw.empty()) {
+        return "127.0.0.1";
+    }
+    if ((raw.size() >= 2U) && (raw.front() == '[') && (raw.back() == ']')) {
+        return std::string{raw.substr(1U, raw.size() - 2U)};
+    }
+    return std::string{raw};
+}
+
+[[nodiscard]] std::uint16_t extractPort(const sockaddr_storage& ss) noexcept {
+    if (ss.ss_family == AF_INET) {
+        const auto* const sin{reinterpret_cast<const sockaddr_in*>(&ss)};
+        return ntohs(sin->sin_port);
+    }
+    if (ss.ss_family == AF_INET6) {
+        const auto* const sin6{reinterpret_cast<const sockaddr_in6*>(&ss)};
+        return ntohs(sin6->sin6_port);
+    }
+    return 0U;
+}
+
 } // namespace
 
 HttpApiServer::HttpApiServer(HttpServerConfig cfg, HttpApiRouter& router)
@@ -113,51 +146,78 @@ bool HttpApiServer::start() {
     }
     ensureWinsock();
 
-    const NativeSock s{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
-    if (s == kInvalidSock) {
+    const std::string host{normalizeHost(cfg_.host)};
+    const std::string portStr{std::to_string(cfg_.port)};
+
+    addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_protocol = IPPROTO_TCP;
+    hints.ai_flags = AI_PASSIVE;
+
+    addrinfo* rawList{nullptr};
+    if (getaddrinfo(host.c_str(), portStr.c_str(), &hints, &rawList) != 0) {
         return false;
     }
+    const std::unique_ptr<addrinfo, AddrInfoDeleter> resolved{rawList};
 
-    int reuse{1};
+    NativeSock boundSock{kInvalidSock};
+    for (const addrinfo* cur{resolved.get()}; cur != nullptr; cur = cur->ai_next) {
+        const NativeSock s{socket(cur->ai_family, cur->ai_socktype, cur->ai_protocol)};
+        if (s == kInvalidSock) {
+            continue;
+        }
+
+        int reuse{1};
 #if defined(_WIN32)
-    static_cast<void>(setsockopt(s, SOL_SOCKET, SO_REUSEADDR,
-                                 reinterpret_cast<const char*>(&reuse),
-                                 static_cast<int>(sizeof(reuse))));
+        static_cast<void>(setsockopt(s, SOL_SOCKET, SO_REUSEADDR,
+                                     reinterpret_cast<const char*>(&reuse),
+                                     static_cast<int>(sizeof(reuse))));
 #else
-    static_cast<void>(setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)));
+        static_cast<void>(setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)));
 #endif
 
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(cfg_.port);
-    const std::string host{cfg_.host.empty() ? std::string{"127.0.0.1"} : cfg_.host};
-    if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
+        if (cur->ai_family == AF_INET6) {
+            int v6Only{cfg_.dualStack ? 0 : 1};
+#if defined(_WIN32)
+            static_cast<void>(setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY,
+                                         reinterpret_cast<const char*>(&v6Only),
+                                         static_cast<int>(sizeof(v6Only))));
+#else
+            static_cast<void>(setsockopt(s, IPPROTO_IPV6, IPV6_V6ONLY, &v6Only, sizeof(v6Only)));
+#endif
+        }
+
+#if defined(_WIN32)
+        const int addrLen{static_cast<int>(cur->ai_addrlen)};
+#else
+        const socklen_t addrLen{static_cast<socklen_t>(cur->ai_addrlen)};
+#endif
+        if ((bind(s, cur->ai_addr, addrLen) == 0) && (listen(s, 16) == 0)) {
+            boundSock = s;
+            break;
+        }
         closeNative(s);
+    }
+
+    if (boundSock == kInvalidSock) {
         return false;
     }
 
-    if (bind(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0) {
-        closeNative(s);
-        return false;
-    }
-    if (listen(s, 16) != 0) {
-        closeNative(s);
-        return false;
-    }
-
-    sockaddr_in bound{};
+    sockaddr_storage bound{};
 #if defined(_WIN32)
     int boundLen{static_cast<int>(sizeof(bound))};
 #else
     socklen_t boundLen{sizeof(bound)};
 #endif
-    if (getsockname(s, reinterpret_cast<sockaddr*>(&bound), &boundLen) == 0) {
-        boundPort_.store(ntohs(bound.sin_port));
+    if (getsockname(boundSock, reinterpret_cast<sockaddr*>(&bound), &boundLen) == 0) {
+        const std::uint16_t actual{extractPort(bound)};
+        boundPort_.store((actual != 0U) ? actual : cfg_.port);
     } else {
         boundPort_.store(cfg_.port);
     }
 
-    listenSock_.store(toHandle(s));
+    listenSock_.store(toHandle(boundSock));
     running_.store(true);
     acceptThread_ = std::thread(&HttpApiServer::acceptLoop, this);
     return true;

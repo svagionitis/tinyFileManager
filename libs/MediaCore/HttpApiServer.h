@@ -16,10 +16,11 @@ namespace tfm::media {
 /// @struct HttpServerConfig
 /// @brief Bind, timeout, and queue configuration for HttpApiServer.
 struct HttpServerConfig final {
-    std::string host{"127.0.0.1"};    ///< Default loopback bind (explicit opt-in for 0.0.0.0).
+    std::string host{"127.0.0.1"};    ///< Default loopback bind (supports IPv4, IPv6, hostnames).
     std::uint16_t port{7878U};        ///< Listening port (0 selects an ephemeral OS port).
     std::uint32_t ioTimeoutMs{5000U}; ///< Per-connection read/write timeout in milliseconds.
     std::size_t maxQueuedJobs{64U};   ///< Advisory bound for queue sink implementations.
+    bool dualStack{true};             ///< Clear IPV6_V6ONLY on AF_INET6 sockets when supported.
 };
 
 /// @class HttpApiServer
