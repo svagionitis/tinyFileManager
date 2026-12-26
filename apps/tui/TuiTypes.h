@@ -39,6 +39,7 @@ enum class TuiModalKind : std::uint8_t {
     ExportCatalog,
     NfoView,
     Doctor,
+    MovieSets,
     ConfirmDelete
 };
 
@@ -81,7 +82,9 @@ enum class TuiPendingAction : std::uint8_t {
     RecoverResume,
     CleanTempFiles,
     ApplyFilter,
-    SaveSettings
+    SaveSettings,
+    ListMovieSets,
+    ToggleApiServer
 };
 
 /// @enum TuiScrapeStage
@@ -150,6 +153,10 @@ struct TuiState final {
     std::vector<std::uint8_t> syncRowSkipped { };
     bool autoWatchActive { false };
     bool pendingRenameJournal { false };
+    std::string apiHost { "127.0.0.1" };
+    std::uint16_t apiPort { 7878U };
+    std::string apiKey { };
+    bool apiServerActive { false };
     TuiPendingAction pendingAction { TuiPendingAction::None };
     bool quitRequested { false };
 };

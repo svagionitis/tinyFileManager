@@ -547,6 +547,17 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
         handleDataSourcesKey(state, ev);
         return;
     }
+    if (state.modal == TuiModalKind::MovieSets) {
+        if ((ev.kind == KeyKind::Escape) || (ev.kind == KeyKind::Enter)) {
+            state.modal = TuiModalKind::None;
+            state.statusText = "Ready";
+        } else if ((ev.kind == KeyKind::Up) && (state.modalIdx > 0U)) {
+            --state.modalIdx;
+        } else if ((ev.kind == KeyKind::Down) && (state.modalIdx + 1U < state.modalLines.size())) {
+            ++state.modalIdx;
+        }
+        return;
+    }
     if (state.modal != TuiModalKind::None) {
         handleModalKey(state, ev);
         return;
@@ -636,6 +647,14 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
                 state.statusText = "Toggled selection";
             }
         }
+    } else if (ev.ch == 'M') {
+        state.modal = TuiModalKind::MovieSets;
+        state.modalIdx = 0U;
+        state.modalLines = {"Loading movie sets..."};
+        state.pendingAction = TuiPendingAction::ListMovieSets;
+        state.statusText = "Movie Sets (Up/Down:Browse Esc/Enter:Close)";
+    } else if (ev.ch == 'S') {
+        state.pendingAction = TuiPendingAction::ToggleApiServer;
     } else if ((low == 'x') && (state.activeTab == TuiTab::Duplicates)) {
         state.pendingAction = TuiPendingAction::ScanExactDups;
         state.statusText = "Scanning exact duplicates...";

@@ -87,7 +87,7 @@ flowchart TD
 ### P2 / Remaining Optional Polish Items
 
 - ~~**HTTP API job history & auth**~~ **Done** ([plan](http_api_job_history_auth_plan.md)): Added `GET /api/v1/jobs/{id}`, sanitized `X-Request-Id` echo, and fail-closed all-headers `api-key`/`X-Api-Key` verification.
-- **TUI keybindings:** `TuiActions::listMovieSets()`, `startApiServer()`, and `stopApiServer()` are implemented and unit-tested, but have no interactive hotkey binding in `TuiApp.cpp` yet.
+- ~~**TUI keybindings**~~ **Done** ([plan](tui_keybindings_plan.md)): Bound `M` (`ListMovieSets` / `MovieSets` modal) and `S` (`ToggleApiServer`) in `TuiState.cpp` / `TuiApp.cpp` without colliding with `'m'` or `'s'`.
 - **GUI server controls:** `FileManagerController::{start,stop}ApiServer()` exist, but `MainWindow` / `ScanSettingsDialog` have no UI toggle for them yet.
 - **TVDb episode pagination notice:** `TvdbScraper::fetchEpisodeGroups()` caps pagination at `20` pages; consider logging a warning/status flag when truncated.
 - **Pre-existing duplicate `--api-key` flag in `CliParser.cpp`:** Original `--api-key` branch routed to `req.apiKey` and shadowed `req.subsApiKey` (preserved during table-drive refactor).
@@ -120,6 +120,6 @@ flowchart TD
 | `TestFileCore` | **108/108 passed** (incl. 8/8 `JsonLiteTests.*`) |
 | `TestMediaCore` | **142/142 passed** (incl. dual-stack `HttpApiServer`, `GET /api/v1/jobs/{id}`, `X-Request-Id`, duplicate-header auth) |
 | `TestScraperCore` | **57/57 passed** |
-| `TestCliTui` | **52/52 passed** (incl. table-driven `CliParser` & `serve` loop) |
+| `TestCliTui` | **53/53 passed** (incl. table-driven `CliParser`, `serve` loop, and TUI `M`/`S` hotkeys) |
 | `TestFileManagerQt` (`ctest`) | **1/1 passed** (`3.82 sec`) |
 | `verify_relative_paths.py --strict` | **0 errors, 0 warnings** |

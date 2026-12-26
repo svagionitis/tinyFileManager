@@ -188,7 +188,9 @@ void TuiApp::executePendingAction() {
         (action == TuiPendingAction::RecoverResume) ||
         (action == TuiPendingAction::CleanTempFiles) ||
         (action == TuiPendingAction::ApplyFilter) ||
-        (action == TuiPendingAction::SaveSettings)) {
+        (action == TuiPendingAction::SaveSettings) ||
+        (action == TuiPendingAction::ListMovieSets) ||
+        (action == TuiPendingAction::ToggleApiServer)) {
         executeParityAction(action);
         return;
     }
@@ -788,6 +790,19 @@ void TuiApp::executeParityAction(TuiPendingAction action) {
         TuiActions::applyFacetFilter(state_, actionCtx_);
     } else if (action == TuiPendingAction::SaveSettings) {
         TuiActions::saveSettings(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ListMovieSets) {
+        TuiActions::listMovieSets(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ToggleApiServer) {
+        if ((actionCtx_.apiServer != nullptr) && actionCtx_.apiServer->isRunning()) {
+            TuiActions::stopApiServer(state_, actionCtx_);
+            state_.apiServerActive = false;
+        } else {
+            tfm::media::HttpServerConfig cfg{};
+            cfg.host = state_.apiHost;
+            cfg.port = state_.apiPort;
+            state_.apiServerActive =
+                TuiActions::startApiServer(state_, actionCtx_, cfg, state_.apiKey);
+        }
     }
 
     actionCtx_.fs = savedFs;

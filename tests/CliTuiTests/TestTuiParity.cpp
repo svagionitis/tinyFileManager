@@ -21,6 +21,7 @@
 #include "ScraperTypes.h"
 #include "TuiActions.h"
 #include "TuiApp.h"
+#include "TuiState.h"
 #include "TuiTypes.h"
 
 namespace {
@@ -461,6 +462,54 @@ TEST(TestTuiParity, MovieSetsAndApiServerLifecycle) {
     EXPECT_GT(ctx.apiServer->boundPort(), 0U);
     tfm::tui::TuiActions::stopApiServer(state, ctx);
     EXPECT_EQ(ctx.apiServer, nullptr);
+}
+
+TEST(TestTuiParity, HotkeysMAndSDispatchWithoutCollidingWithLowercase) {
+    // 'M' opens MovieSets modal; Esc closes it; lowercase 'm' on Duplicates stays ScanMediaDups.
+    tfm::tui::TuiState st{};
+    st.activeTab = tfm::tui::TuiTab::Duplicates;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'M'});
+    EXPECT_EQ(st.modal, tfm::tui::TuiModalKind::MovieSets);
+    EXPECT_EQ(st.pendingAction, tfm::tui::TuiPendingAction::ListMovieSets);
+    st.pendingAction = tfm::tui::TuiPendingAction::None;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Escape, '\0'});
+    EXPECT_EQ(st.modal, tfm::tui::TuiModalKind::None);
+
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'm'});
+    EXPECT_EQ(st.pendingAction, tfm::tui::TuiPendingAction::ScanMediaDups);
+    st.pendingAction = tfm::tui::TuiPendingAction::None;
+
+    // 'S' triggers ToggleApiServer; lowercase 's' opens ScrapePicker.
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'S'});
+    EXPECT_EQ(st.pendingAction, tfm::tui::TuiPendingAction::ToggleApiServer);
+    EXPECT_EQ(st.modal, tfm::tui::TuiModalKind::None);
+    st.pendingAction = tfm::tui::TuiPendingAction::None;
+
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 's'});
+    EXPECT_EQ(st.modal, tfm::tui::TuiModalKind::ScrapePicker);
+
+    // End-to-end TuiApp fail-closed then valid API server toggle via 'S'.
+    tfm::tui::TuiState failState{};
+    failState.apiHost = "127.0.0.1";
+    failState.apiPort = 0U;
+    ParityMockTerminal failTerm{};
+    failTerm.keys.push_back(KeyEvent{KeyKind::Char, 'S'});
+    failTerm.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp failApp{failTerm, failState, nullptr};
+    EXPECT_EQ(failApp.run(16U), 0);
+    EXPECT_FALSE(failApp.state().apiServerActive);
+
+    tfm::tui::TuiState okState{};
+    okState.apiHost = "127.0.0.1";
+    okState.apiPort = 0U;
+    okState.apiKey = "tui-hotkey-secret";
+    ParityMockTerminal okTerm{};
+    okTerm.keys.push_back(KeyEvent{KeyKind::Char, 'S'}); // start
+    okTerm.keys.push_back(KeyEvent{KeyKind::Char, 'S'}); // stop
+    okTerm.keys.push_back(KeyEvent{KeyKind::Char, 'q'});
+    TuiApp okApp{okTerm, okState, nullptr};
+    EXPECT_EQ(okApp.run(16U), 0);
+    EXPECT_FALSE(okApp.state().apiServerActive);
 }
 
 } // namespace
