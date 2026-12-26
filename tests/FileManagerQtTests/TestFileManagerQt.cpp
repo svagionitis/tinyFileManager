@@ -31,9 +31,13 @@
 #include "SyncFilterDialog.h"
 #include "DiagnosticsDialog.h"
 #include "EntityEditDialog.h"
+#include "EpisodeOrderDialog.h"
 #include "IScraper.h"
 #include "I18nManager.h"
+#include "KodiRpcDialog.h"
 #include "MainWindow.h"
+#include "MediaServerDialog.h"
+#include "MissingEpisodesDialog.h"
 #include "MovieSetTreeModel.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
@@ -2492,6 +2496,44 @@ TEST(FileManagerQtTest, ApiServerLifecycleAndAuth) {
     ctrl.stopApiServer();
     EXPECT_FALSE(ctrl.isApiServerRunning());
     EXPECT_EQ(ctrl.apiServerPort(), 0U);
+}
+
+TEST(FileManagerQtTest, ExtractedDialogsConstructAndHandleEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    // KodiRpcDialog and MediaServerDialog construct safely with default configs.
+    tfm::gui::KodiRpcDialog kodiDlg{ctrl};
+    EXPECT_EQ(kodiDlg.windowTitle(), QStringLiteral("Kodi JSON-RPC"));
+
+    tfm::gui::MediaServerDialog serverDlg{ctrl};
+    EXPECT_EQ(serverDlg.windowTitle(), QStringLiteral("Media Server Refresh"));
+
+    // Out-of-range showRow must not crash MissingEpisodesDialog or EpisodeOrderDialog.
+    tfm::gui::MissingEpisodesDialog emptyMissing{ctrl, 99};
+    EXPECT_TRUE(emptyMissing.windowTitle().startsWith(QStringLiteral("Missing Episodes")));
+
+    tfm::gui::EpisodeOrderDialog emptyOrder{ctrl, 99};
+    EXPECT_TRUE(emptyOrder.windowTitle().startsWith(QStringLiteral("Episode Order Compare")));
+
+    // Valid show populates window title with show name.
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    tfm::media::Episode e1{};
+    e1.seasonNumber = 1U;
+    e1.episodeNumber = 1U;
+    e1.title = "Kassa";
+    s1.episodes.push_back(e1);
+    show.seasons.push_back(s1);
+    ctrl.tvShowModel()->setShows({show});
+
+    tfm::gui::MissingEpisodesDialog validMissing{ctrl, 0};
+    EXPECT_EQ(validMissing.windowTitle(), QStringLiteral("Missing Episodes - Andor"));
+
+    tfm::gui::EpisodeOrderDialog validOrder{ctrl, 0};
+    EXPECT_EQ(validOrder.windowTitle(), QStringLiteral("Episode Order Compare - Andor"));
 }
 
 } // namespace

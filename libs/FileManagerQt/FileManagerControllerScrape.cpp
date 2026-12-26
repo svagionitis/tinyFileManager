@@ -1,0 +1,676 @@
+/// @file FileManagerControllerScrape.cpp
+/// @brief Scraping, entity edit, Trakt sync, and actor caching.
+#include "FileManagerController.h"
+#include "FileManagerControllerHelpers.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <QByteArray>
+#include <QMetaObject>
+#include <QPixmap>
+
+#include "AppConfig.h"
+#include "ArtworkDownloader.h"
+#include "AsciiUtils.h"
+#include "AspectRatioDetector.h"
+#include "BackupRotator.h"
+#include "BatchMediaRunner.h"
+#include "BoundedApiJobQueue.h"
+#include "BuiltinMediaProbe.h"
+#include "CancelToken.h"
+#include "CatalogSnapshotCodec.h"
+#include "CompositeMediaProbe.h"
+#include "DisplayFormat.h"
+#include "ExactDuplicateFinder.h"
+#include "FileScanner.h"
+#include "FileTypes.h"
+#include "LocalFolderSyncChannel.h"
+#include "MediaDuplicateFinder.h"
+#include "MediaFingerprinter.h"
+#include "MediaInfoFormatter.h"
+#include "MediaInspectorBuilder.h"
+#include "MediaLibraryIndexer.h"
+#include "NfoCodec.h"
+#include "OpenSubtitlesHash.h"
+#include "PlatformPaths.h"
+#include "ProcessPipe.h"
+#include "RenameJournal.h"
+#include "RenamerEngine.h"
+#include "ScanSettings.h"
+#include "ScrapeMatchSession.h"
+#include "SrtCodec.h"
+#include "StillFrameGrabber.h"
+#include "SubtitleDownloader.h"
+#include "SyncEngine.h"
+#include "SyncValueObjects.h"
+
+namespace tfm::qt {
+QStringList FileManagerController::availableScrapers(tfm::scraper::ScraperMediaKind kind) const
+{
+    QStringList out { QStringLiteral("all") };
+    if (scraperRegistry_ == nullptr) {
+        return out;
+    }
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const std::vector<std::string> slugs { session.listProviders(kind) };
+    for (const std::string& slug : slugs) {
+        out.push_back(QString::fromUtf8(slug.c_str(), static_cast<qsizetype>(slug.size())));
+    }
+    return out;
+}
+
+void FileManagerController::searchScrapeMatches(const QString& providerSlug,
+    tfm::scraper::ScraperMediaKind kind,
+    const QString& title,
+    int year,
+    const QString& language)
+{
+    if (scraperRegistry_ == nullptr) {
+        scrapeCandidateModel_.clear();
+        emit scrapeSearchCompleted(0, QStringLiteral("No scraper registry configured"));
+        return;
+    }
+    const std::string titleUtf8 { title.trimmed().toUtf8().toStdString() };
+    if (titleUtf8.empty()) {
+        scrapeCandidateModel_.clear();
+        emit scrapeSearchCompleted(0, QStringLiteral("Search title is empty"));
+        return;
+    }
+
+    tfm::scraper::ScraperQuery query { };
+    query.title = titleUtf8;
+    query.mediaKind = kind;
+    if (year >= static_cast<int>(tfm::media::ReleaseYear::kMinYear) &&
+        year <= static_cast<int>(tfm::media::ReleaseYear::kMaxYear)) {
+        query.year = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(year));
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    query.language = langOpt.value_or(tfm::scraper::LanguageCode::english());
+
+    const std::string slugUtf8 { providerSlug.trimmed().toUtf8().toStdString() };
+    tfm::scraper::ScraperRegistry* reg { scraperRegistry_ };
+    const auto job { taskTracker_.createTask("Scrape search: " + titleUtf8, 1U) };
+    refreshTaskModel();
+
+    const auto submitStatus { scheduler_.submit(
+        [this, reg, slugUtf8, query, jobId = job.id](const tfm::file::CancelToken&) {
+            taskTracker_.markRunning(jobId);
+            const tfm::scraper::ScrapeMatchSession session { *reg };
+            std::vector<tfm::scraper::SearchResult> results { };
+            const tfm::scraper::ScraperError err { session.search(slugUtf8, query, results) };
+            taskTracker_.markFinished(jobId,
+                err == tfm::scraper::ScraperError::Ok ? tfm::file::TaskState::Completed
+                                                      : tfm::file::TaskState::Failed);
+
+            QString errMsg { };
+            if (err != tfm::scraper::ScraperError::Ok) {
+                errMsg = (err == tfm::scraper::ScraperError::NotFound)
+                    ? QStringLiteral("No matching candidates found")
+                    : QStringLiteral("Scraper search failed");
+            }
+            const int count { static_cast<int>(results.size()) };
+            QMetaObject::invokeMethod(
+                this,
+                [this, moved = std::move(results), count, errMsg]() mutable {
+                    scrapeCandidateModel_.setCandidates(std::move(moved));
+                    refreshTaskModel();
+                    emit scrapeSearchCompleted(count, errMsg);
+                },
+                Qt::QueuedConnection);
+        }) };
+    if (submitStatus != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+        emit scrapeSearchCompleted(0, QStringLiteral("Task queue busy"));
+    }
+}
+
+void FileManagerController::fetchScrapePoster(const QString& posterUrl)
+{
+    if (posterUrl.isEmpty() || httpClient_ == nullptr) {
+        return;
+    }
+    const std::string urlStr { posterUrl.toUtf8().toStdString() };
+    QPixmap existing { };
+    if (artworkCache_.get(urlStr, existing)) {
+        emit scrapePosterReady(posterUrl);
+        return;
+    }
+    if (!tfm::scraper::ArtworkDownloader::isSafeHttpUrl(urlStr)) {
+        return;
+    }
+
+    tfm::scraper::IHttpClient* http { httpClient_ };
+    static_cast<void>(scheduler_.submit(
+        [this, http, urlStr, posterUrl](const tfm::file::CancelToken&) {
+            tfm::scraper::HttpRequest req { };
+            req.url = urlStr;
+            req.maxBodyBytes = 4U * 1024U * 1024U;
+            req.timeoutMs = 8000U;
+            tfm::scraper::HttpResponse resp { };
+            if (!http->get(req, resp) || resp.statusCode < 200U || resp.statusCode >= 300U ||
+                resp.body.empty()) {
+                return;
+            }
+            QByteArray bytes { resp.body.data(), static_cast<qsizetype>(resp.body.size()) };
+            QMetaObject::invokeMethod(
+                this,
+                [this, posterUrl, bytes = std::move(bytes)]() {
+                    QPixmap pm { };
+                    if (pm.loadFromData(bytes)) {
+                        scrapeCandidateModel_.setPosterPixmap(posterUrl, pm);
+                        emit scrapePosterReady(posterUrl);
+                    }
+                },
+                Qt::QueuedConnection);
+        }));
+}
+
+bool FileManagerController::fetchScrapeMovie(int candidateRow,
+    const QString& language,
+    tfm::media::Movie& outMovie,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchMovie(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outMovie)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch movie details");
+        return false;
+    }
+    return true;
+}
+
+bool FileManagerController::fetchScrapeShow(int candidateRow,
+    const QString& language,
+    tfm::media::TvShow& outShow,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchTvShow(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outShow)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch TV show details");
+        return false;
+    }
+    return true;
+}
+
+bool FileManagerController::fetchScrapeSong(int candidateRow,
+    const QString& language,
+    tfm::media::Song& outSong,
+    QString& outError) const
+{
+    outError.clear();
+    if (scraperRegistry_ == nullptr) {
+        outError = QStringLiteral("No scraper registry configured");
+        return false;
+    }
+    const tfm::scraper::SearchResult* cand { scrapeCandidateModel_.candidateAt(candidateRow) };
+    if (cand == nullptr) {
+        outError = QStringLiteral("Invalid candidate row");
+        return false;
+    }
+    const std::optional<tfm::scraper::LanguageCode> langOpt {
+        tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
+    };
+    const tfm::scraper::ScrapeMatchSession session { *scraperRegistry_ };
+    const tfm::scraper::ScraperError err {
+        session.fetchSong(*cand, langOpt.value_or(tfm::scraper::LanguageCode::english()), outSong)
+    };
+    if (err != tfm::scraper::ScraperError::Ok) {
+        outError = QStringLiteral("Failed to fetch song details");
+        return false;
+    }
+    return true;
+}
+
+int FileManagerController::applyScrapedMovie(int movieRow,
+    const tfm::media::Movie& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode,
+    bool writeNfo)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeMovie(movies[static_cast<std::size_t>(movieRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.movies().empty()) {
+            workspace_.replaceMovies(movies);
+        }
+        movieModel_.setMovies(std::move(movies));
+        selectMovie(movieRow);
+        if (writeNfo) {
+            const auto& sources { workspace_.sources() };
+            QString rootDir { };
+            for (const tfm::media::ManagedDataSource& src : sources) {
+                if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+                    rootDir = QString::fromUtf8(
+                        src.source.rootPath.c_str(), static_cast<qsizetype>(src.source.rootPath.size()));
+                    break;
+                }
+            }
+            if (!rootDir.isEmpty()) {
+                enqueueBatchNfoWrite(rootDir, QList<int> { movieRow });
+            }
+        }
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
+}
+
+int FileManagerController::applyScrapedShow(int showRow,
+    const tfm::media::TvShow& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeTvShow(shows[static_cast<std::size_t>(showRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.shows().empty()) {
+            workspace_.replaceShows(shows);
+        }
+        tvShowModel_.setShows(std::move(shows));
+        selectTvShow(showRow);
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
+}
+
+int FileManagerController::applyScrapedSong(int songRow,
+    const tfm::media::Song& scraped,
+    const tfm::scraper::ScrapeFieldMask& mask,
+    tfm::scraper::OverwriteMode mode)
+{
+    std::vector<tfm::media::Song> songs { musicModel_.songs() };
+    if (songRow < 0 || static_cast<std::size_t>(songRow) >= songs.size()) {
+        return 0;
+    }
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeSong(songs[static_cast<std::size_t>(songRow)], scraped, mask, mode)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.songs().empty()) {
+            workspace_.replaceSongs(songs);
+        }
+        musicModel_.setSongs(std::move(songs));
+        selectSong(songRow);
+        emit statusChanged(
+            QStringLiteral("Scrape applied (%1 field(s) updated)").arg(static_cast<int>(rep.fieldsUpdated)));
+        emit scrapeApplied(static_cast<int>(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
+}
+
+bool FileManagerController::updateMovie(int row,
+    const tfm::media::Movie& updated,
+    bool writeNfo)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (row < 0 || static_cast<std::size_t>(row) >= movies.size()) {
+        return false;
+    }
+    tfm::media::Movie& dst { movies[static_cast<std::size_t>(row)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepSourceId { dst.sourceId };
+    const std::vector<tfm::media::MediaFile> keepFiles { dst.files };
+    dst = updated;
+    dst.id = keepId;
+    dst.sourceId = keepSourceId;
+    dst.files = keepFiles;
+
+    if (!workspace_.movies().empty()) {
+        workspace_.replaceMovies(movies);
+    }
+    movieModel_.setMovies(std::move(movies));
+    if (selectedKind_ == 1 && selectedRow_ == row) {
+        selectMovie(row);
+    }
+    if (writeNfo) {
+        tfm::media::NfoDialect dialect { tfm::media::NfoDialect::Kodi };
+        (void)tfm::media::NfoCodec::parseDialect(workspace_.moduleConfigs().movies.nfoFormat, dialect);
+        (void)writeMovieNfo(row, dialect);
+    }
+    emit statusChanged(QStringLiteral("Movie metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
+bool FileManagerController::updateTvShow(int row,
+    const tfm::media::TvShow& updated,
+    bool writeNfo)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (row < 0 || static_cast<std::size_t>(row) >= shows.size()) {
+        return false;
+    }
+    tfm::media::TvShow& dst { shows[static_cast<std::size_t>(row)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepSourceId { dst.sourceId };
+    const std::vector<tfm::media::Season> keepSeasons { dst.seasons };
+    dst = updated;
+    dst.id = keepId;
+    dst.sourceId = keepSourceId;
+    dst.seasons = keepSeasons;
+
+    if (writeNfo) {
+        std::string root { };
+        for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+            if (src.source.kind == tfm::media::DataSourceKind::TvShows) {
+                root = src.source.rootPath;
+                break;
+            }
+        }
+        if (!root.empty() && !dst.title.empty()) {
+            tfm::media::NfoWriteOpts opts { };
+            (void)tfm::media::NfoCodec::parseDialect(
+                workspace_.moduleConfigs().tvShows.nfoFormat, opts.dialect);
+            const std::string xml { tfm::media::NfoCodec::writeTvShowNfo(dst, opts) };
+            std::vector<std::uint8_t> bytes { };
+            bytes.reserve(xml.size());
+            for (const char ch : xml) {
+                bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+            }
+            const std::string showDir { joinRootRel(root, dst.title) };
+            (void)fs_.createDirs(showDir);
+            (void)fs_.writeAtomic(joinRootRel(showDir, "tvshow.nfo"), bytes);
+        }
+    }
+
+    if (!workspace_.shows().empty()) {
+        workspace_.replaceShows(shows);
+    }
+    tvShowModel_.setShows(std::move(shows));
+    if (selectedKind_ == 2 && selectedRow_ == row) {
+        selectTvShow(row);
+    }
+    emit statusChanged(QStringLiteral("TV show metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
+bool FileManagerController::updateEpisode(int showRow,
+    int seasonIdx,
+    int epIdx,
+    const tfm::media::Episode& updated)
+{
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return false;
+    }
+    auto& seasons { shows[static_cast<std::size_t>(showRow)].seasons };
+    if (seasonIdx < 0 || static_cast<std::size_t>(seasonIdx) >= seasons.size()) {
+        return false;
+    }
+    auto& eps { seasons[static_cast<std::size_t>(seasonIdx)].episodes };
+    if (epIdx < 0 || static_cast<std::size_t>(epIdx) >= eps.size()) {
+        return false;
+    }
+    tfm::media::Episode& dst { eps[static_cast<std::size_t>(epIdx)] };
+    const tfm::media::MediaId keepId { dst.id };
+    const tfm::media::MediaId keepShowId { dst.showId };
+    const std::vector<tfm::media::MediaFile> keepFiles { dst.files };
+    dst = updated;
+    dst.id = keepId;
+    dst.showId = keepShowId;
+    dst.files = keepFiles;
+
+    if (!workspace_.shows().empty()) {
+        workspace_.replaceShows(shows);
+    }
+    tvShowModel_.setShows(std::move(shows));
+    if (selectedKind_ == 2 && selectedRow_ == showRow) {
+        selectTvShow(showRow);
+    }
+    emit statusChanged(QStringLiteral("Episode metadata updated"));
+    emit entityUpdated();
+    return true;
+}
+
+QString FileManagerController::traktAuthPath() const
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return QString { };
+    }
+    const std::string full { joinRootRel(dir, "trakt_auth.json") };
+    return QString::fromUtf8(full.c_str(), static_cast<qsizetype>(full.size()));
+}
+
+void FileManagerController::loadTraktAuth()
+{
+    traktCreds_ = tfm::scraper::TraktCredentials { };
+    traktTokens_ = tfm::scraper::TraktTokenSet { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        const std::string path { joinRootRel(dir, "trakt_auth.json") };
+        tfm::scraper::TraktCredentials c { };
+        tfm::scraper::TraktTokenSet t { };
+        if (tfm::scraper::TraktAuthStore::load(fs_, path, c, t) == tfm::file::FileError::Ok) {
+            traktCreds_ = std::move(c);
+            traktTokens_ = std::move(t);
+        }
+    }
+    emit traktAuthChanged(traktTokens_.isValid());
+}
+
+void FileManagerController::persistTraktAuth()
+{
+    const std::string& dir { workspace_.dataDir() };
+    if (dir.empty()) {
+        return;
+    }
+    const std::string path { joinRootRel(dir, "trakt_auth.json") };
+    (void)tfm::scraper::TraktAuthStore::save(fs_, path, traktCreds_, traktTokens_);
+}
+
+tfm::scraper::TraktAuthStatus FileManagerController::requestTraktDeviceCode(
+    const QString& clientId,
+    const QString& clientSecret,
+    tfm::scraper::TraktDeviceCode& outCode,
+    QString& outError)
+{
+    outError.clear();
+    if (httpClient_ == nullptr) {
+        outError = QStringLiteral("No HTTP client configured for Trakt auth");
+        return tfm::scraper::TraktAuthStatus::NetworkError;
+    }
+    traktCreds_.clientId = clientId.trimmed().toUtf8().toStdString();
+    traktCreds_.clientSecret = clientSecret.trimmed().toUtf8().toStdString();
+    tfm::scraper::TraktAuthClient auth { *httpClient_ };
+    const tfm::scraper::TraktAuthStatus st { auth.requestDeviceCode(traktCreds_, outCode) };
+    if (st != tfm::scraper::TraktAuthStatus::Ok) {
+        const std::string_view slug { tfm::scraper::TraktAuthClient::statusSlug(st) };
+        outError = QStringLiteral("Trakt device code failed: %1")
+            .arg(QString::fromUtf8(slug.data(), static_cast<qsizetype>(slug.size())));
+    }
+    return st;
+}
+
+tfm::scraper::TraktAuthStatus FileManagerController::pollTraktDeviceToken(
+    const QString& deviceCode,
+    QString& outError)
+{
+    outError.clear();
+    if (httpClient_ == nullptr) {
+        outError = QStringLiteral("No HTTP client configured for Trakt auth");
+        return tfm::scraper::TraktAuthStatus::NetworkError;
+    }
+    tfm::scraper::TraktAuthClient auth { *httpClient_ };
+    tfm::scraper::TraktTokenSet tokens { };
+    const std::string codeStd { deviceCode.trimmed().toUtf8().toStdString() };
+    const tfm::scraper::TraktAuthStatus st { auth.pollDeviceToken(traktCreds_, codeStd, tokens) };
+    if (st == tfm::scraper::TraktAuthStatus::Ok) {
+        traktTokens_ = std::move(tokens);
+        persistTraktAuth();
+        emit traktAuthChanged(true);
+        emit statusChanged(QStringLiteral("Trakt.tv authorized"));
+    } else if (st != tfm::scraper::TraktAuthStatus::Pending) {
+        const std::string_view slug { tfm::scraper::TraktAuthClient::statusSlug(st) };
+        outError = QStringLiteral("Trakt auth error: %1")
+            .arg(QString::fromUtf8(slug.data(), static_cast<qsizetype>(slug.size())));
+    }
+    return st;
+}
+
+void FileManagerController::disconnectTrakt()
+{
+    if (httpClient_ != nullptr && traktTokens_.isValid()) {
+        tfm::scraper::TraktAuthClient auth { *httpClient_ };
+        (void)auth.revokeToken(traktCreds_, traktTokens_.accessToken);
+    }
+    traktTokens_ = tfm::scraper::TraktTokenSet { };
+    const std::string& dir { workspace_.dataDir() };
+    if (!dir.empty()) {
+        (void)tfm::scraper::TraktAuthStore::clear(fs_, joinRootRel(dir, "trakt_auth.json"));
+    }
+    emit traktAuthChanged(false);
+    emit statusChanged(QStringLiteral("Disconnected from Trakt.tv"));
+}
+
+bool FileManagerController::runTraktSync(const tfm::scraper::TraktSyncOptions& opts,
+    tfm::scraper::TraktSyncReport& outReport)
+{
+    if (httpClient_ == nullptr) {
+        outReport = tfm::scraper::TraktSyncReport { };
+        outReport.authStatus = tfm::scraper::TraktAuthStatus::NetworkError;
+        outReport.errorMessage = "No HTTP client configured for Trakt sync";
+        return false;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    tfm::file::CancelToken cancel { };
+    tfm::scraper::TraktSyncClient client { *httpClient_ };
+    const bool ok { client.syncLibrary(traktCreds_, traktTokens_, movies, shows, opts, cancel, outReport) };
+    if (outReport.tokenRefreshed) {
+        persistTraktAuth();
+    }
+    if (ok && !opts.dryRun) {
+        if (!workspace_.movies().empty()) {
+            workspace_.replaceMovies(movies);
+        }
+        if (!workspace_.shows().empty()) {
+            workspace_.replaceShows(shows);
+        }
+        movieModel_.setMovies(std::move(movies));
+        tvShowModel_.setShows(std::move(shows));
+    }
+    const std::string summary { ok ? outReport.formatSummary() : outReport.errorMessage };
+    const QString summaryQt { QString::fromUtf8(summary.c_str(), static_cast<qsizetype>(summary.size())) };
+    emit statusChanged(summaryQt);
+    emit traktSyncCompleted(summaryQt);
+    return ok;
+}
+
+int FileManagerController::cacheMovieActors(int movieRow, bool overwrite)
+{
+    if (httpClient_ == nullptr) {
+        emit statusChanged(QStringLiteral("No HTTP client configured for actor headshot caching"));
+        return 0;
+    }
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return 0;
+    }
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.kind == tfm::media::DataSourceKind::Movies) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    tfm::scraper::ActorCacheOptions opts { };
+    opts.overwriteExisting = overwrite;
+    tfm::file::CancelToken cancel { };
+    const tfm::scraper::ActorCacheReport rep { tfm::scraper::ActorThumbCache::cacheMovieActors(
+        *httpClient_, fs_, root, movies[static_cast<std::size_t>(movieRow)], opts, cancel) };
+    emit statusChanged(QStringLiteral("Actor headshots: %1 downloaded, %2 skipped")
+            .arg(static_cast<int>(rep.downloaded))
+            .arg(static_cast<int>(rep.skippedExisting)));
+    return static_cast<int>(rep.downloaded);
+}
+
+int FileManagerController::cacheShowActors(int showRow, bool overwrite)
+{
+    if (httpClient_ == nullptr) {
+        emit statusChanged(QStringLiteral("No HTTP client configured for actor headshot caching"));
+        return 0;
+    }
+    std::vector<tfm::media::TvShow> shows { tvShowModel_.shows() };
+    if (showRow < 0 || static_cast<std::size_t>(showRow) >= shows.size()) {
+        return 0;
+    }
+    std::string root { };
+    for (const tfm::media::ManagedDataSource& src : workspace_.sources()) {
+        if (src.source.kind == tfm::media::DataSourceKind::TvShows) {
+            root = src.source.rootPath;
+            break;
+        }
+    }
+    const tfm::media::TvShow& show { shows[static_cast<std::size_t>(showRow)] };
+    const std::string showDir { joinRootRel(root, show.title) };
+    tfm::scraper::ActorCacheOptions opts { };
+    opts.overwriteExisting = overwrite;
+    tfm::file::CancelToken cancel { };
+    const tfm::scraper::ActorCacheReport rep { tfm::scraper::ActorThumbCache::cacheTvShowActors(
+        *httpClient_, fs_, showDir, shows[static_cast<std::size_t>(showRow)], opts, cancel) };
+    emit statusChanged(QStringLiteral("Actor headshots: %1 downloaded, %2 skipped")
+            .arg(static_cast<int>(rep.downloaded))
+            .arg(static_cast<int>(rep.skippedExisting)));
+    return static_cast<int>(rep.downloaded);
+}
+
+
+} // namespace tfm::qt

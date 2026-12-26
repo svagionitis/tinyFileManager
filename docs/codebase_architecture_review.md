@@ -145,7 +145,7 @@ Measured line counts in the current working tree:
 3. **Deduplication & Simplification:**
    - Add `AsciiUtils::toLowerAsciiCopy()` and remove `15+` local copies.
    - ~~Table-drive `CliParser.cpp` to eliminate MSVC `C1061`.~~ **Done** ([cli_parser_table_drive_plan.md](cli_parser_table_drive_plan.md)).
-   - Extract inline dialogs from `MainWindow.cpp` and split `FileManagerController.cpp` translation units.
+   - ~~Extract inline dialogs from `MainWindow.cpp` and split `FileManagerController.cpp` translation units~~ **Done** ([qt_ui_controller_split_plan.md](qt_ui_controller_split_plan.md)).
 4. **Longer-Term Consolidation:**
    - Promote `JsonLite` to `FileCore` and retire duplicate `ConfigJsonReader`.
    - Add IPv6/dual-stack `getaddrinfo()` in `HttpApiServer`.

@@ -39,7 +39,11 @@
 #include "CatalogExportDialog.h"
 #include "DiagnosticsDialog.h"
 #include "EntityEditDialog.h"
+#include "EpisodeOrderDialog.h"
 #include "IconFactory.h"
+#include "KodiRpcDialog.h"
+#include "MediaServerDialog.h"
+#include "MissingEpisodesDialog.h"
 #include "NfoToolsDialog.h"
 #include "PostProcessDialog.h"
 #include "RenamePreviewDialog.h"
@@ -1380,351 +1384,47 @@ void MainWindow::retranslateUi() {
     }
 }
 
+int MainWindow::currentShowRow() const noexcept {
+    if ((tvShowTreeView_ != nullptr) && tvShowTreeView_->isVisible() &&
+        tvShowTreeView_->currentIndex().isValid()) {
+        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(tvShowTreeView_->currentIndex())};
+        if (ref.showIdx >= 0) {
+            return ref.showIdx;
+        }
+    }
+    if ((tvShowView_ != nullptr) && tvShowView_->currentIndex().isValid()) {
+        return tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
+    }
+    return 0;
+}
+
 void MainWindow::openKodiDialog() {
-    QDialog dlg{this};
-    dlg.setWindowTitle(tr("Kodi JSON-RPC"));
-    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
-    QVBoxLayout* root{rootOwner.release()};
-
-    auto formOwner{std::make_unique<QFormLayout>()};
-    QFormLayout* form{formOwner.release()};
-    const tfm::scraper::KodiRpcConfig& cur{controller_.kodiConfig()};
-    auto urlOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.baseUrl.c_str(), static_cast<qsizetype>(cur.baseUrl.size())), &dlg)};
-    QLineEdit* urlEdit{urlOwner.release()};
-    urlEdit->setPlaceholderText(QStringLiteral("http://127.0.0.1:8080"));
-    auto userOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.username.c_str(), static_cast<qsizetype>(cur.username.size())), &dlg)};
-    QLineEdit* userEdit{userOwner.release()};
-    auto passOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.password.c_str(), static_cast<qsizetype>(cur.password.size())), &dlg)};
-    QLineEdit* passEdit{passOwner.release()};
-    passEdit->setEchoMode(QLineEdit::Password);
-    form->addRow(tr("Server URL:"), urlEdit);
-    form->addRow(tr("Username:"), userEdit);
-    form->addRow(tr("Password:"), passEdit);
-    root->addLayout(form);
-
-    auto statusOwner{std::make_unique<QLabel>(&dlg)};
-    QLabel* statusLbl{statusOwner.release()};
-    root->addWidget(statusLbl);
-
-    auto applyCfg = [&]() {
-        tfm::scraper::KodiRpcConfig cfg{};
-        cfg.baseUrl = urlEdit->text().trimmed().toUtf8().toStdString();
-        cfg.username = userEdit->text().toUtf8().toStdString();
-        cfg.password = passEdit->text().toUtf8().toStdString();
-        controller_.setKodiConfig(cfg);
-    };
-    auto showRes = [&](const tfm::scraper::KodiRpcResult& res) {
-        statusLbl->setText(QString::fromUtf8(res.detail.c_str(), static_cast<qsizetype>(res.detail.size())));
-    };
-
-    auto rowOwner{std::make_unique<QHBoxLayout>()};
-    QHBoxLayout* row{rowOwner.release()};
-    auto pingBtn{std::make_unique<QPushButton>(tr("Ping"), &dlg)};
-    auto scanVBtn{std::make_unique<QPushButton>(tr("Scan Video"), &dlg)};
-    auto scanABtn{std::make_unique<QPushButton>(tr("Scan Audio"), &dlg)};
-    auto cleanVBtn{std::make_unique<QPushButton>(tr("Clean Video"), &dlg)};
-    auto cleanABtn{std::make_unique<QPushButton>(tr("Clean Audio"), &dlg)};
-    connect(pingBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiPing()); });
-    connect(scanVBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiScanVideo()); });
-    connect(scanABtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiScanAudio()); });
-    connect(cleanVBtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiCleanVideo()); });
-    connect(cleanABtn.get(), &QPushButton::clicked, &dlg, [&]() { applyCfg(); showRes(controller_.kodiCleanAudio()); });
-    row->addWidget(pingBtn.release());
-    row->addWidget(scanVBtn.release());
-    row->addWidget(scanABtn.release());
-    row->addWidget(cleanVBtn.release());
-    row->addWidget(cleanABtn.release());
-    root->addLayout(row);
-
+    KodiRpcDialog dlg{controller_, this};
     dlg.exec();
 }
 
 void MainWindow::openServerDialog() {
-    QDialog dlg{this};
-    dlg.setWindowTitle(tr("Media Server Refresh"));
-    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
-    QVBoxLayout* root{rootOwner.release()};
-
-    auto formOwner{std::make_unique<QFormLayout>()};
-    QFormLayout* form{formOwner.release()};
-    const tfm::scraper::MediaServerConfig& cur{controller_.serverConfig()};
-    auto kindOwner{std::make_unique<QComboBox>(&dlg)};
-    QComboBox* kindCombo{kindOwner.release()};
-    kindCombo->addItem(QStringLiteral("Jellyfin"), static_cast<int>(tfm::scraper::MediaServerKind::Jellyfin));
-    kindCombo->addItem(QStringLiteral("Emby"), static_cast<int>(tfm::scraper::MediaServerKind::Emby));
-    kindCombo->addItem(QStringLiteral("Plex"), static_cast<int>(tfm::scraper::MediaServerKind::Plex));
-    kindCombo->setCurrentIndex(static_cast<int>(cur.kind));
-
-    auto urlOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.baseUrl.c_str(), static_cast<qsizetype>(cur.baseUrl.size())), &dlg)};
-    QLineEdit* urlEdit{urlOwner.release()};
-    urlEdit->setPlaceholderText(QStringLiteral("http://127.0.0.1:8096"));
-    auto keyOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.apiKey.c_str(), static_cast<qsizetype>(cur.apiKey.size())), &dlg)};
-    QLineEdit* keyEdit{keyOwner.release()};
-    keyEdit->setEchoMode(QLineEdit::Password);
-    auto secOwner{std::make_unique<QLineEdit>(
-        QString::fromUtf8(cur.plexSectionId.c_str(), static_cast<qsizetype>(cur.plexSectionId.size())), &dlg)};
-    QLineEdit* secEdit{secOwner.release()};
-    secEdit->setPlaceholderText(QStringLiteral("all (Plex numeric ID optional)"));
-
-    form->addRow(tr("Server:"), kindCombo);
-    form->addRow(tr("Base URL:"), urlEdit);
-    form->addRow(tr("API Key / Token:"), keyEdit);
-    form->addRow(tr("Plex Section:"), secEdit);
-    root->addLayout(form);
-
-    auto statusOwner{std::make_unique<QLabel>(&dlg)};
-    QLabel* statusLbl{statusOwner.release()};
-    root->addWidget(statusLbl);
-
-    auto refreshBtn{std::make_unique<QPushButton>(tr("Trigger Refresh"), &dlg)};
-    connect(refreshBtn.get(), &QPushButton::clicked, &dlg, [&]() {
-        tfm::scraper::MediaServerConfig cfg{};
-        cfg.kind = static_cast<tfm::scraper::MediaServerKind>(kindCombo->currentData().toInt());
-        cfg.baseUrl = urlEdit->text().trimmed().toUtf8().toStdString();
-        cfg.apiKey = keyEdit->text().toUtf8().toStdString();
-        cfg.plexSectionId = secEdit->text().trimmed().toUtf8().toStdString();
-        controller_.setServerConfig(cfg);
-        const tfm::scraper::ServerRefreshResult res{controller_.refreshMediaServer()};
-        statusLbl->setText(QString::fromUtf8(res.detail.c_str(), static_cast<qsizetype>(res.detail.size())));
-    });
-    root->addWidget(refreshBtn.release());
-
+    MediaServerDialog dlg{controller_, this};
     dlg.exec();
 }
 
 void MainWindow::openMissingEpisodesDialog() {
-    int showRow{0};
-    if ((tvShowTreeView_ != nullptr) && tvShowTreeView_->isVisible() &&
-        tvShowTreeView_->currentIndex().isValid()) {
-        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(tvShowTreeView_->currentIndex())};
-        if (ref.showIdx >= 0) {
-            showRow = ref.showIdx;
-        }
-    } else if ((tvShowView_ != nullptr) && tvShowView_->currentIndex().isValid()) {
-        showRow = tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
-    }
-
-    const tfm::media::TvShow* show{controller_.tvShowModel()->showAt(showRow)};
-    if (show == nullptr) {
+    const int showRow{currentShowRow()};
+    if (controller_.tvShowModel()->showAt(showRow) == nullptr) {
         statusBar()->showMessage(tr("Select a TV show first"));
         return;
     }
-
-    QDialog dlg{this};
-    dlg.setWindowTitle(tr("Missing Episodes - %1")
-                           .arg(QString::fromUtf8(show->title.c_str(),
-                                                  static_cast<qsizetype>(show->title.size()))));
-    dlg.resize(520, 360);
-    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
-    QVBoxLayout* root{rootOwner.release()};
-
-    auto topOwner{std::make_unique<QHBoxLayout>()};
-    QHBoxLayout* top{topOwner.release()};
-    auto spCheckOwner{std::make_unique<QCheckBox>(tr("Include Specials"), &dlg)};
-    QCheckBox* spCheck{spCheckOwner.release()};
-    auto unCheckOwner{std::make_unique<QCheckBox>(tr("Include Unaired"), &dlg)};
-    QCheckBox* unCheck{unCheckOwner.release()};
-    top->addWidget(spCheck);
-    top->addWidget(unCheck);
-    top->addStretch(1);
-    root->addLayout(top);
-
-    auto summaryOwner{std::make_unique<QLabel>(&dlg)};
-    QLabel* summaryLbl{summaryOwner.release()};
-    root->addWidget(summaryLbl);
-
-    auto listOwner{std::make_unique<QPlainTextEdit>(&dlg)};
-    QPlainTextEdit* listEdit{listOwner.release()};
-    listEdit->setReadOnly(true);
-    root->addWidget(listEdit, 1);
-
-    const std::string todayIso{
-        QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")).toStdString()};
-    auto refresh = [&]() {
-        tfm::media::MissingEpisodeOptions opts{};
-        opts.includeSpecials = spCheck->isChecked();
-        opts.includeUnaired = unCheck->isChecked();
-        opts.todayIso = todayIso;
-        const tfm::media::MissingEpisodeReport report{
-            controller_.detectMissingEpisodes(showRow, opts)};
-        summaryLbl->setText(tr("Missing: %1 | Local: %2 | Skipped specials: %3 | Skipped unaired: %4")
-                                .arg(report.missing.size())
-                                .arg(report.localCount)
-                                .arg(report.specialsSkipped)
-                                .arg(report.unairedSkipped));
-        QStringList lines{};
-        for (const tfm::media::MissingEpisodeEntry& e : report.missing) {
-            lines.push_back(QStringLiteral("S%1E%2 - %3 (%4)")
-                                .arg(e.seasonNumber, 2, 10, QLatin1Char{'0'})
-                                .arg(e.episodeNumber, 2, 10, QLatin1Char{'0'})
-                                .arg(QString::fromUtf8(e.title.c_str(),
-                                                       static_cast<qsizetype>(e.title.size())))
-                                .arg(e.aired.empty()
-                                         ? QStringLiteral("TBD")
-                                         : QString::fromUtf8(e.aired.c_str(),
-                                                             static_cast<qsizetype>(e.aired.size()))));
-        }
-        listEdit->setPlainText(lines.join(QLatin1Char{'\n'}));
-    };
-
-    connect(spCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
-    connect(unCheck, &QCheckBox::toggled, &dlg, [&](bool) { refresh(); });
-    refresh();
+    MissingEpisodesDialog dlg{controller_, showRow, this};
     dlg.exec();
 }
 
 void MainWindow::openEpisodeOrderDialog() {
-    int showRow{0};
-    if ((tvShowTreeView_ != nullptr) && tvShowTreeView_->isVisible() &&
-        tvShowTreeView_->currentIndex().isValid()) {
-        const tfm::qt::TvNodeRef ref{tvShowTreeModel_.nodeRefAt(tvShowTreeView_->currentIndex())};
-        if (ref.showIdx >= 0) {
-            showRow = ref.showIdx;
-        }
-    } else if ((tvShowView_ != nullptr) && tvShowView_->currentIndex().isValid()) {
-        showRow = tvShowProxy_.mapToSource(tvShowView_->currentIndex()).row();
-    }
-
-    const tfm::media::TvShow* show{controller_.tvShowModel()->showAt(showRow)};
-    if (show == nullptr) {
+    const int showRow{currentShowRow()};
+    if (controller_.tvShowModel()->showAt(showRow) == nullptr) {
         statusBar()->showMessage(tr("Select a TV show first"));
         return;
     }
-
-    QDialog dlg{this};
-    dlg.setWindowTitle(tr("Episode Order Compare - %1")
-                           .arg(QString::fromUtf8(show->title.c_str(),
-                                                  static_cast<qsizetype>(show->title.size()))));
-    dlg.resize(560, 380);
-    auto rootOwner{std::make_unique<QVBoxLayout>(&dlg)};
-    QVBoxLayout* root{rootOwner.release()};
-
-    auto topOwner{std::make_unique<QHBoxLayout>()};
-    QHBoxLayout* top{topOwner.release()};
-    auto orderOwner{std::make_unique<QComboBox>(&dlg)};
-    QComboBox* orderCombo{orderOwner.release()};
-    auto fetchOwner{std::make_unique<QPushButton>(tr("Fetch Remote Groups"), &dlg)};
-    QPushButton* fetchBtn{fetchOwner.release()};
-    top->addWidget(orderCombo);
-    top->addWidget(fetchBtn);
-    top->addStretch(1);
-    root->addLayout(top);
-
-    auto statusOwner{std::make_unique<QLabel>(&dlg)};
-    QLabel* statusLbl{statusOwner.release()};
-    root->addWidget(statusLbl);
-
-    auto tableOwner{std::make_unique<QPlainTextEdit>(&dlg)};
-    QPlainTextEdit* diffEdit{tableOwner.release()};
-    diffEdit->setReadOnly(true);
-    root->addWidget(diffEdit, 1);
-
-    auto buildLocalGroup = [&](tfm::media::EpisodeOrder order) {
-        tfm::media::EpisodeGroup grp{};
-        grp.order = order;
-        if (order == tfm::media::EpisodeOrder::Absolute) {
-            std::uint16_t absEp{1U};
-            for (const tfm::media::Season& s : show->seasons) {
-                for (const tfm::media::Episode& ep : s.episodes) {
-                    if (s.seasonNumber > 0U) {
-                        grp.entries.push_back({ep.seasonNumber, ep.episodeNumber, 1U, absEp});
-                        ++absEp;
-                    }
-                }
-            }
-        }
-        return grp;
-    };
-
-    std::vector<tfm::media::EpisodeGroup> groups{};
-    auto seedLocalGroups = [&]() {
-        groups.clear();
-        orderCombo->clear();
-        const struct {
-            const char* label;
-            tfm::media::EpisodeOrder order;
-        } kLocal[]{
-            {"Aired", tfm::media::EpisodeOrder::Aired},
-            {"DVD", tfm::media::EpisodeOrder::Dvd},
-            {"Absolute (Local)", tfm::media::EpisodeOrder::Absolute},
-            {"Streaming", tfm::media::EpisodeOrder::Streaming},
-            {"Digital", tfm::media::EpisodeOrder::Digital}};
-        for (const auto& item : kLocal) {
-            orderCombo->addItem(QString::fromLatin1(item.label),
-                                static_cast<int>(groups.size()));
-            groups.push_back(buildLocalGroup(item.order));
-        }
-    };
-    seedLocalGroups();
-
-    auto currentGroup = [&]() -> tfm::media::EpisodeGroup {
-        const int idx{orderCombo->currentData().toInt()};
-        if (idx >= 0 && static_cast<std::size_t>(idx) < groups.size()) {
-            return groups[static_cast<std::size_t>(idx)];
-        }
-        return tfm::media::EpisodeGroup{};
-    };
-
-    auto refresh = [&]() {
-        const auto diffs{controller_.compareEpisodeOrder(showRow, currentGroup())};
-        QStringList lines{};
-        for (const tfm::media::EpisodeOrderDiff& d : diffs) {
-            lines.push_back(QStringLiteral("S%1E%2 -> S%3E%4  %5%6")
-                                .arg(d.sourceSeason, 2, 10, QLatin1Char{'0'})
-                                .arg(d.sourceEpisode, 2, 10, QLatin1Char{'0'})
-                                .arg(d.targetSeason, 2, 10, QLatin1Char{'0'})
-                                .arg(d.targetEpisode, 2, 10, QLatin1Char{'0'})
-                                .arg(QString::fromUtf8(d.title.c_str(),
-                                                       static_cast<qsizetype>(d.title.size())))
-                                .arg(d.changed ? QStringLiteral("  [CHANGED]") : QString{}));
-        }
-        diffEdit->setPlainText(lines.join(QLatin1Char{'\n'}));
-    };
-
-    connect(fetchBtn, &QPushButton::clicked, &dlg, [&]() {
-        std::vector<tfm::media::EpisodeGroup> remote{};
-        QString err{};
-        if (!controller_.fetchEpisodeGroups(showRow, remote, err)) {
-            statusLbl->setText(err.isEmpty() ? tr("Remote fetch unavailable; using local fallback.")
-                                             : err);
-            return;
-        }
-        if (remote.empty()) {
-            statusLbl->setText(tr("No remote episode groups found for this show."));
-            return;
-        }
-        seedLocalGroups();
-        const int firstRemote{orderCombo->count()};
-        for (tfm::media::EpisodeGroup& grp : remote) {
-            const auto slug{tfm::media::EpisodeOrdering::orderSlug(grp.order)};
-            const QString label{QStringLiteral("[%1] %2 (%3 eps)")
-                                    .arg(QString::fromLatin1(slug.data(),
-                                                             static_cast<qsizetype>(slug.size())))
-                                    .arg(QString::fromUtf8(grp.name.c_str(),
-                                                           static_cast<qsizetype>(grp.name.size())))
-                                    .arg(static_cast<qulonglong>(grp.entries.size()))};
-            orderCombo->addItem(label, static_cast<int>(groups.size()));
-            groups.push_back(std::move(grp));
-        }
-        orderCombo->setCurrentIndex(firstRemote);
-        statusLbl->setText(tr("Loaded %1 remote episode group(s).").arg(orderCombo->count() - firstRemote));
-        refresh();
-    });
-
-    auto applyBtn{std::make_unique<QPushButton>(tr("Apply Order"), &dlg)};
-    connect(orderCombo, &QComboBox::currentIndexChanged, &dlg, [&](int) { refresh(); });
-    connect(applyBtn.get(), &QPushButton::clicked, &dlg, [&]() {
-        if (controller_.applyEpisodeOrder(showRow, currentGroup(), false)) {
-            dlg.accept();
-        }
-    });
-    root->addWidget(applyBtn.release());
-    refresh();
+    EpisodeOrderDialog dlg{controller_, showRow, this};
     dlg.exec();
 }
 

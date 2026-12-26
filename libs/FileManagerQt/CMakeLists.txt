@@ -38,7 +38,15 @@ add_library(FileManagerQt STATIC
     TrailerTableModel.h
     TrailerTableModel.cpp
     FileManagerController.h
+    FileManagerControllerHelpers.h
     FileManagerController.cpp
+    FileManagerControllerMedia.cpp
+    FileManagerControllerBatch.cpp
+    FileManagerControllerSync.cpp
+    FileManagerControllerScrape.cpp
+    FileManagerControllerSets.cpp
+    FileManagerControllerPrefs.cpp
+    FileManagerControllerApi.cpp
 )
 
 target_include_directories(FileManagerQt

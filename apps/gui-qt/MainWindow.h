@@ -186,6 +186,7 @@ private:
     void syncFilterPresets();
     void syncFacetOptions();
     void updateRecoveryBanner(bool pending);
+    [[nodiscard]] int currentShowRow() const noexcept;
 
     bool applyingLayout_{false};
     tfm::qt::FileManagerController& controller_;

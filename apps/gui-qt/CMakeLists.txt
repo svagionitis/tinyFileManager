@@ -48,6 +48,14 @@ add_library(GuiQtCore STATIC
     TraktSyncDialog.cpp
     PostProcessDialog.h
     PostProcessDialog.cpp
+    KodiRpcDialog.h
+    KodiRpcDialog.cpp
+    MediaServerDialog.h
+    MediaServerDialog.cpp
+    MissingEpisodesDialog.h
+    MissingEpisodesDialog.cpp
+    EpisodeOrderDialog.h
+    EpisodeOrderDialog.cpp
     IconFactory.h
     IconFactory.cpp
     I18nManager.h
