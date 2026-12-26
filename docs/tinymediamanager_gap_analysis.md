@@ -12,53 +12,36 @@ Comparison between **tinyMediaManager v5** (`gitlab.com/tinyMediaManager/tinyMed
 +---------------------------------------------------------------------------------+
 |                   FEATURE PARITY SNAPSHOT (tMM v5 vs. tfm)                      |
 |                                                                                 |
-|  [Strong / Parity+]                                                             |
-|   - Core Scanning, Stacking, Disc Folders, .tmmignore  (MediaLibraryIndexer)    |
-|   - Pluggable Scraper SPI & 15 Built-in Providers      (ScraperCore)            |
-|   - Artwork & Trailer Chooser / Downloader             (ArtworkDownloader)      |
-|   - Faceted & Missing-Metadata Filtering               (MediaFilter)            |
-|   - Bulk Metadata Editor & Catalog Export Templates    (BulkMetadataEditor)     |
-|   - Modular JSON Configs & SQLite WAL Catalog          (ModuleConfigs / SQLite) |
+|  [Implemented / Parity+]                                                        |
+|   - 2.1 Movie Sets (CRUD, Tree View, TMDb Scrape, Artwork, Missing, Lock)       |
+|   - 2.2 TV Shows (Missing Eps, Episode Groups, Tree, Multi-Ep, MetaScraper)     |
+|   - 2.3 NFO & Artwork (5 Dialects, Disc Placement, Rich Fields, 15 Art Kinds)   |
+|   - 2.4 Scrapers & Integrations (Trakt, Kodi, Jellyfin/Emby/Plex, 32 Providers) |
+|   - 2.5 Renamer (JMTE Conditionals, Renderers, Tokens, Presets, Cleanup)        |
+|   - 2.6 Probing & Post-Processing (FFmpeg/GStreamer, Audio Tags, Crop, Frames)  |
+|   - 2.7 Automation (Authenticated HTTP REST API, Folder Watcher / Auto-Scan)    |
+|   - 2.8 Qt6 Desktop UI (7-Tab Editor, Scrape/Match, Inspector, Filters, i18n)   |
 |   - Beyond tMM: SyncCore, Music, Perceptual Dedup, Treemap, Whisper ASR, TUI    |
 |                                                                                 |
-|  [Partial / Core-Only Gaps]                                                     |
-|   - TV Shows (no missing episodes, episode groups, tree view, or MetaScraper)   |
-|   - NFO Codec (Kodi-only; missing Plex/Jellyfin/MediaPortal & several fields)   |
-|   - Renamer (15 flat tokens; no JMTE conditionals, presets, or config alignment)|
-|   - Probing (MKV/MP4 only; no AVI/TS/BDMV, MediaInfo/ffprobe, or cropdetect)    |
-|   - Qt6 GUI (no single-item editor, scrape match dialog, or Subtitle wiring)    |
-|                                                                                 |
-|  [Missing vs. tMM v5]                                                           |
-|   - Movie Sets (Collections) management, scraping, artwork & view               |
-|   - Trakt.tv bi-directional sync & Kodi/Jellyfin/Plex library RPC/refresh       |
-|   - Built-in HTTP REST API server & custom Post-Processing scripts              |
-|   - FFmpeg frame-grabber, aspect-ratio detection, yt-dlp trailer downloads      |
+|  [Open Feature Gaps vs. tMM v5]                                                 |
+|   - None (all rows in Sections 2.1-2.8 are implemented)                         |
 +---------------------------------------------------------------------------------+
 ```
 
 ```mermaid
 flowchart LR
-    subgraph Parity["At Parity or Beyond tMM"]
-        P1["Scanner &amp; Media Grouping"]
-        P2["Scraper SPI (15 Providers)"]
-        P3["Artwork/Trailer Chooser"]
-        P4["Faceted Filter &amp; Export"]
-        P5["Sync / Music / Dedup / TUI"]
+    subgraph Implemented["Implemented (At Parity or Beyond tMM v5)"]
+        P1["2.1 Movie Sets &amp; Collections"]
+        P2["2.2 TV Shows &amp; Episodes"]
+        P3["2.3 NFO Dialects &amp; Artwork"]
+        P4["2.4 Scrapers, Trakt, Kodi &amp; Servers"]
+        P5["2.5 Renamer &amp; JMTE Tokens"]
+        P6["2.6 Probing &amp; Post-Processing"]
+        P7["2.7 HTTP REST API &amp; Watcher"]
+        P8["2.8 Qt6 Desktop UI &amp; i18n"]
     end
-
-    subgraph Partial["Partial Implementation"]
-        G1["TV Shows &amp; Episodes"]
-        G2["NFO Formats &amp; Fields"]
-        G3["Renamer &amp; JMTE Tokens"]
-        G4["Media Probing"]
-        G5["Qt6 GUI Workflows"]
-    end
-
-    subgraph Missing["Missing vs. tMM v5"]
-        M1["Movie Sets / Collections"]
-        M2["Trakt Sync &amp; Kodi/Jellyfin RPC"]
-        M3["HTTP REST API &amp; Post-Processing"]
-        M4["Aspect Ratio &amp; Frame Grabber"]
+    subgraph Beyond["Beyond tinyMediaManager"]
+        B1["SyncCore / Music / Dedup / Treemap / Whisper / TUI"]
     end
 ```
 
@@ -90,7 +73,7 @@ flowchart LR
 
 ---
 
-### 2.3 Metadata Schema & NFO Compatibility — *Partial*
+### 2.3 Metadata Schema & NFO Compatibility — *Implemented*
 
 | tinyMediaManager (`core.movie.connector.*`, `core.tvshow.connector.*`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
@@ -101,7 +84,7 @@ flowchart LR
 
 ---
 
-### 2.4 Scrapers & Third-Party Ecosystem Integrations — *Partial*
+### 2.4 Scrapers & Third-Party Ecosystem Integrations — *Implemented*
 
 | tinyMediaManager (`scraper.*`, `thirdparty.*`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
@@ -115,7 +98,7 @@ flowchart LR
 
 ---
 
-### 2.5 Renamer Engine & Template System — *Partial*
+### 2.5 Renamer Engine & Template System — *Implemented*
 
 | tinyMediaManager (`MovieRenamer`, `TvShowRenamer`, JMTE) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
@@ -126,7 +109,7 @@ flowchart LR
 
 ---
 
-### 2.6 Media Probing, FFmpeg & Post-Processing — *Partial*
+### 2.6 Media Probing, FFmpeg & Post-Processing — *Implemented*
 
 | tinyMediaManager (`thirdparty.MediaInfo`, `FFmpeg`, `PostProcess`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
@@ -147,7 +130,7 @@ flowchart LR
 
 ---
 
-### 2.8 Qt6 Desktop UI Workflows (`apps/gui-qt`) — *Partial*
+### 2.8 Qt6 Desktop UI Workflows (`apps/gui-qt`) — *Implemented*
 
 | tinyMediaManager Swing UI (`org.tinymediamanager.ui.*`) | tinyFileManager Qt6 GUI ([MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)) | Gap |
 | :--- | :--- | :--- |
