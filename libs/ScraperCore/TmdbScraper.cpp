@@ -31,15 +31,6 @@ constexpr std::string_view kTmdbPreviewBase{"https://image.tmdb.org/t/p/w342"};
 constexpr std::size_t kMaxTmdbEpisodeGroups{16U};
 constexpr std::size_t kMaxCollectionMovies{128U};
 
-[[nodiscard]] std::string lowerAsciiCol(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (const char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
-    }
-    return out;
-}
-
 [[nodiscard]] bool toUint16Checked(std::int64_t val, std::uint16_t& out) noexcept {
     if (val < 0 || val > 0xFFFF) {
         return false;
@@ -678,7 +669,7 @@ ScraperError TmdbScraper::fetchMovieSet(const tfm::media::ExternalId& extId,
                       if (ya != yb) {
                           return ya < yb;
                       }
-                      return lowerAsciiCol(a.title) < lowerAsciiCol(b.title);
+                      return tfm::file::toLowerAsciiCopy(a.title) < tfm::file::toLowerAsciiCopy(b.title);
                   });
     }
     return ScraperError::Ok;

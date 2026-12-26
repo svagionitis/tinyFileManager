@@ -75,15 +75,6 @@ std::string joinSegs(const std::vector<std::string_view>& segs, std::size_t coun
     return out;
 }
 
-std::string toLowerStr(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
-    }
-    return out;
-}
-
 MediaFile makeMediaFile(const tfm::file::ScannedEntry& e, tfm::file::MediaFileKind kindOverride) {
     MediaFile mf{};
     mf.relativePath = e.path.str();
@@ -537,10 +528,10 @@ std::vector<Movie> MediaLibraryIndexer::indexMovies(
             tfm::file::StackMarker sm{};
             if (settings.enableStacking &&
                 tfm::file::FileClassifier::parseStackMarker(stem, sm)) {
-                buckets[dirKey].moviesByKey[toLowerStr(sm.baseStem)].push_back(
+                buckets[dirKey].moviesByKey[tfm::file::toLowerAsciiCopy(sm.baseStem)].push_back(
                     VideoPart{&e, sm.partNumber, std::string{sm.baseStem}});
             } else {
-                buckets[dirKey].moviesByKey[toLowerStr(stem)].push_back(
+                buckets[dirKey].moviesByKey[tfm::file::toLowerAsciiCopy(stem)].push_back(
                     VideoPart{&e, 0U, std::string{stem}});
             }
         } else {
@@ -860,8 +851,8 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
     if (settings.attachMusicSidecars) {
         for (const tfm::file::ScannedEntry& e : entries) {
             if (e.kind == tfm::file::MediaFileKind::Lyrics) {
-                const std::string key{toLowerStr(e.path.parentView()) + "/" +
-                                      toLowerStr(tfm::file::FileClassifier::stemOf(e.path.fileName()))};
+                const std::string key{tfm::file::toLowerAsciiCopy(e.path.parentView()) + "/" +
+                                      tfm::file::toLowerAsciiCopy(tfm::file::FileClassifier::stemOf(e.path.fileName()))};
                 lyricsByStem[key] = e.path.str();
             }
         }
@@ -917,7 +908,7 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
             albumYear = ReleaseYear::create(yr);
         }
 
-        const std::string artistKey{toLowerStr(artistName)};
+        const std::string artistKey{tfm::file::toLowerAsciiCopy(artistName)};
         Artist& artist{artistMap[artistKey]};
         if (!artist.id.isValid()) {
             artist.id = MediaId{nextArtistId++};
@@ -935,7 +926,7 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
             }
         }
 
-        const std::string albumKey{artistKey + "::" + toLowerStr(albumTitle)};
+        const std::string albumKey{artistKey + "::" + tfm::file::toLowerAsciiCopy(albumTitle)};
         Album& album{albumMap[albumKey]};
         if (!album.id.isValid()) {
             album.id = MediaId{nextAlbumId++};
@@ -986,7 +977,7 @@ MusicIndexResult MediaLibraryIndexer::indexMusic(
         }
 
         if (settings.attachMusicSidecars) {
-            const std::string lrcKey{toLowerStr(e.path.parentView()) + "/" + toLowerStr(stem)};
+            const std::string lrcKey{tfm::file::toLowerAsciiCopy(e.path.parentView()) + "/" + tfm::file::toLowerAsciiCopy(stem)};
             const auto lrcIt{lyricsByStem.find(lrcKey)};
             if (lrcIt != lyricsByStem.end()) {
                 (void)readTextFile(fs, joinFsPath(rootDir, lrcIt->second), song.lyrics);

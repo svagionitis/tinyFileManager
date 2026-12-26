@@ -60,4 +60,14 @@ TEST(FileValueObjects, ContentHashHexRoundTrip) {
     EXPECT_FALSE(tfm::file::ContentHash::fromHex(badHex).has_value());
 }
 
+TEST(FileValueObjects, ToLowerAsciiCopyHandlesEdgesAndHighBits) {
+    EXPECT_EQ(tfm::file::toLowerAsciiCopy(""), "");
+    EXPECT_EQ(tfm::file::toLowerAsciiCopy("ABC xyz 012-_!@"), "abc xyz 012-_!@");
+
+    // Non-ASCII high-bit bytes (0x80..0xFF, negative signed char) remain untouched.
+    const std::string highBits{"A\xC3\x89Z\xFF\x80", 6U};
+    const std::string expected{"a\xC3\x89z\xFF\x80", 6U};
+    EXPECT_EQ(tfm::file::toLowerAsciiCopy(highBits), expected);
+}
+
 } // namespace

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <string>
 #include <string_view>
 
 namespace tfm::file {
@@ -44,6 +45,15 @@ bool parseHexNibble(char ch, std::uint8_t& outNibble) noexcept {
         return true;
     }
     return false;
+}
+
+std::string toLowerAsciiCopy(std::string_view text) {
+    std::string out{};
+    out.reserve(text.size());
+    for (const char ch : text) {
+        out.push_back(toLowerAscii(ch));
+    }
+    return out;
 }
 
 } // namespace tfm::file

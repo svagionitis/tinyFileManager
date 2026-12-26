@@ -18,26 +18,17 @@ namespace tfm::media {
 
 namespace {
 
-[[nodiscard]] std::string lowerAsciiStr(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (const char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
-    }
-    return out;
-}
-
 [[nodiscard]] std::string findTmdbId(const Movie& m) {
     for (const ExternalId& eid : m.externalIds) {
         if (eid.provider == ExternalProvider::Tmdb && !eid.id.empty()) {
-            return lowerAsciiStr(eid.id);
+            return tfm::file::toLowerAsciiCopy(eid.id);
         }
     }
     return {};
 }
 
 [[nodiscard]] std::string titleYearKey(const Movie& m) {
-    std::string key{lowerAsciiStr(m.title)};
+    std::string key{tfm::file::toLowerAsciiCopy(m.title)};
     if (m.year.has_value()) {
         key.push_back('\x1f');
         key.append(std::to_string(m.year->value()));
@@ -100,7 +91,7 @@ std::vector<Movie> MissingSetMovieDetector::detect(
         if (ya != yb) {
             return ya < yb;
         }
-        return lowerAsciiStr(a.title) < lowerAsciiStr(b.title);
+        return tfm::file::toLowerAsciiCopy(a.title) < tfm::file::toLowerAsciiCopy(b.title);
     });
     return missing;
 }

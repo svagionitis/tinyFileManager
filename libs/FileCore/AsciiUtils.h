@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include <string>
 #include <string_view>
 
 namespace tfm::file {
@@ -63,5 +64,10 @@ namespace tfm::file {
 /// @param[out] outNibble Populated with [0, 15] on success.
 /// @return True if ch is a valid hex digit; false otherwise.
 [[nodiscard]] bool parseHexNibble(char ch, std::uint8_t& outNibble) noexcept;
+
+/// @brief Return a lowercase ASCII copy of text without locale dependence (CERT STR37-C).
+/// @param[in] text Input view (safe for negative signed char values).
+/// @return New std::string with bytes in ['A', 'Z'] converted to ['a', 'z'].
+[[nodiscard]] std::string toLowerAsciiCopy(std::string_view text);
 
 } // namespace tfm::file

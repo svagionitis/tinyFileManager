@@ -113,9 +113,9 @@ Measured line counts in the current working tree:
 
 ## 5. High-Value Simplification Opportunities
 
-1. **Deduplicate `lowerAscii` (`15+` files):**
-   - `TuiState.cpp`, `MovieSetGrouper.cpp`, `MissingSetMovieDetector.cpp`, `SubtitleDownloader.cpp`, `MediaFilter.cpp`, `TmdbScraper.cpp`, `MemoryCatalogStore.cpp`, `ActorThumbCache.cpp`, `OpenSubtitlesScraper.cpp`, `HdTrailersScraper.cpp`, `NfoCodec.cpp`, `MediaLibraryIndexer.cpp`, and `I18nManager.cpp` each re-implement ASCII lowercasing loops.
-   - **Action:** Add `toLowerAsciiCopy(std::string_view)` once in [AsciiUtils.h](../libs/FileCore/AsciiUtils.h) and delete the local helpers (~120–150 lines removed).
+1. **Deduplicate `lowerAscii` helpers ([plan](ascii_utils_dedup_plan.md)) — *Done*:**
+   - Added `tfm::file::toLowerAsciiCopy(std::string_view)` in [AsciiUtils.h](../libs/FileCore/AsciiUtils.h) (existing `noexcept` zero-heap helpers untouched).
+   - Removed all 5 identical local helpers (`MediaLibraryIndexer.cpp`, `MissingSetMovieDetector.cpp`, `MovieSetGrouper.cpp`, `ActorThumbCache.cpp`, `TmdbScraper.cpp`) and replaced call sites directly with `tfm::file::toLowerAsciiCopy()`. `RenamerEngine.cpp::toLowerKey()` kept separate because it also normalizes `'\\'` -> `'/'`.
 2. **Consolidate `IApiJobSink` (`3` identical classes):**
    - `QtApiJobSink` (`FileManagerController.cpp`), `CliJobSink` (`CliApp.cpp`), and `TuiJobSink` (`TuiActions.cpp`) are near-identical mutex-guarded FIFO vectors.
    - **Action:** Extract one `BoundedApiJobQueue` in `libs/MediaCore/HttpApiRouter.{h,cpp}` with an optional `onEnqueued` callback.

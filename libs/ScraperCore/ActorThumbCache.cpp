@@ -58,15 +58,6 @@ namespace {
     return out;
 }
 
-[[nodiscard]] std::string toLowerAsciiKey(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (const char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
-    }
-    return out;
-}
-
 [[nodiscard]] bool findExistingActorFile(const tfm::file::IFileSystem& fs,
                                          std::string_view actorsDir,
                                          std::string_view stem,
@@ -194,7 +185,7 @@ ActorCacheReport ActorThumbCache::cacheCast(IHttpClient& http,
             continue;
         }
 
-        const std::string stemKey{toLowerAsciiKey(stem)};
+        const std::string stemKey{tfm::file::toLowerAsciiCopy(stem)};
         if (!seenStems.insert(stemKey).second) {
             ++rep.skippedExisting;
             continue;

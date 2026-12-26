@@ -30,15 +30,6 @@ namespace {
     return std::string{sv};
 }
 
-[[nodiscard]] std::string lowerAscii(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (const char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
-    }
-    return out;
-}
-
 } // namespace
 
 std::vector<MovieSetGroup> MovieSetGrouper::groupMovies(
@@ -50,7 +41,7 @@ std::vector<MovieSetGroup> MovieSetGrouper::groupMovies(
         if (trimmed.empty()) {
             continue;
         }
-        const std::string key{lowerAscii(trimmed)};
+        const std::string key{tfm::file::toLowerAsciiCopy(trimmed)};
         if (existingByKey.find(key) == existingByKey.end()) {
             MovieSet copy{s};
             copy.name = trimmed;
@@ -64,7 +55,7 @@ std::vector<MovieSetGroup> MovieSetGrouper::groupMovies(
         if (trimmed.empty()) {
             continue;
         }
-        const std::string key{lowerAscii(trimmed)};
+        const std::string key{tfm::file::toLowerAsciiCopy(trimmed)};
         auto it{groupsByKey.find(key)};
         if (it == groupsByKey.end()) {
             MovieSetGroup grp{};
@@ -89,18 +80,9 @@ std::vector<MovieSetGroup> MovieSetGrouper::groupMovies(
             if (ya != yb) {
                 return ya < yb;
             }
-            return lowerAscii(movies[a].title) < lowerAscii(movies[b].title);
+            return tfm::file::toLowerAsciiCopy(movies[a].title) < tfm::file::toLowerAsciiCopy(movies[b].title);
         });
         out.push_back(std::move(kv.second));
-    }
-    return out;
-}
-
-[[nodiscard]] std::string lowerAscii(std::string_view sv) {
-    std::string out{};
-    out.reserve(sv.size());
-    for (const char ch : sv) {
-        out.push_back(tfm::file::toLowerAscii(ch));
     }
     return out;
 }
