@@ -486,4 +486,24 @@ TEST(TestCliParser, ExtendedArtworkKindFlagsAcceptedAndInvalidRejected) {
               CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ParsesSetsListAndShowAndRejectsInvalid) {
+    const CliParseResult listRes{CliParser::parse({"sets", "list", "--json"})};
+    ASSERT_EQ(listRes.code, CliExitCode::Ok);
+    EXPECT_EQ(listRes.request.command, CliCommandKind::Sets);
+    EXPECT_EQ(listRes.request.setAction, "list");
+    EXPECT_TRUE(listRes.request.jsonOutput);
+    EXPECT_EQ(listRes.request.targetDir, ".");
+
+    const CliParseResult showRes{
+        CliParser::parse({"sets", "show", "The Matrix Collection", "--root", "/movies"})};
+    ASSERT_EQ(showRes.code, CliExitCode::Ok);
+    EXPECT_EQ(showRes.request.setAction, "show");
+    EXPECT_EQ(showRes.request.setName, "The Matrix Collection");
+    EXPECT_EQ(showRes.request.targetDir, "/movies");
+
+    EXPECT_EQ(CliParser::parse({"sets"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sets", "badaction"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sets", "show"}).code, CliExitCode::UsageError);
+}
+
 } // namespace

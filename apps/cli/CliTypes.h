@@ -70,7 +70,8 @@ enum class CliCommandKind : std::uint8_t {
     Trakt,
     PostProcess,
     Kodi,
-    Server
+    Server,
+    Sets
 };
 
 /// @enum KodiCliAction
@@ -276,6 +277,10 @@ struct CliRequest final {
     std::string serverUrl { };
     std::string serverApiKey { };
     std::string serverSectionId { };
+
+    // Movie sets options (`tfm-cli sets`).
+    std::string setAction { };
+    std::string setName { };
 };
 
 /// @struct CliParseResult

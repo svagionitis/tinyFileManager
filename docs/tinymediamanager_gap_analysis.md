@@ -66,18 +66,18 @@ flowchart LR
 
 ## 2. Detailed Module-by-Module Gap Analysis
 
-### 2.1 Movie Sets (Collections) — *Missing*
+### 2.1 Movie Sets (Collections) — *Implemented*
 
 | tinyMediaManager (`core.movie.entities.MovieSet`, `ui.moviesets`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
-| Dedicated Movie Sets module & tree view (`Set -> Movies`) | *Implemented* ([movie_sets_module_plan.md](movie_sets_module_plan.md)): Tier 1 `MovieSet` CRUD (`ICatalogStore`, `MemoryCatalogStore`, `SqliteCatalogStore` schema v5 `movie_sets` + `movies.set_id`) & `MovieSetGrouper::groupMovies()`, Tier 2 arena-backed `MovieSetTreeModel` + `FileManagerController::{rename,delete}MovieSet()`, and Tier 3 toggleable `Sets View` `QTreeView` on `MainWindow` Movies page | Optional `tfm-cli sets list|show` parity |
+| Dedicated Movie Sets module & tree view (`Set -> Movies`) | *Implemented* ([movie_sets_module_plan.md](movie_sets_module_plan.md)): Tier 1 `MovieSet` CRUD (`ICatalogStore`, `MemoryCatalogStore`, `SqliteCatalogStore` schema v5 `movie_sets` + `movies.set_id`) & `MovieSetGrouper::groupMovies()`, Tier 2 arena-backed `MovieSetTreeModel` + `FileManagerController::{rename,delete}MovieSet()`, Tier 3 toggleable `Sets View` `QTreeView` on `MainWindow` Movies page, and `tfm-cli sets list\|show` | None |
 | TMDb Collection scraping (`collection/{id}` overview, artwork, movie list) | *Implemented* ([tmdb_collection_scraping_plan.md](tmdb_collection_scraping_plan.md)): `MovieSetResult` in [ScraperTypes.h](../libs/ScraperCore/ScraperTypes.h), default `IMetadataScraper::fetchMovieSet()` returning `NotSupported` in [IScraper.h](../libs/ScraperCore/IScraper.h), `TmdbScraper::fetchMovieSet()` (`GET /collection/{id}`, poster/fanart artwork, `parts[]` capped at `128`, sorted by `(year, title)`), `FileManagerController::fetchMovieSet()`, and `MainWindow` `Sets View` `"Scrape Collection..."` action | None |
 | Shared Movie Set artwork folder (Kodi/Emby/Jellyfin `movieset-artwork` + optional TMDb ID folder naming) | *Implemented* ([movieset_artwork_folder_plan.md](movieset_artwork_folder_plan.md)): Tier 1 zero-Qt `MovieSetArtwork` (`KodiSubfolder`/`FlatPrefixed`, `None`/`TmdbCurly`/`TmdbBracket`, sanitization/traversal/digit-ID guards, `discoverLocal()`), `MoviesConfig` persistence (`toSetArtworkPolicy()`), and `ArtworkDownloader::downloadSetArtwork()` | None |
 | Missing movies in set detection & lock/unlock inside set view | *Implemented* ([missing_set_movies_plan.md](missing_set_movies_plan.md)): Tier 1 `MissingSetMovieDetector::detect()` (TMDb ID + title/year fallback, `includeUnreleased`/`currentYear`, dedup & sort), Tier 2 `FileManagerController::{detectMissingSetMovies,setMovieLocked}()` + `[Locked]` badge in `MovieSetTreeModel`, and Tier 3 `Sets View` context menu actions (`Check Missing Movies...`, `Lock Metadata`/`Unlock Metadata`) | None |
 
 ---
 
-### 2.2 TV Show & Episode Management — *Partial*
+### 2.2 TV Show & Episode Management — *Implemented*
 
 | tinyMediaManager (`core.tvshow.*`, `ui.tvshows.*`) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |

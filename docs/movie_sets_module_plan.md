@@ -155,7 +155,25 @@ struct SetNodeRef final {
 
 ### 3.5 CLI Parity (`apps/cli`)
 
-- Add `tfm-cli sets list [--json]` and `tfm-cli sets show <name> [--json]` using `MovieSetGrouper::groupMovies()` against the catalog store (read-only, zero Qt).
+Add read-only `sets` subcommand (zero Qt, reuses `MediaLibraryIndexer::indexMovies()` and `MovieSetGrouper::groupMovies()`):
+
+```text
+tfm-cli sets list --root <dir> [--json]
+tfm-cli sets show <name> --root <dir> [--json]
+```
+
+- **`CliTypes.h`:**
+  - Add `Sets` to `CliCommandKind`.
+  - Add `std::string setAction{};` (`"list"` or `"show"`) and `std::string setName{};` on `CliOptions` (or `SetsOptions`).
+- **`CliParser.cpp`:**
+  - Match `"sets"` top-level command; require action (`"list"` or `"show"`).
+  - For `"show"`, require non-empty `<name>` argument; reject unknown flags with `CliExitCode::UsageError`.
+  - Require `--root <dir>` (default `.` if omitted or consistent with sibling commands).
+- **`CliApp.cpp`:**
+  - Index movies under `root` via `MediaLibraryIndexer::indexMovies()`, then call `MovieSetGrouper::groupMovies(movies)`.
+  - `list`: print table (`Name`, `Movies`, `Years`) or JSON array `[{"name":"...","count":N,"movies":[...]}]`.
+  - `show <name>`: case-insensitive lookup via `AsciiUtils::equalsIgnoreCase`; print member movies (`title (year)`) or JSON object; return `CliExitCode::RuntimeError` (or exit `1`) with clear error if set is not found.
+- **Safety:** Read-only (no filesystem mutations); uses existing `CatalogExporter::escapeJson()` for JSON output.
 
 ---
 
@@ -173,11 +191,11 @@ struct SetNodeRef final {
 
 | Step | Scope | Verification Gate |
 | :-: | :--- | :--- |
-| **1** | Add `MovieSet` CRUD to `ICatalogStore`, `MemoryCatalogStore`, and `SqliteCatalogStore` (migration v5) + update [protocols/catalog_schema.md](protocols/catalog_schema.md) | `TestMediaCore` CRUD + migration v4->v5 tests pass |
-| **2** | Add `libs/MediaCore/MovieSetGrouper.{h,cpp}` + unit tests in `tests/MediaCoreTests/TestMovieSets.cpp` | Grouping, casing, sorting, empty `setName`, metadata preservation pass |
-| **3** | Add `libs/FileManagerQt/MovieSetTreeModel.{h,cpp}` + controller hooks (`FileManagerController`) | `TestFileManagerQt` model + controller tests pass |
-| **4** | Mount toggleable `movieSetTreeView_` in `MainWindow` Movies page | `tfm-gui` builds cleanly with 0 warnings |
-| **5** | Optional: add `tfm-cli sets list|show` | `TestCliApp` passes |
+| **1** | *(Done)* Add `MovieSet` CRUD to `ICatalogStore`, `MemoryCatalogStore`, and `SqliteCatalogStore` (migration v5) + update [protocols/catalog_schema.md](protocols/catalog_schema.md) | `TestMediaCore` CRUD + migration v4->v5 tests pass |
+| **2** | *(Done)* Add `libs/MediaCore/MovieSetGrouper.{h,cpp}` + unit tests in `tests/MediaCoreTests/TestMovieSets.cpp` | Grouping, casing, sorting, empty `setName`, metadata preservation pass |
+| **3** | *(Done)* Add `libs/FileManagerQt/MovieSetTreeModel.{h,cpp}` + controller hooks (`FileManagerController`) | `TestFileManagerQt` model + controller tests pass |
+| **4** | *(Done)* Mount toggleable `movieSetTreeView_` in `MainWindow` Movies page | `tfm-gui` builds cleanly with 0 warnings |
+| **5** | Add `tfm-cli sets list|show <name> [--json]` (`CliTypes.h`, `CliParser.cpp`, `CliApp.cpp`) | `TestCliApp` & `TestCliParser` pass |
 | **6** | Update [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md#L73) and run `verify_relative_paths.py --strict` | Full CTest + static compliance checks pass |
 
 ---
@@ -187,4 +205,5 @@ struct SetNodeRef final {
 | Test Target | Cases Covered |
 | :--- | :--- |
 | `TestMovieSets.cpp` | 1. `SqliteCatalogStore` v4->v5 migration preserves existing movies and enables `movie_sets` CRUD.<br>2. `upsertMovieSet()` enforces case-insensitive uniqueness; `removeMovieSet()` clears `movies.set_id` without deleting movies.<br>3. `MovieSetGrouper::groupMovies()` merges case-variant `setName` values, ignores empty/whitespace names, preserves existing `overview`/`artwork`, and sorts sets/movies deterministically.<br>4. Duplicate/unmatched `existingSets` handled cleanly. |
-| `TestFileManagerQt.cpp` | 1. `MovieSetTreeModel` validates `index()`/`parent()`/`rowCount()`/`nodeRefAt()` for empty library, single-movie set, and multi-movie set.<br>2. Invalid/out-of-range `QModelIndex` returns `SetNodeKind::Invalid` safely.<br>3. `renameMovieSet()` and `deleteMovieSet()` update member movies without deleting them. |
+| `TestFileManagerQt.cpp` | *(Done)* 1. `MovieSetTreeModel` validates `index()`/`parent()`/`rowCount()`/`nodeRefAt()` for empty library, single-movie set, and multi-movie set.<br>2. Invalid/out-of-range `QModelIndex` returns `SetNodeKind::Invalid` safely.<br>3. `renameMovieSet()` and `deleteMovieSet()` update member movies without deleting them. |
+| `TestCliParser.cpp` / `TestCliApp.cpp` | 1. Parses `sets list --json` and `sets show "The Matrix Collection"`.<br>2. Rejects missing action, unknown action, or `sets show` with missing name (`UsageError`).<br>3. `sets list` prints sorted sets and JSON; `sets show` matches case-insensitively and returns error on unknown set. |

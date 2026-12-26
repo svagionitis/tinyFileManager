@@ -325,6 +325,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Kodi;
     } else if (cmd == "server") {
         res.request.command = CliCommandKind::Server;
+    } else if (cmd == "sets") {
+        res.request.command = CliCommandKind::Sets;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -601,12 +603,16 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             } else if (!parseNfoKind(*v, res.request.nfoKind)) {
                 return usageErr("Invalid --kind: " + *v);
             }
-        } else if (tok == "--data-dir") {
+        } else if (tok == "--data-dir" || tok == "--root") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
                 return res;
             }
-            res.request.dataDir = *v;
+            if (tok == "--root") {
+                res.request.targetDir = *v;
+            } else {
+                res.request.dataDir = *v;
+            }
         } else if (tok == "--threshold") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
@@ -1613,6 +1619,28 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             if (res.request.serverUrl.empty()) {
                 return usageErr("`server` requires --server-url <url>");
+            }
+            break;
+        case CliCommandKind::Sets:
+            if (positionals.empty()) {
+                return usageErr("Expected `sets <list|show> [name]`");
+            }
+            res.request.setAction = positionals[0U];
+            if (res.request.setAction == "list") {
+                if (res.request.targetDir.empty()) {
+                    res.request.targetDir = ".";
+                }
+            } else if (res.request.setAction == "show") {
+                if (positionals.size() < 2U || positionals[1U].empty()) {
+                    return usageErr("`sets show` requires a set <name>");
+                }
+                res.request.setName = positionals[1U];
+                if (res.request.targetDir.empty()) {
+                    res.request.targetDir = ".";
+                }
+            } else {
+                return usageErr("Invalid sets action (expected list|show): " +
+                                res.request.setAction);
             }
             break;
         case CliCommandKind::Help:

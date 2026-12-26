@@ -16,6 +16,7 @@
 
 #include "ActorThumbCache.h"
 #include "ArtworkDownloader.h"
+#include "AsciiUtils.h"
 #include "BatchMediaRunner.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
@@ -43,6 +44,7 @@
 #include "MediaDuplicateFinder.h"
 #include "MediaEntities.h"
 #include "MediaFingerprinter.h"
+#include "MovieSetGrouper.h"
 #include "MediaLibraryIndexer.h"
 #include "MediaScanSettings.h"
 #include "MediaValueObjects.h"
@@ -208,6 +210,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runKodi(parsed.request);
         case CliCommandKind::Server:
             return runServer(parsed.request);
+        case CliCommandKind::Sets:
+            return runSets(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -2080,6 +2084,83 @@ CliExitCode CliApp::runServer(const CliRequest& req) {
         err_ << res.detail << "\n";
     }
     return ok ? CliExitCode::Ok : CliExitCode::RuntimeError;
+}
+
+CliExitCode CliApp::runSets(const CliRequest& req) {
+    tfm::file::ScanOptions opts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, opts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for sets root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = false;
+    const std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+    const std::vector<tfm::media::MovieSetGroup> groups{
+        tfm::media::MovieSetGrouper::groupMovies(movies)};
+
+    if (req.setAction == "list") {
+        if (req.jsonOutput) {
+            out_ << "[";
+            for (std::size_t i{0U}; i < groups.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                const auto& g{groups[i]};
+                out_ << "{\"name\":\"" << CliOutput::escapeJson(g.set.name)
+                     << "\",\"count\":" << g.movieIndices.size() << ",\"movies\":[";
+                for (std::size_t j{0U}; j < g.movieIndices.size(); ++j) {
+                    if (j > 0U) {
+                        out_ << ",";
+                    }
+                    out_ << "\"" << CliOutput::escapeJson(movies[g.movieIndices[j]].title) << "\"";
+                }
+                out_ << "]}";
+            }
+            out_ << "]\n";
+        } else {
+            for (const auto& g : groups) {
+                out_ << g.set.name << " (" << g.movieIndices.size() << ")\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    for (const auto& g : groups) {
+        if (!tfm::file::equalsIgnoreCase(g.set.name, req.setName)) {
+            continue;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"name\":\"" << CliOutput::escapeJson(g.set.name)
+                 << "\",\"count\":" << g.movieIndices.size() << ",\"movies\":[";
+            for (std::size_t j{0U}; j < g.movieIndices.size(); ++j) {
+                if (j > 0U) {
+                    out_ << ",";
+                }
+                out_ << "\"" << CliOutput::escapeJson(movies[g.movieIndices[j]].title) << "\"";
+            }
+            out_ << "]}\n";
+        } else {
+            out_ << g.set.name << ":\n";
+            for (const std::size_t idx : g.movieIndices) {
+                const tfm::media::Movie& m{movies[idx]};
+                out_ << "  - " << m.title;
+                if (m.year.has_value()) {
+                    out_ << " (" << m.year->value() << ")";
+                }
+                out_ << "\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    err_ << "Movie set not found: " << req.setName << "\n";
+    return CliExitCode::RuntimeError;
 }
 
 } // namespace tfm::cli

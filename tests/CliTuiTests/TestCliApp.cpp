@@ -824,4 +824,35 @@ TEST(TestCliApp, RenamePresetAndCleanEmptyDirsEndToEnd) {
     EXPECT_NE(out.str().find("\"removedDirs\":1"), std::string::npos);
 }
 
+TEST(TestCliApp, SetsListAndShowGroupFromNfoAndHandleMissing) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/sets_lib/Matrix (1999)"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/sets_lib/Matrix (1999)/Matrix.mkv", toBytes("mkv")),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic(
+                  "/sets_lib/Matrix (1999)/Matrix.nfo",
+                  toBytes("<movie><title>The Matrix</title><year>1999</year>"
+                          "<set><name>The Matrix Collection</name></set></movie>")),
+              tfm::file::FileError::Ok);
+
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    ASSERT_EQ(app.run({"sets", "list", "--root", "/sets_lib", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"name\":\"The Matrix Collection\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"count\":1"), std::string::npos);
+
+    out.str("");
+    err.str("");
+    ASSERT_EQ(app.run({"sets", "show", "the matrix collection", "--root", "/sets_lib"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("The Matrix (1999)"), std::string::npos);
+
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"sets", "show", "Unknown Set", "--root", "/sets_lib"}),
+              CliExitCode::RuntimeError);
+}
+
 } // namespace
