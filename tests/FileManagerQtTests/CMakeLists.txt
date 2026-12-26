@@ -20,3 +20,8 @@ set_tests_properties(TestFileManagerQt PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     LABELS "FileManagerQt"
 )
+if(WIN32)
+    set_tests_properties(TestFileManagerQt PROPERTIES
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()

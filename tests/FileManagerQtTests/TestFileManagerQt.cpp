@@ -691,20 +691,25 @@ TEST(TestFileManagerQt, ScanAllSourcesPopulatesAndRemoveClearsStorageMap) {
     QSignalSpy scanSpy{&ctrl, &FileManagerController::scanCompleted};
 
     QEventLoop loop{};
-    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &loop, [&scanSpy, &loop]() {
-        if (scanSpy.count() >= 2) {
+    auto bothScanned = [&ctrl]() {
+        const auto* root{ctrl.diskUsageTree().nodeAt(0U)};
+        return root != nullptr && root->totalBytes == 750U && root->fileCount == 3U;
+    };
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &loop, [&bothScanned, &loop]() {
+        if (bothScanned()) {
             loop.quit();
         }
     });
     QTimer::singleShot(3000, &loop, &QEventLoop::quit);
 
     ctrl.scanAllSources();
-    if (scanSpy.count() < 2) {
+    if (!bothScanned()) {
         loop.exec();
     }
 
-    ASSERT_EQ(scanSpy.count(), 2);
-    ASSERT_GE(usageSpy.count(), 2);
+    // applyDrainResult() coalesces concurrent completions into 1+ signals per drain batch.
+    ASSERT_GE(scanSpy.count(), 1);
+    ASSERT_GE(usageSpy.count(), 1);
     ASSERT_FALSE(ctrl.diskUsageTree().empty());
     ASSERT_NE(ctrl.diskUsageTree().nodeAt(0U), nullptr);
     EXPECT_EQ(ctrl.diskUsageTree().nodeAt(0U)->totalBytes, 750U);

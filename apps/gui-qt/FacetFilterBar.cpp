@@ -573,7 +573,7 @@ void FacetFilterBar::setExtendedVisible(bool visible) {
 }
 
 bool FacetFilterBar::isExtendedVisible() const noexcept {
-    return (extendedRow_ != nullptr) && extendedRow_->isVisible();
+    return (extendedRow_ != nullptr) && extendedRow_->isVisibleTo(this);
 }
 
 void FacetFilterBar::emitCurrent() {
