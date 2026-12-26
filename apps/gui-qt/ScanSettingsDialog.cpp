@@ -264,6 +264,53 @@ void ScanSettingsDialog::setupUi() {
     tab2Form->addRow(QStringLiteral("Clean Title Tokens:"), cleanTokensEdit_);
     tabs->addTab(tab2, QStringLiteral("Media Grouping"));
 
+    // Tab 3: Embedded HTTP REST API Server.
+    auto tab3Owner{std::make_unique<QWidget>(tabs)};
+    QWidget* tab3{tab3Owner.release()};
+    auto tab3LayoutOwner{std::make_unique<QVBoxLayout>(tab3)};
+    QVBoxLayout* tab3Layout{tab3LayoutOwner.release()};
+
+    auto apiGroupOwner{std::make_unique<QGroupBox>(QStringLiteral("HTTP REST API Server"), tab3)};
+    QGroupBox* apiGroup{apiGroupOwner.release()};
+    auto apiFormOwner{std::make_unique<QFormLayout>(apiGroup)};
+    QFormLayout* apiForm{apiFormOwner.release()};
+
+    auto apiCheckOwner{std::make_unique<QCheckBox>(QStringLiteral("Enable HTTP REST API Server"), apiGroup)};
+    apiEnabledCheck_ = apiCheckOwner.release();
+    apiEnabledCheck_->setChecked(controller_.isApiServerRunning());
+    apiForm->addRow(QStringLiteral("Server:"), apiEnabledCheck_);
+
+    auto apiHostOwner{std::make_unique<QLineEdit>(QStringLiteral("127.0.0.1"), apiGroup)};
+    apiHostEdit_ = apiHostOwner.release();
+    apiHostEdit_->setPlaceholderText(QStringLiteral("127.0.0.1 or ::1"));
+    apiForm->addRow(QStringLiteral("Bind Host:"), apiHostEdit_);
+
+    auto apiPortOwner{std::make_unique<QSpinBox>(apiGroup)};
+    apiPortSpin_ = apiPortOwner.release();
+    apiPortSpin_->setRange(0, 65535);
+    apiPortSpin_->setValue(controller_.isApiServerRunning()
+                               ? static_cast<int>(controller_.apiServerPort())
+                               : 7878);
+    apiForm->addRow(QStringLiteral("Port:"), apiPortSpin_);
+
+    auto apiKeyOwner{std::make_unique<QLineEdit>(apiGroup)};
+    apiKeyEdit_ = apiKeyOwner.release();
+    apiKeyEdit_->setEchoMode(QLineEdit::Password);
+    apiKeyEdit_->setPlaceholderText(QStringLiteral("Required (fails closed when empty)"));
+    apiForm->addRow(QStringLiteral("API Key:"), apiKeyEdit_);
+
+    auto apiStatusOwner{std::make_unique<QLabel>(
+        controller_.isApiServerRunning()
+            ? QStringLiteral("Running on port %1").arg(controller_.apiServerPort())
+            : QStringLiteral("Stopped"),
+        apiGroup)};
+    apiStatusLabel_ = apiStatusOwner.release();
+    apiForm->addRow(QStringLiteral("Status:"), apiStatusLabel_);
+
+    tab3Layout->addWidget(apiGroup);
+    tab3Layout->addStretch(1);
+    tabs->addTab(tab3, QStringLiteral("REST API"));
+
     // Action buttons.
     auto btnRowOwner{std::make_unique<QHBoxLayout>()};
     QHBoxLayout* btnRow{btnRowOwner.release()};
@@ -574,6 +621,41 @@ void ScanSettingsDialog::setAutoWatchOptions(bool enabled, std::uint32_t debounc
     }
 }
 
+bool ScanSettingsDialog::apiEnabled() const {
+    return (apiEnabledCheck_ != nullptr) && apiEnabledCheck_->isChecked();
+}
+
+QString ScanSettingsDialog::apiHost() const {
+    return (apiHostEdit_ != nullptr) ? apiHostEdit_->text().trimmed() : QStringLiteral("127.0.0.1");
+}
+
+std::uint16_t ScanSettingsDialog::apiPort() const {
+    return (apiPortSpin_ != nullptr) ? static_cast<std::uint16_t>(apiPortSpin_->value())
+                                     : static_cast<std::uint16_t>(7878U);
+}
+
+QString ScanSettingsDialog::apiKey() const {
+    return (apiKeyEdit_ != nullptr) ? apiKeyEdit_->text() : QString{};
+}
+
+void ScanSettingsDialog::setApiOptions(bool enabled,
+                                       const QString& host,
+                                       std::uint16_t port,
+                                       const QString& key) {
+    if (apiEnabledCheck_ != nullptr) {
+        apiEnabledCheck_->setChecked(enabled);
+    }
+    if (apiHostEdit_ != nullptr) {
+        apiHostEdit_->setText(host);
+    }
+    if (apiPortSpin_ != nullptr) {
+        apiPortSpin_->setValue(static_cast<int>(port));
+    }
+    if (apiKeyEdit_ != nullptr) {
+        apiKeyEdit_->setText(key);
+    }
+}
+
 void ScanSettingsDialog::applyAndAccept() {
     controller_.updateScanSettings(currentSettings());
     controller_.updateMediaScanSettings(currentMediaSettings());
@@ -598,6 +680,24 @@ void ScanSettingsDialog::applyAndAccept() {
     tCfg.nfoFormat = slug;
     tCfg.cacheActorThumbs = cacheActorThumbs();
     controller_.updateTvShowsConfig(tCfg);
+
+    if (apiEnabled()) {
+        tfm::media::HttpServerConfig apiCfg{};
+        apiCfg.host = apiHost().isEmpty() ? std::string{"127.0.0.1"}
+                                          : apiHost().toUtf8().toStdString();
+        apiCfg.port = apiPort();
+        const bool started{controller_.startApiServer(apiCfg, apiKey())};
+        if (apiStatusLabel_ != nullptr) {
+            apiStatusLabel_->setText(
+                started ? QStringLiteral("Running on port %1").arg(controller_.apiServerPort())
+                        : QStringLiteral("Failed (API key required or bind error)"));
+        }
+    } else {
+        controller_.stopApiServer();
+        if (apiStatusLabel_ != nullptr) {
+            apiStatusLabel_->setText(QStringLiteral("Stopped"));
+        }
+    }
     accept();
 }
 
@@ -608,6 +708,7 @@ void ScanSettingsDialog::resetDefaults() {
     loadNfoNamingPolicy(tfm::media::NfoNamingPolicy{});
     setCacheActorThumbs(false);
     setAutoWatchOptions(false, 3000U);
+    setApiOptions(false, QStringLiteral("127.0.0.1"), 7878U, QString{});
 }
 
 } // namespace tfm::gui

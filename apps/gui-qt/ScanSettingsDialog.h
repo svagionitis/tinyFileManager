@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QSpinBox>
@@ -78,6 +79,24 @@ public:
     /// @brief Set OS folder auto-watch checkbox and debounce spinbox values.
     void setAutoWatchOptions(bool enabled, std::uint32_t debounceMs);
 
+    /// @brief Return whether the embedded HTTP REST API server checkbox is checked.
+    [[nodiscard]] bool apiEnabled() const;
+
+    /// @brief Return the configured REST API bind host (IPv4, IPv6, or hostname).
+    [[nodiscard]] QString apiHost() const;
+
+    /// @brief Return the configured REST API TCP port (0 selects an ephemeral port).
+    [[nodiscard]] std::uint16_t apiPort() const;
+
+    /// @brief Return the configured REST API secret key.
+    [[nodiscard]] QString apiKey() const;
+
+    /// @brief Populate the REST API server controls.
+    void setApiOptions(bool enabled,
+                       const QString& host,
+                       std::uint16_t port,
+                       const QString& key);
+
     /// @brief Apply current widget values to the controller and accept the dialog.
     void applyAndAccept();
 
@@ -130,6 +149,12 @@ private:
     QLineEdit* trailersFoldersEdit_{nullptr};
     QLineEdit* artworkFoldersEdit_{nullptr};
     QLineEdit* cleanTokensEdit_{nullptr};
+
+    QCheckBox* apiEnabledCheck_{nullptr};
+    QLineEdit* apiHostEdit_{nullptr};
+    QSpinBox* apiPortSpin_{nullptr};
+    QLineEdit* apiKeyEdit_{nullptr};
+    QLabel* apiStatusLabel_{nullptr};
 };
 
 } // namespace tfm::gui

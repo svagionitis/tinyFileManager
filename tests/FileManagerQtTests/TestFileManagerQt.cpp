@@ -2536,6 +2536,42 @@ TEST(FileManagerQtTest, ExtractedDialogsConstructAndHandleEdgeCases) {
     EXPECT_EQ(validOrder.windowTitle(), QStringLiteral("Episode Order Compare - Andor"));
 }
 
+TEST(FileManagerQtTest, ScanSettingsDialogApiServerControlsAndFailClosed) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::gui::ScanSettingsDialog dlg{ctrl};
+
+    // Safe defaults: disabled, loopback, port 7878, empty key.
+    EXPECT_FALSE(dlg.apiEnabled());
+    EXPECT_EQ(dlg.apiHost(), QStringLiteral("127.0.0.1"));
+    EXPECT_EQ(dlg.apiPort(), 7878U);
+    EXPECT_TRUE(dlg.apiKey().isEmpty());
+
+    // Fail-closed when enabled with empty API key.
+    dlg.setApiOptions(true, QStringLiteral("127.0.0.1"), 0U, QString{});
+    dlg.applyAndAccept();
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+
+    // Starts on ephemeral port with valid API key.
+    dlg.setApiOptions(true, QStringLiteral("127.0.0.1"), 0U, QStringLiteral("gui-secret"));
+    dlg.applyAndAccept();
+    EXPECT_TRUE(ctrl.isApiServerRunning());
+    EXPECT_GT(ctrl.apiServerPort(), 0U);
+
+    // Stops cleanly when disabled.
+    dlg.setApiOptions(false, QStringLiteral("127.0.0.1"), 0U, QStringLiteral("gui-secret"));
+    dlg.applyAndAccept();
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+
+    // Reset restores defaults.
+    dlg.setApiOptions(true, QStringLiteral("::1"), 9090U, QStringLiteral("temp"));
+    dlg.resetDefaults();
+    EXPECT_FALSE(dlg.apiEnabled());
+    EXPECT_EQ(dlg.apiHost(), QStringLiteral("127.0.0.1"));
+    EXPECT_EQ(dlg.apiPort(), 7878U);
+    EXPECT_TRUE(dlg.apiKey().isEmpty());
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
