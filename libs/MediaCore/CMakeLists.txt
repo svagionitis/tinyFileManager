@@ -48,6 +48,8 @@ add_library(MediaCore STATIC
     ICatalogStore.h
     HttpApiRouter.h
     HttpApiRouter.cpp
+    BoundedApiJobQueue.h
+    BoundedApiJobQueue.cpp
     HttpApiServer.h
     HttpApiServer.cpp
     IMediaDecoder.h

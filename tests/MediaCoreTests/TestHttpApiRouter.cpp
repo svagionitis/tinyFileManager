@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include <array>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,7 @@
 
 #include <gtest/gtest.h>
 
+#include "BoundedApiJobQueue.h"
 #include "HttpApiRouter.h"
 #include "HttpApiServer.h"
 
@@ -218,6 +220,48 @@ TEST(HttpApiRouterTests, LoopbackServerServesHealthAuthQueueAndStopsCleanly) {
     server.stop();
     EXPECT_FALSE(server.isRunning());
     EXPECT_EQ(server.boundPort(), 0U);
+}
+
+TEST(HttpApiRouterTests, BoundedApiJobQueueDrainsFifoHandlesErrorsAndBackpressure) {
+    // 1. Stopped queue enforces maxPending (429), then drains FIFO once started.
+    std::vector<std::string> seen{};
+    tfm::media::ApiJobQueueConfig cfg{};
+    cfg.maxPending = 2U;
+    cfg.maxHistory = 2U;
+    tfm::media::BoundedApiJobQueue queue{
+        cfg, [&seen](tfm::media::ApiJobKind, std::string_view payload) {
+            if (payload == "fail") {
+                return false;
+            }
+            if (payload == "throw") {
+                throw std::runtime_error("boom");
+            }
+            seen.push_back(std::string{payload});
+            return true;
+        }};
+
+    EXPECT_TRUE(queue.enqueue(tfm::media::ApiJobKind::Scan, "first").accepted);
+    EXPECT_TRUE(queue.enqueue(tfm::media::ApiJobKind::Scrape, "second").accepted);
+    EXPECT_FALSE(queue.enqueue(tfm::media::ApiJobKind::Rename, "overflow").accepted);
+
+    queue.start();
+    queue.start(); // Idempotent.
+    queue.stop();
+    ASSERT_EQ(seen.size(), 2U);
+    EXPECT_EQ(seen[0], "first");
+    EXPECT_EQ(seen[1], "second");
+
+    // 2. Recovers after drain and tracks failed / throwing jobs + history ring cap.
+    queue.start();
+    EXPECT_TRUE(queue.enqueue(tfm::media::ApiJobKind::Subs, "fail").accepted);
+    EXPECT_TRUE(queue.enqueue(tfm::media::ApiJobKind::Export, "throw").accepted);
+    queue.stop();
+
+    const std::string status{queue.statusJson()};
+    EXPECT_NE(status.find("\"queued\":0"), std::string::npos);
+    EXPECT_NE(status.find("\"completed\":2"), std::string::npos);
+    EXPECT_NE(status.find("\"failed\":2"), std::string::npos);
+    EXPECT_NE(status.find("\"history\":2"), std::string::npos);
 }
 
 } // namespace

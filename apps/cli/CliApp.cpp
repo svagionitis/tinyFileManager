@@ -21,6 +21,7 @@
 #include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
 #include "BatchMediaRunner.h"
+#include "BoundedApiJobQueue.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
 #include "MediaBadgeFormatter.h"
@@ -2181,38 +2182,13 @@ CliExitCode CliApp::runServe(const CliRequest& req) {
         return CliExitCode::UsageError;
     }
 
-    class CliJobSink final : public tfm::media::IApiJobSink {
-    public:
-        explicit CliJobSink(std::size_t maxJobs) : maxJobs_{maxJobs} {}
-        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
-                                           std::string_view) override {
-            std::lock_guard<std::mutex> lk{mu_};
-            if (jobs_.size() >= maxJobs_) {
-                return {false, {}, "Queue full"};
-            }
-            const std::string id{"job-" + std::to_string(++nextId_)};
-            jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
-            return {true, id, "queued"};
-        }
-        std::string statusJson() const override {
-            std::lock_guard<std::mutex> lk{mu_};
-            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
-        }
-    private:
-        struct Entry final {
-            std::string id{};
-            std::uint8_t kind{0U};
-        };
-        std::size_t maxJobs_{64U};
-        std::uint64_t nextId_{0U};
-        mutable std::mutex mu_{};
-        std::vector<Entry> jobs_{};
-    };
-
     tfm::media::HttpServerConfig sCfg{};
     sCfg.host = req.apiHost.empty() ? cfg.apiHost : req.apiHost;
     sCfg.port = (req.apiPort > 0U) ? req.apiPort : cfg.apiPort;
-    CliJobSink sink{sCfg.maxQueuedJobs};
+    tfm::media::ApiJobQueueConfig qCfg{};
+    qCfg.maxPending = sCfg.maxQueuedJobs;
+    tfm::media::BoundedApiJobQueue sink{qCfg};
+    sink.start();
     tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{apiKey}, sink};
     tfm::media::HttpApiServer server{sCfg, router};
 

@@ -30,6 +30,7 @@
 #include "StillFrameGrabber.h"
 #include "BackupRotator.h"
 #include "BatchMediaRunner.h"
+#include "BoundedApiJobQueue.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogSnapshotCodec.h"
 #include "CancelToken.h"
@@ -3226,48 +3227,26 @@ bool FileManagerController::startApiServer(const tfm::media::HttpServerConfig& c
     }
     stopApiServer();
 
-    class QtApiJobSink final : public tfm::media::IApiJobSink {
-    public:
-        QtApiJobSink(FileManagerController& ctrl, std::size_t maxJobs)
-            : ctrl_{ctrl}, maxJobs_{maxJobs} {}
-        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
-                                           std::string_view) override {
-            std::string id{};
-            {
-                std::lock_guard<std::mutex> lk{mu_};
-                if (jobs_.size() >= maxJobs_) {
-                    return {false, {}, "Queue full"};
-                }
-                id = "job-" + std::to_string(++nextId_);
-                jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
-            }
+    tfm::media::ApiJobQueueConfig qCfg{};
+    qCfg.maxPending = cfg.maxQueuedJobs;
+    auto queue{std::make_unique<tfm::media::BoundedApiJobQueue>(
+        qCfg, [this](tfm::media::ApiJobKind kind, std::string_view) {
             QMetaObject::invokeMethod(
-                &ctrl_,
-                [this, id]() {
-                    emit ctrl_.statusChanged(
-                        QStringLiteral("Queued remote API job %1")
-                            .arg(QString::fromUtf8(id.c_str(), static_cast<qsizetype>(id.size()))));
+                this,
+                [this, kind]() {
+                    if (kind == tfm::media::ApiJobKind::Scan) {
+                        scanAllSources();
+                    } else {
+                        emit statusChanged(
+                            QStringLiteral("Executed remote API job (%1)")
+                                .arg(static_cast<int>(kind)));
+                    }
                 },
                 Qt::QueuedConnection);
-            return {true, id, "queued"};
-        }
-        std::string statusJson() const override {
-            std::lock_guard<std::mutex> lk{mu_};
-            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
-        }
-    private:
-        struct Entry final {
-            std::string id{};
-            std::uint8_t kind{0U};
-        };
-        FileManagerController& ctrl_;
-        std::size_t maxJobs_{64U};
-        std::uint64_t nextId_{0U};
-        mutable std::mutex mu_{};
-        std::vector<Entry> jobs_{};
-    };
-
-    apiSink_ = std::make_unique<QtApiJobSink>(*this, cfg.maxQueuedJobs);
+            return true;
+        })};
+    queue->start();
+    apiSink_ = std::move(queue);
     apiRouter_ = std::make_unique<tfm::media::HttpApiRouter>(
         tfm::media::ApiAuthConfig{keyStd}, *apiSink_);
     apiServer_ = std::make_unique<tfm::media::HttpApiServer>(cfg, *apiRouter_);

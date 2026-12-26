@@ -19,6 +19,7 @@
 
 #include "ActorThumbCache.h"
 #include "ArtworkDownloader.h"
+#include "BoundedApiJobQueue.h"
 #include "BulkMetadataEditor.h"
 #include "CancelToken.h"
 #include "CatalogExporter.h"
@@ -1007,35 +1008,11 @@ bool TuiActions::startApiServer(TuiState& state,
     }
     stopApiServer(state, ctx);
 
-    class TuiJobSink final : public tfm::media::IApiJobSink {
-    public:
-        explicit TuiJobSink(std::size_t maxJobs) : maxJobs_{maxJobs} {}
-        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
-                                           std::string_view) override {
-            std::lock_guard<std::mutex> lk{mu_};
-            if (jobs_.size() >= maxJobs_) {
-                return {false, {}, "Queue full"};
-            }
-            const std::string id{"tui-job-" + std::to_string(++nextId_)};
-            jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
-            return {true, id, "queued"};
-        }
-        std::string statusJson() const override {
-            std::lock_guard<std::mutex> lk{mu_};
-            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
-        }
-    private:
-        struct Entry final {
-            std::string id{};
-            std::uint8_t kind{0U};
-        };
-        std::size_t maxJobs_{64U};
-        std::uint64_t nextId_{0U};
-        mutable std::mutex mu_{};
-        std::vector<Entry> jobs_{};
-    };
-
-    ctx.apiSink = std::make_unique<TuiJobSink>(cfg.maxQueuedJobs);
+    tfm::media::ApiJobQueueConfig qCfg{};
+    qCfg.maxPending = cfg.maxQueuedJobs;
+    auto queue{std::make_unique<tfm::media::BoundedApiJobQueue>(qCfg)};
+    queue->start();
+    ctx.apiSink = std::move(queue);
     ctx.apiRouter = std::make_unique<tfm::media::HttpApiRouter>(
         tfm::media::ApiAuthConfig{std::string{apiKey}}, *ctx.apiSink);
     ctx.apiServer = std::make_unique<tfm::media::HttpApiServer>(cfg, *ctx.apiRouter);
