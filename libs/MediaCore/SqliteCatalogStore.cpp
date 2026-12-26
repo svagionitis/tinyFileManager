@@ -276,10 +276,10 @@ CatalogError SqliteCatalogStore::upsertMovie(Movie& movie) {
     sqlite3_stmt* raw{nullptr};
     const char* const sql{
         movie.id.isValid()
-            ? "INSERT OR REPLACE INTO movies(id, source_id, title, original_title, plot, year, runtime, watched) "
-              "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);"
-            : "INSERT INTO movies(source_id, title, original_title, plot, year, runtime, watched) "
-              "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);"};
+            ? "INSERT OR REPLACE INTO movies(id, source_id, title, original_title, plot, year, runtime, watched, set_id) "
+              "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);"
+            : "INSERT INTO movies(source_id, title, original_title, plot, year, runtime, watched, set_id) "
+              "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);"};
     if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
         return CatalogError::IoError;
     }
@@ -294,7 +294,12 @@ CatalogError SqliteCatalogStore::upsertMovie(Movie& movie) {
     sqlite3_bind_text(stmt.get(), idx++, movie.plot.c_str(), -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(stmt.get(), idx++, movie.year.has_value() ? static_cast<int>(movie.year->value()) : 0);
     sqlite3_bind_int(stmt.get(), idx++, movie.runtime.has_value() ? static_cast<int>(movie.runtime->value()) : 0);
-    sqlite3_bind_int(stmt.get(), idx, movie.watched ? 1 : 0);
+    sqlite3_bind_int(stmt.get(), idx++, movie.watched ? 1 : 0);
+    if (movie.setId.isValid()) {
+        sqlite3_bind_int64(stmt.get(), idx, static_cast<sqlite3_int64>(movie.setId.value()));
+    } else {
+        sqlite3_bind_null(stmt.get(), idx);
+    }
 
     if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
         return CatalogError::IoError;
@@ -312,7 +317,8 @@ CatalogError SqliteCatalogStore::findMovie(MediaId id, Movie& outMovie) const {
     }
     sqlite3_stmt* raw{nullptr};
     const char* const sql{
-        "SELECT id, source_id, title, original_title, plot, year, runtime, watched FROM movies WHERE id = ?1;"};
+        "SELECT id, source_id, title, original_title, plot, year, runtime, watched, set_id "
+        "FROM movies WHERE id = ?1;"};
     if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
         return CatalogError::IoError;
     }
@@ -336,6 +342,12 @@ CatalogError SqliteCatalogStore::findMovie(MediaId id, Movie& outMovie) const {
         outMovie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(rt));
     }
     outMovie.watched = (sqlite3_column_int(stmt.get(), 7) != 0);
+    if (sqlite3_column_type(stmt.get(), 8) != SQLITE_NULL) {
+        const sqlite3_int64 rawSetId{sqlite3_column_int64(stmt.get(), 8)};
+        if (rawSetId > 0) {
+            outMovie.setId = MediaId{static_cast<std::uint64_t>(rawSetId)};
+        }
+    }
     return CatalogError::Ok;
 }
 

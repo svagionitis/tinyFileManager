@@ -63,6 +63,36 @@ void runCatalogMovieSetSuite(tfm::media::ICatalogStore& store) {
     m.title = "The Matrix";
     ASSERT_EQ(store.upsertMovie(m), tfm::media::CatalogError::Ok);
 
+    // Verify setId round-trips via findMovie() and searchMovies() before delete.
+    tfm::media::Movie beforeDel{};
+    ASSERT_EQ(store.findMovie(m.id, beforeDel), tfm::media::CatalogError::Ok);
+    EXPECT_EQ(beforeDel.setId.value(), matrix.id.value());
+
+    std::vector<tfm::media::Movie> searchHits{};
+    ASSERT_EQ(store.searchMovies("Matrix", searchHits), tfm::media::CatalogError::Ok);
+    ASSERT_EQ(searchHits.size(), 1U);
+    EXPECT_EQ(searchHits[0].setId.value(), matrix.id.value());
+
+    // Movie with invalid setId stores SQL NULL and reads back invalid.
+    tfm::media::Movie solo{};
+    solo.sourceId = src.id;
+    solo.title = "Inception";
+    ASSERT_EQ(store.upsertMovie(solo), tfm::media::CatalogError::Ok);
+    tfm::media::Movie loadedSolo{};
+    ASSERT_EQ(store.findMovie(solo.id, loadedSolo), tfm::media::CatalogError::Ok);
+    EXPECT_FALSE(loadedSolo.setId.isValid());
+
+    // Updating a movie to clear setId persists NULL.
+    m.setId = tfm::media::MediaId{};
+    ASSERT_EQ(store.upsertMovie(m), tfm::media::CatalogError::Ok);
+    tfm::media::Movie cleared{};
+    ASSERT_EQ(store.findMovie(m.id, cleared), tfm::media::CatalogError::Ok);
+    EXPECT_FALSE(cleared.setId.isValid());
+
+    // Re-attach and verify removeMovieSet() clears set_id while keeping movie row.
+    m.setId = matrix.id;
+    ASSERT_EQ(store.upsertMovie(m), tfm::media::CatalogError::Ok);
+
     EXPECT_EQ(store.removeMovieSet(matrix.id), tfm::media::CatalogError::Ok);
     EXPECT_EQ(store.removeMovieSet(matrix.id), tfm::media::CatalogError::NotFound);
     EXPECT_EQ(store.findMovieSet(matrix.id, loaded), tfm::media::CatalogError::NotFound);
@@ -70,6 +100,7 @@ void runCatalogMovieSetSuite(tfm::media::ICatalogStore& store) {
     tfm::media::Movie stillThere{};
     ASSERT_EQ(store.findMovie(m.id, stillThere), tfm::media::CatalogError::Ok);
     EXPECT_EQ(stillThere.title, "The Matrix");
+    EXPECT_FALSE(stillThere.setId.isValid());
 }
 
 TEST(MovieSetsTests, MemoryCatalogStoreCrudAndUniqueness) {
