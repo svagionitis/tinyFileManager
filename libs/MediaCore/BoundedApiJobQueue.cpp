@@ -66,6 +66,28 @@ ApiQueueResult BoundedApiJobQueue::enqueue(ApiJobKind kind, std::string_view jso
     return {true, id, "queued"};
 }
 
+namespace {
+
+[[nodiscard]] std::string_view apiJobKindSlug(ApiJobKind kind) noexcept {
+    switch (kind) {
+        case ApiJobKind::Scan:
+            return "scan";
+        case ApiJobKind::Scrape:
+            return "scrape";
+        case ApiJobKind::Rename:
+            return "rename";
+        case ApiJobKind::Subs:
+            return "subs";
+        case ApiJobKind::Export:
+            return "export";
+        case ApiJobKind::PostProcess:
+            return "postproc";
+    }
+    return "unknown";
+}
+
+} // namespace
+
 std::string BoundedApiJobQueue::statusJson() const {
     std::lock_guard<std::mutex> lk{mu_};
     return "{\"queued\":" + std::to_string(pending_.size()) +
@@ -73,6 +95,24 @@ std::string BoundedApiJobQueue::statusJson() const {
            ",\"completed\":" + std::to_string(completedCount_) +
            ",\"failed\":" + std::to_string(failedCount_) +
            ",\"history\":" + std::to_string(history_.size()) + "}";
+}
+
+std::string BoundedApiJobQueue::jobStatusJson(std::string_view jobId) const {
+    std::lock_guard<std::mutex> lk{mu_};
+    for (const QueuedJob& j : pending_) {
+        if (j.id == jobId) {
+            return std::string{"{\"jobId\":\""} + j.id + "\",\"kind\":\"" +
+                   std::string{apiJobKindSlug(j.kind)} + "\",\"state\":\"queued\"}";
+        }
+    }
+    for (const HistoryEntry& h : history_) {
+        if (h.id == jobId) {
+            return std::string{"{\"jobId\":\""} + h.id + "\",\"kind\":\"" +
+                   std::string{apiJobKindSlug(h.kind)} + "\",\"state\":\"" +
+                   (h.ok ? "completed" : "failed") + "\"}";
+        }
+    }
+    return {};
 }
 
 void BoundedApiJobQueue::workerLoop() {

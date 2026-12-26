@@ -38,6 +38,7 @@ struct ApiResponse final {
     std::uint16_t statusCode{200U};
     std::string contentType{"application/json"};
     std::string body{};
+    std::string requestId{};
 };
 
 /// @struct ApiAuthConfig
@@ -66,6 +67,12 @@ public:
 
     /// @brief Return a serialized JSON snapshot of active/queued jobs.
     [[nodiscard]] virtual std::string statusJson() const = 0;
+
+    /// @brief Return JSON status for a single job id, or empty string if unknown/expired.
+    [[nodiscard]] virtual std::string jobStatusJson(std::string_view jobId) const {
+        (void)jobId;
+        return {};
+    }
 };
 
 /// @class HttpApiRouter

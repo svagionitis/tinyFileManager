@@ -56,6 +56,9 @@ public:
     /// @copydoc IApiJobSink::statusJson
     [[nodiscard]] std::string statusJson() const override;
 
+    /// @copydoc IApiJobSink::jobStatusJson
+    [[nodiscard]] std::string jobStatusJson(std::string_view jobId) const override;
+
 private:
     struct QueuedJob final {
         std::string id{};

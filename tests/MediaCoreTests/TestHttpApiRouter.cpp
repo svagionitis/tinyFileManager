@@ -308,4 +308,71 @@ TEST(HttpApiRouterTests, HttpApiServerSupportsDualStackIpv6HostnamesAndInvalidHo
     }
 }
 
+TEST(HttpApiRouterTests, JobHistoryLookupDuplicateAuthAndRequestIdEcho) {
+    tfm::media::BoundedApiJobQueue queue{
+        tfm::media::ApiJobQueueConfig{4U, 2U},
+        [](tfm::media::ApiJobKind, std::string_view payload) {
+            return payload != "fail";
+        }};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"secret"}, queue};
+
+    // 1. Queued job lookup before worker starts.
+    const auto q1{queue.enqueue(tfm::media::ApiJobKind::Scan, "ok")};
+    const auto q2{queue.enqueue(tfm::media::ApiJobKind::Export, "fail")};
+    ASSERT_TRUE(q1.accepted);
+    ASSERT_TRUE(q2.accepted);
+
+    tfm::media::ApiRequest req{};
+    req.method = "GET";
+    req.path = "/api/v1/jobs/" + q1.jobId;
+    req.headers = {{"api-key", "secret"}, {"X-Request-Id", "req-1.2_a"}};
+    const auto rQueued{router.handle(req)};
+    EXPECT_EQ(rQueued.statusCode, 200U);
+    EXPECT_EQ(rQueued.requestId, "req-1.2_a");
+    EXPECT_NE(rQueued.body.find("\"state\":\"queued\""), std::string::npos);
+    EXPECT_NE(tfm::media::HttpApiRouter::formatHttpResponse(rQueued)
+                  .find("X-Request-Id: req-1.2_a\r\n"),
+              std::string::npos);
+
+    // 2. Drain queue -> completed and failed states visible, unknown returns 404.
+    queue.start();
+    queue.stop();
+
+    const auto rDone{router.handle(req)};
+    EXPECT_EQ(rDone.statusCode, 200U);
+    EXPECT_NE(rDone.body.find("\"state\":\"completed\""), std::string::npos);
+
+    req.path = "/api/v1/jobs/" + q2.jobId;
+    const auto rFail{router.handle(req)};
+    EXPECT_EQ(rFail.statusCode, 200U);
+    EXPECT_NE(rFail.body.find("\"state\":\"failed\""), std::string::npos);
+
+    req.path = "/api/v1/jobs/job-999";
+    const auto rMiss{router.handle(req)};
+    EXPECT_EQ(rMiss.statusCode, 404U);
+    EXPECT_EQ(rMiss.requestId, "req-1.2_a");
+
+    // 3. Invalid job id (400) and wrong method (405).
+    req.path = "/api/v1/jobs/bad!id";
+    EXPECT_EQ(router.handle(req).statusCode, 400U);
+    req.path = "/api/v1/jobs/" + q1.jobId;
+    req.method = "POST";
+    EXPECT_EQ(router.handle(req).statusCode, 405U);
+    req.method = "GET";
+
+    // 4. Duplicate auth headers: both matching -> 200; conflicting -> 401 (fail closed).
+    req.headers = {{"api-key", "secret"}, {"X-Api-Key", "secret"}};
+    EXPECT_EQ(router.handle(req).statusCode, 200U);
+    req.headers = {{"api-key", "secret"}, {"X-Api-Key", "wrong"}};
+    EXPECT_EQ(router.handle(req).statusCode, 401U);
+    req.headers = {};
+    EXPECT_EQ(router.handle(req).statusCode, 401U);
+
+    // 5. Invalid / CRLF / oversized X-Request-Id is dropped safely.
+    req.headers = {{"api-key", "secret"}, {"X-Request-Id", "bad\r\ninject"}};
+    EXPECT_TRUE(router.handle(req).requestId.empty());
+    req.headers = {{"api-key", "secret"}, {"X-Request-Id", std::string(65U, 'a')}};
+    EXPECT_TRUE(router.handle(req).requestId.empty());
+}
+
 } // namespace

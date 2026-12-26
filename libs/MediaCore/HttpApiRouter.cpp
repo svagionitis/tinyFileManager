@@ -106,6 +106,42 @@ enum class ContentLenStatus : std::uint8_t {
     }
 }
 
+[[nodiscard]] bool isReqIdChar(char ch) noexcept {
+    return tfm::file::isAsciiAlpha(ch) || tfm::file::isAsciiDigit(ch) ||
+           (ch == '.') || (ch == '_') || (ch == '-');
+}
+
+[[nodiscard]] bool isJobIdValid(std::string_view id) noexcept {
+    if (id.empty() || (id.size() > 64U)) {
+        return false;
+    }
+    for (const char ch : id) {
+        if (!tfm::file::isAsciiAlpha(ch) && !tfm::file::isAsciiDigit(ch) &&
+            (ch != '_') && (ch != '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] std::string extractRequestId(const ApiRequest& req) {
+    for (const auto& h : req.headers) {
+        if (!tfm::file::equalsIgnoreCase(h.first, "x-request-id")) {
+            continue;
+        }
+        if (h.second.empty() || (h.second.size() > 64U)) {
+            return {};
+        }
+        for (const char ch : h.second) {
+            if (!isReqIdChar(ch)) {
+                return {};
+            }
+        }
+        return h.second;
+    }
+    return {};
+}
+
 [[nodiscard]] ApiResponse jsonErr(std::uint16_t status, std::string_view msg) {
     ApiResponse r{};
     r.statusCode = status;
@@ -260,56 +296,83 @@ bool HttpApiRouter::verifyApiKey(const ApiRequest& req, std::string_view expecte
     if (expectedKey.empty()) {
         return false;
     }
+    bool sawAuthHeader{false};
+    bool allMatch{true};
     for (const auto& h : req.headers) {
         if (tfm::file::equalsIgnoreCase(h.first, "api-key") ||
             tfm::file::equalsIgnoreCase(h.first, "x-api-key")) {
-            return constTimeEq(h.second, expectedKey);
+            sawAuthHeader = true;
+            if (!constTimeEq(h.second, expectedKey)) {
+                allMatch = false;
+            }
         }
     }
-    return false;
+    return sawAuthHeader && allMatch;
 }
 
 ApiResponse HttpApiRouter::handle(const ApiRequest& req) const {
+    const std::string reqId{extractRequestId(req)};
+    auto attachId = [&reqId](ApiResponse resp) {
+        resp.requestId = reqId;
+        return resp;
+    };
+
     if (!isSafePath(req.path)) {
-        return jsonErr(400U, "Invalid path");
+        return attachId(jsonErr(400U, "Invalid path"));
     }
 
     if (req.path == "/api/v1/health") {
         if (req.method != "GET") {
-            return jsonErr(405U, "Method not allowed");
+            return attachId(jsonErr(405U, "Method not allowed"));
         }
-        return ApiResponse{200U, "application/json", "{\"ok\":true}"};
+        return attachId(ApiResponse{200U, "application/json", "{\"ok\":true}", {}});
     }
 
     if (!verifyApiKey(req, auth_.apiKey)) {
-        return jsonErr(401U, "Unauthorized");
+        return attachId(jsonErr(401U, "Unauthorized"));
     }
 
     if (req.path == "/api/v1/status") {
         if (req.method != "GET") {
-            return jsonErr(405U, "Method not allowed");
+            return attachId(jsonErr(405U, "Method not allowed"));
         }
         const std::string snap{sink_.statusJson()};
-        return ApiResponse{200U, "application/json", snap.empty() ? "{}" : snap};
+        return attachId(ApiResponse{200U, "application/json", snap.empty() ? "{}" : snap, {}});
+    }
+
+    constexpr std::string_view kJobsPrefix{"/api/v1/jobs/"};
+    if (req.path.rfind(kJobsPrefix, 0U) == 0U) {
+        if (req.method != "GET") {
+            return attachId(jsonErr(405U, "Method not allowed"));
+        }
+        const std::string_view jobId{std::string_view{req.path}.substr(kJobsPrefix.size())};
+        if (!isJobIdValid(jobId)) {
+            return attachId(jsonErr(400U, "Invalid job id"));
+        }
+        const std::string jobJson{sink_.jobStatusJson(jobId)};
+        if (jobJson.empty()) {
+            return attachId(jsonErr(404U, "Job not found"));
+        }
+        return attachId(ApiResponse{200U, "application/json", jobJson, {}});
     }
 
     ApiJobKind kind{ApiJobKind::Scan};
     if (matchQueueKind(req.path, kind)) {
         if (req.method != "POST") {
-            return jsonErr(405U, "Method not allowed");
+            return attachId(jsonErr(405U, "Method not allowed"));
         }
         const ApiQueueResult qr{sink_.enqueue(kind, req.body)};
         if (!qr.accepted) {
-            return jsonErr(429U, qr.message.empty() ? "Queue full" : qr.message);
+            return attachId(jsonErr(429U, qr.message.empty() ? "Queue full" : qr.message));
         }
         ApiResponse r{};
         r.statusCode = 202U;
         r.body = std::string{"{\"queued\":true,\"jobId\":\""} +
                  CatalogExporter::escapeJson(qr.jobId) + "\"}";
-        return r;
+        return attachId(std::move(r));
     }
 
-    return jsonErr(404U, "Not found");
+    return attachId(jsonErr(404U, "Not found"));
 }
 
 ApiResponse HttpApiRouter::handleRaw(std::string_view raw) const {
@@ -330,6 +393,10 @@ std::string HttpApiRouter::formatHttpResponse(const ApiResponse& resp) {
     out.append(resp.contentType);
     out.append("\r\nContent-Length: ");
     out.append(std::to_string(resp.body.size()));
+    if (!resp.requestId.empty()) {
+        out.append("\r\nX-Request-Id: ");
+        out.append(resp.requestId);
+    }
     out.append("\r\nConnection: close\r\n\r\n");
     out.append(resp.body);
     return out;
