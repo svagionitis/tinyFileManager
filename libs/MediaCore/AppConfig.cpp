@@ -48,7 +48,15 @@ std::string AppConfig::toJson(const AppConfig& config) {
     out.append(config.autoWatchEnabled ? "true" : "false");
     out.append(",\n  \"autoWatchDebounceMs\": ");
     out.append(std::to_string(config.autoWatchDebounceMs));
-    out.append("\n}\n");
+    out.append(",\n  \"apiEnabled\": ");
+    out.append(config.apiEnabled ? "true" : "false");
+    out.append(",\n  \"apiHost\": \"");
+    out.append(CatalogExporter::escapeJson(config.apiHost));
+    out.append("\",\n  \"apiPort\": ");
+    out.append(std::to_string(config.apiPort));
+    out.append(",\n  \"apiKey\": \"");
+    out.append(CatalogExporter::escapeJson(config.apiKey));
+    out.append("\"\n}\n");
     return out;
 }
 
@@ -135,6 +143,26 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
             if (!p.parseUint32(outConfig.autoWatchDebounceMs)) {
                 return false;
             }
+        } else if (key == "apiEnabled") {
+            if (!p.parseBool(outConfig.apiEnabled)) {
+                return false;
+            }
+        } else if (key == "apiHost") {
+            if (!p.parseString(outConfig.apiHost)) {
+                return false;
+            }
+        } else if (key == "apiPort") {
+            std::uint32_t rawPort{7878U};
+            if (!p.parseUint32(rawPort)) {
+                return false;
+            }
+            outConfig.apiPort = (rawPort > 0U && rawPort <= 65535U)
+                                    ? static_cast<std::uint16_t>(rawPort)
+                                    : 7878U;
+        } else if (key == "apiKey") {
+            if (!p.parseString(outConfig.apiKey)) {
+                return false;
+            }
         } else {
             if (!p.skipValue(1U)) {
                 return false;
@@ -149,6 +177,12 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
         }
     }
 
+    if (outConfig.apiHost.empty()) {
+        outConfig.apiHost = "127.0.0.1";
+    }
+    if (outConfig.apiPort == 0U) {
+        outConfig.apiPort = 7878U;
+    }
     return p.atEnd();
 }
 

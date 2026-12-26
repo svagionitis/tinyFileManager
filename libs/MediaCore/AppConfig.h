@@ -35,6 +35,10 @@ struct AppConfig final {
     std::string logOverflowPolicy{"preserve_critical"};
     bool autoWatchEnabled{false};
     std::uint32_t autoWatchDebounceMs{3000U};
+    bool apiEnabled{false};
+    std::string apiHost{"127.0.0.1"};
+    std::uint16_t apiPort{7878U};
+    std::string apiKey{};
 
     /// @brief Serialize AppConfig into formatted RFC 8259 UTF-8 JSON.
     /// @param[in] config Configuration to serialize.

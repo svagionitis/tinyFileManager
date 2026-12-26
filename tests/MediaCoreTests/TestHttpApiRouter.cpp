@@ -1,0 +1,197 @@
+/// @file TestHttpApiRouter.cpp
+/// @brief Unit, MC/DC auth, and fault-injection tests for HttpApiRouter.
+
+#include <cstdint>
+#include <cstring>
+
+#include <array>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
+#include <gtest/gtest.h>
+
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
+
+namespace {
+
+class StubJobSink final : public tfm::media::IApiJobSink {
+public:
+    bool accept{true};
+    std::vector<tfm::media::ApiJobKind> seen{};
+
+    tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
+                                       std::string_view) override {
+        if (!accept) {
+            return {false, {}, "busy"};
+        }
+        seen.push_back(kind);
+        return {true, "job-" + std::to_string(seen.size()), "ok"};
+    }
+
+    std::string statusJson() const override {
+        return "{\"queued\":" + std::to_string(seen.size()) + "}";
+    }
+};
+
+TEST(HttpApiRouterTests, HealthIsPublicAndAuthFailsClosed) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter noKeyRouter{tfm::media::ApiAuthConfig{}, sink};
+
+    const auto health{noKeyRouter.handleRaw("GET /api/v1/health HTTP/1.1\r\nHost: localhost\r\n\r\n")};
+    EXPECT_EQ(health.statusCode, 200U);
+    EXPECT_EQ(health.body, "{\"ok\":true}");
+
+    // Empty configured key fails closed (401) even if caller sends an api-key header.
+    const auto denied{noKeyRouter.handleRaw(
+        "GET /api/v1/status HTTP/1.1\r\napi-key: anything\r\n\r\n")};
+    EXPECT_EQ(denied.statusCode, 401U);
+
+    tfm::media::HttpApiRouter authRouter{tfm::media::ApiAuthConfig{"secret-123"}, sink};
+    EXPECT_EQ(authRouter.handleRaw("GET /api/v1/status HTTP/1.1\r\n\r\n").statusCode, 401U);
+    EXPECT_EQ(authRouter.handleRaw("GET /api/v1/status HTTP/1.1\r\napi-key: wrong\r\n\r\n").statusCode, 401U);
+    EXPECT_EQ(authRouter.handleRaw("GET /api/v1/status HTTP/1.1\r\nX-Api-Key: secret-123\r\n\r\n").statusCode, 200U);
+}
+
+TEST(HttpApiRouterTests, AllQueueTriggersMethodsAndErrors) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"k"}, sink};
+
+    const std::pair<const char*, tfm::media::ApiJobKind> kRoutes[]{
+        {"/api/v1/queue/scan", tfm::media::ApiJobKind::Scan},
+        {"/api/v1/queue/scrape", tfm::media::ApiJobKind::Scrape},
+        {"/api/v1/queue/rename", tfm::media::ApiJobKind::Rename},
+        {"/api/v1/queue/subs", tfm::media::ApiJobKind::Subs},
+        {"/api/v1/queue/export", tfm::media::ApiJobKind::Export},
+        {"/api/v1/queue/postproc", tfm::media::ApiJobKind::PostProcess}};
+
+    for (std::size_t i{0U}; i < 6U; ++i) {
+        const std::string raw{"POST " + std::string{kRoutes[i].first} +
+                              " HTTP/1.1\r\napi-key: k\r\nContent-Length: 2\r\n\r\n{}"};
+        const auto resp{router.handleRaw(raw)};
+        EXPECT_EQ(resp.statusCode, 202U);
+        EXPECT_NE(resp.body.find("\"queued\":true"), std::string::npos);
+        ASSERT_EQ(sink.seen.size(), i + 1U);
+        EXPECT_EQ(sink.seen[i], kRoutes[i].second);
+    }
+
+    // Wrong verb -> 405; unknown path -> 404; full queue -> 429.
+    EXPECT_EQ(router.handleRaw("GET /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n\r\n").statusCode, 405U);
+    EXPECT_EQ(router.handleRaw("POST /api/v1/health HTTP/1.1\r\n\r\n").statusCode, 405U);
+    EXPECT_EQ(router.handleRaw("GET /api/v1/unknown HTTP/1.1\r\napi-key: k\r\n\r\n").statusCode, 404U);
+
+    sink.accept = false;
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n\r\n").statusCode, 429U);
+}
+
+TEST(HttpApiRouterTests, RejectsTraversalChunkedOversizedAndFormatsResponse) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"k"}, sink};
+
+    EXPECT_EQ(router.handleRaw("GET /api/v1/../secret HTTP/1.1\r\napi-key: k\r\n\r\n").statusCode, 400U);
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\nTransfer-Encoding: chunked\r\n\r\n").statusCode, 400U);
+    EXPECT_EQ(router.handleRaw("BADREQUEST").statusCode, 400U);
+
+    const std::string bigBody(tfm::media::HttpApiRouter::kMaxBodyBytes + 1U, 'a');
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n\r\n" + bigBody).statusCode, 413U);
+
+    const std::string wire{tfm::media::HttpApiRouter::formatHttpResponse({200U, "application/json", "{\"ok\":true}"})};
+    EXPECT_NE(wire.find("HTTP/1.1 200 OK\r\n"), std::string::npos);
+    EXPECT_NE(wire.find("Content-Length: 11\r\n"), std::string::npos);
+}
+
+TEST(HttpApiRouterTests, LoopbackServerServesHealthAuthQueueAndStopsCleanly) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"tok-xyz"}, sink};
+    tfm::media::HttpServerConfig cfg{};
+    cfg.host = "127.0.0.1";
+    cfg.port = 0U;
+    tfm::media::HttpApiServer server{cfg, router};
+    ASSERT_TRUE(server.start());
+    ASSERT_TRUE(server.start()); // Idempotent.
+    const std::uint16_t port{server.boundPort()};
+    ASSERT_GT(port, 0U);
+
+    auto roundTrip = [port](const std::string& reqBytes) {
+#if defined(_WIN32)
+        const SOCKET s{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
+        if (s == INVALID_SOCKET) {
+            return std::string{};
+        }
+#else
+        const int s{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
+        if (s < 0) {
+            return std::string{};
+        }
+#endif
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(port);
+        inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+        std::string resp{};
+        if (connect(s, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) == 0) {
+#if defined(_WIN32)
+            send(s, reqBytes.data(), static_cast<int>(reqBytes.size()), 0);
+            std::array<char, 1024U> buf{};
+            for (;;) {
+                const int n{recv(s, buf.data(), static_cast<int>(buf.size()), 0)};
+                if (n <= 0) {
+                    break;
+                }
+                resp.append(buf.data(), static_cast<std::size_t>(n));
+            }
+            closesocket(s);
+#else
+            send(s, reqBytes.data(), reqBytes.size(), 0);
+            std::array<char, 1024U> buf{};
+            for (;;) {
+                const auto n{recv(s, buf.data(), buf.size(), 0)};
+                if (n <= 0) {
+                    break;
+                }
+                resp.append(buf.data(), static_cast<std::size_t>(n));
+            }
+            close(s);
+#endif
+        } else {
+#if defined(_WIN32)
+            closesocket(s);
+#else
+            close(s);
+#endif
+        }
+        return resp;
+    };
+
+    const std::string health{roundTrip("GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")};
+    EXPECT_NE(health.find("HTTP/1.1 200 OK"), std::string::npos);
+    EXPECT_NE(health.find("{\"ok\":true}"), std::string::npos);
+
+    const std::string unauth{roundTrip("POST /api/v1/queue/scan HTTP/1.1\r\n\r\n")};
+    EXPECT_NE(unauth.find("HTTP/1.1 401 Unauthorized"), std::string::npos);
+
+    const std::string queued{roundTrip(
+        "POST /api/v1/queue/scan HTTP/1.1\r\napi-key: tok-xyz\r\nContent-Length: 2\r\n\r\n{}")};
+    EXPECT_NE(queued.find("HTTP/1.1 202 Accepted"), std::string::npos);
+    EXPECT_EQ(sink.seen.size(), 1U);
+
+    server.stop();
+    EXPECT_FALSE(server.isRunning());
+    EXPECT_EQ(server.boundPort(), 0U);
+}
+
+} // namespace

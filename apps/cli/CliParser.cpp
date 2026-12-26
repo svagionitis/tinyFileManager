@@ -327,6 +327,8 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         res.request.command = CliCommandKind::Server;
     } else if (cmd == "sets") {
         res.request.command = CliCommandKind::Sets;
+    } else if (cmd == "serve") {
+        res.request.command = CliCommandKind::Serve;
     } else if (cmd == "aspect") {
         res.request.command = CliCommandKind::Aspect;
     } else if (cmd == "still") {
@@ -603,13 +605,37 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             } else if (!parseNfoKind(*v, res.request.nfoKind)) {
                 return usageErr("Invalid --kind: " + *v);
             }
-        } else if (tok == "--data-dir" || tok == "--root") {
+        } else if (tok == "--data-dir" || tok == "--root" || tok == "--host" ||
+                   tok == "--port" || tok == "--api-key") {
             const std::string* v{needVal(tok)};
             if (v == nullptr) {
                 return res;
             }
             if (tok == "--root") {
                 res.request.targetDir = *v;
+            } else if (tok == "--host") {
+                res.request.apiHost = *v;
+            } else if (tok == "--api-key") {
+                res.request.apiKey = *v;
+            } else if (tok == "--port") {
+                std::uint32_t parsedPort{0U};
+                bool portOk{!v->empty()};
+                for (const char ch : *v) {
+                    if (ch < '0' || ch > '9') {
+                        portOk = false;
+                        break;
+                    }
+                    const auto d{static_cast<std::uint32_t>(ch - '0')};
+                    if (parsedPort > (65535U - d) / 10U) {
+                        portOk = false;
+                        break;
+                    }
+                    parsedPort = parsedPort * 10U + d;
+                }
+                if (!portOk || parsedPort == 0U || parsedPort > 65535U) {
+                    return usageErr("Invalid --port value (expected 1..65535): " + *v);
+                }
+                res.request.apiPort = static_cast<std::uint16_t>(parsedPort);
             } else {
                 res.request.dataDir = *v;
             }
@@ -1641,6 +1667,14 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             } else {
                 return usageErr("Invalid sets action (expected list|show): " +
                                 res.request.setAction);
+            }
+            break;
+        case CliCommandKind::Serve:
+            if (res.request.apiHost.empty()) {
+                res.request.apiHost = "127.0.0.1";
+            }
+            if (res.request.apiPort == 0U) {
+                return usageErr("Invalid --port value (expected 1..65535)");
             }
             break;
         case CliCommandKind::Help:

@@ -46,6 +46,10 @@ add_library(MediaCore STATIC
     ExternalWhisperGenerator.h
     ExternalWhisperGenerator.cpp
     ICatalogStore.h
+    HttpApiRouter.h
+    HttpApiRouter.cpp
+    HttpApiServer.h
+    HttpApiServer.cpp
     IMediaDecoder.h
     IMediaProbe.h
     ISubtitleGenerator.h
@@ -119,6 +123,10 @@ target_link_libraries(MediaCore PUBLIC
 if(TFM_HAS_SQLITE3)
     target_link_libraries(MediaCore PRIVATE tfm_sqlite3)
     target_compile_definitions(MediaCore PUBLIC TFM_HAS_SQLITE3=1)
+endif()
+
+if(WIN32)
+    target_link_libraries(MediaCore PRIVATE ws2_32)
 endif()
 
 if(TFM_ENABLE_FFMPEG)

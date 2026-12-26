@@ -71,7 +71,8 @@ enum class CliCommandKind : std::uint8_t {
     PostProcess,
     Kodi,
     Server,
-    Sets
+    Sets,
+    Serve
 };
 
 /// @enum KodiCliAction
@@ -281,6 +282,11 @@ struct CliRequest final {
     // Movie sets options (`tfm-cli sets`).
     std::string setAction { };
     std::string setName { };
+
+    // Built-in HTTP REST API options (`tfm-cli serve`).
+    std::string apiHost { "127.0.0.1" };
+    std::uint16_t apiPort { 7878U };
+    std::string apiKey { };
 };
 
 /// @struct CliParseResult

@@ -211,4 +211,28 @@ TEST(TestAppConfigAndSqliteScan, SqlitePersistsReopensCascadesAndResistsSqlInjec
 }
 #endif
 
+TEST(AppConfigAndSqliteScan, ApiConfigRoundTripsAndClampsInvalidDefaults) {
+    AppConfig cfg{};
+    cfg.apiEnabled = true;
+    cfg.apiHost = "0.0.0.0";
+    cfg.apiPort = 8081U;
+    cfg.apiKey = "s3cr3t";
+    const std::string json{AppConfig::toJson(cfg)};
+
+    AppConfig loaded{};
+    ASSERT_TRUE(AppConfig::fromJson(json, loaded));
+    EXPECT_TRUE(loaded.apiEnabled);
+    EXPECT_EQ(loaded.apiHost, "0.0.0.0");
+    EXPECT_EQ(loaded.apiPort, 8081U);
+    EXPECT_EQ(loaded.apiKey, "s3cr3t");
+
+    // Absent keys keep defaults; port 0 / >65535 and empty host fall back safely.
+    AppConfig fb{};
+    ASSERT_TRUE(AppConfig::fromJson(R"({"apiHost":"","apiPort":99999})", fb));
+    EXPECT_FALSE(fb.apiEnabled);
+    EXPECT_EQ(fb.apiHost, "127.0.0.1");
+    EXPECT_EQ(fb.apiPort, 7878U);
+    EXPECT_TRUE(fb.apiKey.empty());
+}
+
 } // namespace

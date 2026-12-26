@@ -506,4 +506,17 @@ TEST(TestCliParser, ParsesSetsListAndShowAndRejectsInvalid) {
     EXPECT_EQ(CliParser::parse({"sets", "show"}).code, CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, ParsesServeFlagsAndRejectsInvalidPort) {
+    const CliParseResult ok{
+        CliParser::parse({"serve", "--host", "127.0.0.1", "--port", "8080", "--api-key", "sec"})};
+    ASSERT_EQ(ok.code, CliExitCode::Ok);
+    EXPECT_EQ(ok.request.command, CliCommandKind::Serve);
+    EXPECT_EQ(ok.request.apiHost, "127.0.0.1");
+    EXPECT_EQ(ok.request.apiPort, 8080U);
+    EXPECT_EQ(ok.request.apiKey, "sec");
+
+    EXPECT_EQ(CliParser::parse({"serve", "--port", "0"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"serve", "--port", "70000"}).code, CliExitCode::UsageError);
+}
+
 } // namespace

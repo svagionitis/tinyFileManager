@@ -142,7 +142,7 @@ flowchart LR
 
 | tinyMediaManager (`core.http.*`, CLI) | tinyFileManager Current State | Gap |
 | :--- | :--- | :--- |
-| **Built-in Authenticated HTTP REST API** (`api-key` header, remote queue triggers for scan/scrape/rename/subs/export/post-process) | Full headless CLI ([CliTypes.h](../apps/cli/CliTypes.h#L37-L56)) | No embedded HTTP API server for remote automation / Docker / *arr stack integration |
+| **Built-in Authenticated HTTP REST API** (`api-key` header, remote queue triggers for scan/scrape/rename/subs/export/post-process) | *Implemented* ([http_rest_api_plan.md](http_rest_api_plan.md)): Tier 1 zero-Qt `HttpApiRouter` (bounded RFC 9112 parser, fail-closed constant-time `api-key`/`X-Api-Key` auth, 6 `POST /api/v1/queue/*` routes), `AppConfig` persistence (`apiEnabled`/`apiHost`/`apiPort`/`apiKey`), cross-platform POSIX/Winsock2 `HttpApiServer`, and `tfm-cli serve` | Optional Tier 2 `FileManagerController` start/stop adapter |
 | **OS Folder Watcher / Auto-Scan** | *Implemented* ([folder_watcher_autoscan_plan.md](folder_watcher_autoscan_plan.md)): cross-platform `IFileWatcher` / `OsFileWatcher` (Win32 `ReadDirectoryChangesW` / Linux `inotify`), zero-heap ignore filter + `WatchDebouncer`, RAII `FolderWatchService`, `AppConfig` persistence, `tfm-cli watch`, and Qt auto-watch wiring | None |
 
 ---

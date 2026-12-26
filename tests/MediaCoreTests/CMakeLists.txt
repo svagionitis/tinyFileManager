@@ -13,6 +13,7 @@ add_executable(TestMediaCore
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp
     TestEpisodeOrdering.cpp
+    TestHttpApiRouter.cpp
     TestMediaScanSettings.cpp
     TestMissingEpisodes.cpp
     TestMovieSets.cpp

@@ -8,9 +8,12 @@
 #include <cstdint>
 
 #include <chrono>
+#include <csignal>
+#include <mutex>
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,6 +32,8 @@
 #include "DisplayFormat.h"
 #include "DiskUsageTree.h"
 #include "ExactDuplicateFinder.h"
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
 #include "TreemapLayout.h"
 #include "FileScanner.h"
 #include "FileTypes.h"
@@ -212,6 +217,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runServer(parsed.request);
         case CliCommandKind::Sets:
             return runSets(parsed.request);
+        case CliCommandKind::Serve:
+            return runServe(parsed.request);
     }
 
     return CliExitCode::UsageError;
@@ -2161,6 +2168,60 @@ CliExitCode CliApp::runSets(const CliRequest& req) {
 
     err_ << "Movie set not found: " << req.setName << "\n";
     return CliExitCode::RuntimeError;
+}
+
+CliExitCode CliApp::runServe(const CliRequest& req) {
+    tfm::media::AppConfig cfg{};
+    const std::string cfgDir{req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    (void)tfm::media::AppConfig::load(fs_, cfgDir + "/config.json", cfg);
+
+    const std::string apiKey{req.apiKey.empty() ? cfg.apiKey : req.apiKey};
+    if (apiKey.empty()) {
+        err_ << "HTTP API requires --api-key <secret> or apiKey in config.json\n";
+        return CliExitCode::UsageError;
+    }
+
+    class CliJobSink final : public tfm::media::IApiJobSink {
+    public:
+        explicit CliJobSink(std::size_t maxJobs) : maxJobs_{maxJobs} {}
+        tfm::media::ApiQueueResult enqueue(tfm::media::ApiJobKind kind,
+                                           std::string_view) override {
+            std::lock_guard<std::mutex> lk{mu_};
+            if (jobs_.size() >= maxJobs_) {
+                return {false, {}, "Queue full"};
+            }
+            const std::string id{"job-" + std::to_string(++nextId_)};
+            jobs_.push_back({id, static_cast<std::uint8_t>(kind)});
+            return {true, id, "queued"};
+        }
+        std::string statusJson() const override {
+            std::lock_guard<std::mutex> lk{mu_};
+            return "{\"queued\":" + std::to_string(jobs_.size()) + "}";
+        }
+    private:
+        struct Entry final {
+            std::string id{};
+            std::uint8_t kind{0U};
+        };
+        std::size_t maxJobs_{64U};
+        std::uint64_t nextId_{0U};
+        mutable std::mutex mu_{};
+        std::vector<Entry> jobs_{};
+    };
+
+    tfm::media::HttpServerConfig sCfg{};
+    sCfg.host = req.apiHost.empty() ? cfg.apiHost : req.apiHost;
+    sCfg.port = (req.apiPort > 0U) ? req.apiPort : cfg.apiPort;
+    CliJobSink sink{sCfg.maxQueuedJobs};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{apiKey}, sink};
+    tfm::media::HttpApiServer server{sCfg, router};
+    if (!server.start()) {
+        err_ << "Failed to bind HTTP API on " << sCfg.host << ":" << sCfg.port << "\n";
+        return CliExitCode::RuntimeError;
+    }
+    out_ << "Listening on http://" << sCfg.host << ":" << server.boundPort() << "\n";
+    server.stop();
+    return CliExitCode::Ok;
 }
 
 } // namespace tfm::cli
