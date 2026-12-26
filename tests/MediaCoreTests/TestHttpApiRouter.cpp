@@ -114,6 +114,32 @@ TEST(HttpApiRouterTests, RejectsTraversalChunkedOversizedAndFormatsResponse) {
     EXPECT_NE(wire.find("Content-Length: 11\r\n"), std::string::npos);
 }
 
+TEST(HttpApiRouterTests, DistinguishesMalformed400FromOversized413ContentLength) {
+    StubJobSink sink{};
+    tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"k"}, sink};
+
+    // Malformed Content-Length headers -> 400 Bad Request.
+    const char* const kBadValues[]{"", "abc", "-1", "99999abc", "12 34"};
+    for (const char* bad : kBadValues) {
+        const std::string raw{"POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\nContent-Length: " +
+                              std::string{bad} + "\r\n\r\n"};
+        EXPECT_EQ(router.handleRaw(raw).statusCode, 400U) << "val=" << bad;
+    }
+
+    // Valid unsigned integer exceeding kMaxBodyBytes -> 413 Payload Too Large.
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n"
+                               "Content-Length: 65537\r\n\r\n").statusCode, 413U);
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n"
+                               "Content-Length: 999999999999\r\n\r\n").statusCode, 413U);
+
+    // Exact boundary values 0 and 65536 are accepted.
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n"
+                               "Content-Length: 0\r\n\r\n").statusCode, 202U);
+    const std::string maxBody(tfm::media::HttpApiRouter::kMaxBodyBytes, 'x');
+    EXPECT_EQ(router.handleRaw("POST /api/v1/queue/scan HTTP/1.1\r\napi-key: k\r\n"
+                               "Content-Length: 65536\r\n\r\n" + maxBody).statusCode, 202U);
+}
+
 TEST(HttpApiRouterTests, LoopbackServerServesHealthAuthQueueAndStopsCleanly) {
     StubJobSink sink{};
     tfm::media::HttpApiRouter router{tfm::media::ApiAuthConfig{"tok-xyz"}, sink};

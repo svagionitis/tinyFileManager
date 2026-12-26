@@ -40,24 +40,33 @@ namespace {
     return true;
 }
 
-[[nodiscard]] bool parseContentLength(std::string_view val, std::size_t& outLen) noexcept {
+enum class ContentLenStatus : std::uint8_t {
+    Ok = 0U,
+    Malformed,
+    TooLarge
+};
+
+[[nodiscard]] ContentLenStatus parseContentLength(std::string_view val,
+                                                  std::size_t& outLen) noexcept {
     const std::string_view t{trimView(val)};
     if (t.empty()) {
-        return false;
+        return ContentLenStatus::Malformed;
+    }
+    for (const char ch : t) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return ContentLenStatus::Malformed;
+        }
     }
     std::size_t acc{0U};
     for (const char ch : t) {
-        if (!tfm::file::isAsciiDigit(ch)) {
-            return false;
-        }
         const auto digit{static_cast<std::size_t>(ch - '0')};
         if (acc > (HttpApiRouter::kMaxBodyBytes - digit) / 10U) {
-            return false;
+            return ContentLenStatus::TooLarge;
         }
         acc = acc * 10U + digit;
     }
     outLen = acc;
-    return true;
+    return ContentLenStatus::Ok;
 }
 
 [[nodiscard]] bool constTimeEq(std::string_view a, std::string_view b) noexcept {
@@ -213,7 +222,12 @@ bool HttpApiRouter::parseHttpRequest(std::string_view raw,
                 return false;
             }
             if (tfm::file::equalsIgnoreCase(name, "content-length")) {
-                if (!parseContentLength(val, declaredLen)) {
+                const ContentLenStatus clStatus{parseContentLength(val, declaredLen)};
+                if (clStatus == ContentLenStatus::Malformed) {
+                    outStatus = 400U;
+                    return false;
+                }
+                if (clStatus == ContentLenStatus::TooLarge) {
                     outStatus = 413U;
                     return false;
                 }
