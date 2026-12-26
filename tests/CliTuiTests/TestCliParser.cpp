@@ -519,4 +519,47 @@ TEST(TestCliParser, ParsesServeFlagsAndRejectsInvalidPort) {
     EXPECT_EQ(CliParser::parse({"serve", "--port", "70000"}).code, CliExitCode::UsageError);
 }
 
+TEST(TestCliParser, TableDrivenFlagsEdgeCasesAndBounds) {
+    // Unknown prefixed flags fail with UsageError without requiring a value.
+    EXPECT_EQ(CliParser::parse({"kodi", "--kodi-bogus"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"server", "--server-bogus"}).code, CliExitCode::UsageError);
+
+    // String table flags reject missing values cleanly.
+    EXPECT_EQ(CliParser::parse({"kodi", "ping", "--kodi-url"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"server", "plex", "--server-key"}).code, CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"trakt", "auth", "--client-id"}).code, CliExitCode::UsageError);
+
+    // Bool table flags flip true/false fields accurately.
+    const CliParseResult nfoLock{
+        CliParser::parse({"nfo", "read", "/m/a.nfo", "--lock-data", "--json"})};
+    ASSERT_EQ(nfoLock.code, CliExitCode::Ok);
+    EXPECT_TRUE(nfoLock.request.nfoLockData);
+    EXPECT_TRUE(nfoLock.request.jsonOutput);
+
+    const CliParseResult trFlags{CliParser::parse(
+        {"trakt", "sync", "/m", "--no-collection", "--no-watched", "--no-ratings", "--dry-run"})};
+    ASSERT_EQ(trFlags.code, CliExitCode::Ok);
+    EXPECT_FALSE(trFlags.request.traktOpts.syncCollection);
+    EXPECT_FALSE(trFlags.request.traktOpts.syncWatched);
+    EXPECT_FALSE(trFlags.request.traktOpts.syncRatings);
+    EXPECT_TRUE(trFlags.request.traktOpts.dryRun);
+    EXPECT_FALSE(trFlags.request.applyChanges);
+
+    // U64 flag parser rejects empty, non-digit, and overflow values.
+    EXPECT_EQ(CliParser::parse({"dup", "files", "/a", "--min-size", ""}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "files", "/a", "--min-size", "12a"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"dup", "files", "/a", "--min-size", "999999999999999999999"}).code,
+              CliExitCode::UsageError);
+    EXPECT_EQ(CliParser::parse({"sync", "once", "--local", "/a", "--target", "/b",
+                                "--max-size", "999999999999999999999"}).code,
+              CliExitCode::UsageError);
+
+    // Duplicate table entries stay consistent: --root aliases targetDir.
+    const CliParseResult rootRes{CliParser::parse({"sets", "list", "--root", "/lib"})};
+    ASSERT_EQ(rootRes.code, CliExitCode::Ok);
+    EXPECT_EQ(rootRes.request.targetDir, "/lib");
+}
+
 } // namespace

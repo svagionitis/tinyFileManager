@@ -14,11 +14,11 @@
 #include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
 #include "AspectRatioDetector.h"
-#include "MediaFilter.h"
 #include "ExactDuplicateFinder.h"
 #include "IMediaDecoder.h"
 #include "ISubtitleGenerator.h"
 #include "MediaDuplicateFinder.h"
+#include "MediaFilter.h"
 #include "NfoCodec.h"
 #include "StillFrameGrabber.h"
 #include "SubtitleDownloader.h"
@@ -29,12 +29,132 @@ namespace tfm::cli {
 
 namespace {
 
+enum class FlagMatch : std::uint8_t {
+    NoMatch = 0U,
+    Matched,
+    Error
+};
+
+struct CmdSpec final {
+    std::string_view name;
+    CliCommandKind kind;
+};
+
+struct BoolFlagSpec final {
+    std::string_view flag;
+    bool CliRequest::* field;
+    bool value;
+};
+
+struct StringFlagSpec final {
+    std::string_view flag;
+    std::string CliRequest::* field;
+};
+
 [[nodiscard]] CliParseResult usageErr(std::string msg) {
     CliParseResult res{};
     res.code = CliExitCode::UsageError;
     res.errorMessage = std::move(msg);
     return res;
 }
+
+struct ParseCtx final {
+    CliParseResult& res;
+    const std::vector<std::string>& args;
+    std::size_t& idx;
+
+    [[nodiscard]] const std::string* needVal(std::string_view flag) {
+        if ((idx + 1U) >= args.size()) {
+            res = usageErr("Missing value for " + std::string{flag});
+            return nullptr;
+        }
+        ++idx;
+        return &args[idx];
+    }
+
+    [[nodiscard]] FlagMatch fail(std::string msg) {
+        res = usageErr(std::move(msg));
+        return FlagMatch::Error;
+    }
+};
+
+static constexpr CmdSpec kCommands[]{
+    {"init", CliCommandKind::Init},
+    {"scan", CliCommandKind::Scan},
+    {"nfo", CliCommandKind::Nfo},
+    {"rename", CliCommandKind::Rename},
+    {"scrape", CliCommandKind::Scrape},
+    {"sync", CliCommandKind::Sync},
+    {"dup", CliCommandKind::Dup},
+    {"usage", CliCommandKind::Usage},
+    {"subs", CliCommandKind::Subs},
+    {"doctor", CliCommandKind::Doctor},
+    {"probe", CliCommandKind::Probe},
+    {"artwork", CliCommandKind::Artwork},
+    {"trailer", CliCommandKind::Trailer},
+    {"filter", CliCommandKind::Filter},
+    {"batch", CliCommandKind::Batch},
+    {"export", CliCommandKind::Export},
+    {"watch", CliCommandKind::Watch},
+    {"trakt", CliCommandKind::Trakt},
+    {"postprocess", CliCommandKind::PostProcess},
+    {"kodi", CliCommandKind::Kodi},
+    {"server", CliCommandKind::Server},
+    {"sets", CliCommandKind::Sets},
+    {"serve", CliCommandKind::Serve},
+    {"aspect", CliCommandKind::Aspect},
+    {"still", CliCommandKind::Still},
+    {"sources", CliCommandKind::Sources},
+};
+
+static constexpr BoolFlagSpec kBoolFlags[]{
+    {"--json", &CliRequest::jsonOutput, true},
+    {"--hash", &CliRequest::computeHash, true},
+    {"--probe", &CliRequest::probeMedia, true},
+    {"--group-media", &CliRequest::groupMedia, true},
+    {"--apply", &CliRequest::applyChanges, true},
+    {"--write-nfo", &CliRequest::batchWriteNfo, true},
+    {"--overwrite", &CliRequest::subsOverwrite, true},
+    {"--hi-suffix", &CliRequest::subsHiSuffix, true},
+    {"--clean-empty-dirs", &CliRequest::cleanEmptyDirs, true},
+    {"--clean-temp", &CliRequest::doctorCleanTemp, true},
+    {"--lock-data", &CliRequest::nfoLockData, true},
+    {"--no-resume", &CliRequest::syncEnableResume, false},
+    {"--no-lock", &CliRequest::syncEnableLockfiles, false},
+    {"--no-space-check", &CliRequest::syncEnableFreeSpace, false},
+};
+
+static constexpr StringFlagSpec kStringFlags[]{
+    {"--data-dir", &CliRequest::dataDir},
+    {"--root", &CliRequest::targetDir},
+    {"--local", &CliRequest::targetDir},
+    {"--target", &CliRequest::remoteTarget},
+    {"--host", &CliRequest::apiHost},
+    {"--api-key", &CliRequest::apiKey},
+    {"--out", &CliRequest::exportOutPath},
+    {"--ffmpeg", &CliRequest::ffmpegPath},
+    {"--gst-launch", &CliRequest::gstLaunchPath},
+    {"--yt-dlp", &CliRequest::ytDlpPath},
+    {"--lang", &CliRequest::subsLang},
+    {"--model", &CliRequest::asrModelPath},
+    {"--whisper-bin", &CliRequest::asrWhisperBin},
+    {"--preset", &CliRequest::renamePresetName},
+    {"--template", &CliRequest::templateStr},
+    {"--title", &CliRequest::title},
+    {"--provider", &CliRequest::provider},
+    {"--node", &CliRequest::nodeId},
+    {"--url", &CliRequest::artworkUrl},
+    {"--stem", &CliRequest::artworkStem},
+    {"--kodi-url", &CliRequest::kodiUrl},
+    {"--kodi-user", &CliRequest::kodiUser},
+    {"--kodi-pass", &CliRequest::kodiPass},
+    {"--server-url", &CliRequest::serverUrl},
+    {"--server-key", &CliRequest::serverApiKey},
+    {"--server-section", &CliRequest::serverSectionId},
+    {"--client-id", &CliRequest::traktClientId},
+    {"--client-secret", &CliRequest::traktClientSecret},
+    {"--device-code", &CliRequest::traktDeviceCode},
+};
 
 [[nodiscard]] bool parseU16(std::string_view text, std::uint16_t& out) noexcept {
     if (text.empty()) {
@@ -52,6 +172,32 @@ namespace {
     }
     out = static_cast<std::uint16_t>(acc);
     return true;
+}
+
+[[nodiscard]] FlagMatch parseU64Flag(std::string_view flag,
+                                     ParseCtx& ctx,
+                                     std::uint64_t& out) {
+    const std::string* v{ctx.needVal(flag)};
+    if (v == nullptr) {
+        return FlagMatch::Error;
+    }
+    if (v->empty()) {
+        return ctx.fail("Invalid " + std::string{flag} + ": empty");
+    }
+    std::uint64_t acc{0U};
+    constexpr std::uint64_t kMaxVal{std::numeric_limits<std::uint64_t>::max()};
+    for (const char ch : *v) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return ctx.fail("Invalid " + std::string{flag} + ": " + *v);
+        }
+        const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+        if (acc > ((kMaxVal - digit) / 10U)) {
+            return ctx.fail("Invalid " + std::string{flag} + " (overflow): " + *v);
+        }
+        acc = (acc * 10U) + digit;
+    }
+    out = acc;
+    return FlagMatch::Matched;
 }
 
 [[nodiscard]] bool parseSizeT(std::string_view text, std::size_t& out) noexcept {
@@ -204,8 +350,8 @@ namespace {
         return false;
     }
     std::uint64_t acc{0U};
-    for (char ch : v) {
-        if (ch < '0' || ch > '9') {
+    for (const char ch : v) {
+        if (!tfm::file::isAsciiDigit(ch)) {
             return false;
         }
         acc = (acc * 10U) + static_cast<std::uint64_t>(ch - '0');
@@ -218,6 +364,995 @@ namespace {
     }
     out = static_cast<std::uint32_t>(acc);
     return true;
+}
+
+[[nodiscard]] FlagMatch parseScanFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--include-hidden") {
+        req.scanSettings.includeHidden = true;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--threads") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (tfm::file::equalsIgnoreCase(*v, "auto")) {
+            req.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::AutoByDevice;
+            return FlagMatch::Matched;
+        }
+        std::uint32_t ops{0U};
+        if (!parseBoundedU32(*v, tfm::file::ScanSettings::kMinParallelOps,
+                             tfm::file::ScanSettings::kMaxParallelOps, ops)) {
+            return ctx.fail("Invalid --threads: " + *v);
+        }
+        req.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
+        req.scanSettings.fixedParallelOps = ops;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--device-threads") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        const std::size_t eq{v->find('=')};
+        std::uint32_t ops{0U};
+        if (eq == std::string::npos || eq == 0U ||
+            !parseBoundedU32(std::string_view{*v}.substr(eq + 1U),
+                             tfm::file::ScanSettings::kMinParallelOps,
+                             tfm::file::ScanSettings::kMaxParallelOps, ops) ||
+            !req.scanSettings.setDeviceOverride(
+                std::string_view{*v}.substr(0U, eq), ops)) {
+            return ctx.fail("Invalid --device-threads (expected id=1..64): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--compare") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseCompare(*v, req.scanSettings.compareVariant)) {
+            return ctx.fail("Invalid --compare: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--mtime-tolerance") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t ms{0U};
+        if (!parseBoundedU32(*v, 0U,
+                             static_cast<std::uint32_t>(
+                                 tfm::file::ScanSettings::kMaxMtimeToleranceMs),
+                             ms)) {
+            return ctx.fail("Invalid --mtime-tolerance: " + *v);
+        }
+        req.scanSettings.mtimeToleranceMs = static_cast<std::int64_t>(ms);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-depth") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t depth{0U};
+        if (!parseBoundedU32(*v, 0U,
+                             static_cast<std::uint32_t>(tfm::file::ScanSettings::kMaxDepthLimit),
+                             depth)) {
+            return ctx.fail("Invalid --max-depth: " + *v);
+        }
+        req.scanSettings.maxDepth = static_cast<std::size_t>(depth);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--ignore") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.scanSettings.ignoreGlobs.push_back(*v);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--type") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseLibraryKind(*v, req.libraryKind)) {
+            return ctx.fail("Invalid --type: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseSyncFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--min-size") {
+        std::uint64_t acc{0U};
+        const FlagMatch m{parseU64Flag(tok, ctx, acc)};
+        if (m != FlagMatch::Matched) {
+            return m;
+        }
+        if (req.command == CliCommandKind::Sync) {
+            req.syncFilter.minSizeBytes = acc;
+        } else {
+            req.dupMinBytes = acc;
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-size") {
+        std::uint64_t acc{0U};
+        const FlagMatch m{parseU64Flag(tok, ctx, acc)};
+        if (m != FlagMatch::Matched) {
+            return m;
+        }
+        req.syncFilter.maxSizeBytes = acc;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--include") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.syncFilter.includePatterns.push_back(*v);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--exclude") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.syncFilter.excludePatterns.push_back(*v);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-age-days") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t d{0U};
+        if (!parseBoundedU32(*v, 1U, 36500U, d)) {
+            return ctx.fail("Invalid --max-age-days: " + *v);
+        }
+        req.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Days;
+        req.syncFilter.timeSpanValue = d;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-age-hours") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t h{0U};
+        if (!parseBoundedU32(*v, 1U, 876000U, h)) {
+            return ctx.fail("Invalid --max-age-hours: " + *v);
+        }
+        req.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Hours;
+        req.syncFilter.timeSpanValue = h;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--bandwidth-mbps") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t mbps{0U};
+        if (!parseBoundedU32(*v, 0U, 10000U, mbps)) {
+            return ctx.fail("Invalid --bandwidth-mbps (expected 0..10000): " + *v);
+        }
+        req.syncBandwidthBps = static_cast<std::uint64_t>(mbps) * 1024ULL * 1024ULL;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--chunk-kb") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t kb{0U};
+        if (!parseBoundedU32(*v, 4U, 4096U, kb)) {
+            return ctx.fail("Invalid --chunk-kb (expected 4..4096): " + *v);
+        }
+        req.syncChunkBytes = static_cast<std::size_t>(kb) * 1024U;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--lock-stale-sec") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t sec{0U};
+        if (!parseBoundedU32(*v, 0U, 86400U, sec)) {
+            return ctx.fail("Invalid --lock-stale-sec (expected 0..86400): " + *v);
+        }
+        req.syncLockStaleMs = static_cast<std::int64_t>(sec) * 1000LL;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--space-margin-mb") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t mb{0U};
+        if (!parseBoundedU32(*v, 0U, 1048576U, mb)) {
+            return ctx.fail("Invalid --space-margin-mb (expected 0..1048576): " + *v);
+        }
+        req.syncSpaceMarginBytes = static_cast<std::uint64_t>(mb) * 1024ULL * 1024ULL;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--transport") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseTransport(*v, req.transport)) {
+            return ctx.fail("Invalid --transport: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--variant") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseVariant(*v, req.syncVariant)) {
+            return ctx.fail("Invalid --variant: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--conflict") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Trakt) {
+            if (!tfm::scraper::TraktSyncClient::parseConflict(*v, req.traktOpts.conflictPolicy)) {
+                return ctx.fail("Invalid Trakt --conflict (expected merge|remote|local): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (!parseConflict(*v, req.conflictPolicy)) {
+            return ctx.fail("Invalid --conflict: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseDupUsageFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--include-empty") {
+        req.dupEmptyPolicy = tfm::file::EmptyFilePolicy::GroupEmpty;
+        req.dupMinBytes = 0U;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--include-hardlinks") {
+        req.dupHardlinkPolicy = tfm::file::HardlinkPolicy::IncludeSameInode;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--verify") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::file::parseCompareStrategy(*v, req.dupVerify)) {
+            return ctx.fail("Invalid --verify (expected byte|hash-verify|hash): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--threshold") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        try {
+            std::size_t pos{0U};
+            const float val{std::stof(*v, &pos)};
+            if (pos != v->size() || !std::isfinite(val) || val < 0.10F || val > 1.0F) {
+                return ctx.fail("Invalid --threshold (expected 0.10..1.0): " + *v);
+            }
+            req.dupThreshold = val;
+        } catch (...) {
+            return ctx.fail("Invalid --threshold (expected 0.10..1.0): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--decoder") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::media::parseDecoderBackend(*v, req.dupDecoder)) {
+            return ctx.fail("Invalid --decoder: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--layout") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::file::TreemapLayout::parseAlgo(*v, req.usageAlgo)) {
+            return ctx.fail("Invalid --layout: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--depth") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t d{0U};
+        if (!parseBoundedU32(*v, tfm::file::LayoutOptions::kMinDepth,
+                             tfm::file::LayoutOptions::kMaxDepth, d)) {
+            return ctx.fail("Invalid --depth (expected 1..16): " + *v);
+        }
+        req.usageDepth = static_cast<std::uint16_t>(d);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--top") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t t{0U};
+        if (!parseBoundedU32(*v, 1U, 500U, t)) {
+            return ctx.fail("Invalid --top (expected 1..500): " + *v);
+        }
+        req.usageTop = t;
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseSubsFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--translate") {
+        req.asrTaskMode = tfm::media::AsrTaskMode::TranslateToEnglish;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--mode") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Aspect) {
+            if (tfm::file::equalsIgnoreCase(*v, "fast")) {
+                req.aspectMode = tfm::media::AspectDetectMode::Fast;
+            } else if (tfm::file::equalsIgnoreCase(*v, "balanced")) {
+                req.aspectMode = tfm::media::AspectDetectMode::Balanced;
+            } else if (tfm::file::equalsIgnoreCase(*v, "thorough")) {
+                req.aspectMode = tfm::media::AspectDetectMode::Thorough;
+            } else {
+                return ctx.fail("Invalid --mode for aspect (expected fast|balanced|thorough): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (req.command == CliCommandKind::Trailer) {
+            if (tfm::file::equalsIgnoreCase(*v, "strm")) {
+                req.trailerMode = tfm::scraper::TrailerSaveMode::StrmLink;
+            } else if (tfm::file::equalsIgnoreCase(*v, "direct")) {
+                req.trailerMode = tfm::scraper::TrailerSaveMode::DirectDownload;
+            } else if (tfm::file::equalsIgnoreCase(*v, "yt-dlp") ||
+                       tfm::file::equalsIgnoreCase(*v, "ytdlp")) {
+                req.trailerMode = tfm::scraper::TrailerSaveMode::ExternalYtDlp;
+            } else {
+                return ctx.fail("Invalid --mode for trailer (expected strm|direct|yt-dlp): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, req.subsMode)) {
+            return ctx.fail("Invalid --mode (expected auto|hash|name): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--hi") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::scraper::SubtitleDownloader::parseHiPolicy(*v, req.subsHiPolicy)) {
+            return ctx.fail("Invalid --hi (expected include|exclude|only): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--season") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseU16(*v, req.subsSeason)) {
+            return ctx.fail("Invalid --season: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--episode") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseU16(*v, req.subsEpisode)) {
+            return ctx.fail("Invalid --episode: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--backend") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Aspect) {
+            if (!tfm::media::AspectRatioDetector::parseAspectBackend(*v, req.aspectBackend)) {
+                return ctx.fail("Invalid --backend for aspect: " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (req.command == CliCommandKind::Still) {
+            if (!tfm::media::StillFrameGrabber::parseStillBackend(*v, req.stillBackend)) {
+                return ctx.fail("Invalid --backend for still: " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (!tfm::media::parseAsrBackend(*v, req.asrBackend)) {
+            return ctx.fail("Invalid --backend (expected auto|whisper|whisper-cli|none): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--chunk-sec") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 0U, 60U, req.asrChunkSec)) {
+            return ctx.fail("Invalid --chunk-sec (expected 0..60): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseFilterFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--duplicates") {
+        req.filterCriteria.isDuplicate = tfm::media::TriFilter::OnlyYes;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--missing") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (tfm::file::equalsIgnoreCase(*v, "nfo")) {
+            req.filterCriteria.hasNfo = tfm::media::TriFilter::OnlyNo;
+        } else if (tfm::file::equalsIgnoreCase(*v, "art") ||
+                   tfm::file::equalsIgnoreCase(*v, "artwork")) {
+            req.filterCriteria.hasArtwork = tfm::media::TriFilter::OnlyNo;
+        } else if (tfm::file::equalsIgnoreCase(*v, "sub") ||
+                   tfm::file::equalsIgnoreCase(*v, "subs") ||
+                   tfm::file::equalsIgnoreCase(*v, "subtitles")) {
+            req.filterCriteria.hasSubtitles = tfm::media::TriFilter::OnlyNo;
+        } else if (tfm::file::equalsIgnoreCase(*v, "trailer")) {
+            req.filterCriteria.hasTrailer = tfm::media::TriFilter::OnlyNo;
+        } else if (tfm::file::equalsIgnoreCase(*v, "set") ||
+                   tfm::file::equalsIgnoreCase(*v, "movieset")) {
+            req.filterCriteria.hasMovieSet = tfm::media::TriFilter::OnlyNo;
+        } else {
+            return ctx.fail("Invalid --missing (expected nfo|artwork|subs|trailer|set): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--watched") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (tfm::file::equalsIgnoreCase(*v, "yes") || tfm::file::equalsIgnoreCase(*v, "true")) {
+            req.filterCriteria.watched = tfm::media::TriFilter::OnlyYes;
+        } else if (tfm::file::equalsIgnoreCase(*v, "no") || tfm::file::equalsIgnoreCase(*v, "false")) {
+            req.filterCriteria.watched = tfm::media::TriFilter::OnlyNo;
+        } else {
+            return ctx.fail("Invalid --watched (expected yes|no): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--year-min") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t y{0U};
+        if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
+            return ctx.fail("Invalid --year-min (expected 1888..2150): " + *v);
+        }
+        req.filterCriteria.minYear = static_cast<std::uint16_t>(y);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--year-max") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t y{0U};
+        if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
+            return ctx.fail("Invalid --year-max (expected 1888..2150): " + *v);
+        }
+        req.filterCriteria.maxYear = static_cast<std::uint16_t>(y);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--res") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::media::MediaFilter::parseResFilter(*v, req.filterCriteria.resolution)) {
+            return ctx.fail("Invalid --res: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--hdr") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::media::MediaFilter::parseHdrFilter(*v, req.filterCriteria.hdr)) {
+            return ctx.fail("Invalid --hdr: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--codec" || tok == "--genre" || tok == "--tag" ||
+        tok == "--cert" || tok == "--studio" || tok == "--set") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (tok == "--codec") {
+            req.filterCriteria.videoCodec = *v;
+        } else if (tok == "--genre") {
+            req.filterCriteria.genre = *v;
+        } else if (tok == "--tag") {
+            req.filterCriteria.tag = *v;
+        } else if (tok == "--cert") {
+            req.filterCriteria.certification = *v;
+        } else if (tok == "--studio") {
+            req.filterCriteria.studio = *v;
+        } else {
+            req.filterCriteria.movieSet = *v;
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--source") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        const tfm::media::MediaSource ms{tfm::media::parseMediaSource(*v)};
+        if (ms == tfm::media::MediaSource::Unknown) {
+            return ctx.fail("Invalid --source: " + *v);
+        }
+        req.filterCriteria.mediaSource = ms;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--datasource") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t dsId{0U};
+        if (!parseBoundedU32(*v, 1U, 1000000000U, dsId)) {
+            return ctx.fail("Invalid --datasource (expected >= 1): " + *v);
+        }
+        req.filterCriteria.dataSourceId = static_cast<std::uint64_t>(dsId);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--query") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        tfm::media::MediaFilter::parseQueryExpr(*v, req.filterCriteria);
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseBatchNfoFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--dry-run") {
+        req.applyChanges = false;
+        req.traktOpts.dryRun = true;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--mark-watched") {
+        req.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--mark-unwatched") {
+        req.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkUnwatched;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--fill-empty") {
+        req.scrapeOverwriteMode = tfm::scraper::OverwriteMode::FillEmptyOnly;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--add-genre" || tok == "--remove-genre") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.batchPatch.genresMode = (tok == "--add-genre") ? tfm::media::ListEditMode::Add
+                                                           : tfm::media::ListEditMode::Remove;
+        req.batchPatch.genres.push_back(*v);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--add-tag" || tok == "--remove-tag") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.batchPatch.tagsMode = (tok == "--add-tag") ? tfm::media::ListEditMode::Add
+                                                       : tfm::media::ListEditMode::Remove;
+        req.batchPatch.tags.push_back(*v);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--rating") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        float parsedVal{0.0F};
+        try {
+            std::size_t consumed{0U};
+            parsedVal = std::stof(*v, &consumed);
+            if (consumed != v->size()) {
+                return ctx.fail("Invalid --rating (expected 0.0..10.0): " + *v);
+            }
+        } catch (...) {
+            return ctx.fail("Invalid --rating (expected 0.0..10.0): " + *v);
+        }
+        const auto score{tfm::media::RatingScore::create(parsedVal)};
+        if (!score.has_value()) {
+            return ctx.fail("Invalid --rating out of range [0.0, 10.0]: " + *v);
+        }
+        req.batchPatch.ratingEdit = tfm::media::RatingEdit::Set;
+        req.batchPatch.ratingScore = *score;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--format") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Still) {
+            if (tfm::file::equalsIgnoreCase(*v, "jpg") || tfm::file::equalsIgnoreCase(*v, "jpeg")) {
+                req.stillFormat = tfm::media::StillImageFormat::Jpeg;
+            } else if (tfm::file::equalsIgnoreCase(*v, "png")) {
+                req.stillFormat = tfm::media::StillImageFormat::Png;
+            } else {
+                return ctx.fail("Invalid --format for still (expected jpg|png): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (!tfm::media::CatalogExporter::parseFormat(*v, req.exportFormat)) {
+            return ctx.fail("Invalid --format (expected csv|html|md|json|custom): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--kind") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Dup) {
+            if (tfm::file::equalsIgnoreCase(*v, "all")) {
+                req.dupMediaFilter = tfm::media::MediaDupFilter::All;
+            } else if (tfm::file::equalsIgnoreCase(*v, "video")) {
+                req.dupMediaFilter = tfm::media::MediaDupFilter::VideoOnly;
+            } else if (tfm::file::equalsIgnoreCase(*v, "audio")) {
+                req.dupMediaFilter = tfm::media::MediaDupFilter::AudioOnly;
+            } else {
+                return ctx.fail("Invalid --kind (expected all|video|audio): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if ((req.command == CliCommandKind::Export) || (req.command == CliCommandKind::Sources)) {
+            if (!parseLibraryKind(*v, req.libraryKind)) {
+                return ctx.fail("Invalid --kind (expected files|movies|tv|music): " + *v);
+            }
+            return FlagMatch::Matched;
+        }
+        if (!parseNfoKind(*v, req.nfoKind)) {
+            return ctx.fail("Invalid --kind: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--dialect") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::media::NfoCodec::parseDialect(*v, req.nfoDialect)) {
+            return ctx.fail("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--nfo-names") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::vector<tfm::media::MovieNfoFilename> parsedNames{};
+        std::size_t pos{0U};
+        while (pos <= v->size()) {
+            const std::size_t comma{v->find(',', pos)};
+            const std::string_view part{
+                (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
+                                             : std::string_view{*v}.substr(pos, comma - pos)};
+            if (!part.empty()) {
+                tfm::media::MovieNfoFilename fnKind{tfm::media::MovieNfoFilename::FilenameNfo};
+                if (!tfm::media::NfoNamingPolicy::parseFilenameSlug(part, fnKind)) {
+                    return ctx.fail("Invalid --nfo-names entry: " + std::string{part});
+                }
+                parsedNames.push_back(fnKind);
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            pos = comma + 1U;
+        }
+        if (parsedNames.empty()) {
+            return ctx.fail("--nfo-names requires at least one valid filename policy");
+        }
+        req.nfoNamingPolicy.movieFilenames = std::move(parsedNames);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--disc-nfo") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::media::NfoNamingPolicy::parsePlacement(*v, req.nfoNamingPolicy.discPlacement)) {
+            return ctx.fail("Invalid --disc-nfo (expected disc-subfolder|movie-root): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--year") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseU16(*v, req.year)) {
+            return ctx.fail("Invalid --year: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--art-kind") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::scraper::ArtworkDownloader::parseArtworkKind(*v, req.artworkKind)) {
+            return ctx.fail("Invalid --art-kind: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--recover") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        req.doctorRecover = true;
+        if (tfm::file::equalsIgnoreCase(*v, "rollback")) {
+            req.doctorRecoverMode = tfm::file::JournalRecoveryMode::Rollback;
+        } else if (tfm::file::equalsIgnoreCase(*v, "resume")) {
+            req.doctorRecoverMode = tfm::file::JournalRecoveryMode::Resume;
+        } else {
+            return ctx.fail("Invalid --recover (expected rollback|resume): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--fields") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        tfm::scraper::ScrapeFieldMask mask{tfm::scraper::ScrapeFieldMask::none()};
+        std::size_t pos{0U};
+        while (pos <= v->size()) {
+            const std::size_t comma{v->find(',', pos)};
+            const std::string_view part{
+                (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
+                                             : std::string_view{*v}.substr(pos, comma - pos)};
+            if (!part.empty() && !mask.setByKey(part, true)) {
+                return ctx.fail("Unknown --fields key: " + std::string{part});
+            }
+            if (comma == std::string::npos) {
+                break;
+            }
+            pos = comma + 1U;
+        }
+        if (!mask.anySelected()) {
+            return ctx.fail("--fields requires at least one valid field key");
+        }
+        req.scrapeMask = mask;
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseMediaExtFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    if (tok == "--no-collection") {
+        req.traktOpts.syncCollection = false;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--no-watched") {
+        req.traktOpts.syncWatched = false;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--no-ratings") {
+        req.traktOpts.syncRatings = false;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--port") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t port{0U};
+        if (!parseBoundedU32(*v, 1U, 65535U, port)) {
+            return ctx.fail("Invalid --port value (expected 1..65535): " + *v);
+        }
+        req.apiPort = static_cast<std::uint16_t>(port);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--luma-limit") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t lim{0U};
+        if (!parseBoundedU32(*v, 0U, 255U, lim)) {
+            return ctx.fail("Invalid --luma-limit (expected 0..255): " + *v);
+        }
+        req.aspectLumaLimit = static_cast<std::uint8_t>(lim);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--at-ms") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t ms{0U};
+        if (!parseBoundedU32(*v, 0U, 86400000U, ms)) {
+            return ctx.fail("Invalid --at-ms: " + *v);
+        }
+        req.stillAtMs = static_cast<std::uint64_t>(ms);
+        req.stillHasAtMs = true;
+        return FlagMatch::Matched;
+    }
+    if (tok == "--count") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t cnt{0U};
+        if (!parseBoundedU32(*v, 1U, 20U, cnt)) {
+            return ctx.fail("Invalid --count (expected 1..20): " + *v);
+        }
+        req.stillCount = static_cast<std::size_t>(cnt);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-width") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 0U, 15360U, req.stillMaxWidth)) {
+            return ctx.fail("Invalid --max-width: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-height") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 0U, 8640U, req.stillMaxHeight)) {
+            return ctx.fail("Invalid --max-height: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--quality") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        std::uint32_t q{0U};
+        if (!parseBoundedU32(*v, 1U, 100U, q)) {
+            return ctx.fail("Invalid --quality (expected 1..100): " + *v);
+        }
+        req.stillQuality = static_cast<std::uint8_t>(q);
+        return FlagMatch::Matched;
+    }
+    if (tok == "--debounce-ms") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 100U, 60000U, req.watchDebounceMs)) {
+            return ctx.fail("Invalid --debounce-ms (expected 100..60000): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--max-events") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 1U, 100000U, req.watchMaxEvents)) {
+            return ctx.fail("Invalid --max-events: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--timeout-ms") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!parseBoundedU32(*v, 50U, 86400000U, req.watchTimeoutMs)) {
+            return ctx.fail("Invalid --timeout-ms: " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    if (tok == "--direction") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (!tfm::scraper::TraktSyncClient::parseDirection(*v, req.traktOpts.direction)) {
+            return ctx.fail("Invalid --direction (expected both|pull|push): " + *v);
+        }
+        return FlagMatch::Matched;
+    }
+    return FlagMatch::NoMatch;
+}
+
+[[nodiscard]] FlagMatch parseFlag(std::string_view tok, ParseCtx& ctx) {
+    CliRequest& req{ctx.res.request};
+    for (const BoolFlagSpec& spec : kBoolFlags) {
+        if (tok == spec.flag) {
+            req.*(spec.field) = spec.value;
+            return FlagMatch::Matched;
+        }
+    }
+    for (const StringFlagSpec& spec : kStringFlags) {
+        if (tok == spec.flag) {
+            const std::string* v{ctx.needVal(tok)};
+            if (v == nullptr) {
+                return FlagMatch::Error;
+            }
+            req.*(spec.field) = *v;
+            return FlagMatch::Matched;
+        }
+    }
+    using HelperFn = FlagMatch (*)(std::string_view, ParseCtx&);
+    static constexpr HelperFn kHelpers[]{
+        parseScanFlag,
+        parseSyncFlag,
+        parseDupUsageFlag,
+        parseSubsFlag,
+        parseFilterFlag,
+        parseBatchNfoFlag,
+        parseMediaExtFlag,
+    };
+    for (const HelperFn fn : kHelpers) {
+        const FlagMatch m{fn(tok, ctx)};
+        if (m != FlagMatch::NoMatch) {
+            return m;
+        }
+    }
+    return FlagMatch::NoMatch;
 }
 
 } // namespace
@@ -283,1085 +1418,33 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
         return res;
     }
 
-    if (cmd == "init") {
-        res.request.command = CliCommandKind::Init;
-    } else if (cmd == "scan") {
-        res.request.command = CliCommandKind::Scan;
-    } else if (cmd == "nfo") {
-        res.request.command = CliCommandKind::Nfo;
-    } else if (cmd == "rename") {
-        res.request.command = CliCommandKind::Rename;
-    } else if (cmd == "scrape") {
-        res.request.command = CliCommandKind::Scrape;
-    } else if (cmd == "sync") {
-        res.request.command = CliCommandKind::Sync;
-    } else if (cmd == "dup") {
-        res.request.command = CliCommandKind::Dup;
-    } else if (cmd == "usage") {
-        res.request.command = CliCommandKind::Usage;
-    } else if (cmd == "subs") {
-        res.request.command = CliCommandKind::Subs;
-    } else if (cmd == "doctor") {
-        res.request.command = CliCommandKind::Doctor;
-    } else if (cmd == "probe") {
-        res.request.command = CliCommandKind::Probe;
-    } else if (cmd == "artwork") {
-        res.request.command = CliCommandKind::Artwork;
-    } else if (cmd == "trailer") {
-        res.request.command = CliCommandKind::Trailer;
-    } else if (cmd == "filter") {
-        res.request.command = CliCommandKind::Filter;
-    } else if (cmd == "batch") {
-        res.request.command = CliCommandKind::Batch;
-    } else if (cmd == "export") {
-        res.request.command = CliCommandKind::Export;
-    } else if (cmd == "watch") {
-        res.request.command = CliCommandKind::Watch;
-    } else if (cmd == "trakt") {
-        res.request.command = CliCommandKind::Trakt;
-    } else if (cmd == "postprocess") {
-        res.request.command = CliCommandKind::PostProcess;
-    } else if (cmd == "kodi") {
-        res.request.command = CliCommandKind::Kodi;
-    } else if (cmd == "server") {
-        res.request.command = CliCommandKind::Server;
-    } else if (cmd == "sets") {
-        res.request.command = CliCommandKind::Sets;
-    } else if (cmd == "serve") {
-        res.request.command = CliCommandKind::Serve;
-    } else if (cmd == "aspect") {
-        res.request.command = CliCommandKind::Aspect;
-    } else if (cmd == "still") {
-        res.request.command = CliCommandKind::Still;
-    } else if (cmd == "sources") {
-        res.request.command = CliCommandKind::Sources;
-    } else {
+    bool cmdFound{false};
+    for (const CmdSpec& spec : kCommands) {
+        if (cmd == spec.name) {
+            res.request.command = spec.kind;
+            cmdFound = true;
+            break;
+        }
+    }
+    if (!cmdFound) {
         return usageErr("Unknown command: " + std::string{cmd});
     }
 
     std::vector<std::string> positionals{};
     for (std::size_t i{1U}; i < args.size(); ++i) {
         const std::string_view tok{args[i]};
-        auto needVal = [&](std::string_view flag) -> const std::string* {
-            if (i + 1U >= args.size()) {
-                res = usageErr("Missing value for " + std::string{flag});
-                return nullptr;
-            }
-            ++i;
-            return &args[i];
-        };
-
-        if (tok == "--json") {
-            res.request.jsonOutput = true;
-        } else if (tok == "--hash") {
-            res.request.computeHash = true;
-        } else if (tok == "--probe") {
-            res.request.probeMedia = true;
-        } else if (tok == "--group-media") {
-            res.request.groupMedia = true;
-        } else if (tok == "--dry-run") {
-            res.request.applyChanges = false;
-            res.request.traktOpts.dryRun = true;
-        } else if (tok == "--apply") {
-            res.request.applyChanges = true;
-        } else if (tok == "--include-hidden") {
-            res.request.scanSettings.includeHidden = true;
-        } else if (tok == "--include-empty") {
-            res.request.dupEmptyPolicy = tfm::file::EmptyFilePolicy::GroupEmpty;
-            res.request.dupMinBytes = 0U;
-        } else if (tok == "--include-hardlinks") {
-            res.request.dupHardlinkPolicy = tfm::file::HardlinkPolicy::IncludeSameInode;
-        } else if (tok == "--verify") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::file::parseCompareStrategy(*v, res.request.dupVerify)) {
-                return usageErr("Invalid --verify (expected byte|hash-verify|hash): " + *v);
-            }
-        } else if (tok == "--min-size") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (v->empty()) {
-                return usageErr("Invalid --min-size: empty");
-            }
-            std::uint64_t acc{0U};
-            const std::uint64_t maxVal{std::numeric_limits<std::uint64_t>::max()};
-            for (const char ch : *v) {
-                if (!tfm::file::isAsciiDigit(ch)) {
-                    return usageErr("Invalid --min-size: " + *v);
-                }
-                const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
-                if (acc > (maxVal - digit) / 10U) {
-                    return usageErr("Invalid --min-size (overflow): " + *v);
-                }
-                acc = (acc * 10U) + digit;
-            }
-            if (res.request.command == CliCommandKind::Sync) {
-                res.request.syncFilter.minSizeBytes = acc;
-            } else {
-                res.request.dupMinBytes = acc;
-            }
-        } else if (tok == "--max-size") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (v->empty()) {
-                return usageErr("Invalid --max-size: empty");
-            }
-            std::uint64_t acc{0U};
-            const std::uint64_t maxVal{std::numeric_limits<std::uint64_t>::max()};
-            for (const char ch : *v) {
-                if (!tfm::file::isAsciiDigit(ch)) {
-                    return usageErr("Invalid --max-size: " + *v);
-                }
-                const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
-                if (acc > (maxVal - digit) / 10U) {
-                    return usageErr("Invalid --max-size (overflow): " + *v);
-                }
-                acc = (acc * 10U) + digit;
-            }
-            res.request.syncFilter.maxSizeBytes = acc;
-        } else if (tok == "--include") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.syncFilter.includePatterns.push_back(*v);
-        } else if (tok == "--exclude") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.syncFilter.excludePatterns.push_back(*v);
-        } else if (tok == "--max-age-days") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t d{0U};
-            if (!parseBoundedU32(*v, 1U, 36500U, d)) {
-                return usageErr("Invalid --max-age-days: " + *v);
-            }
-            res.request.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Days;
-            res.request.syncFilter.timeSpanValue = d;
-        } else if (tok == "--max-age-hours") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t h{0U};
-            if (!parseBoundedU32(*v, 1U, 876000U, h)) {
-                return usageErr("Invalid --max-age-hours: " + *v);
-            }
-            res.request.syncFilter.timeSpanUnit = tfm::sync::TimeSpanUnit::Hours;
-            res.request.syncFilter.timeSpanValue = h;
-        } else if (tok == "--bandwidth-mbps") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t mbps{0U};
-            if (!parseBoundedU32(*v, 0U, 10000U, mbps)) {
-                return usageErr("Invalid --bandwidth-mbps (expected 0..10000): " + *v);
-            }
-            res.request.syncBandwidthBps = static_cast<std::uint64_t>(mbps) * 1024ULL * 1024ULL;
-        } else if (tok == "--chunk-kb") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t kb{0U};
-            if (!parseBoundedU32(*v, 4U, 4096U, kb)) {
-                return usageErr("Invalid --chunk-kb (expected 4..4096): " + *v);
-            }
-            res.request.syncChunkBytes = static_cast<std::size_t>(kb) * 1024U;
-        } else if (tok == "--no-resume") {
-            res.request.syncEnableResume = false;
-        } else if (tok == "--no-lock") {
-            res.request.syncEnableLockfiles = false;
-        } else if (tok == "--lock-stale-sec") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t sec{0U};
-            if (!parseBoundedU32(*v, 0U, 86400U, sec)) {
-                return usageErr("Invalid --lock-stale-sec (expected 0..86400): " + *v);
-            }
-            res.request.syncLockStaleMs = static_cast<std::int64_t>(sec) * 1000LL;
-        } else if (tok == "--no-space-check") {
-            res.request.syncEnableFreeSpace = false;
-        } else if (tok == "--space-margin-mb") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t mb{0U};
-            if (!parseBoundedU32(*v, 0U, 1048576U, mb)) {
-                return usageErr("Invalid --space-margin-mb (expected 0..1048576): " + *v);
-            }
-            res.request.syncSpaceMarginBytes = static_cast<std::uint64_t>(mb) * 1024ULL * 1024ULL;
-        } else if (tok == "--add-genre") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.batchPatch.genresMode = tfm::media::ListEditMode::Add;
-            res.request.batchPatch.genres.push_back(*v);
-        } else if (tok == "--remove-genre") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.batchPatch.genresMode = tfm::media::ListEditMode::Remove;
-            res.request.batchPatch.genres.push_back(*v);
-        } else if (tok == "--add-tag") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.batchPatch.tagsMode = tfm::media::ListEditMode::Add;
-            res.request.batchPatch.tags.push_back(*v);
-        } else if (tok == "--remove-tag") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.batchPatch.tagsMode = tfm::media::ListEditMode::Remove;
-            res.request.batchPatch.tags.push_back(*v);
-        } else if (tok == "--mark-watched") {
-            res.request.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkWatched;
-        } else if (tok == "--mark-unwatched") {
-            res.request.batchPatch.watchedEdit = tfm::media::WatchedEdit::MarkUnwatched;
-        } else if (tok == "--rating") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            float parsedVal{0.0F};
-            try {
-                std::size_t consumed{0U};
-                parsedVal = std::stof(*v, &consumed);
-                if (consumed != v->size()) {
-                    return usageErr("Invalid --rating (expected 0.0..10.0): " + *v);
-                }
-            } catch (...) {
-                return usageErr("Invalid --rating (expected 0.0..10.0): " + *v);
-            }
-            const auto score{tfm::media::RatingScore::create(parsedVal)};
-            if (!score.has_value()) {
-                return usageErr("Invalid --rating out of range [0.0, 10.0]: " + *v);
-            }
-            res.request.batchPatch.ratingEdit = tfm::media::RatingEdit::Set;
-            res.request.batchPatch.ratingScore = *score;
-        } else if (tok == "--write-nfo") {
-            res.request.batchWriteNfo = true;
-        } else if (tok == "--format") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (res.request.command == CliCommandKind::Still) {
-                if (tfm::file::equalsIgnoreCase(*v, "jpg") || tfm::file::equalsIgnoreCase(*v, "jpeg")) {
-                    res.request.stillFormat = tfm::media::StillImageFormat::Jpeg;
-                } else if (tfm::file::equalsIgnoreCase(*v, "png")) {
-                    res.request.stillFormat = tfm::media::StillImageFormat::Png;
-                } else {
-                    return usageErr("Invalid --format for still (expected jpg|png): " + *v);
-                }
-            } else if (!tfm::media::CatalogExporter::parseFormat(*v, res.request.exportFormat)) {
-                return usageErr("Invalid --format (expected csv|html|md|json|custom): " + *v);
-            }
-        } else if (tok == "--out") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.exportOutPath = *v;
-        } else if (tok == "--kind") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (res.request.command == CliCommandKind::Dup) {
-                if (tfm::file::equalsIgnoreCase(*v, "all")) {
-                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::All;
-                } else if (tfm::file::equalsIgnoreCase(*v, "video")) {
-                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::VideoOnly;
-                } else if (tfm::file::equalsIgnoreCase(*v, "audio")) {
-                    res.request.dupMediaFilter = tfm::media::MediaDupFilter::AudioOnly;
-                } else {
-                    return usageErr("Invalid --kind (expected all|video|audio): " + *v);
-                }
-            } else if ((res.request.command == CliCommandKind::Export) ||
-                       (res.request.command == CliCommandKind::Sources)) {
-                if (!parseLibraryKind(*v, res.request.libraryKind)) {
-                    return usageErr("Invalid --kind (expected files|movies|tv|music): " + *v);
-                }
-            } else if (!parseNfoKind(*v, res.request.nfoKind)) {
-                return usageErr("Invalid --kind: " + *v);
-            }
-        } else if (tok == "--data-dir" || tok == "--root" || tok == "--host" ||
-                   tok == "--port" || tok == "--api-key") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tok == "--root") {
-                res.request.targetDir = *v;
-            } else if (tok == "--host") {
-                res.request.apiHost = *v;
-            } else if (tok == "--api-key") {
-                res.request.apiKey = *v;
-            } else if (tok == "--port") {
-                std::uint32_t parsedPort{0U};
-                bool portOk{!v->empty()};
-                for (const char ch : *v) {
-                    if (ch < '0' || ch > '9') {
-                        portOk = false;
-                        break;
-                    }
-                    const auto d{static_cast<std::uint32_t>(ch - '0')};
-                    if (parsedPort > (65535U - d) / 10U) {
-                        portOk = false;
-                        break;
-                    }
-                    parsedPort = parsedPort * 10U + d;
-                }
-                if (!portOk || parsedPort == 0U || parsedPort > 65535U) {
-                    return usageErr("Invalid --port value (expected 1..65535): " + *v);
-                }
-                res.request.apiPort = static_cast<std::uint16_t>(parsedPort);
-            } else {
-                res.request.dataDir = *v;
-            }
-        } else if (tok == "--threshold") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            try {
-                std::size_t pos{0U};
-                const float val{std::stof(*v, &pos)};
-                if (pos != v->size() || !std::isfinite(val) || val < 0.10F || val > 1.0F) {
-                    return usageErr("Invalid --threshold (expected 0.10..1.0): " + *v);
-                }
-                res.request.dupThreshold = val;
-            } catch (...) {
-                return usageErr("Invalid --threshold (expected 0.10..1.0): " + *v);
-            }
-        } else if (tok == "--decoder") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::media::parseDecoderBackend(*v, res.request.dupDecoder)) {
-                return usageErr("Invalid --decoder: " + *v);
-            }
-        } else if (tok == "--ffmpeg") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.ffmpegPath = *v;
-        } else if (tok == "--gst-launch") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.gstLaunchPath = *v;
-        } else if (tok == "--layout") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::file::TreemapLayout::parseAlgo(*v, res.request.usageAlgo)) {
-                return usageErr("Invalid --layout: " + *v);
-            }
-        } else if (tok == "--depth") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t d{0U};
-            if (!parseBoundedU32(*v, tfm::file::LayoutOptions::kMinDepth,
-                                 tfm::file::LayoutOptions::kMaxDepth, d)) {
-                return usageErr("Invalid --depth (expected 1..16): " + *v);
-            }
-            res.request.usageDepth = static_cast<std::uint16_t>(d);
-        } else if (tok == "--top") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t t{0U};
-            if (!parseBoundedU32(*v, 1U, 500U, t)) {
-                return usageErr("Invalid --top (expected 1..500): " + *v);
-            }
-            res.request.usageTop = t;
-        } else if (tok == "--lang") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.subsLang = *v;
-        } else if (tok == "--mode") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (res.request.command == CliCommandKind::Aspect) {
-                if (tfm::file::equalsIgnoreCase(*v, "fast")) {
-                    res.request.aspectMode = tfm::media::AspectDetectMode::Fast;
-                } else if (tfm::file::equalsIgnoreCase(*v, "balanced")) {
-                    res.request.aspectMode = tfm::media::AspectDetectMode::Balanced;
-                } else if (tfm::file::equalsIgnoreCase(*v, "thorough")) {
-                    res.request.aspectMode = tfm::media::AspectDetectMode::Thorough;
-                } else {
-                    return usageErr("Invalid --mode for aspect (expected fast|balanced|thorough): " + *v);
-                }
-            } else if (res.request.command == CliCommandKind::Trailer) {
-                if (tfm::file::equalsIgnoreCase(*v, "strm")) {
-                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::StrmLink;
-                } else if (tfm::file::equalsIgnoreCase(*v, "direct")) {
-                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::DirectDownload;
-                } else if (tfm::file::equalsIgnoreCase(*v, "yt-dlp") ||
-                           tfm::file::equalsIgnoreCase(*v, "ytdlp")) {
-                    res.request.trailerMode = tfm::scraper::TrailerSaveMode::ExternalYtDlp;
-                } else {
-                    return usageErr("Invalid --mode for trailer (expected strm|direct|yt-dlp): " + *v);
-                }
-            } else if (!tfm::scraper::SubtitleDownloader::parseSearchMode(*v, res.request.subsMode)) {
-                return usageErr("Invalid --mode (expected auto|hash|name): " + *v);
-            }
-        } else if (tok == "--hi") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::scraper::SubtitleDownloader::parseHiPolicy(*v, res.request.subsHiPolicy)) {
-                return usageErr("Invalid --hi (expected include|exclude|only): " + *v);
-            }
-        } else if (tok == "--season") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseU16(*v, res.request.subsSeason)) {
-                return usageErr("Invalid --season: " + *v);
-            }
-        } else if (tok == "--episode") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseU16(*v, res.request.subsEpisode)) {
-                return usageErr("Invalid --episode: " + *v);
-            }
-        } else if (tok == "--api-key") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.subsApiKey = *v;
-        } else if (tok == "--overwrite") {
-            res.request.subsOverwrite = true;
-        } else if (tok == "--hi-suffix") {
-            res.request.subsHiSuffix = true;
-        } else if (tok == "--translate") {
-            res.request.asrTaskMode = tfm::media::AsrTaskMode::TranslateToEnglish;
-        } else if (tok == "--model") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.asrModelPath = *v;
-        } else if (tok == "--whisper-bin") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.asrWhisperBin = *v;
-        } else if (tok == "--backend") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (res.request.command == CliCommandKind::Aspect) {
-                if (!tfm::media::AspectRatioDetector::parseAspectBackend(*v, res.request.aspectBackend)) {
-                    return usageErr("Invalid --backend for aspect: " + *v);
-                }
-            } else if (res.request.command == CliCommandKind::Still) {
-                if (!tfm::media::StillFrameGrabber::parseStillBackend(*v, res.request.stillBackend)) {
-                    return usageErr("Invalid --backend for still: " + *v);
-                }
-            } else if (!tfm::media::parseAsrBackend(*v, res.request.asrBackend)) {
-                return usageErr("Invalid --backend (expected auto|whisper|whisper-cli|none): " +
-                                *v);
-            }
-        } else if (tok == "--chunk-sec") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 0U, 60U, res.request.asrChunkSec)) {
-                return usageErr("Invalid --chunk-sec (expected 0..60): " + *v);
-            }
-        } else if (tok == "--threads") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tfm::file::equalsIgnoreCase(*v, "auto")) {
-                res.request.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::AutoByDevice;
-            } else {
-                std::uint32_t ops{0U};
-                if (!parseBoundedU32(*v, tfm::file::ScanSettings::kMinParallelOps,
-                                     tfm::file::ScanSettings::kMaxParallelOps, ops)) {
-                    return usageErr("Invalid --threads: " + *v);
-                }
-                res.request.scanSettings.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
-                res.request.scanSettings.fixedParallelOps = ops;
-            }
-        } else if (tok == "--device-threads") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            const std::size_t eq{v->find('=')};
-            std::uint32_t ops{0U};
-            if (eq == std::string::npos || eq == 0U ||
-                !parseBoundedU32(std::string_view{*v}.substr(eq + 1U),
-                                 tfm::file::ScanSettings::kMinParallelOps,
-                                 tfm::file::ScanSettings::kMaxParallelOps, ops) ||
-                !res.request.scanSettings.setDeviceOverride(
-                    std::string_view{*v}.substr(0U, eq), ops)) {
-                return usageErr("Invalid --device-threads (expected id=1..64): " + *v);
-            }
-        } else if (tok == "--compare") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseCompare(*v, res.request.scanSettings.compareVariant)) {
-                return usageErr("Invalid --compare: " + *v);
-            }
-        } else if (tok == "--mtime-tolerance") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t ms{0U};
-            if (!parseBoundedU32(*v, 0U,
-                                 static_cast<std::uint32_t>(
-                                     tfm::file::ScanSettings::kMaxMtimeToleranceMs),
-                                 ms)) {
-                return usageErr("Invalid --mtime-tolerance: " + *v);
-            }
-            res.request.scanSettings.mtimeToleranceMs = static_cast<std::int64_t>(ms);
-        } else if (tok == "--max-depth") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t depth{0U};
-            if (!parseBoundedU32(*v, 0U,
-                                 static_cast<std::uint32_t>(tfm::file::ScanSettings::kMaxDepthLimit),
-                                 depth)) {
-                return usageErr("Invalid --max-depth: " + *v);
-            }
-            res.request.scanSettings.maxDepth = static_cast<std::size_t>(depth);
-        } else if (tok == "--ignore") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.scanSettings.ignoreGlobs.push_back(*v);
-        } else if (tok == "--type") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseLibraryKind(*v, res.request.libraryKind)) {
-                return usageErr("Invalid --type: " + *v);
-            }
-        } else if (tok == "--preset") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.renamePresetName = *v;
-        } else if (tok == "--clean-empty-dirs") {
-            res.request.cleanEmptyDirs = true;
-        } else if (tok == "--template") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.templateStr = *v;
-        } else if (tok == "--title") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.title = *v;
-        } else if (tok == "--year") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseU16(*v, res.request.year)) {
-                return usageErr("Invalid --year: " + *v);
-            }
-        } else if (tok == "--provider") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.provider = *v;
-        } else if (tok == "--local") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.targetDir = *v;
-        } else if (tok == "--target") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.remoteTarget = *v;
-        } else if (tok == "--transport") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseTransport(*v, res.request.transport)) {
-                return usageErr("Invalid --transport: " + *v);
-            }
-        } else if (tok == "--variant") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseVariant(*v, res.request.syncVariant)) {
-                return usageErr("Invalid --variant: " + *v);
-            }
-        } else if (tok == "--conflict") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (res.request.command == CliCommandKind::Trakt) {
-                if (!tfm::scraper::TraktSyncClient::parseConflict(*v, res.request.traktOpts.conflictPolicy)) {
-                    return usageErr("Invalid Trakt --conflict (expected merge|remote|local): " + *v);
-                }
-            } else if (!parseConflict(*v, res.request.conflictPolicy)) {
-                return usageErr("Invalid --conflict: " + *v);
-            }
-        } else if (tok == "--node") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.nodeId = *v;
-        } else if (tok == "--art-kind") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::scraper::ArtworkDownloader::parseArtworkKind(*v, res.request.artworkKind)) {
-                return usageErr("Invalid --art-kind: " + *v);
-            }
-        } else if (tok == "--url") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.artworkUrl = *v;
-        } else if (tok == "--stem") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.artworkStem = *v;
-        } else if (tok == "--missing") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tfm::file::equalsIgnoreCase(*v, "nfo")) {
-                res.request.filterCriteria.hasNfo = tfm::media::TriFilter::OnlyNo;
-            } else if (tfm::file::equalsIgnoreCase(*v, "art") ||
-                       tfm::file::equalsIgnoreCase(*v, "artwork")) {
-                res.request.filterCriteria.hasArtwork = tfm::media::TriFilter::OnlyNo;
-            } else if (tfm::file::equalsIgnoreCase(*v, "sub") ||
-                       tfm::file::equalsIgnoreCase(*v, "subs") ||
-                       tfm::file::equalsIgnoreCase(*v, "subtitles")) {
-                res.request.filterCriteria.hasSubtitles = tfm::media::TriFilter::OnlyNo;
-            } else if (tfm::file::equalsIgnoreCase(*v, "trailer")) {
-                res.request.filterCriteria.hasTrailer = tfm::media::TriFilter::OnlyNo;
-            } else if (tfm::file::equalsIgnoreCase(*v, "set") ||
-                       tfm::file::equalsIgnoreCase(*v, "movieset")) {
-                res.request.filterCriteria.hasMovieSet = tfm::media::TriFilter::OnlyNo;
-            } else {
-                return usageErr("Invalid --missing (expected nfo|artwork|subs|trailer|set): " + *v);
-            }
-        } else if (tok == "--watched") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tfm::file::equalsIgnoreCase(*v, "yes") || tfm::file::equalsIgnoreCase(*v, "true")) {
-                res.request.filterCriteria.watched = tfm::media::TriFilter::OnlyYes;
-            } else if (tfm::file::equalsIgnoreCase(*v, "no") || tfm::file::equalsIgnoreCase(*v, "false")) {
-                res.request.filterCriteria.watched = tfm::media::TriFilter::OnlyNo;
-            } else {
-                return usageErr("Invalid --watched (expected yes|no): " + *v);
-            }
-        } else if (tok == "--year-min") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t y{0U};
-            if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
-                return usageErr("Invalid --year-min (expected 1888..2150): " + *v);
-            }
-            res.request.filterCriteria.minYear = static_cast<std::uint16_t>(y);
-        } else if (tok == "--year-max") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t y{0U};
-            if (!parseBoundedU32(*v, 1888U, 2150U, y)) {
-                return usageErr("Invalid --year-max (expected 1888..2150): " + *v);
-            }
-            res.request.filterCriteria.maxYear = static_cast<std::uint16_t>(y);
-        } else if (tok == "--res") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::media::MediaFilter::parseResFilter(*v, res.request.filterCriteria.resolution)) {
-                return usageErr("Invalid --res: " + *v);
-            }
-        } else if (tok == "--hdr") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::media::MediaFilter::parseHdrFilter(*v, res.request.filterCriteria.hdr)) {
-                return usageErr("Invalid --hdr: " + *v);
-            }
-        } else if (tok == "--codec") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.videoCodec = *v;
-        } else if (tok == "--genre") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.genre = *v;
-        } else if (tok == "--tag") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.tag = *v;
-        } else if (tok == "--cert") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.certification = *v;
-        } else if (tok == "--studio") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.studio = *v;
-        } else if (tok == "--source") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            const tfm::media::MediaSource ms{tfm::media::parseMediaSource(*v)};
-            if (ms == tfm::media::MediaSource::Unknown) {
-                return usageErr("Invalid --source: " + *v);
-            }
-            res.request.filterCriteria.mediaSource = ms;
-        } else if (tok == "--datasource") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t dsId{0U};
-            if (!parseBoundedU32(*v, 1U, 1000000000U, dsId)) {
-                return usageErr("Invalid --datasource (expected >= 1): " + *v);
-            }
-            res.request.filterCriteria.dataSourceId = static_cast<std::uint64_t>(dsId);
-        } else if (tok == "--set") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.filterCriteria.movieSet = *v;
-        } else if (tok == "--recover") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.doctorRecover = true;
-            if (tfm::file::equalsIgnoreCase(*v, "rollback")) {
-                res.request.doctorRecoverMode = tfm::file::JournalRecoveryMode::Rollback;
-            } else if (tfm::file::equalsIgnoreCase(*v, "resume")) {
-                res.request.doctorRecoverMode = tfm::file::JournalRecoveryMode::Resume;
-            } else {
-                return usageErr("Invalid --recover (expected rollback|resume): " + *v);
-            }
-        } else if (tok == "--clean-temp") {
-            res.request.doctorCleanTemp = true;
-        } else if (tok == "--duplicates") {
-            res.request.filterCriteria.isDuplicate = tfm::media::TriFilter::OnlyYes;
-        } else if (tok == "--query") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            tfm::media::MediaFilter::parseQueryExpr(*v, res.request.filterCriteria);
-        } else if (tok == "--luma-limit") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t lim{0U};
-            if (!parseBoundedU32(*v, 0U, 255U, lim)) {
-                return usageErr("Invalid --luma-limit (expected 0..255): " + *v);
-            }
-            res.request.aspectLumaLimit = static_cast<std::uint8_t>(lim);
-        } else if (tok == "--at-ms") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t ms{0U};
-            if (!parseBoundedU32(*v, 0U, 86400000U, ms)) {
-                return usageErr("Invalid --at-ms: " + *v);
-            }
-            res.request.stillAtMs = static_cast<std::uint64_t>(ms);
-            res.request.stillHasAtMs = true;
-        } else if (tok == "--count") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t cnt{0U};
-            if (!parseBoundedU32(*v, 1U, 20U, cnt)) {
-                return usageErr("Invalid --count (expected 1..20): " + *v);
-            }
-            res.request.stillCount = static_cast<std::size_t>(cnt);
-        } else if (tok == "--max-width") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 0U, 15360U, res.request.stillMaxWidth)) {
-                return usageErr("Invalid --max-width: " + *v);
-            }
-        } else if (tok == "--max-height") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 0U, 8640U, res.request.stillMaxHeight)) {
-                return usageErr("Invalid --max-height: " + *v);
-            }
-        } else if (tok == "--dialect") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::media::NfoCodec::parseDialect(*v, res.request.nfoDialect)) {
-                return usageErr("Invalid --dialect (expected kodi|kodi-legacy|jellyfin|emby|plex|mediaportal): " + *v);
-            }
-        } else if (tok == "--nfo-names") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::vector<tfm::media::MovieNfoFilename> parsedNames{};
-            std::size_t pos{0U};
-            while (pos <= v->size()) {
-                const std::size_t comma{v->find(',', pos)};
-                const std::string_view part{
-                    (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
-                                                 : std::string_view{*v}.substr(pos, comma - pos)};
-                if (!part.empty()) {
-                    tfm::media::MovieNfoFilename fnKind{tfm::media::MovieNfoFilename::FilenameNfo};
-                    if (!tfm::media::NfoNamingPolicy::parseFilenameSlug(part, fnKind)) {
-                        return usageErr("Invalid --nfo-names entry: " + std::string{part});
-                    }
-                    parsedNames.push_back(fnKind);
-                }
-                if (comma == std::string::npos) {
-                    break;
-                }
-                pos = comma + 1U;
-            }
-            if (parsedNames.empty()) {
-                return usageErr("--nfo-names requires at least one valid filename policy");
-            }
-            res.request.nfoNamingPolicy.movieFilenames = std::move(parsedNames);
-        } else if (tok == "--disc-nfo") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::media::NfoNamingPolicy::parsePlacement(*v, res.request.nfoNamingPolicy.discPlacement)) {
-                return usageErr("Invalid --disc-nfo (expected disc-subfolder|movie-root): " + *v);
-            }
-        } else if (tok == "--debounce-ms") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 100U, 60000U, res.request.watchDebounceMs)) {
-                return usageErr("Invalid --debounce-ms (expected 100..60000): " + *v);
-            }
-        } else if (tok == "--max-events") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 1U, 100000U, res.request.watchMaxEvents)) {
-                return usageErr("Invalid --max-events: " + *v);
-            }
-        } else if (tok == "--timeout-ms") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!parseBoundedU32(*v, 50U, 86400000U, res.request.watchTimeoutMs)) {
-                return usageErr("Invalid --timeout-ms: " + *v);
-            }
-        } else if (tok == "--fields") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            tfm::scraper::ScrapeFieldMask mask{tfm::scraper::ScrapeFieldMask::none()};
-            std::size_t pos{0U};
-            while (pos <= v->size()) {
-                const std::size_t comma{v->find(',', pos)};
-                const std::string_view part{
-                    (comma == std::string::npos) ? std::string_view{*v}.substr(pos)
-                                                 : std::string_view{*v}.substr(pos, comma - pos)};
-                if (!part.empty() && !mask.setByKey(part, true)) {
-                    return usageErr("Unknown --fields key: " + std::string{part});
-                }
-                if (comma == std::string::npos) {
-                    break;
-                }
-                pos = comma + 1U;
-            }
-            if (!mask.anySelected()) {
-                return usageErr("--fields requires at least one valid field key");
-            }
-            res.request.scrapeMask = mask;
-        } else if (tok == "--fill-empty") {
-            res.request.scrapeOverwriteMode = tfm::scraper::OverwriteMode::FillEmptyOnly;
-        } else if (tok == "--yt-dlp") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.ytDlpPath = *v;
-        } else if (tok == "--lock-data") {
-            res.request.nfoLockData = true;
-        } else if (tok.rfind("--kodi-", 0U) == 0U) {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tok == "--kodi-url") {
-                res.request.kodiUrl = *v;
-            } else if (tok == "--kodi-user") {
-                res.request.kodiUser = *v;
-            } else if (tok == "--kodi-pass") {
-                res.request.kodiPass = *v;
-            } else {
-                return usageErr("Unknown flag: " + std::string{tok});
-            }
-        } else if (tok.rfind("--server-", 0U) == 0U) {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (tok == "--server-url") {
-                res.request.serverUrl = *v;
-            } else if (tok == "--server-key") {
-                res.request.serverApiKey = *v;
-            } else if (tok == "--server-section") {
-                res.request.serverSectionId = *v;
-            } else {
-                return usageErr("Unknown flag: " + std::string{tok});
-            }
-        } else if (tok == "--client-id") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.traktClientId = *v;
-        } else if (tok == "--client-secret") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.traktClientSecret = *v;
-        } else if (tok == "--device-code") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            res.request.traktDeviceCode = *v;
-        } else if (tok == "--direction") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            if (!tfm::scraper::TraktSyncClient::parseDirection(*v, res.request.traktOpts.direction)) {
-                return usageErr("Invalid --direction (expected both|pull|push): " + *v);
-            }
-        } else if (tok == "--no-collection") {
-            res.request.traktOpts.syncCollection = false;
-        } else if (tok == "--no-watched") {
-            res.request.traktOpts.syncWatched = false;
-        } else if (tok == "--no-ratings") {
-            res.request.traktOpts.syncRatings = false;
-        } else if (tok == "--quality") {
-            const std::string* v{needVal(tok)};
-            if (v == nullptr) {
-                return res;
-            }
-            std::uint32_t q{0U};
-            if (!parseBoundedU32(*v, 1U, 100U, q)) {
-                return usageErr("Invalid --quality (expected 1..100): " + *v);
-            }
-            res.request.stillQuality = static_cast<std::uint8_t>(q);
-        } else if (!tok.empty() && (tok[0U] == '-')) {
-            return usageErr("Unknown flag: " + std::string{tok});
-        } else {
-            positionals.push_back(std::string{tok});
+        ParseCtx ctx{res, args, i};
+        const FlagMatch m{parseFlag(tok, ctx)};
+        if (m == FlagMatch::Error) {
+            return res;
         }
+        if (m == FlagMatch::Matched) {
+            continue;
+        }
+        if (!tok.empty() && (tok[0U] == '-')) {
+            return usageErr("Unknown flag: " + std::string{tok});
+        }
+        positionals.push_back(std::string{tok});
     }
 
     switch (res.request.command) {

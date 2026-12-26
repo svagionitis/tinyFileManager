@@ -122,9 +122,9 @@ Measured line counts in the current working tree:
 3. **Unify JSON parsers (`ConfigJson` vs `JsonLite`):**
    - `MediaCore` ships `ConfigJson` while `ScraperCore` ships `JsonLite` — two bounded RFC 8259 parsers with separate depth checks and maintenance surfaces.
    - **Action:** Move `JsonLite` down to `FileCore` (zero-Qt, zero-dep) and gradually retire `ConfigJsonReader`.
-4. **Replace `CliParser.cpp` `if/else if` chain with a dispatch table:**
-   - Eliminates MSVC `C1061` permanently and shrinks `CliParser.cpp` substantially.
-   - Pattern: `std::map<std::string_view, OptionHandler>` + per-command validator functions.
+4. **Replace `CliParser.cpp` `if/else if` chain with tables & domain helpers ([plan](cli_parser_table_drive_plan.md)):**
+   - Currently **`194` `} else if (` branches** in `CliParser::parse()`, repeatedly hitting MSVC `C1061`.
+   - Pattern: `kCommands[]`, `kBoolFlags[]`, `kStringFlags[]` tables + cohesive `FlagMatch`-returning domain helpers.
 5. **Decompose `FileManagerController.cpp` & `MainWindow.cpp` incrementally:**
    - Extract self-contained dialogs out of `MainWindow.cpp` into `apps/gui-qt/*Dialog.{h,cpp}` (matching existing `TraktSyncDialog`, `EntityEditDialog`, `PostProcessDialog`).
    - Split `FileManagerController` internals into focused helper `.cpp` files (e.g., `ControllerBatch.cpp`, `ControllerIntegrations.cpp`, `ControllerApi.cpp`) without breaking the public facade.
@@ -144,7 +144,7 @@ Measured line counts in the current working tree:
    - Consolidate `QtApiJobSink` / `CliJobSink` / `TuiJobSink` into `BoundedApiJobQueue` backed by actual job execution (Bug #3).
 3. **Deduplication & Simplification:**
    - Add `AsciiUtils::toLowerAsciiCopy()` and remove `15+` local copies.
-   - Table-drive `CliParser.cpp` to eliminate MSVC `C1061`.
+   - ~~Table-drive `CliParser.cpp` to eliminate MSVC `C1061`.~~ **Done** ([cli_parser_table_drive_plan.md](cli_parser_table_drive_plan.md)).
    - Extract inline dialogs from `MainWindow.cpp` and split `FileManagerController.cpp` translation units.
 4. **Longer-Term Consolidation:**
    - Promote `JsonLite` to `FileCore` and retire duplicate `ConfigJsonReader`.
