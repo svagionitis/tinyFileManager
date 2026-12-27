@@ -69,6 +69,11 @@ flowchart LR
 | `sample_10s.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_AC3"` | `2` / `48000` | `language == "eng"`, `aspectRatio ≈ 4/3` |
 | `sample_10s.avi` | `"avi"` | `320 x 240` | `~10000` (±500 ms) | `"XVID"` | `"mp3"` | `2` / `44100` | `frameRateFps ≈ 10.0` |
 | `sample_10s.ts` | `"ts"` | `0` (PMT-only) | `0` (PMT-only) | `"avc1"` | `"aac"` | PMT-only | 188-byte sync; verifies real `ffmpeg` PAT/PMT |
+| `sample_10s_h264_aac_srt.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEG4/ISO/AVC"` | `"A_AAC"` | `2` / `48000` | Embedded `S_TEXT/UTF8` (`eng`, `"English"`) |
+| `sample_10s_hevc10_aac51_multisub.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_AAC"` | `6` (`eng`) + `2` (`ell`) | Embedded `S_TEXT/UTF8` (`eng`) + `S_TEXT/ASS` (`ell`) |
+| `sample_10s_aac51.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `6` / `48000` | 5.1 surround MP4 (`bt709`) |
+| `sample_10s_ac3_51.avi` | `"avi"` | `320 x 240` | `~10000` (±500 ms) | `"XVID"` | `"ac3"` | `6` / `48000` | 5.1 AC-3 in AVI |
+| `sample_10s.eng.srt` | sidecar | — | — | — | — | — | Non-empty external `.srt` matching `sample_10s.mp4` |
 
 > **Note:** On the first run, if `ffmpeg 9.0.2` emits a slightly different duration/codec tag (e.g. `overallBitrateKbps` or `mp4a` vs `aac`), update assertions only after confirming the exact `ffmpeg` container header rather than weakening checks.
 

@@ -193,7 +193,11 @@ ProbeError parseAviHeader(const std::uint8_t* data, std::size_t len, TechInfo& o
                 }
             } else if (lastStreamType == "auds" && chunkSize >= 14U &&
                        outInfo.audioStreams.size() < BuiltinMediaProbe::kMaxStreamsPerKind) {
-                const std::uint16_t fmtTag{readLe16(strf)};
+                std::uint16_t fmtTag{readLe16(strf)};
+                if (fmtTag == 0xFFFEU && chunkSize >= 26U) {
+                    // WAVE_FORMAT_EXTENSIBLE stores the real format tag at SubFormat[0..1].
+                    fmtTag = readLe16(strf + 24U);
+                }
                 const std::uint16_t channels{readLe16(strf + 2U)};
                 const std::uint32_t sampleRate{readLe32(strf + 4U)};
                 const std::uint32_t avgBps{readLe32(strf + 8U)};
