@@ -3,6 +3,7 @@ add_executable(TestMediaCore
     TestXmlLite.cpp
     TestNfoCodec.cpp
     TestBuiltinMediaProbe.cpp
+    TestBuiltinMediaProbeEdge.cpp
     TestFullMediaProbing.cpp
     TestAspectRatioDetector.cpp
     TestAudioTagReader.cpp
