@@ -1,6 +1,10 @@
 /// @file TestMainWindow.cpp
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
+#include <QPalette>
+#include <QStyle>
+
 #include "TestQtHelpers.h"
+#include "ThemePalette.h"
 
 #include <cstdint>
 
@@ -829,6 +833,39 @@ TEST(FileManagerQtTest, ScanSettingsDialogApiServerControlsAndFailClosed) {
     EXPECT_EQ(dlg.apiHost(), QStringLiteral("127.0.0.1"));
     EXPECT_EQ(dlg.apiPort(), 7878U);
     EXPECT_TRUE(dlg.apiKey().isEmpty());
+}
+
+TEST(FileManagerQtTest, DarkThemeAppliesFusionPaletteAndLeanQss) {
+    ASSERT_NE(qApp, nullptr);
+
+    const QPalette pal{tfm::gui::makeDarkPalette()};
+    EXPECT_EQ(pal.color(QPalette::Window), QColor{QStringLiteral("#1a1c1e")});
+    EXPECT_EQ(pal.color(QPalette::Base), QColor{QStringLiteral("#202327")});
+    EXPECT_EQ(pal.color(QPalette::Highlight), QColor{QStringLiteral("#2b5b84")});
+    EXPECT_EQ(pal.color(QPalette::Disabled, QPalette::WindowText),
+              QColor{QStringLiteral("#6b7280")});
+    EXPECT_NE(pal.color(QPalette::Active, QPalette::WindowText),
+              pal.color(QPalette::Disabled, QPalette::WindowText));
+
+    ASSERT_TRUE(tfm::gui::applyDarkTheme(*qApp));
+    ASSERT_NE(qApp->style(), nullptr);
+    // setStyleSheet wraps Fusion in QStyleSheetStyle (empty objectName), so check class/name.
+    const QString styleName{qApp->style()->name()};
+    EXPECT_TRUE(styleName.compare(QStringLiteral("fusion"), Qt::CaseInsensitive) == 0 ||
+                QString::fromLatin1(qApp->style()->metaObject()->className()) ==
+                    QStringLiteral("QStyleSheetStyle"));
+    const QString sheet{qApp->styleSheet()};
+    EXPECT_FALSE(sheet.isEmpty());
+    // Global wildcard color override must stay removed so QPalette drives widget states.
+    EXPECT_FALSE(sheet.contains(QStringLiteral("QMainWindow, QWidget")));
+    EXPECT_TRUE(sheet.contains(QStringLiteral("QTabBar::tab:selected")));
+    EXPECT_EQ(qApp->font().pixelSize(), 12);
+
+    // MainWindow wrapper delegates cleanly and preserves idempotent application.
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+    EXPECT_TRUE(win.applyDarkTheme());
 }
 
 } // namespace

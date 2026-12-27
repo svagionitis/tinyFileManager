@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
 #include <QCheckBox>
 #include <QDate>
@@ -50,6 +51,7 @@
 #include "ScrapeMatchDialog.h"
 #include "SubtitleSearchDialog.h"
 #include "SyncFilterDialog.h"
+#include "ThemePalette.h"
 #include "TraktSyncDialog.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
@@ -756,12 +758,10 @@ void MainWindow::syncFacetOptions() {
 
 bool MainWindow::applyDarkTheme() {
     initGuiResources();
-    QFile qss{QStringLiteral(":/themes/ThemeDark.qss")};
-    if (!qss.open(QIODevice::ReadOnly | QIODevice::Text)) {
+    if (qApp == nullptr) {
         return false;
     }
-    setStyleSheet(QString::fromUtf8(qss.readAll()));
-    return true;
+    return tfm::gui::applyDarkTheme(*qApp);
 }
 
 void MainWindow::toggleTaskPopup() {

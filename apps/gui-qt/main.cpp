@@ -7,6 +7,7 @@
 #include "IconFactory.h"
 #include "LocalFileSystem.h"
 #include "MainWindow.h"
+#include "ThemePalette.h"
 
 int main(int argc, char* argv[]) {
     QApplication app{argc, argv};
@@ -15,8 +16,8 @@ int main(int argc, char* argv[]) {
     tfm::qt::FileManagerController controller{fs};
     tfm::gui::I18nManager i18n{};
     (void)i18n.applyLanguage(app, controller.appConfig().language);
+    static_cast<void>(tfm::gui::applyDarkTheme(app));
     tfm::gui::MainWindow window{controller};
-    static_cast<void>(window.applyDarkTheme());
     window.show();
     return app.exec();
 }

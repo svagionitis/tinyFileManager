@@ -60,6 +60,8 @@ add_library(GuiQtCore STATIC
     IconFactory.cpp
     I18nManager.h
     I18nManager.cpp
+    ThemePalette.h
+    ThemePalette.cpp
     resources.qrc
 )
 
