@@ -266,4 +266,115 @@ TEST(XmlLiteTest, SerializeStopsAtMaxDepth) {
     EXPECT_EQ(XmlLite::parse(serialized, parsed), XmlError::DepthLimitExceeded);
 }
 
+TEST(XmlLiteTest, MultipleRootsTrailingTextAndEquivalence) {
+    // Self-closing and empty paired elements produce identical XmlNode trees.
+    XmlNode selfClose{};
+    XmlNode paired{};
+    ASSERT_EQ(XmlLite::parse("<a/>", selfClose), XmlError::Ok);
+    ASSERT_EQ(XmlLite::parse("<a></a>", paired), XmlError::Ok);
+    EXPECT_EQ(selfClose.tag, paired.tag);
+    EXPECT_EQ(selfClose.text, paired.text);
+    EXPECT_EQ(selfClose.attrs, paired.attrs);
+    EXPECT_EQ(selfClose.children.size(), paired.children.size());
+
+    // Current parser stops after the first root element without rejecting trailing content.
+    XmlNode multi{};
+    EXPECT_EQ(XmlLite::parse("<a/><b/>", multi), XmlError::Ok);
+    EXPECT_EQ(multi.tag, "a");
+
+    XmlNode trailing{};
+    EXPECT_EQ(XmlLite::parse("<a/> trailing", trailing), XmlError::Ok);
+    EXPECT_EQ(trailing.tag, "a");
+}
+
+TEST(XmlLiteTest, AttributeEdgesDuplicateNewlineAndGt) {
+    XmlNode root{};
+    ASSERT_EQ(XmlLite::parse("<a x=\"1\" x=\"2\" b=\"\" c='\n\t' d=\"x>y\"/>", root),
+              XmlError::Ok);
+    EXPECT_EQ(root.attr("x"), "1");
+    EXPECT_TRUE(root.attr("b").empty());
+    EXPECT_EQ(root.attr("c"), "\n\t");
+    EXPECT_EQ(root.attr("d"), "x>y");
+
+    EXPECT_EQ(XmlLite::parse("<a &amp;=\"1\"/>", root), XmlError::MalformedSyntax);
+    EXPECT_EQ(XmlLite::parse("<&amp;/>", root), XmlError::MalformedSyntax);
+}
+
+TEST(XmlLiteTest, CommentCdataAndPiEdgeCases) {
+    XmlNode root{};
+    ASSERT_EQ(XmlLite::parse("<!----><!-- a<b>c --><!-- -- --><a/>", root), XmlError::Ok);
+    EXPECT_EQ(root.tag, "a");
+
+    ASSERT_EQ(XmlLite::parse("<??><?pi a?b>c?><a><![CDATA[]]><![CDATA[x]y]]><![CDATA[z]]></a>",
+                             root),
+              XmlError::Ok);
+    EXPECT_EQ(root.text, "x]yz");
+
+    // CDATA in prolog and PI inside element body are rejected as malformed.
+    EXPECT_EQ(XmlLite::parse("<![CDATA[x]]><a/>", root), XmlError::MalformedSyntax);
+    EXPECT_EQ(XmlLite::parse("<a><?pi x?></a>", root), XmlError::MalformedSyntax);
+}
+
+TEST(XmlLiteTest, TagNamesNulAndLineEndingNormalization) {
+    XmlNode root{};
+    // Current name tokenizer accepts digits, '-', and '.' as the first character.
+    EXPECT_EQ(XmlLite::parse("<1a/>", root), XmlError::Ok);
+    EXPECT_EQ(XmlLite::parse("<-a/>", root), XmlError::Ok);
+    EXPECT_EQ(XmlLite::parse("<.a/>", root), XmlError::Ok);
+
+    // Embedded NUL and CR/CRLF are preserved verbatim.
+    const std::string withNul{"<a>x\0y</a>", 10U};
+    ASSERT_EQ(XmlLite::parse(withNul, root), XmlError::Ok);
+    EXPECT_EQ(root.text.size(), 3U);
+
+    ASSERT_EQ(XmlLite::parse("<a k=\"1\r\n2\">r\r\nn\r</a>", root), XmlError::Ok);
+    EXPECT_EQ(root.attr("k"), "1\r\n2");
+    EXPECT_EQ(root.text, "r\r\nn\r");
+}
+
+TEST(XmlLiteTest, NumericRefSurrogatesAndOverflow) {
+    // Upper bound U+10FFFF emits 4-byte UTF-8; U+110000 is dropped.
+    EXPECT_EQ(XmlLite::unescapeXml("&#x10FFFF;"), "\xF4\x8F\xBF\xBF");
+    EXPECT_EQ(XmlLite::unescapeXml("&#x110000;"), "");
+    // Surrogate codepoints are currently encoded as UTF-8 bytes without rejection.
+    EXPECT_FALSE(XmlLite::unescapeXml("&#xD800;").empty());
+    EXPECT_FALSE(XmlLite::unescapeXml("&#xDFFF;").empty());
+    // Overlong decimal numeric ref (> 12 bytes from '&' to ';') is emitted verbatim.
+    EXPECT_EQ(XmlLite::unescapeXml("&#99999999999;"), "&#99999999999;");
+}
+
+TEST(XmlLiteTest, XxeExpansionAndFalsePositiveCharacterization) {
+    XmlNode root{};
+    const std::string billionLaughs{
+        "<!DOCTYPE lolz [<!ENTITY lol \"lol\">"
+        "<!ENTITY lol2 \"&lol;&lol;\">]><lolz>&lol2;</lolz>"};
+    EXPECT_EQ(XmlLite::parse(billionLaughs, root), XmlError::ForbiddenConstruct);
+
+    // Upfront substring scan also rejects DOCTYPE/ENTITY inside attributes and CDATA.
+    EXPECT_EQ(XmlLite::parse("<a b=\"<!DOCTYPE foo>\"/>", root), XmlError::ForbiddenConstruct);
+    EXPECT_EQ(XmlLite::parse("<a><![CDATA[<!ENTITY x 'y'>]]></a>", root),
+              XmlError::ForbiddenConstruct);
+}
+
+TEST(XmlLiteTest, FlatDocumentLargeSiblingStress) {
+    constexpr std::size_t kCount{10000U};
+    std::string xml{"<root>"};
+    xml.reserve(kCount * 28U);
+    for (std::size_t i{0U}; i < kCount; ++i) {
+        xml.append("<item i=\"");
+        xml.append(std::to_string(i));
+        xml.append("\">text</item>");
+    }
+    xml.append("</root>");
+
+    XmlNode root{};
+    ASSERT_EQ(XmlLite::parse(xml, root), XmlError::Ok);
+    ASSERT_EQ(root.children.size(), kCount);
+    EXPECT_EQ(root.children.front().attr("i"), "0");
+    EXPECT_EQ(root.children.back().attr("i"), "9999");
+
+    const std::string roundTrip{XmlLite::serialize(root)};
+    EXPECT_FALSE(roundTrip.empty());
+}
+
 } // namespace tfm::media::test

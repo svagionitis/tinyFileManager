@@ -330,4 +330,138 @@ TEST(JsonLiteTests, ExactIeee754BoundsNonObjectReceiversAndTruncatedUnicode) {
               tfm::file::JsonError::DepthLimitExceeded);
 }
 
+TEST(JsonLiteTests, DuplicateKeysAndSpecialKeyLookup) {
+    // RFC 8259 allows duplicate keys; lock deterministic std::map behavior.
+    const std::string payload{
+        "{\"a\":1,\"a\":2,\"\":10,\"a\\nb\\\"c\":20,\"\\u00e9\":30}"};
+    tfm::file::JsonValue root{};
+    ASSERT_EQ(tfm::file::JsonLite::parse(payload, root), tfm::file::JsonError::Ok);
+    ASSERT_TRUE(root.isObject());
+    ASSERT_NE(root.find("a"), nullptr);
+    // RFC 8259 allows duplicate keys; JsonLite uses last-value-wins.
+    EXPECT_EQ(root.getInt64("a"), 2);
+    EXPECT_EQ(root.getInt64(""), 10);
+    EXPECT_EQ(root.getInt64("a\nb\"c"), 20);
+    EXPECT_EQ(root.getInt64("\xC3\xA9"), 30);
+}
+
+TEST(JsonLiteTests, RejectsBomNonJsonWsAndAllControlChars) {
+    tfm::file::JsonValue out{};
+    EXPECT_EQ(tfm::file::JsonLite::parse("\xEF\xBB\xBF{}", out),
+              tfm::file::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::file::JsonLite::parse("\f{}", out),
+              tfm::file::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::file::JsonLite::parse("\v{}", out),
+              tfm::file::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::file::JsonLite::parse("\xC2\xA0{}", out),
+              tfm::file::JsonError::MalformedSyntax);
+
+    // Every unescaped control byte 0x00..0x1F inside a string must be rejected.
+    for (std::uint32_t byte{0U}; byte < 0x20U; ++byte) {
+        std::string sample{"{\"k\":\"a"};
+        sample.push_back(static_cast<char>(byte));
+        sample.append("b\"}");
+        EXPECT_EQ(tfm::file::JsonLite::parse(sample, out),
+                  tfm::file::JsonError::MalformedSyntax)
+            << "Control byte: " << byte;
+    }
+}
+
+TEST(JsonLiteTests, EscapedNullAndSurrogatePairEdges) {
+    tfm::file::JsonValue out{};
+    // Escaped \u0000 is parsed without rejecting; lock current output behavior.
+    EXPECT_EQ(tfm::file::JsonLite::parse("{\"k\":\"\\u0000\"}", out), tfm::file::JsonError::Ok);
+    // Lone low surrogate and malformed surrogate pairs.
+    EXPECT_EQ(tfm::file::JsonLite::parse("{\"k\":\"\\uDC00\"}", out), tfm::file::JsonError::Ok);
+    EXPECT_EQ(tfm::file::JsonLite::parse("{\"k\":\"\\uDC00\\uD800\"}", out),
+              tfm::file::JsonError::Ok);
+    // Two consecutive high surrogates are rejected as MalformedSyntax.
+    EXPECT_EQ(tfm::file::JsonLite::parse("{\"k\":\"\\uD83D\\uD83D\"}", out),
+              tfm::file::JsonError::MalformedSyntax);
+    // Truncated second surrogate fails syntax check.
+    EXPECT_EQ(tfm::file::JsonLite::parse("{\"k\":\"\\uD83D\\uDE\"}", out),
+              tfm::file::JsonError::MalformedSyntax);
+}
+
+TEST(JsonLiteTests, RejectsNonStandardSyntaxAndMultiRoot) {
+    const char* const kInvalid[]{
+        "/* comment */ {}",
+        "// comment\n{}",
+        "'single'",
+        "{a:1}",
+        "NaN",
+        "Infinity",
+        "-Infinity",
+        "+1",
+        ".5",
+        "0x1",
+        "1e+",
+        "1e-",
+        "1 2",
+        "{} {}",
+        "truefalse",
+    };
+
+    tfm::file::JsonValue out{};
+    for (const char* const sample : kInvalid) {
+        EXPECT_EQ(tfm::file::JsonLite::parse(sample, out),
+                  tfm::file::JsonError::MalformedSyntax)
+            << "Input: " << sample;
+    }
+}
+
+TEST(JsonLiteTests, AllowsScalarRootsAndChecksObjectDepth) {
+    tfm::file::JsonValue out{};
+
+    ASSERT_EQ(tfm::file::JsonLite::parse("true", out), tfm::file::JsonError::Ok);
+    EXPECT_TRUE(out.isBool());
+    EXPECT_TRUE(out.boolVal);
+
+    ASSERT_EQ(tfm::file::JsonLite::parse("false", out), tfm::file::JsonError::Ok);
+    EXPECT_TRUE(out.isBool());
+    EXPECT_FALSE(out.boolVal);
+
+    ASSERT_EQ(tfm::file::JsonLite::parse("null", out), tfm::file::JsonError::Ok);
+    EXPECT_EQ(out.kind, tfm::file::JsonKind::Null);
+
+    ASSERT_EQ(tfm::file::JsonLite::parse("42", out), tfm::file::JsonError::Ok);
+    EXPECT_TRUE(out.isNumber());
+    EXPECT_DOUBLE_EQ(out.numberVal, 42.0);
+
+    ASSERT_EQ(tfm::file::JsonLite::parse("\"str\"", out), tfm::file::JsonError::Ok);
+    EXPECT_TRUE(out.isString());
+    EXPECT_EQ(out.stringVal, "str");
+
+    auto buildObjDepth = [](std::size_t depth) {
+        std::string s{};
+        for (std::size_t i{0U}; i < depth; ++i) {
+            s.append("{\"a\":");
+        }
+        s.append("1");
+        s.append(depth, '}');
+        return s;
+    };
+
+    // Leaf value inside kMaxDepth-1 objects is at depth kMaxDepth (Ok); kMaxDepth objects fails.
+    EXPECT_EQ(tfm::file::JsonLite::parse(buildObjDepth(tfm::file::JsonLite::kMaxDepth - 1U), out),
+              tfm::file::JsonError::Ok);
+    EXPECT_EQ(tfm::file::JsonLite::parse(buildObjDepth(tfm::file::JsonLite::kMaxDepth), out),
+              tfm::file::JsonError::DepthLimitExceeded);
+}
+
+TEST(JsonLiteTests, HandlesNumberUnderflowAndNegativeZero) {
+    tfm::file::JsonValue out{};
+    EXPECT_EQ(tfm::file::JsonLite::parse(R"({"nz":-0,"nze":-0.0e0})", out),
+              tfm::file::JsonError::Ok);
+    ASSERT_TRUE(out.isObject());
+    EXPECT_DOUBLE_EQ(out.getNumber("nz", 1.0), 0.0);
+    EXPECT_DOUBLE_EQ(out.getNumber("nze", 1.0), 0.0);
+
+    // Subnormal underflow (1e-400) and overflow (1e309) both fail with MalformedSyntax.
+    EXPECT_EQ(tfm::file::JsonLite::parse("1e-400", out),
+              tfm::file::JsonError::MalformedSyntax);
+    EXPECT_EQ(tfm::file::JsonLite::parse("1e309", out),
+              tfm::file::JsonError::MalformedSyntax);
+}
+
 } // namespace
