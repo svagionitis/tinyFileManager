@@ -84,6 +84,13 @@ flowchart LR
 | `sample_10s_av1_opus.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_AV1"` | `"A_OPUS"` | `2` / `48000` | Modern AV1 + Opus MKV |
 | `sample_10s_mono.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `1` / `48000` | Mono AAC MP4 |
 | `sample_10s_mov.mov` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | QuickTime `qt  ` brand |
+| `sample_10s_hdr10.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_AAC"` | `2` / `48000` | HDR10 (`bt2020`, `smpte2084`) |
+| `sample_10s_hlg_3d.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_AAC"` | `2` / `48000` | HLG (`arib-std-b67`) + SBS 3D |
+| `sample_2s_truehd_dts.mkv` | `"mkv"` | `320 x 240` | `~2000` (±500 ms) | `"V_MPEG4/ISO/AVC"` | `A_TRUEHD` + `A_DTS` | `2` / `48000` | TrueHD + DTS audio tracks (2 s) |
+| `sample_10s_minimal.iso` | `"iso"` | — | — | — | — | — | Minimal ISO 9660 (`CD001`) |
+| `sample_10s.opus` | sidecar | — | — | — | — | — | Opus with Vorbis comments (`AudioTagReader`) |
+| `sample_10s_cover.mp3` | `"mp3"` | — | — | — | `"mp3"` | `2` / `44100` | ID3v2.4 + PNG `APIC` cover art |
+| `sample_10s_letterbox.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | 2.35:1 letterbox for aspect tests |
 
 > **Note:** On the first run, if `ffmpeg 9.0.2` emits a slightly different duration/codec tag (e.g. `overallBitrateKbps` or `mp4a` vs `aac`), update assertions only after confirming the exact `ffmpeg` container header rather than weakening checks.
 

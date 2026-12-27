@@ -311,4 +311,49 @@ TEST(BuiltinProbeSamples, ProbesRealM2tsEac3Av1OpusMonoAndMov) {
     EXPECT_EQ(mov.sampleRateHz, 48000U);
 }
 
+TEST(BuiltinProbeSamples, ProbesHdr10Hlg3dTrueHdDtsIsoCoverMp3AndLetterbox) {
+    tfm::file::LocalFileSystem fs{};
+    BuiltinMediaProbe probe{};
+
+    TechInfo hdr10{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_hdr10.mkv"), hdr10), ProbeError::Ok);
+    EXPECT_EQ(hdr10.container, "mkv");
+    EXPECT_EQ(hdr10.hdrFormat, tfm::media::HdrFormat::Hdr10);
+    EXPECT_EQ(hdr10.videoCodec, "V_MPEGH/ISO/HEVC");
+
+    TechInfo hlg3d{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_hlg_3d.mkv"), hlg3d), ProbeError::Ok);
+    EXPECT_EQ(hlg3d.container, "mkv");
+    EXPECT_EQ(hlg3d.hdrFormat, tfm::media::HdrFormat::Hlg);
+    EXPECT_EQ(hlg3d.stereo3D, tfm::media::Stereo3DFormat::Sbs);
+
+    TechInfo thd{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_2s_truehd_dts.mkv"), thd), ProbeError::Ok);
+    EXPECT_EQ(thd.container, "mkv");
+    ASSERT_EQ(thd.audioStreams.size(), 2U);
+    EXPECT_EQ(thd.audioStreams[0U].codec, "A_TRUEHD");
+    EXPECT_EQ(thd.audioStreams[1U].codec, "A_DTS");
+
+    TechInfo iso{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_minimal.iso"), iso), ProbeError::Ok);
+    EXPECT_EQ(iso.container, "iso");
+    EXPECT_EQ(iso.discFormat, tfm::media::DiscFormat::IsoImage);
+
+    TechInfo coverMp3{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_cover.mp3"), coverMp3), ProbeError::Ok);
+    EXPECT_EQ(coverMp3.container, "mp3");
+    EXPECT_EQ(coverMp3.bitrateKbps, 128U);
+    EXPECT_EQ(coverMp3.sampleRateHz, 44100U);
+
+    TechInfo lbox{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_letterbox.mp4"), lbox), ProbeError::Ok);
+    EXPECT_EQ(lbox.container, "mp4");
+    EXPECT_EQ(lbox.width, 320U);
+    EXPECT_EQ(lbox.height, 240U);
+
+    tfm::file::FileStat st{};
+    EXPECT_EQ(fs.stat(samplePath("sample_10s.opus"), st), tfm::file::FileError::Ok);
+    EXPECT_GT(st.sizeBytes, 0U);
+}
+
 } // namespace

@@ -29,6 +29,13 @@ The extra H.264+AAC+SRT, 10-bit HEVC+AAC 5.1+multi-sub, AAC 5.1 MP4, AC-3 5.1 AV
 | [sample_10s_av1_opus.mkv](sample_10s_av1_opus.mkv) | MKV | AV1 (`libsvtav1`, `yuv420p`) | Opus 48 kHz 2ch (`eng`) | — | 175,237 | `V_AV1` + `A_OPUS` |
 | [sample_10s_mono.mp4](sample_10s_mono.mp4) | MP4 | H.264 (`libx264`, `yuv420p`) | AAC 48 kHz 1ch (`eng`) | — | 127,190 | `+faststart`, mono audio |
 | [sample_10s_mov.mov](sample_10s_mov.mov) | MOV | H.264 (`libx264`, `yuv420p`) | AAC 48 kHz 2ch (`eng`) | — | 200,975 | QuickTime `qt  ` brand |
+| [sample_10s_hdr10.mkv](sample_10s_hdr10.mkv) | MKV | HEVC 10-bit (`bt2020`, `smpte2084`) | AAC 48 kHz 2ch | — | 194,163 | HDR10 metadata |
+| [sample_10s_hlg_3d.mkv](sample_10s_hlg_3d.mkv) | MKV | HEVC 10-bit (`arib-std-b67`, SBS 3D) | AAC 48 kHz 2ch | — | 188,014 | HLG + Stereo 3D SBS |
+| [sample_2s_truehd_dts.mkv](sample_2s_truehd_dts.mkv) | MKV | H.264 (`libx264`, `yuv420p`) | TrueHD 2ch + DTS 2ch | — | 450,087 | `A_TRUEHD` + `A_DTS` (2 s to stay compact) |
+| [sample_10s_minimal.iso](sample_10s_minimal.iso) | ISO 9660 | — | — | — | 34,816 | Minimal `CD001` at `0x8001` |
+| [sample_10s.opus](sample_10s.opus) | Ogg/Opus | — | Opus 48 kHz 2ch | — | 134,803 | Vorbis comments for `AudioTagReader` |
+| [sample_10s_cover.mp3](sample_10s_cover.mp3) | MP3 | — | MP3 128 kbps 44.1 kHz 2ch | — | 161,220 | ID3v2.4 + embedded PNG `APIC` |
+| [sample_10s_letterbox.mp4](sample_10s_letterbox.mp4) | MP4 | H.264 (`320x240`, `320x136` active) | AAC 48 kHz 2ch | — | 193,197 | 2.35:1 letterbox for aspect tests |
 | [sample_10s.eng.srt](sample_10s.eng.srt) | SRT | — | — | External sidecar (`eng`) | 117 | Sidecar matching `sample_10s.mp4` |
 
 ## Reproduction Commands
@@ -195,4 +202,56 @@ ffmpeg -y -hide_banner -loglevel error \
   -t 10 -c:v libx264 -pix_fmt yuv420p \
   -c:a aac -ar 48000 -ac 2 -metadata:s:a:0 language=eng \
   -movflags +faststart sample_10s_mov.mov
+
+# MKV: HDR10 (HEVC 10-bit, bt2020/smpte2084)
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i "testsrc=duration=10:size=320x240:rate=10,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc" \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v libx265 -pix_fmt yuv420p10le \
+  -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc \
+  -x265-params "hdr-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc" \
+  -c:a aac -ar 48000 -ac 2 sample_10s_hdr10.mkv
+
+# MKV: HLG + Stereo 3D SBS
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i "testsrc=duration=10:size=320x240:rate=10,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc" \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v libx265 -pix_fmt yuv420p10le \
+  -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc \
+  -metadata:s:v:0 stereo_mode=left_right \
+  -c:a aac -ar 48000 -ac 2 sample_10s_hlg_3d.mkv
+
+# MKV (2 s): H.264 + TrueHD + DTS
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=2:size=320x240:rate=10 \
+  -f lavfi -i sine=frequency=440:duration=2 \
+  -f lavfi -i sine=frequency=880:duration=2 \
+  -t 2 -map 0:v -map 1:a -map 2:a -c:v libx264 -pix_fmt yuv420p \
+  -c:a:0 truehd -strict -2 -ar 48000 -ac 2 \
+  -c:a:1 dca -strict -2 -ar 48000 -ac 2 sample_2s_truehd_dts.mkv
+
+# Minimal ISO 9660 image (CD001 at 0x8001)
+python -c "buf = bytearray(0x8800); buf[0x8000] = 1; buf[0x8001:0x8006] = b'CD001'; buf[0x8006] = 1; open('sample_10s_minimal.iso', 'wb').write(buf)"
+
+# Opus: 48 kHz stereo with Vorbis comments
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:a libopus -ar 48000 -ac 2 \
+  -metadata title="Sample Opus" -metadata artist="TFM" -metadata album="Fixtures" \
+  sample_10s.opus
+
+# MP3: ID3v2.4 with embedded 64x64 PNG cover art
+ffmpeg -y -hide_banner -loglevel error -f lavfi -i color=c=blue:s=64x64 -frames:v 1 cover.png
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i sine=frequency=440:duration=10 -i cover.png \
+  -map 0:a -map 1:v -t 10 -c:a libmp3lame -b:a 128k -ar 44100 -ac 2 \
+  -c:v png -disposition:v:0 attached_pic -id3v2_version 4 \
+  -metadata title="Cover Tone" -metadata artist="TFM" sample_10s_cover.mp3
+
+# MP4: 2.35:1 letterbox inside 320x240
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i "testsrc=duration=10:size=320x136:rate=10,pad=320:240:0:52:black" \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v libx264 -pix_fmt yuv420p \
+  -c:a aac -ar 48000 -ac 2 -movflags +faststart sample_10s_letterbox.mp4
 ```
