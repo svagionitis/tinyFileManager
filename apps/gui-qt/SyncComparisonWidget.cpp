@@ -99,6 +99,8 @@ SyncComparisonWidget::SyncComparisonWidget(tfm::qt::FileManagerController& contr
     planView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     planView_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     planView_->horizontalHeader()->setStretchLastSection(true);
+    planView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
+    planView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
     enableSmoothScroll(planView_);
     split->addWidget(planView_);
 
@@ -107,6 +109,8 @@ SyncComparisonWidget::SyncComparisonWidget(tfm::qt::FileManagerController& contr
     conflictView_->setModel(controller_.conflictModel());
     conflictView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     conflictView_->horizontalHeader()->setStretchLastSection(true);
+    conflictView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
+    conflictView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
     enableSmoothScroll(conflictView_);
     split->addWidget(conflictView_);
     split->setStretchFactor(0, 3);

@@ -22,6 +22,8 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "ThemePalette.h"
+
 namespace tfm::gui {
 
 namespace {
@@ -68,8 +70,9 @@ VisualInspectorWidget::VisualInspectorWidget(QWidget* parent)
     : QWidget{parent} {
     auto rootOwner{std::make_unique<QVBoxLayout>(this)};
     QVBoxLayout* root{rootOwner.release()};
-    root->setContentsMargins(6, 6, 6, 6);
-    root->setSpacing(6);
+    root->setContentsMargins(kInspectorMargin, kInspectorMargin,
+                             kInspectorMargin, kInspectorMargin);
+    root->setSpacing(kInspectorSpacing);
 
     auto fanartOwner{std::make_unique<QLabel>(this)};
     fanartLabel_ = fanartOwner.release();

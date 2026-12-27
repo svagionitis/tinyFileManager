@@ -2,12 +2,21 @@
 /// @brief Application-wide Fusion style, dark QPalette tokens, and lean QSS loader.
 #pragma once
 
+#include <QFont>
 #include <QPalette>
 
 class QAbstractItemView;
 class QApplication;
 
 namespace tfm::gui {
+
+inline constexpr int kTableRowHeight{26};
+inline constexpr int kInspectorMargin{10};
+inline constexpr int kInspectorSpacing{8};
+
+/// @brief Build a fixed-pitch font for aligned numeric table columns (size, duration, bitrate).
+/// @return System fixed-pitch font sized to 11 px.
+[[nodiscard]] QFont tabularFont();
 
 /// @brief Build the dark QPalette covering Active, Inactive, and Disabled color groups.
 /// @return Configured dark QPalette using the repository color tokens.

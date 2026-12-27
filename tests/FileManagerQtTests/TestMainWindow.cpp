@@ -900,4 +900,33 @@ TEST(FileManagerQtTest, SmoothScrollEnabledOnMainWindowViewsAndNullSafe) {
     }
 }
 
+TEST(FileManagerQtTest, TypographySpacingAndTabularFontApplied) {
+    ASSERT_NE(qApp, nullptr);
+    ASSERT_TRUE(tfm::gui::applyDarkTheme(*qApp));
+
+    EXPECT_EQ(tfm::gui::kTableRowHeight, 26);
+    EXPECT_EQ(tfm::gui::kInspectorMargin, 10);
+    EXPECT_EQ(tfm::gui::kInspectorSpacing, 8);
+
+    const QFont tabFont{tfm::gui::tabularFont()};
+    EXPECT_EQ(tabFont.pixelSize(), 11);
+    EXPECT_TRUE(tabFont.fixedPitch() || tabFont.styleHint() == QFont::TypeWriter ||
+                tabFont.styleHint() == QFont::Monospace);
+
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    const auto tables{win.findChildren<QTableView*>()};
+    EXPECT_GE(tables.size(), 5);
+    for (const QTableView* table : tables) {
+        EXPECT_EQ(table->verticalHeader()->defaultSectionSize(), tfm::gui::kTableRowHeight);
+        EXPECT_EQ(table->verticalHeader()->minimumSectionSize(), tfm::gui::kTableRowHeight);
+    }
+
+    const QString sheet{qApp->styleSheet()};
+    EXPECT_TRUE(sheet.contains(QStringLiteral("padding: 6px 10px")));
+    EXPECT_TRUE(sheet.contains(QStringLiteral("QTableView::item, QTreeView::item")));
+}
+
 } // namespace

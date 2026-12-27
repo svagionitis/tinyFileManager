@@ -32,6 +32,8 @@ TaskPopupDialog::TaskPopupDialog(tfm::qt::FileManagerController& controller, QWi
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setSelectionMode(QAbstractItemView::SingleSelection);
     tableView_->horizontalHeader()->setStretchLastSection(true);
+    tableView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
+    tableView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
     enableSmoothScroll(tableView_);
     root->addWidget(tableView_, 1);
 

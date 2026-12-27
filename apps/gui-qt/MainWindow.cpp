@@ -198,6 +198,8 @@ void MainWindow::setupUi() {
         view->setSelectionBehavior(QAbstractItemView::SelectRows);
         view->setSelectionMode(QAbstractItemView::ExtendedSelection);
         view->horizontalHeader()->setStretchLastSection(true);
+        view->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
+        view->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
         enableSmoothScroll(view);
         return view;
     };
@@ -553,6 +555,8 @@ void MainWindow::setupUi() {
     mediaFilesView_->setModel(controller_.mediaFilesModel());
     mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
+    mediaFilesView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
+    mediaFilesView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
     enableSmoothScroll(mediaFilesView_);
     auto movieBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MovieTableModel::kBadgesRole, this)};
     movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges, movieBadgeDel.release());

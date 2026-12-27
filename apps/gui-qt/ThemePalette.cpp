@@ -7,6 +7,7 @@
 #include <QColor>
 #include <QFile>
 #include <QFont>
+#include <QFontDatabase>
 #include <QIODevice>
 #include <QString>
 #include <QStyle>
@@ -17,6 +18,14 @@ static void initThemeResources() {
 }
 
 namespace tfm::gui {
+
+QFont tabularFont() {
+    QFont font{QFontDatabase::systemFont(QFontDatabase::FixedFont)};
+    font.setStyleHint(QFont::Monospace);
+    font.setFixedPitch(true);
+    font.setPixelSize(11);
+    return font;
+}
 
 QPalette makeDarkPalette() {
     QPalette pal{};
