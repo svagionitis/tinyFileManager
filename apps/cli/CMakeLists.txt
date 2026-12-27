@@ -5,7 +5,13 @@ add_library(CliCore STATIC
     CliOutput.h
     CliOutput.cpp
     CliApp.h
+    CliAppHelpers.h
     CliApp.cpp
+    CliAppMedia.cpp
+    CliAppCatalog.cpp
+    CliAppSync.cpp
+    CliAppScrape.cpp
+    CliAppApi.cpp
 )
 
 target_include_directories(CliCore

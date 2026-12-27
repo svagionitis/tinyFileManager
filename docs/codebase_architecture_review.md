@@ -108,7 +108,7 @@ flowchart TD
 ### Remaining Large-File Split Candidates (Optional)
 
 - `tests/FileManagerQtTests/TestFileManagerQt.cpp` (can be split into `TestModels.cpp`, `TestController.cpp`, `TestMainWindow.cpp`).
-- `apps/cli/CliApp.cpp` (can be split per command group).
+- ~~`apps/cli/CliApp.cpp`~~ **Done** — split into 6 command-group TUs ([cli_app_split_plan.md](cli_app_split_plan.md)).
 - `libs/MediaCore/BuiltinMediaProbe.cpp`, `libs/MediaCore/SqliteCatalogStore.cpp`, `libs/MediaCore/NfoCodec.cpp`.
 
 ---

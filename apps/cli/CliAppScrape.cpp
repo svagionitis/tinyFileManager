@@ -1,0 +1,440 @@
+/// @file CliAppScrape.cpp
+/// @brief Scrape CliApp commands: artwork, trailer, trakt, postprocess.
+#include "CliApp.h"
+#include "CliAppHelpers.h"
+
+#include "KodiRpcClient.h"
+#include "MediaServerRefresh.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <chrono>
+#include <csignal>
+#include <mutex>
+#include <ostream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "ActorThumbCache.h"
+#include "ArtworkDownloader.h"
+#include "AsciiUtils.h"
+#include "BatchMediaRunner.h"
+#include "BoundedApiJobQueue.h"
+#include "BuiltinMediaProbe.h"
+#include "CatalogExporter.h"
+#include "MediaBadgeFormatter.h"
+#include "MediaFilter.h"
+#include "CancelToken.h"
+#include "CliOutput.h"
+#include "CliParser.h"
+#include "ContentHasher.h"
+#include "DisplayFormat.h"
+#include "DiskUsageTree.h"
+#include "ExactDuplicateFinder.h"
+#include "HttpApiRouter.h"
+#include "HttpApiServer.h"
+#include "TreemapLayout.h"
+#include "FileScanner.h"
+#include "FileTypes.h"
+#include "FileValueObjects.h"
+#include "ICatalogStore.h"
+#include "IMediaDecoder.h"
+#include "ISubtitleGenerator.h"
+#include "LibraryWorkspace.h"
+#include "LocalFolderSyncChannel.h"
+#include "PlatformPaths.h"
+#include "SqliteCatalogStore.h"
+#include "SrtCodec.h"
+#include "MediaDuplicateFinder.h"
+#include "MediaEntities.h"
+#include "MediaFingerprinter.h"
+#include "MovieSetGrouper.h"
+#include "MediaLibraryIndexer.h"
+#include "MediaScanSettings.h"
+#include "MediaValueObjects.h"
+#include "NfoCodec.h"
+#include "OpenSubtitlesHash.h"
+#include "OsFileWatcher.h"
+#include "ProcessPipe.h"
+#include "RenameJournal.h"
+#include "RenamerEngine.h"
+#include "RenamerPresets.h"
+#include "TempFileCleaner.h"
+#include "AspectRatioDetector.h"
+#include "CompositeMediaProbe.h"
+#include "StillFrameGrabber.h"
+#include "SubtitleDownloader.h"
+#include "SyncEngine.h"
+#include "SyncTypes.h"
+#include "SyncValueObjects.h"
+#include "WatchDebouncer.h"
+
+
+namespace tfm::cli {
+CliExitCode CliApp::runArtwork(const CliRequest& req) {
+    if (req.artworkAction == ArtworkAction::Actors) {
+        if (httpClient_ == nullptr) {
+            err_ << "Error: No HTTP client configured for actor headshot caching\n";
+            return CliExitCode::RuntimeError;
+        }
+        tfm::file::ScanOptions scanOpts{};
+        tfm::file::CancelToken cancel{};
+        std::vector<tfm::file::ScannedEntry> entries{};
+        if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+            tfm::file::FileError::Ok) {
+            err_ << "Scan failed for artwork actors root: " << req.targetDir << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        tfm::media::MediaScanSettings mCfg{};
+        mCfg.parseNfoOnScan = true;
+        mCfg.probeMediaOnScan = false;
+        std::vector<tfm::media::Movie> movies{
+            tfm::media::MediaLibraryIndexer::indexMovies(
+                fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+        tfm::scraper::ActorCacheOptions opts{};
+        opts.overwriteExisting = req.subsOverwrite;
+        std::size_t totalDownloaded{0U};
+        std::size_t totalSkipped{0U};
+        std::size_t totalFailed{0U};
+        for (tfm::media::Movie& m : movies) {
+            const tfm::scraper::ActorCacheReport rep{
+                tfm::scraper::ActorThumbCache::cacheMovieActors(
+                    *httpClient_, fs_, req.targetDir, m, opts, cancel)};
+            totalDownloaded += rep.downloaded;
+            totalSkipped += rep.skippedExisting;
+            totalFailed += rep.failed;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"movies\":" << movies.size()
+                 << ",\"downloaded\":" << totalDownloaded
+                 << ",\"skipped\":" << totalSkipped
+                 << ",\"failed\":" << totalFailed << "}\n";
+        } else {
+            out_ << "Actor headshots: downloaded=" << totalDownloaded
+                 << " skipped=" << totalSkipped
+                 << " failed=" << totalFailed << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    tfm::scraper::ArtworkNamingConfig cfg{};
+    const std::string tmpl{req.templateStr.empty()
+                               ? tfm::scraper::ArtworkDownloader::selectTemplate(
+                                     cfg, req.artworkKind, tfm::scraper::ScraperMediaKind::Movie)
+                               : req.templateStr};
+    std::string rendered{};
+    if (tfm::scraper::ArtworkDownloader::renderName(
+            tmpl, req.artworkStem, req.artworkKind, req.subsLang, "jpg", 0U, rendered) !=
+        tfm::scraper::ArtworkError::Ok) {
+        err_ << "Invalid artwork naming template\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.artworkAction == ArtworkAction::Save &&
+        !tfm::scraper::ArtworkDownloader::isSafeHttpUrl(req.artworkUrl)) {
+        err_ << "Unsafe or invalid artwork URL\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    const std::string_view kindSlug{
+        tfm::scraper::ArtworkDownloader::artworkKindSlug(req.artworkKind)};
+    if (req.jsonOutput) {
+        out_ << "{\"status\":\"ready\",\"kind\":\"" << kindSlug
+             << "\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
+             << "\",\"filename\":\"" << CliOutput::escapeJson(rendered) << "\"}\n";
+    } else {
+        out_ << "Artwork (" << kindSlug << ") -> " << tfm::file::joinRelPath(req.targetDir, rendered) << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runTrailer(const CliRequest& req) {
+    tfm::scraper::ArtworkNamingConfig cfg{};
+    if (!req.templateStr.empty()) {
+        cfg.trailerTemplate = req.templateStr;
+    }
+    if (req.artworkAction == ArtworkAction::Search) {
+        std::string preview{};
+        if (tfm::scraper::ArtworkDownloader::renderName(
+                cfg.trailerTemplate, req.artworkStem, tfm::media::ArtworkKind::Thumb,
+                req.subsLang, "strm", 0U, preview) != tfm::scraper::ArtworkError::Ok) {
+            err_ << "Invalid trailer naming template\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"status\":\"ready\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
+                 << "\",\"filename\":\"" << CliOutput::escapeJson(preview) << "\"}\n";
+        } else {
+            out_ << "Trailer target -> " << tfm::file::joinRelPath(req.targetDir, preview) << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    tfm::scraper::TrailerResult tr{};
+    tr.url = req.artworkUrl;
+    tr.language = req.subsLang;
+    std::string savedPath{};
+    const tfm::scraper::ArtworkCollisionPolicy pol{
+        req.subsOverwrite ? tfm::scraper::ArtworkCollisionPolicy::Overwrite
+                          : tfm::scraper::ArtworkCollisionPolicy::SkipExisting};
+    tfm::scraper::ArtworkError err{tfm::scraper::ArtworkError::Ok};
+    if (req.trailerMode == tfm::scraper::TrailerSaveMode::ExternalYtDlp) {
+        tfm::scraper::YtDlpOptions ytOpts{};
+        ytOpts.binaryPath = req.ytDlpPath;
+        if (req.stillMaxHeight >= 240U) {
+            ytOpts.maxHeight = req.stillMaxHeight;
+        }
+        tfm::file::CancelToken cancel{};
+        err = tfm::scraper::ArtworkDownloader::downloadTrailerYtDlp(
+            fs_, req.targetDir, req.artworkStem, tr, cfg, pol, ytOpts, cancel, savedPath);
+    } else {
+        err = tfm::scraper::ArtworkDownloader::saveTrailerStrm(
+            fs_, req.targetDir, req.artworkStem, tr, cfg, pol, savedPath);
+    }
+    if (err != tfm::scraper::ArtworkError::Ok) {
+        err_ << "Failed to save trailer\n";
+        return CliExitCode::RuntimeError;
+    }
+    if (req.jsonOutput) {
+        out_ << "{\"status\":\"saved\",\"savedPath\":\"" << CliOutput::escapeJson(savedPath) << "\"}\n";
+    } else {
+        out_ << "Saved trailer -> " << savedPath << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runTrakt(const CliRequest& req) {
+    const std::string dataDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    const std::string authPath{dataDir.empty() ? std::string{"trakt_auth.json"}
+                                               : (dataDir + "/trakt_auth.json")};
+
+    if (req.traktAction == TraktAction::Status) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (req.jsonOutput) {
+            out_ << "{\"authorized\":" << (tokens.isValid() ? "true" : "false")
+                 << ",\"token\":\"" << CliOutput::escapeJson(tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken))
+                 << "\",\"authPath\":\"" << CliOutput::escapeJson(authPath) << "\"}\n";
+        } else {
+            out_ << "Trakt status: " << (tokens.isValid() ? "authorized" : "not authorized")
+                 << " (" << tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken) << ")\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.traktAction == TraktAction::Logout) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (httpClient_ != nullptr && tokens.isValid()) {
+            tfm::scraper::TraktAuthClient auth{*httpClient_};
+            (void)auth.revokeToken(creds, tokens.accessToken);
+        }
+        (void)tfm::scraper::TraktAuthStore::clear(fs_, authPath);
+        if (req.jsonOutput) {
+            out_ << "{\"status\":\"logged-out\"}\n";
+        } else {
+            out_ << "Trakt disconnected.\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (httpClient_ == nullptr) {
+        err_ << "Error: No HTTP client configured for Trakt network operations\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.traktAction == TraktAction::Auth) {
+        tfm::scraper::TraktCredentials creds{};
+        tfm::scraper::TraktTokenSet tokens{};
+        (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+        if (!req.traktClientId.empty()) {
+            creds.clientId = req.traktClientId;
+        }
+        if (!req.traktClientSecret.empty()) {
+            creds.clientSecret = req.traktClientSecret;
+        }
+        tfm::scraper::TraktAuthClient auth{*httpClient_};
+        if (req.traktDeviceCode.empty()) {
+            tfm::scraper::TraktDeviceCode code{};
+            const tfm::scraper::TraktAuthStatus st{auth.requestDeviceCode(creds, code)};
+            if (st != tfm::scraper::TraktAuthStatus::Ok) {
+                err_ << "Trakt auth error: " << tfm::scraper::TraktAuthClient::statusSlug(st) << "\n";
+                return CliExitCode::RuntimeError;
+            }
+            (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+            if (req.jsonOutput) {
+                out_ << "{\"verificationUrl\":\"" << CliOutput::escapeJson(code.verificationUrl)
+                     << "\",\"userCode\":\"" << CliOutput::escapeJson(code.userCode)
+                     << "\",\"deviceCode\":\"" << CliOutput::escapeJson(code.deviceCode) << "\"}\n";
+            } else {
+                out_ << "Open " << code.verificationUrl << " and enter code: " << code.userCode
+                     << "\nThen run: tfm-cli trakt auth --device-code " << code.deviceCode << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        const tfm::scraper::TraktAuthStatus st{
+            auth.pollDeviceToken(creds, req.traktDeviceCode, tokens)};
+        if (st != tfm::scraper::TraktAuthStatus::Ok) {
+            err_ << "Trakt poll status: " << tfm::scraper::TraktAuthClient::statusSlug(st) << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+        if (req.jsonOutput) {
+            out_ << "{\"authorized\":true,\"token\":\""
+                 << CliOutput::escapeJson(tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken))
+                 << "\"}\n";
+        } else {
+            out_ << "Trakt authorized ("
+                 << tfm::scraper::TraktTokenSet::redactToken(tokens.accessToken) << ")\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    // TraktAction::Sync
+    tfm::scraper::TraktCredentials creds{};
+    tfm::scraper::TraktTokenSet tokens{};
+    (void)tfm::scraper::TraktAuthStore::load(fs_, authPath, creds, tokens);
+    if (!tokens.isValid()) {
+        err_ << "Trakt not authorized. Run `tfm-cli trakt auth` first.\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::file::ScanOptions scanOpts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for Trakt sync root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = false;
+    std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+    std::vector<tfm::media::TvShow> shows{
+        tfm::media::MediaLibraryIndexer::indexTvShows(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+
+    tfm::scraper::TraktSyncClient sync{*httpClient_};
+    tfm::scraper::TraktSyncReport rep{};
+    const bool ok{sync.syncLibrary(creds, tokens, movies, shows, req.traktOpts, cancel, rep)};
+    if (rep.tokenRefreshed) {
+        (void)tfm::scraper::TraktAuthStore::save(fs_, authPath, creds, tokens);
+    }
+    if (!ok) {
+        err_ << "Trakt sync failed: " << rep.errorMessage << "\n";
+        return CliExitCode::RuntimeError;
+    }
+    if (req.jsonOutput) {
+        out_ << "{\"moviesMatched\":" << rep.moviesMatched
+             << ",\"episodesMatched\":" << rep.episodesMatched
+             << ",\"pushedCollection\":" << rep.pushedCollection
+             << ",\"pulledWatched\":" << rep.pulledWatched
+             << ",\"pushedWatched\":" << rep.pushedWatched
+             << ",\"pulledRatings\":" << rep.pulledRatings
+             << ",\"pushedRatings\":" << rep.pushedRatings
+             << ",\"dryRun\":" << (rep.dryRun ? "true" : "false") << "}\n";
+    } else {
+        out_ << rep.formatSummary() << "\n";
+    }
+    return CliExitCode::Ok;
+}
+
+CliExitCode CliApp::runPostProcess(const CliRequest& req) {
+    const std::string dataDir{
+        req.dataDir.empty() ? tfm::file::PlatformPaths::configDir() : req.dataDir};
+    const std::string storePath{dataDir.empty() ? std::string{"post_process.json"}
+                                                : (dataDir + "/post_process.json")};
+
+    tfm::media::PostProcessStore store{};
+    if (tfm::media::PostProcessStore::load(fs_, storePath, store) != tfm::file::FileError::Ok) {
+        err_ << "Failed to load post_process.json from: " << storePath << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    if (req.postProcessAction == PostProcessCliAction::List) {
+        if (req.jsonOutput) {
+            out_ << "{\"count\":" << store.actions.size() << ",\"actions\":[";
+            for (std::size_t i{0U}; i < store.actions.size(); ++i) {
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                out_ << "{\"name\":\"" << CliOutput::escapeJson(store.actions[i].name)
+                     << "\",\"mode\":\"" << tfm::media::PostProcessRunner::modeSlug(store.actions[i].mode)
+                     << "\",\"trigger\":\"" << tfm::media::PostProcessRunner::triggerSlug(store.actions[i].trigger)
+                     << "\",\"enabled\":" << (store.actions[i].enabled ? "true" : "false") << "}";
+            }
+            out_ << "]}\n";
+        } else {
+            out_ << "Post-process actions (" << store.actions.size() << "):\n";
+            for (const tfm::media::PostProcessAction& a : store.actions) {
+                out_ << "  " << a.name << " [" << tfm::media::PostProcessRunner::modeSlug(a.mode)
+                     << ", " << tfm::media::PostProcessRunner::triggerSlug(a.trigger) << "]\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    const tfm::media::PostProcessAction* act{store.findAction(req.postProcessName)};
+    if (act == nullptr) {
+        err_ << "Unknown post-process action: " << req.postProcessName << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::file::ScanOptions scanOpts{};
+    tfm::file::CancelToken cancel{};
+    std::vector<tfm::file::ScannedEntry> entries{};
+    if (tfm::file::FileScanner::scan(fs_, req.targetDir, scanOpts, cancel, entries) !=
+        tfm::file::FileError::Ok) {
+        err_ << "Scan failed for postprocess root: " << req.targetDir << "\n";
+        return CliExitCode::RuntimeError;
+    }
+
+    tfm::media::MediaScanSettings mCfg{};
+    mCfg.probeMediaOnScan = false;
+    const std::vector<tfm::media::Movie> movies{
+        tfm::media::MediaLibraryIndexer::indexMovies(
+            fs_, tfm::media::MediaId{1U}, req.targetDir, entries, mCfg)};
+
+    tfm::media::SystemProcessRunner defaultRunner{};
+    tfm::media::IProcessRunner& runner{
+        (processRunner_ != nullptr) ? *processRunner_
+                                    : static_cast<tfm::media::IProcessRunner&>(defaultRunner)};
+    const bool dryRun{!req.applyChanges};
+    std::size_t succeeded{0U};
+    std::size_t failed{0U};
+    for (const tfm::media::Movie& m : movies) {
+        const tfm::media::PostProcessContext ctx{
+            tfm::media::PostProcessContext::fromMovie(req.targetDir, m)};
+        const tfm::media::PostProcessResult res{
+            tfm::media::PostProcessRunner::execute(runner, *act, ctx, cancel, dryRun)};
+        if (res.status == tfm::media::DecodeError::Ok) {
+            ++succeeded;
+        } else {
+            ++failed;
+        }
+    }
+
+    if (req.jsonOutput) {
+        out_ << "{\"action\":\"" << CliOutput::escapeJson(act->name)
+             << "\",\"dryRun\":" << (dryRun ? "true" : "false")
+             << ",\"succeeded\":" << succeeded
+             << ",\"failed\":" << failed << "}\n";
+    } else {
+        out_ << "Post-process '" << act->name << "': succeeded=" << succeeded
+             << " failed=" << failed << "\n";
+    }
+    return (failed == 0U) ? CliExitCode::Ok : CliExitCode::RuntimeError;
+}
+
+
+} // namespace tfm::cli
