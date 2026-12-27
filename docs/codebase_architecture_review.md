@@ -89,7 +89,7 @@ flowchart TD
 - ~~**HTTP API job history & auth**~~ **Done** ([plan](http_api_job_history_auth_plan.md)): Added `GET /api/v1/jobs/{id}`, sanitized `X-Request-Id` echo, and fail-closed all-headers `api-key`/`X-Api-Key` verification.
 - ~~**TUI keybindings**~~ **Done** ([plan](tui_keybindings_plan.md)): Bound `M` (`ListMovieSets` / `MovieSets` modal) and `S` (`ToggleApiServer`) in `TuiState.cpp` / `TuiApp.cpp` without colliding with `'m'` or `'s'`.
 - ~~**GUI server controls**~~ **Done** ([plan](gui_server_controls_plan.md)): Added `"REST API"` tab to `ScanSettingsDialog` wiring `FileManagerController::{start,stop}ApiServer()` with password-masked fail-closed API key and status label.
-- **TVDb episode pagination notice:** `TvdbScraper::fetchEpisodeGroups()` caps pagination at `20` pages; consider logging a warning/status flag when truncated.
+- ~~**TVDb episode pagination notice**~~ **Done** ([plan](tvdb_pagination_notice_plan.md)): Added `EpisodeGroup::truncated`, propagated from `TvdbScraper::fetchEpisodeGroups()` when hitting `kMaxTvdbPages = 20U`, and displayed `" [partial]"` in `EpisodeOrderDialog`.
 - **Pre-existing duplicate `--api-key` flag in `CliParser.cpp`:** Original `--api-key` branch routed to `req.apiKey` and shadowed `req.subsApiKey` (preserved during table-drive refactor).
 - **Remaining subset `trimAscii` / `joinPath` copies:** `ExternalGStreamerProbe.cpp`, `MediaScanSettings.cpp`, `LibraryWorkspace.cpp`, `CliApp.cpp`, `RenamerEngine.cpp`, and `FileManagerControllerHelpers.h::joinRootRel()` were left separate to preserve minor whitespace / empty-`rel` edge semantics.
 
@@ -119,7 +119,7 @@ flowchart TD
 | :--- | :--- |
 | `TestFileCore` | **108/108 passed** (incl. 8/8 `JsonLiteTests.*`) |
 | `TestMediaCore` | **142/142 passed** (incl. dual-stack `HttpApiServer`, `GET /api/v1/jobs/{id}`, `X-Request-Id`, duplicate-header auth) |
-| `TestScraperCore` | **57/57 passed** |
+| `TestScraperCore` | **58/58 passed** (incl. TVDb pagination `truncated` flag) |
 | `TestCliTui` | **53/53 passed** (incl. table-driven `CliParser`, `serve` loop, and TUI `M`/`S` hotkeys) |
 | `TestFileManagerQt` (`ctest`) | **1/1 passed** (`3.09 sec`, incl. `ScanSettingsDialog` REST API tab) |
 | `verify_relative_paths.py --strict` | **0 errors, 0 warnings** |

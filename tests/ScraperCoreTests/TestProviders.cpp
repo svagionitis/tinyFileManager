@@ -556,4 +556,41 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
     EXPECT_EQ(res.movies.size(), 128U);
 }
 
+TEST(ScraperProvidersTests, TvdbEpisodeGroupPaginationSetsTruncatedFlag) {
+    tfm::scraper::ScraperConfig cfg{};
+    cfg.apiKey = tfm::scraper::ApiKey{"tvdb-key"};
+    const tfm::media::ExternalId id{"1234", tfm::media::ExternalProvider::Tvdb, true};
+
+    // 1. Always returning links.next hits kMaxTvdbPages (20) -> truncated == true.
+    StubHttpClient truncHttp{};
+    truncHttp.add("/series/1234/episodes/default", 200U,
+                  R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":1}]},"links":{"next":"?page=next"}})");
+    truncHttp.add("/series/1234/episodes/dvd", 200U,
+                  R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":2}]},"links":{"next":null}})");
+    truncHttp.add("/series/1234/episodes/absolute", 404U, "");
+    truncHttp.add("/series/1234/episodes/alternate", 404U, "");
+    tfm::scraper::TvdbScraper truncTvdb{truncHttp};
+    truncTvdb.configure(cfg);
+    std::vector<tfm::media::EpisodeGroup> groups{};
+    ASSERT_EQ(truncTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(groups.size(), 1U);
+    EXPECT_TRUE(groups[0].truncated);
+
+    // 2. Normal termination (links.next == null) -> truncated == false.
+    StubHttpClient okHttp{};
+    okHttp.add("/series/1234/episodes/default", 200U,
+               R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":1}]},"links":{"next":null}})");
+    okHttp.add("/series/1234/episodes/dvd", 200U,
+               R"({"data":{"episodes":[{"id":1,"seasonNumber":1,"number":2}]},"links":{"next":null}})");
+    okHttp.add("/series/1234/episodes/absolute", 404U, "");
+    okHttp.add("/series/1234/episodes/alternate", 404U, "");
+    tfm::scraper::TvdbScraper okTvdb{okHttp};
+    okTvdb.configure(cfg);
+    ASSERT_EQ(okTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+              tfm::scraper::ScraperError::Ok);
+    ASSERT_EQ(groups.size(), 1U);
+    EXPECT_FALSE(groups[0].truncated);
+}
+
 } // namespace

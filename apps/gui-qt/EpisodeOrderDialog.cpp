@@ -140,10 +140,11 @@ void EpisodeOrderDialog::fetchRemote() {
     for (tfm::media::EpisodeGroup& grp : remote) {
         const auto slug{tfm::media::EpisodeOrdering::orderSlug(grp.order)};
         const QString label{
-            QStringLiteral("[%1] %2 (%3 eps)")
+            QStringLiteral("[%1] %2 (%3 eps)%4")
                 .arg(QString::fromLatin1(slug.data(), static_cast<qsizetype>(slug.size())))
                 .arg(QString::fromUtf8(grp.name.c_str(), static_cast<qsizetype>(grp.name.size())))
-                .arg(static_cast<qulonglong>(grp.entries.size()))};
+                .arg(static_cast<qulonglong>(grp.entries.size()))
+                .arg(grp.truncated ? QStringLiteral(" [partial]") : QString{})};
         orderCombo_->addItem(label, static_cast<int>(groups_.size()));
         groups_.push_back(std::move(grp));
     }

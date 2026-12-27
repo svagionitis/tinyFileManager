@@ -71,8 +71,10 @@ struct TvdbEpNum final {
     ResponseCache* cache,
     const std::string& seriesId,
     std::string_view orderType,
-    std::map<std::int64_t, TvdbEpNum>& outMap) {
+    std::map<std::int64_t, TvdbEpNum>& outMap,
+    bool& outTruncated) {
     outMap.clear();
+    outTruncated = false;
     const std::string base{cfg.baseUrl.empty() ? std::string{kDefaultTvdbBase} : cfg.baseUrl};
     for (std::size_t page{0U}; page < kMaxTvdbPages; ++page) {
         const std::string url{base + "/series/" + urlEncode(seriesId) + "/episodes/" +
@@ -113,6 +115,9 @@ struct TvdbEpNum final {
         }
         if (!tvdbHasNextPage(root)) {
             break;
+        }
+        if ((page + 1U) == kMaxTvdbPages) {
+            outTruncated = true;
         }
     }
     return ScraperError::Ok;
@@ -288,8 +293,9 @@ ScraperError TvdbScraper::fetchEpisodeGroups(
     }
 
     std::map<std::int64_t, TvdbEpNum> baseMap{};
+    bool baseTruncated{false};
     const ScraperError baseErr{fetchTvdbEpMap(
-        http_, id_.view(), config_, limiter_, cache_, extId.id, "default", baseMap)};
+        http_, id_.view(), config_, limiter_, cache_, extId.id, "default", baseMap, baseTruncated)};
     if (baseErr != ScraperError::Ok) {
         return baseErr;
     }
@@ -310,8 +316,9 @@ ScraperError TvdbScraper::fetchEpisodeGroups(
 
     for (const OrderSpec& spec : kSpecs) {
         std::map<std::int64_t, TvdbEpNum> altMap{};
+        bool altTruncated{false};
         const ScraperError err{fetchTvdbEpMap(
-            http_, id_.view(), config_, limiter_, cache_, extId.id, spec.slug, altMap)};
+            http_, id_.view(), config_, limiter_, cache_, extId.id, spec.slug, altMap, altTruncated)};
         if (err == ScraperError::NotFound) {
             continue;
         }
@@ -323,6 +330,7 @@ ScraperError TvdbScraper::fetchEpisodeGroups(
         group.id = std::string{spec.id};
         group.name = std::string{spec.name};
         group.order = spec.order;
+        group.truncated = baseTruncated || altTruncated;
         for (const auto& kv : altMap) {
             const auto baseIt{baseMap.find(kv.first)};
             if (baseIt == baseMap.end()) {

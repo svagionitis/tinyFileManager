@@ -38,6 +38,7 @@ struct EpisodeGroup final {
     std::string name{};
     EpisodeOrder order{EpisodeOrder::Aired};
     std::vector<EpisodeGroupEntry> entries{};
+    bool truncated{false}; ///< True when remote pagination hit its page cap.
 };
 
 /// @struct EpisodeOrderDiff
