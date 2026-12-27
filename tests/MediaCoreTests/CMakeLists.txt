@@ -4,6 +4,7 @@ add_executable(TestMediaCore
     TestNfoCodec.cpp
     TestBuiltinMediaProbe.cpp
     TestBuiltinMediaProbeEdge.cpp
+    TestBuiltinMediaProbeSamples.cpp
     TestFullMediaProbing.cpp
     TestAspectRatioDetector.cpp
     TestAudioTagReader.cpp
@@ -42,6 +43,10 @@ target_link_libraries(TestMediaCore PRIVATE
     FileCore
     TestSupport
     GTest::gtest_main
+)
+
+target_compile_definitions(TestMediaCore PRIVATE
+    TFM_SAMPLE_VIDEOS_DIR="${CMAKE_SOURCE_DIR}/tests/samples/videos"
 )
 
 if(TFM_HAS_SQLITE3)

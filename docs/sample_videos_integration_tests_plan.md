@@ -1,0 +1,91 @@
+# Sample Videos Integration Test Plan
+
+Plan to wire the 5 real `ffmpeg`-generated 10-second fixtures under [tests/samples/videos/](../tests/samples/videos/README.md) into `TestMediaCore` using `LocalFileSystem` and `BuiltinMediaProbe`.
+
+---
+
+## 1. Architecture & Data Flow
+
+### ASCII Diagram
+
+```text
++-----------------------------------------------------------------------+
+|              REAL-FIXTURE INTEGRATION TEST PIPELINE                   |
+|                                                                       |
+|  tests/samples/videos/                                                |
+|    ├── sample_10s.mp4              (MP4 faststart, H.264 + AAC eng)   |
+|    ├── sample_10s_nofaststart.mp4  (MP4 tail moov, H.264 + AAC eng)   |
+|    ├── sample_10s.mkv              (MKV, HEVC + AC-3 eng)             |
+|    ├── sample_10s.avi              (AVI, XVID + MP3)                  |
+|    └── sample_10s.ts               (MPEG-TS, H.264 + AAC, 188B)       |
+|                     │                                                 |
+|                     ▼  TFM_SAMPLE_VIDEOS_DIR (CMake compile def)      |
+|  tests/MediaCoreTests/TestBuiltinMediaProbeSamples.cpp                |
+|    └── LocalFileSystem -> BuiltinMediaProbe::probe() -> TechInfo      |
+|                     │                                                 |
+|                     ▼                                                 |
+|  CTest (TestMediaCore)                                                |
++-----------------------------------------------------------------------+
+```
+
+### Mermaid Diagram
+
+```mermaid
+flowchart LR
+    V["tests/samples/videos/*"] --> C["CMake: TFM_SAMPLE_VIDEOS_DIR"]
+    C --> T["TestBuiltinMediaProbeSamples.cpp"]
+    T --> FS["LocalFileSystem"]
+    FS --> P["BuiltinMediaProbe::probe()"]
+    P --> A["Assert Container, Codecs, Size, Duration"]
+```
+
+---
+
+## 2. File Changes
+
+1. **`tests/MediaCoreTests/CMakeLists.txt`**
+   - Add `TestBuiltinMediaProbeSamples.cpp` to `TestMediaCore`.
+   - Pass fixture directory via `target_compile_definitions`:
+     ```cmake
+     target_compile_definitions(TestMediaCore PRIVATE
+         TFM_SAMPLE_VIDEOS_DIR="${CMAKE_SOURCE_DIR}/tests/samples/videos"
+     )
+     ```
+2. **`tests/MediaCoreTests/TestBuiltinMediaProbeSamples.cpp`** (new)
+   - Uses `tfm::file::LocalFileSystem` (zero mocks) + `tfm::media::BuiltinMediaProbe`.
+   - Verifies each file exists and probes with `ProbeError::Ok`.
+   - Checks strict metadata invariants per container (below).
+   - Verifies `sample_10s.mp4` and `sample_10s_nofaststart.mp4` produce consistent `TechInfo`.
+   - Verifies zero-heap/safety invariants are unaffected and no temporary files are written.
+
+---
+
+## 3. Per-Fixture Assertions Matrix
+
+| Fixture | `container` | `width x height` | `durationMs` | `videoCodec` | `audioCodec` | `audioChannels` / `sampleRateHz` | Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `sample_10s.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | `language == "eng"`, `aspectRatio ≈ 4/3` |
+| `sample_10s_nofaststart.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | Matches `sample_10s.mp4` (`200,924 B < kMaxProbeBytes`) |
+| `sample_10s.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_AC3"` | `2` / `48000` | `language == "eng"`, `aspectRatio ≈ 4/3` |
+| `sample_10s.avi` | `"avi"` | `320 x 240` | `~10000` (±500 ms) | `"XVID"` | `"mp3"` | `2` / `44100` | `frameRateFps ≈ 10.0` |
+| `sample_10s.ts` | `"ts"` | `0` (PMT-only) | `0` (PMT-only) | `"avc1"` | `"aac"` | PMT-only | 188-byte sync; verifies real `ffmpeg` PAT/PMT |
+
+> **Note:** On the first run, if `ffmpeg 9.0.2` emits a slightly different duration/codec tag (e.g. `overallBitrateKbps` or `mp4a` vs `aac`), update assertions only after confirming the exact `ffmpeg` container header rather than weakening checks.
+
+---
+
+## 4. Verification Steps
+
+1. Edit `tests/MediaCoreTests/CMakeLists.txt` and add `tests/MediaCoreTests/TestBuiltinMediaProbeSamples.cpp` -> verify: `cmake --build build --config RelWithDebInfo --target TestMediaCore`.
+2. Run new tests -> verify: `.\build\tests\MediaCoreTests\RelWithDebInfo\TestMediaCore.exe --gtest_filter="BuiltinProbeSamples.*" --gtest_brief=1` (5/5 passed).
+3. Run static checks -> verify:
+   - `python .agents/skills/iwyu-cstdint/scripts/verify_iwyu_cstdint.py --files tests/MediaCoreTests/TestBuiltinMediaProbeSamples.cpp --strict`
+   - `python scripts/verify_function_lengths.py tests/MediaCoreTests`
+   - `python .agents/skills/relative-paths-docs/scripts/verify_relative_paths.py --strict`
+4. Run full CTest suite -> verify: `ctest --test-dir build -C RelWithDebInfo --output-on-failure` (100% pass, 0 warnings).
+
+---
+
+## 5. Optional Follow-Up
+
+- Wire the same `tests/samples/videos/` fixtures into `ExternalFfmpegProbe` / `CompositeMediaProbe` integration tests (gated on `ffmpeg` availability on `PATH`) and `StillFrameGrabber` frame-extraction tests.

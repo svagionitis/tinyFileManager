@@ -195,9 +195,14 @@ ProbeError parseEbmlRange(const std::uint8_t* data,
         pos += sizeLen;
 
         std::size_t payloadLen{0U};
-        if (sizeUnknown && elemId == 0x18538067ULL) {
-            // Streaming MKV files encode Segment with unknown size; clamp to buffer end.
+        if (elemId == 0x18538067ULL &&
+            (sizeUnknown || elemSize > static_cast<std::uint64_t>(end - pos))) {
+            // Streaming or head-truncated MKV files have Segment extending past kMaxProbeBytes.
             payloadLen = end - pos;
+        } else if (elemId == 0x1F43B675ULL &&
+                   (sizeUnknown || elemSize > static_cast<std::uint64_t>(end - pos))) {
+            // Media clusters past the probe window carry no header metadata; stop cleanly.
+            break;
         } else if (sizeUnknown || elemSize > static_cast<std::uint64_t>(end - pos)) {
             return ProbeError::MalformedContainer;
         } else {
