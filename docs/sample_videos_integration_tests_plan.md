@@ -74,6 +74,16 @@ flowchart LR
 | `sample_10s_aac51.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `6` / `48000` | 5.1 surround MP4 (`bt709`) |
 | `sample_10s_ac3_51.avi` | `"avi"` | `320 x 240` | `~10000` (±500 ms) | `"XVID"` | `"ac3"` | `6` / `48000` | 5.1 AC-3 in AVI |
 | `sample_10s.eng.srt` | sidecar | — | — | — | — | — | Non-empty external `.srt` matching `sample_10s.mp4` |
+| `sample_10s_tail_moov.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | `270,593 B > kMaxProbeBytes` (real tail-`moov` path) |
+| `sample_10s.flv` | `"flv"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"aac"` | — | AMF0 `onMetaData` |
+| `sample_10s.wmv` | `"wmv"` | `320 x 240` | `~10000` (±500 ms) | `"WMV2"` | — | — | ASF File & Stream Properties GUIDs |
+| `sample_10s.flac` | `"flac"` | — | `~10000` (±500 ms) | — | `"flac"` | `2` / `48000` | `STREAMINFO` + metadata |
+| `sample_10s.mp3` | `"mp3"` | — | — | — | `"mp3"` | `2` / `44100` | ID3v2.3 + 128 kbps MPEG1 L3 frame |
+| `sample_10s.m2ts` | `"m2ts"` | `0` (PMT-only) | `0` (PMT-only) | `"avc1"` | AC-3 | PMT-only | 192-byte BDAV stride |
+| `sample_10s_eac3.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_MPEGH/ISO/HEVC"` | `"A_EAC3"` | `6` / `48000` | `A_EAC3` 5.1 surround, > 256 KiB |
+| `sample_10s_av1_opus.mkv` | `"mkv"` | `320 x 240` | `~10000` (±500 ms) | `"V_AV1"` | `"A_OPUS"` | `2` / `48000` | Modern AV1 + Opus MKV |
+| `sample_10s_mono.mp4` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `1` / `48000` | Mono AAC MP4 |
+| `sample_10s_mov.mov` | `"mp4"` | `320 x 240` | `~10000` (±500 ms) | `"avc1"` | `"mp4a"` | `2` / `48000` | QuickTime `qt  ` brand |
 
 > **Note:** On the first run, if `ffmpeg 9.0.2` emits a slightly different duration/codec tag (e.g. `overallBitrateKbps` or `mp4a` vs `aac`), update assertions only after confirming the exact `ffmpeg` container header rather than weakening checks.
 

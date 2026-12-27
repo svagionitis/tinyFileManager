@@ -197,4 +197,118 @@ TEST(BuiltinProbeSamples, ProbesAac51Mp4AndAc351AviAndSidecarSrt) {
     EXPECT_GT(st.sizeBytes, 0U);
 }
 
+TEST(BuiltinProbeSamples, ProbesTailMoovMp4LargerThanProbeWindow) {
+    tfm::file::LocalFileSystem fs{};
+    tfm::file::FileStat st{};
+    ASSERT_EQ(fs.stat(samplePath("sample_10s_tail_moov.mp4"), st), tfm::file::FileError::Ok);
+    ASSERT_GT(st.sizeBytes, BuiltinMediaProbe::kMaxProbeBytes);
+
+    BuiltinMediaProbe probe{};
+    TechInfo info{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_tail_moov.mp4"), info), ProbeError::Ok);
+    EXPECT_EQ(info.container, "mp4");
+    EXPECT_EQ(info.width, 320U);
+    EXPECT_EQ(info.height, 240U);
+    EXPECT_GE(info.durationMs, 9500U);
+    EXPECT_LE(info.durationMs, 10500U);
+    EXPECT_EQ(info.videoCodec, "avc1");
+    EXPECT_EQ(info.audioCodec, "mp4a");
+    EXPECT_EQ(info.audioChannels, 2U);
+    EXPECT_EQ(info.sampleRateHz, 48000U);
+}
+
+TEST(BuiltinProbeSamples, ProbesRealFlvWmvFlacAndMp3) {
+    tfm::file::LocalFileSystem fs{};
+    BuiltinMediaProbe probe{};
+
+    TechInfo flv{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.flv"), flv), ProbeError::Ok);
+    EXPECT_EQ(flv.container, "flv");
+    EXPECT_EQ(flv.width, 320U);
+    EXPECT_EQ(flv.height, 240U);
+    EXPECT_GE(flv.durationMs, 9500U);
+    EXPECT_LE(flv.durationMs, 10500U);
+    EXPECT_EQ(flv.videoCodec, "avc1");
+    EXPECT_EQ(flv.audioCodec, "aac");
+
+    TechInfo wmv{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.wmv"), wmv), ProbeError::Ok);
+    EXPECT_EQ(wmv.container, "wmv");
+    EXPECT_EQ(wmv.width, 320U);
+    EXPECT_EQ(wmv.height, 240U);
+    EXPECT_GE(wmv.durationMs, 9500U);
+    EXPECT_LE(wmv.durationMs, 10500U);
+    EXPECT_EQ(wmv.videoCodec, "WMV2");
+
+    TechInfo flac{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.flac"), flac), ProbeError::Ok);
+    EXPECT_EQ(flac.container, "flac");
+    EXPECT_EQ(flac.audioCodec, "flac");
+    EXPECT_EQ(flac.audioChannels, 2U);
+    EXPECT_EQ(flac.sampleRateHz, 48000U);
+    EXPECT_GE(flac.durationMs, 9500U);
+    EXPECT_LE(flac.durationMs, 10500U);
+
+    TechInfo mp3{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.mp3"), mp3), ProbeError::Ok);
+    EXPECT_EQ(mp3.container, "mp3");
+    EXPECT_EQ(mp3.audioCodec, "mp3");
+    EXPECT_EQ(mp3.bitrateKbps, 128U);
+    EXPECT_EQ(mp3.audioChannels, 2U);
+    EXPECT_EQ(mp3.sampleRateHz, 44100U);
+}
+
+TEST(BuiltinProbeSamples, ProbesRealM2tsEac3Av1OpusMonoAndMov) {
+    tfm::file::LocalFileSystem fs{};
+    BuiltinMediaProbe probe{};
+
+    TechInfo m2ts{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.m2ts"), m2ts), ProbeError::Ok);
+    EXPECT_EQ(m2ts.container, "m2ts");
+    EXPECT_EQ(m2ts.videoCodec, "avc1");
+    ASSERT_EQ(m2ts.audioStreams.size(), 1U);
+
+    TechInfo eac3{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_eac3.mkv"), eac3), ProbeError::Ok);
+    EXPECT_EQ(eac3.container, "mkv");
+    EXPECT_EQ(eac3.width, 320U);
+    EXPECT_EQ(eac3.height, 240U);
+    EXPECT_GE(eac3.durationMs, 9500U);
+    EXPECT_LE(eac3.durationMs, 10500U);
+    EXPECT_EQ(eac3.videoCodec, "V_MPEGH/ISO/HEVC");
+    EXPECT_EQ(eac3.audioCodec, "A_EAC3");
+    EXPECT_EQ(eac3.audioChannels, 6U);
+    EXPECT_EQ(eac3.sampleRateHz, 48000U);
+
+    TechInfo av1{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_av1_opus.mkv"), av1), ProbeError::Ok);
+    EXPECT_EQ(av1.container, "mkv");
+    EXPECT_EQ(av1.width, 320U);
+    EXPECT_EQ(av1.height, 240U);
+    EXPECT_GE(av1.durationMs, 9500U);
+    EXPECT_LE(av1.durationMs, 10500U);
+    EXPECT_EQ(av1.videoCodec, "V_AV1");
+    EXPECT_EQ(av1.audioCodec, "A_OPUS");
+    EXPECT_EQ(av1.audioChannels, 2U);
+    EXPECT_EQ(av1.sampleRateHz, 48000U);
+
+    TechInfo mono{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_mono.mp4"), mono), ProbeError::Ok);
+    EXPECT_EQ(mono.container, "mp4");
+    EXPECT_EQ(mono.videoCodec, "avc1");
+    EXPECT_EQ(mono.audioCodec, "mp4a");
+    EXPECT_EQ(mono.audioChannels, 1U);
+    EXPECT_EQ(mono.sampleRateHz, 48000U);
+
+    TechInfo mov{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_mov.mov"), mov), ProbeError::Ok);
+    EXPECT_EQ(mov.container, "mp4");
+    EXPECT_EQ(mov.width, 320U);
+    EXPECT_EQ(mov.height, 240U);
+    EXPECT_EQ(mov.videoCodec, "avc1");
+    EXPECT_EQ(mov.audioCodec, "mp4a");
+    EXPECT_EQ(mov.audioChannels, 2U);
+    EXPECT_EQ(mov.sampleRateHz, 48000U);
+}
+
 } // namespace
