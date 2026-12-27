@@ -1,5 +1,6 @@
 /// @file TestMainWindow.cpp
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
+#include <QAbstractItemView>
 #include <QPalette>
 #include <QStyle>
 
@@ -866,6 +867,37 @@ TEST(FileManagerQtTest, DarkThemeAppliesFusionPaletteAndLeanQss) {
     FileManagerController ctrl{fs};
     MainWindow win{ctrl};
     EXPECT_TRUE(win.applyDarkTheme());
+}
+
+TEST(FileManagerQtTest, SmoothScrollEnabledOnMainWindowViewsAndNullSafe) {
+    tfm::gui::enableSmoothScroll(nullptr);
+
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    // Skip Qt-internal QComboBox popup views; check all app table/tree/list views directly.
+    const auto tables{win.findChildren<QTableView*>()};
+    EXPECT_GE(tables.size(), 7);
+    for (const QTableView* table : tables) {
+        EXPECT_EQ(table->verticalScrollMode(), QAbstractItemView::ScrollPerPixel);
+        EXPECT_EQ(table->horizontalScrollMode(), QAbstractItemView::ScrollPerPixel);
+    }
+
+    const auto lists{win.findChildren<QListWidget*>()};
+    EXPECT_GE(lists.size(), 1);
+    for (const QListWidget* list : lists) {
+        EXPECT_EQ(list->verticalScrollMode(), QAbstractItemView::ScrollPerPixel);
+        EXPECT_EQ(list->horizontalScrollMode(), QAbstractItemView::ScrollPerPixel);
+    }
+
+    const auto trees{win.findChildren<QTreeView*>()};
+    EXPECT_GE(trees.size(), 3);
+    for (const QTreeView* tree : trees) {
+        EXPECT_EQ(tree->verticalScrollMode(), QAbstractItemView::ScrollPerPixel);
+        EXPECT_EQ(tree->horizontalScrollMode(), QAbstractItemView::ScrollPerPixel);
+        EXPECT_TRUE(tree->uniformRowHeights());
+    }
 }
 
 } // namespace

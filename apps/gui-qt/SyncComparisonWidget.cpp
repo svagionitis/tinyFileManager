@@ -14,6 +14,7 @@
 
 #include "DisplayFormat.h"
 #include "SyncPlanModel.h"
+#include "ThemePalette.h"
 
 namespace tfm::gui {
 
@@ -98,6 +99,7 @@ SyncComparisonWidget::SyncComparisonWidget(tfm::qt::FileManagerController& contr
     planView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     planView_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     planView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(planView_);
     split->addWidget(planView_);
 
     auto confViewOwner{std::make_unique<QTableView>(split)};
@@ -105,6 +107,7 @@ SyncComparisonWidget::SyncComparisonWidget(tfm::qt::FileManagerController& contr
     conflictView_->setModel(controller_.conflictModel());
     conflictView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     conflictView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(conflictView_);
     split->addWidget(conflictView_);
     split->setStretchFactor(0, 3);
     split->setStretchFactor(1, 1);

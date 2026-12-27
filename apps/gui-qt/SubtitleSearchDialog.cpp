@@ -17,6 +17,7 @@
 #include "ScraperValueObjects.h"
 #include "SrtCodec.h"
 #include "SubtitleDownloader.h"
+#include "ThemePalette.h"
 
 namespace tfm::gui {
 
@@ -84,6 +85,7 @@ SubtitleSearchDialog::SubtitleSearchDialog(tfm::qt::FileManagerController& contr
     resultsView_->setModel(controller_.subtitleModel());
     resultsView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     resultsView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(resultsView_);
     root->addWidget(resultsView_, 1);
 
     auto liveOwner{std::make_unique<QPlainTextEdit>(this)};

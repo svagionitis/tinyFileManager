@@ -10,6 +10,8 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+#include "ThemePalette.h"
+
 namespace tfm::gui {
 
 DataSourcesDialog::DataSourcesDialog(tfm::qt::FileManagerController& controller, QWidget* parent)
@@ -26,6 +28,7 @@ DataSourcesDialog::DataSourcesDialog(tfm::qt::FileManagerController& controller,
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setSelectionMode(QAbstractItemView::SingleSelection);
     tableView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(tableView_);
     root->addWidget(tableView_, 1);
 
     auto addRowOwner{std::make_unique<QHBoxLayout>()};

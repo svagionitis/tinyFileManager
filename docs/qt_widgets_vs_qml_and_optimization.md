@@ -61,7 +61,7 @@ flowchart TD
 ## 3. Visual Polish Improvements (Qt Widgets)
 
 1. **Base style + `QPalette` + lean QSS:** use `Fusion` style with a cohesive `QPalette` (dark/light tokens) and keep QSS minimal (spacing, borders, radius, tab/header polish). Heavy global QSS slows widget creation and overrides native metrics. See [qt_theme_fusion_palette_plan.md](qt_theme_fusion_palette_plan.md).
-2. **Smooth scrolling:** set `setVerticalScrollMode(QAbstractItemView::ScrollPerPixel)` and `setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel)` on tables and trees (currently unset in `apps/gui-qt`).
+2. **Smooth scrolling:** set `setVerticalScrollMode(QAbstractItemView::ScrollPerPixel)` and `setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel)` on tables and trees (currently unset in `apps/gui-qt`). See [qt_smooth_scrolling_plan.md](qt_smooth_scrolling_plan.md).
 3. **Typography & spacing:** set consistent row heights (`verticalHeader()->setDefaultSectionSize(...)`), add subtle `QHeaderView` padding, use tabular digits for size/duration/bitrate columns, and keep generous inspector padding.
 4. **Refined delegates:** extend [BadgeDelegate.cpp](../apps/gui-qt/BadgeDelegate.cpp) to paint crisp thumbnails, rounded poster cards, status dots, and subtle row hover highlights directly with `QPainter` (no nested child `QWidget`s per row).
 5. **HiDPI-aware SVG icons:** ensure [IconFactory.cpp](../apps/gui-qt/IconFactory.cpp) keys cached pixmaps by `(name, size, devicePixelRatio, color)` for sharp rendering on fractional DPI (125% / 150%).

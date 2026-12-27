@@ -19,6 +19,8 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
+#include "ThemePalette.h"
+
 #include "ScrapeCandidateModel.h"
 
 namespace tfm::gui {
@@ -106,6 +108,7 @@ void ScrapeMatchDialog::setupUi() {
     candidateList_ = listOwner.release();
     candidateList_->setModel(controller_.scrapeCandidateModel());
     candidateList_->setSelectionMode(QAbstractItemView::SingleSelection);
+    enableSmoothScroll(candidateList_);
     midSplit->addWidget(candidateList_);
 
     auto detailWrapOwner{std::make_unique<QWidget>(midSplit)};

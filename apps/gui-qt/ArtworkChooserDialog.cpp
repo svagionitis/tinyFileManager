@@ -13,6 +13,7 @@
 
 #include "ArtworkDownloader.h"
 #include "MediaValueObjects.h"
+#include "ThemePalette.h"
 
 namespace tfm::gui {
 
@@ -71,6 +72,8 @@ ArtworkChooserDialog::ArtworkChooserDialog(tfm::qt::FileManagerController& contr
     artworkGrid_->setGridSize(QSize{170, 240});
     artworkGrid_->setResizeMode(QListView::Adjust);
     artworkGrid_->setWordWrap(true);
+    artworkGrid_->setUniformItemSizes(true);
+    enableSmoothScroll(artworkGrid_);
     artLayout->addWidget(artworkGrid_, 1);
     tabs_->addTab(artPage, QStringLiteral("Artwork"));
 
@@ -85,6 +88,7 @@ ArtworkChooserDialog::ArtworkChooserDialog(tfm::qt::FileManagerController& contr
     trailerTable_->setModel(controller_.trailerModel());
     trailerTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
     trailerTable_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(trailerTable_);
     trLayout->addWidget(trailerTable_, 1);
 
     auto saveBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Save Selected Trailer (.strm)"), trPage)};

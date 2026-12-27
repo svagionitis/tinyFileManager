@@ -14,6 +14,8 @@
 #include <QStringList>
 #include <QVBoxLayout>
 
+#include "ThemePalette.h"
+
 namespace tfm::gui {
 
 PostProcessDialog::PostProcessDialog(tfm::qt::FileManagerController& controller,
@@ -30,6 +32,7 @@ PostProcessDialog::PostProcessDialog(tfm::qt::FileManagerController& controller,
     auto listOwner{std::make_unique<QListWidget>(this)};
     actionList_ = listOwner.release();
     actionList_->setMaximumHeight(110);
+    enableSmoothScroll(actionList_);
     root->addWidget(actionList_);
 
     auto formOwner{std::make_unique<QFormLayout>()};

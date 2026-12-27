@@ -2,6 +2,7 @@
 /// @brief Implementation of Fusion base style, dark QPalette, and lean QSS loader.
 #include "ThemePalette.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QColor>
 #include <QFile>
@@ -75,6 +76,14 @@ bool applyDarkTheme(QApplication& app) {
     }
     app.setStyleSheet(QString::fromUtf8(qss.readAll()));
     return true;
+}
+
+void enableSmoothScroll(QAbstractItemView* view) {
+    if (view == nullptr) {
+        return;
+    }
+    view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
 }
 
 } // namespace tfm::gui

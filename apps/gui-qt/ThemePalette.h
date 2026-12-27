@@ -4,6 +4,7 @@
 
 #include <QPalette>
 
+class QAbstractItemView;
 class QApplication;
 
 namespace tfm::gui {
@@ -16,5 +17,9 @@ namespace tfm::gui {
 /// @param[in,out] app Target QApplication instance.
 /// @return True if ThemeDark.qss loaded cleanly; palette/style are still applied on failure.
 [[nodiscard]] bool applyDarkTheme(QApplication& app);
+
+/// @brief Enable pixel-based vertical and horizontal scrolling on an item view.
+/// @param[in,out] view Target item view (no-op if nullptr).
+void enableSmoothScroll(QAbstractItemView* view);
 
 } // namespace tfm::gui

@@ -11,6 +11,8 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+#include "ThemePalette.h"
+
 namespace tfm::gui {
 
 TaskPopupDialog::TaskPopupDialog(tfm::qt::FileManagerController& controller, QWidget* parent)
@@ -30,6 +32,7 @@ TaskPopupDialog::TaskPopupDialog(tfm::qt::FileManagerController& controller, QWi
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setSelectionMode(QAbstractItemView::SingleSelection);
     tableView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(tableView_);
     root->addWidget(tableView_, 1);
 
     auto btnRowOwner{std::make_unique<QHBoxLayout>()};

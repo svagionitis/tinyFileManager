@@ -141,6 +141,7 @@ void MainWindow::setupUi() {
     // Left navigation rail.
     auto railOwner{std::make_unique<QListWidget>(mainSplitter_)};
     navRail_ = railOwner.release();
+    enableSmoothScroll(navRail_);
     navRail_->setIconSize(QSize{18, 18});
     auto addNav = [this](IconId iconId, const QString& label) {
         auto item{std::make_unique<QListWidgetItem>(loadIcon(iconId), label)};
@@ -197,6 +198,7 @@ void MainWindow::setupUi() {
         view->setSelectionBehavior(QAbstractItemView::SelectRows);
         view->setSelectionMode(QAbstractItemView::ExtendedSelection);
         view->horizontalHeader()->setStretchLastSection(true);
+        enableSmoothScroll(view);
         return view;
     };
 
@@ -240,6 +242,8 @@ void MainWindow::setupUi() {
     movieSetTreeView_->setVisible(false);
     movieSetTreeView_->header()->setStretchLastSection(true);
     movieSetTreeView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    movieSetTreeView_->setUniformRowHeights(true);
+    enableSmoothScroll(movieSetTreeView_);
     movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
 
     movieLayout->addWidget(movieView_, 1);
@@ -377,6 +381,8 @@ void MainWindow::setupUi() {
     tvShowTreeView_->setModel(&tvShowTreeModel_);
     tvShowTreeView_->setVisible(false);
     tvShowTreeView_->header()->setStretchLastSection(true);
+    tvShowTreeView_->setUniformRowHeights(true);
+    enableSmoothScroll(tvShowTreeView_);
     tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
 
     tvLayout->addWidget(tvShowView_, 1);
@@ -518,6 +524,8 @@ void MainWindow::setupUi() {
     duplicateView_ = dupViewOwner.release();
     duplicateView_->setModel(controller_.duplicateModel());
     duplicateView_->header()->setStretchLastSection(true);
+    duplicateView_->setUniformRowHeights(true);
+    enableSmoothScroll(duplicateView_);
     dupLayout->addWidget(duplicateView_, 1);
 
     connect(&controller_, &tfm::qt::FileManagerController::duplicatesUpdated, this,
@@ -545,6 +553,7 @@ void MainWindow::setupUi() {
     mediaFilesView_->setModel(controller_.mediaFilesModel());
     mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
+    enableSmoothScroll(mediaFilesView_);
     auto movieBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MovieTableModel::kBadgesRole, this)};
     movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges, movieBadgeDel.release());
     auto musicBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MusicTableModel::kBadgesRole, this)};
