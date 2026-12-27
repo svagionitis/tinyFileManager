@@ -1,0 +1,834 @@
+/// @file TestMainWindow.cpp
+/// @brief MainWindow, dialog, context-menu, and UI integration tests.
+#include "TestQtHelpers.h"
+
+#include <cstdint>
+
+#include <chrono>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using tfm::qt_test::ArtworkCache;
+using tfm::qt_test::ConflictPolicy;
+using tfm::qt_test::FileManagerController;
+using tfm::qt_test::MainWindow;
+using tfm::qt_test::MockFileSystem;
+using tfm::qt_test::QtMockMetaScraper;
+using tfm::qt_test::SyncVariant;
+using tfm::qt_test::toBytes;
+
+TEST(TestFileManagerQt, MainWindowSwitchesPagesAndFiltersOffscreen) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    EXPECT_EQ(win.currentPage(), 0);
+    win.selectPage(1);
+    EXPECT_EQ(win.currentPage(), 1);
+    win.selectPage(2);
+    EXPECT_EQ(win.currentPage(), 2);
+    win.selectPage(3);
+    EXPECT_EQ(win.currentPage(), 3);
+    win.setFilterText(QStringLiteral("matrix"));
+    EXPECT_TRUE(win.applyDarkTheme());
+    ASSERT_NE(win.trafficInspector(), nullptr);
+
+    // Verify secret redaction and bounded ring-buffer cap.
+    tfm::gui::TrafficInspectorWidget inspector{2U};
+    inspector.appendEvent("HTTP", "GET /search?api_key=SECRET123&q=matrix");
+    EXPECT_EQ(inspector.latestEntry().find("SECRET123"), std::string::npos);
+    EXPECT_NE(inspector.latestEntry().find("[REDACTED]"), std::string::npos);
+
+    inspector.appendEvent("HTTP", "Authorization: Bearer TOPSECRET");
+    EXPECT_EQ(inspector.latestEntry().find("TOPSECRET"), std::string::npos);
+
+    inspector.appendEvent("MQTT", "PUBLISH tfm/v1/lib/manifest/nodeA");
+    EXPECT_EQ(inspector.entryCount(), 2U);
+
+    // Verify multi-source scanning and clickable bottom progress bar + popup.
+    ASSERT_EQ(fs.createDirs("/srcA"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/srcB"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/srcA/one.mkv", toBytes("1")), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/srcB/two.mkv", toBytes("2")), tfm::file::FileError::Ok);
+
+    EXPECT_TRUE(ctrl.addDataSource(QStringLiteral("/srcA"), tfm::media::DataSourceKind::Movies));
+    EXPECT_TRUE(ctrl.addDataSource(QStringLiteral("/srcB"), tfm::media::DataSourceKind::Movies));
+    EXPECT_EQ(ctrl.dataSourceModel()->rowCount(), 2);
+
+    QEventLoop scanLoop{};
+    int scansDone{0};
+    QObject::connect(&ctrl, &FileManagerController::scanCompleted, &scanLoop,
+                     [&scansDone, &scanLoop](int) {
+                         ++scansDone;
+                         if (scansDone >= 2) {
+                             scanLoop.quit();
+                         }
+                     });
+    QTimer::singleShot(3000, &scanLoop, &QEventLoop::quit);
+    ctrl.scanAllSources();
+    scanLoop.exec();
+
+    EXPECT_EQ(ctrl.fileModel()->rowCount(), 2);
+    EXPECT_EQ(ctrl.movieModel()->rowCount(), 2);
+    ctrl.selectMovie(0);
+    EXPECT_GE(ctrl.mediaFilesModel()->rowCount(), 1);
+    ASSERT_NE(win.taskProgressBar(), nullptr);
+    win.taskProgressBar()->updateStatus(2, 50, QStringLiteral("Scan /srcA: /srcA/one.mkv [1/2]"));
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("/srcA/one.mkv")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("[1/2]")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("2 jobs remaining")), -1);
+
+    // Single active job omits ambiguous "(1 remaining)" and shows item progress cleanly.
+    win.taskProgressBar()->updateStatus(1, 25, QStringLiteral("Scan /srcA: Probing: one.mkv [12/48]"));
+    EXPECT_EQ(win.taskProgressBar()->labelText().indexOf(QStringLiteral("remaining")), -1);
+    EXPECT_NE(win.taskProgressBar()->labelText().indexOf(QStringLiteral("[12/48]")), -1);
+
+    win.taskProgressBar()->updateStatus(0, 100, QStringLiteral("Idle"));
+    EXPECT_EQ(win.taskProgressBar()->labelText(), QStringLiteral("Jobs: Idle"));
+    win.toggleTaskPopup();
+    win.toggleTaskPopup();
+
+    // Verify TaskListModel headline includes active subtask and [completed/total] when total > 1.
+    tfm::qt::TaskListModel taskModel{};
+    tfm::file::TaskInfo runningTask{};
+    runningTask.id = 1U;
+    runningTask.name = "Scan /movies";
+    runningTask.subtask = "/movies/Matrix/Matrix.mkv";
+    runningTask.completed = 50U;
+    runningTask.total = 100U;
+    runningTask.state = tfm::file::TaskState::Running;
+    taskModel.setTasks({runningTask});
+    EXPECT_NE(taskModel.headlineText().indexOf(QStringLiteral("/movies/Matrix/Matrix.mkv")), -1);
+    EXPECT_NE(taskModel.headlineText().indexOf(QStringLiteral("[50/100]")), -1);
+    EXPECT_EQ(taskModel.data(taskModel.index(0, tfm::qt::TaskListModel::kColProgress)).toString(),
+              QStringLiteral("50% (50/100)"));
+
+    // Single-unit task (total <= 1) omits redundant [0/1] suffix.
+    runningTask.completed = 0U;
+    runningTask.total = 1U;
+    taskModel.setTasks({runningTask});
+    EXPECT_EQ(taskModel.headlineText().indexOf(QStringLiteral("[0/1]")), -1);
+
+    // Verify client-side ScanSettingsDialog updates and persists ScanSettings.
+    ASSERT_EQ(fs.createDirs("/cfg"), tfm::file::FileError::Ok);
+    ctrl.setSettingsPath(QStringLiteral("/cfg/scan_settings.cfg"));
+    tfm::gui::ScanSettingsDialog dlg{ctrl};
+    tfm::file::ScanSettings custom{};
+    custom.concurrencyMode = tfm::file::ConcurrencyMode::Fixed;
+    custom.fixedParallelOps = 6U;
+    custom.compareVariant = tfm::file::CompareVariant::FileContent;
+    custom.mtimeToleranceMs = 500;
+    dlg.loadFromSettings(custom);
+    dlg.applyAndAccept();
+
+    EXPECT_EQ(ctrl.scanSettings().concurrencyMode, tfm::file::ConcurrencyMode::Fixed);
+    EXPECT_EQ(ctrl.scanSettings().fixedParallelOps, 6U);
+    EXPECT_EQ(ctrl.scanSettings().compareVariant, tfm::file::CompareVariant::FileContent);
+    EXPECT_EQ(ctrl.scanSettings().mtimeToleranceMs, 500);
+    EXPECT_TRUE(fs.exists("/cfg/scan_settings.cfg"));
+}
+
+
+TEST(FileManagerQtTests, InteractiveScrapeMatchControllerAndDialog) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral(""));
+
+    // Seed one local movie with existing title & file link.
+    tfm::media::Movie local{};
+    local.id = tfm::media::MediaId{5U};
+    local.title = "Inception (Local)";
+    local.watched = true;
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Inception/inception.mkv";
+    local.files.push_back(mf);
+    ctrl.movieModel()->setMovies({local});
+
+    // Without registry, search degrades cleanly.
+    QSignalSpy errSpy{&ctrl, &FileManagerController::scrapeSearchCompleted};
+    ctrl.searchScrapeMatches(QStringLiteral("all"), tfm::scraper::ScraperMediaKind::Movie,
+                             QStringLiteral("Inception"));
+    ASSERT_EQ(errSpy.count(), 1);
+    EXPECT_EQ(errSpy.at(0).at(0).toInt(), 0);
+
+    // Inject mock ScraperRegistry and run dialog end-to-end.
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<QtMockMetaScraper>()));
+    ctrl.setScraperRegistry(&reg);
+    EXPECT_TRUE(ctrl.availableScrapers(tfm::scraper::ScraperMediaKind::Movie)
+                    .contains(QStringLiteral("tmdb")));
+
+    tfm::gui::ScrapeMatchDialog dlg{ctrl, tfm::scraper::ScraperMediaKind::Movie, 0};
+    QSignalSpy searchSpy{&ctrl, &FileManagerController::scrapeSearchCompleted};
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scrapeSearchCompleted,
+                     &loop, &QEventLoop::quit);
+    QTimer::singleShot(3000, &loop, &QEventLoop::quit);
+    dlg.triggerSearch();
+    if (searchSpy.count() == 0) {
+        loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    ASSERT_EQ(searchSpy.count(), 1);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->rowCount(), 1);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->candidateAt(-1), nullptr);
+    EXPECT_EQ(ctrl.scrapeCandidateModel()->candidateAt(99), nullptr);
+
+    ASSERT_TRUE(dlg.selectCandidate(0));
+    EXPECT_EQ(dlg.selectedCandidateRow(), 0);
+    EXPECT_FALSE(dlg.candidateOverviewText().isEmpty());
+    EXPECT_EQ(dlg.fieldRowCount(), 15);
+
+    // Uncheck title so local title is preserved, keep plot/tagline/genres, and apply.
+    dlg.setFieldChecked(QStringLiteral("title"), false);
+    dlg.setOverwriteMode(tfm::scraper::OverwriteMode::OverwriteAll);
+    EXPECT_FALSE(dlg.fieldMask().title);
+    EXPECT_TRUE(dlg.fieldMask().plot);
+
+    const int updated{dlg.applySelection()};
+    EXPECT_GE(updated, 4);
+
+    const tfm::media::Movie* after{ctrl.movieModel()->movieAt(0)};
+    ASSERT_NE(after, nullptr);
+    EXPECT_EQ(after->title, "Inception (Local)");
+    EXPECT_EQ(after->plot, "A thief steals corporate secrets through dream-sharing.");
+    EXPECT_TRUE(after->watched);
+    ASSERT_EQ(after->files.size(), 1U);
+    EXPECT_EQ(after->files[0U].relativePath, "Inception/inception.mkv");
+}
+
+
+TEST(FileManagerQtTests, GuiParityDialogsAutoWatchRenameNfoAndDiagnostics) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ren_root"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ren_root/old_clip.mkv", {1U, 2U, 3U}), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/nfo_root"), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral(""));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/nfo_root"), tfm::media::DataSourceKind::Movies));
+
+    // 1. ScanSettingsDialog Auto-Watch checkbox & debounce round-trip.
+    {
+        tfm::gui::ScanSettingsDialog dlg{ctrl};
+        EXPECT_FALSE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 3000U);
+        dlg.setAutoWatchOptions(true, 1500U);
+        EXPECT_TRUE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 1500U);
+        dlg.resetDefaults();
+        EXPECT_FALSE(dlg.autoWatchEnabled());
+        EXPECT_EQ(dlg.autoWatchDebounceMs(), 3000U);
+    }
+
+    // 2. RenamePreviewDialog live diff & apply.
+    {
+        tfm::gui::RenamePreviewDialog renDlg{
+            ctrl, QStringLiteral("/ren_root"), QStringLiteral("Dune"), 2021};
+        EXPECT_NE(renDlg.previewText().toStdString().find("Dune (2021).mkv"), std::string::npos);
+        EXPECT_EQ(renDlg.applyRename(), 1);
+        EXPECT_TRUE(fs.exists("/ren_root/Dune (2021).mkv"));
+    }
+
+    // 3. NfoToolsDialog dialect preview & atomic write.
+    {
+        tfm::media::Movie m{};
+        m.title = "Dune";
+        m.year = tfm::media::ReleaseYear::create(2021U);
+        tfm::media::MediaFile mf{};
+        mf.relativePath = "Dune (2021).mkv";
+        m.files.push_back(mf);
+        ctrl.movieModel()->setMovies({m});
+
+        tfm::gui::NfoToolsDialog nfoDlg{ctrl, 0};
+        EXPECT_NE(nfoDlg.previewXml().toStdString().find("<movie>"), std::string::npos);
+        nfoDlg.setDialect(tfm::media::NfoDialect::Jellyfin);
+        EXPECT_EQ(nfoDlg.selectedDialect(), tfm::media::NfoDialect::Jellyfin);
+        EXPECT_NE(nfoDlg.previewXml().toStdString().find("<lockdata>"), std::string::npos);
+        EXPECT_TRUE(nfoDlg.writeNfo());
+        EXPECT_TRUE(fs.exists("/nfo_root/Dune (2021).nfo"));
+    }
+
+    // 4. DiagnosticsDialog (`doctor`) displays all 4 external tool checks.
+    {
+        tfm::gui::DiagnosticsDialog diagDlg{ctrl};
+        const std::string rep{diagDlg.reportText().toStdString()};
+        EXPECT_NE(rep.find("ffmpeg"), std::string::npos);
+        EXPECT_NE(rep.find("gst-launch-1.0"), std::string::npos);
+        EXPECT_NE(rep.find("whisper-cli"), std::string::npos);
+        EXPECT_NE(rep.find("yt-dlp"), std::string::npos);
+    }
+}
+
+
+TEST(FileManagerQtTest, ContextMenusColumnCustomizationAndFilterPresets) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/ui_cfg"));
+    MainWindow win{ctrl};
+
+    // 1. Row context menus have page-appropriate actions for pages 0..3 and empty for non-table pages.
+    {
+        auto menuFiles{win.buildRowContextMenu(0)};
+        ASSERT_NE(menuFiles, nullptr);
+        EXPECT_GE(menuFiles->actions().size(), 3);
+
+        auto menuMovies{win.buildRowContextMenu(1)};
+        ASSERT_NE(menuMovies, nullptr);
+        bool hasScrape{false};
+        bool hasReprobe{false};
+        for (QAction* act : menuMovies->actions()) {
+            if (act->text().contains(QStringLiteral("Scrape"))) {
+                hasScrape = true;
+            }
+            if (act->text().contains(QStringLiteral("Re-probe"))) {
+                hasReprobe = true;
+            }
+        }
+        EXPECT_TRUE(hasScrape);
+        EXPECT_TRUE(hasReprobe);
+
+        auto menuShows{win.buildRowContextMenu(2)};
+        ASSERT_NE(menuShows, nullptr);
+        EXPECT_GE(menuShows->actions().size(), 4);
+
+        auto menuMusic{win.buildRowContextMenu(3)};
+        ASSERT_NE(menuMusic, nullptr);
+        EXPECT_GE(menuMusic->actions().size(), 4);
+
+        auto menuMap{win.buildRowContextMenu(6)};
+        ASSERT_NE(menuMap, nullptr);
+        EXPECT_TRUE(menuMap->isEmpty());
+    }
+
+    // 2. Column visibility, last-visible-column guard, persistence across reload, and reset.
+    QTableView* movieView{win.tableViewForKey(QStringLiteral("movies"))};
+    ASSERT_NE(movieView, nullptr);
+    const int colCount{movieView->model()->columnCount()};
+    ASSERT_GE(colCount, 2);
+
+    // Hide all columns except column 0 via header menu actions.
+    {
+        auto hdrMenu{win.buildHeaderMenu(movieView, QStringLiteral("movies"))};
+        ASSERT_NE(hdrMenu, nullptr);
+        const QList<QAction*> acts{hdrMenu->actions()};
+        ASSERT_GE(acts.size(), colCount + 2);
+        for (int c{1}; c < colCount; ++c) {
+            acts[c]->setChecked(false);
+        }
+        EXPECT_FALSE(movieView->isColumnHidden(0));
+        EXPECT_TRUE(movieView->isColumnHidden(1));
+    }
+
+    // Rebuilding header menu with only 1 visible column must disable hiding column 0.
+    {
+        auto hdrMenu{win.buildHeaderMenu(movieView, QStringLiteral("movies"))};
+        ASSERT_NE(hdrMenu, nullptr);
+        EXPECT_FALSE(hdrMenu->actions()[0]->isEnabled());
+        EXPECT_TRUE(hdrMenu->actions()[0]->isChecked());
+    }
+
+    // Persisted ui_prefs.json survives into a fresh controller + MainWindow instance.
+    EXPECT_TRUE(fs.exists("/ui_cfg/ui_prefs.json"));
+    {
+        FileManagerController ctrl2{fs};
+        ctrl2.setDataDir(QStringLiteral("/ui_cfg"));
+        MainWindow win2{ctrl2};
+        QTableView* movieView2{win2.tableViewForKey(QStringLiteral("movies"))};
+        ASSERT_NE(movieView2, nullptr);
+        EXPECT_FALSE(movieView2->isColumnHidden(0));
+        EXPECT_TRUE(movieView2->isColumnHidden(1));
+
+        // Reset restores all columns visible and removes saved table layout.
+        win2.resetTableColumns(movieView2, QStringLiteral("movies"));
+        EXPECT_FALSE(movieView2->isColumnHidden(0));
+        EXPECT_FALSE(movieView2->isColumnHidden(1));
+        EXPECT_FALSE(ctrl2.tableLayout(QStringLiteral("movies")).has_value());
+    }
+
+    // 3. Saved filter presets round-trip through controller, ui_prefs.json, and FacetFilterBar.
+    tfm::media::MediaFilterCriteria crit{};
+    crit.hasNfo = tfm::media::TriFilter::OnlyNo;
+    crit.watched = tfm::media::TriFilter::OnlyNo;
+    crit.resolution = tfm::media::ResolutionFilter::Uhd4K;
+    crit.videoCodec = "HEVC";
+    crit.minYear = 2010U;
+    crit.maxYear = 2025U;
+
+    EXPECT_TRUE(ctrl.saveFilterPreset(QStringLiteral("4K Unwatched"), crit));
+    EXPECT_TRUE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
+
+    tfm::media::MediaFilterCriteria loaded{};
+    EXPECT_TRUE(ctrl.loadFilterPreset(QStringLiteral("4K Unwatched"), loaded));
+    EXPECT_EQ(loaded.hasNfo, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(loaded.watched, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(loaded.resolution, tfm::media::ResolutionFilter::Uhd4K);
+    EXPECT_EQ(loaded.videoCodec, "HEVC");
+    EXPECT_EQ(loaded.minYear, 2010U);
+    EXPECT_EQ(loaded.maxYear, 2025U);
+
+    // FacetFilterBar::applyCriteria() updates controls and emits criteriaChanged once.
+    tfm::gui::FacetFilterBar* bar{win.facetFilterBar()};
+    ASSERT_NE(bar, nullptr);
+    QSignalSpy critSpy{bar, &tfm::gui::FacetFilterBar::criteriaChanged};
+    bar->applyCriteria(loaded);
+    EXPECT_EQ(critSpy.count(), 1);
+    const tfm::media::MediaFilterCriteria applied{bar->currentCriteria()};
+    EXPECT_EQ(applied.hasNfo, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(applied.resolution, tfm::media::ResolutionFilter::Uhd4K);
+    EXPECT_EQ(applied.minYear, 2010U);
+
+    // 4. Extended Facet Filters: dynamic options, auto-expand on preset load, and round-trip.
+    tfm::media::MediaFilterCriteria extCrit{};
+    extCrit.hasTrailer = tfm::media::TriFilter::OnlyNo;
+    extCrit.genre = "Sci-Fi";
+    extCrit.tag = "Must Watch";
+    extCrit.certification = "PG-13";
+    extCrit.studio = "Warner Bros.";
+    extCrit.mediaSource = tfm::media::MediaSource::UhdBluRay;
+    extCrit.dataSourceId = 7U;
+    extCrit.movieSet = "The Matrix Collection";
+
+    EXPECT_TRUE(ctrl.saveFilterPreset(QStringLiteral("Extended Preset"), extCrit));
+    tfm::media::MediaFilterCriteria extLoaded{};
+    ASSERT_TRUE(ctrl.loadFilterPreset(QStringLiteral("Extended Preset"), extLoaded));
+
+    bar->setExtendedVisible(false);
+    EXPECT_FALSE(bar->isExtendedVisible());
+    QSignalSpy extSpy{bar, &tfm::gui::FacetFilterBar::criteriaChanged};
+    bar->applyCriteria(extLoaded);
+    EXPECT_EQ(extSpy.count(), 1);
+    EXPECT_TRUE(bar->isExtendedVisible());
+
+    const tfm::media::MediaFilterCriteria extApplied{bar->currentCriteria()};
+    EXPECT_EQ(extApplied.hasTrailer, tfm::media::TriFilter::OnlyNo);
+    EXPECT_EQ(extApplied.genre, "Sci-Fi");
+    EXPECT_EQ(extApplied.tag, "Must Watch");
+    EXPECT_EQ(extApplied.certification, "PG-13");
+    EXPECT_EQ(extApplied.studio, "Warner Bros.");
+    EXPECT_EQ(extApplied.mediaSource, tfm::media::MediaSource::UhdBluRay);
+    EXPECT_EQ(extApplied.dataSourceId, 7U);
+    EXPECT_EQ(extApplied.movieSet, "The Matrix Collection");
+
+    // Refreshing options preserves active selection without emitting criteriaChanged.
+    tfm::media::MediaFacetOptions refreshOpts{};
+    refreshOpts.genres = {"Action", "Sci-Fi"};
+    refreshOpts.studios = {"A24", "Warner Bros."};
+    bar->setFacetOptions(refreshOpts);
+    EXPECT_EQ(extSpy.count(), 1);
+    EXPECT_EQ(bar->currentCriteria().genre, "Sci-Fi");
+    EXPECT_EQ(bar->currentCriteria().studio, "Warner Bros.");
+
+    bar->clearFilters();
+    EXPECT_TRUE(bar->currentCriteria().isDefault());
+
+    EXPECT_TRUE(ctrl.deleteFilterPreset(QStringLiteral("Extended Preset")));
+    EXPECT_TRUE(ctrl.deleteFilterPreset(QStringLiteral("4K Unwatched")));
+    EXPECT_FALSE(ctrl.filterPresetNames().contains(QStringLiteral("4K Unwatched")));
+}
+
+
+TEST(FileManagerQtTest, TraktAuthAndBidirectionalSyncControllerAndDialog) {
+    struct StubTraktHttp final : public tfm::scraper::IHttpClient {
+        bool get(const tfm::scraper::HttpRequest& req, tfm::scraper::HttpResponse& out) override {
+            if (req.url.find("/sync/watched/movies") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"([{"plays":3,"movie":{"ids":{"imdb":"tt1160419"}}}])", 0U, 200U};
+                return true;
+            }
+            out = tfm::scraper::HttpResponse{"[]", 0U, 200U};
+            return true;
+        }
+        bool post(const tfm::scraper::HttpRequest& req,
+                  std::string_view,
+                  tfm::scraper::HttpResponse& out) override {
+            if (req.url.find("/oauth/device/code") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"device_code":"dev1","user_code":"CODE-1","verification_url":"https://trakt.tv/activate","expires_in":600,"interval":5})",
+                    0U, 200U};
+                return true;
+            }
+            if (req.url.find("/oauth/device/token") != std::string::npos ||
+                req.url.find("/oauth/token") != std::string::npos) {
+                out = tfm::scraper::HttpResponse{
+                    R"({"access_token":"qt_tok_9999","refresh_token":"qt_ref","created_at":0,"expires_in":0})",
+                    0U, 200U};
+                return true;
+            }
+            out = tfm::scraper::HttpResponse{"{}", 0U, 200U};
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    StubTraktHttp http{};
+    FileManagerController ctrl{fs};
+    ctrl.setHttpClient(&http);
+    ctrl.setDataDir(QStringLiteral("/trakt_cfg"));
+    EXPECT_FALSE(ctrl.isTraktAuthorized());
+
+    tfm::scraper::TraktDeviceCode code{};
+    QString err{};
+    EXPECT_EQ(ctrl.requestTraktDeviceCode(QStringLiteral("cid"), QStringLiteral("csec"), code, err),
+              tfm::scraper::TraktAuthStatus::Ok);
+    EXPECT_EQ(code.userCode, "CODE-1");
+
+    EXPECT_EQ(ctrl.pollTraktDeviceToken(QStringLiteral("dev1"), err),
+              tfm::scraper::TraktAuthStatus::Ok);
+    EXPECT_TRUE(ctrl.isTraktAuthorized());
+    EXPECT_TRUE(fs.exists("/trakt_cfg/trakt_auth.json"));
+
+    tfm::media::Movie m{};
+    m.title = "Dune";
+    m.externalIds.push_back(tfm::media::ExternalId{"tt1160419", tfm::media::ExternalProvider::Imdb, true});
+    m.watched = false;
+    ctrl.movieModel()->setMovies({m});
+
+    tfm::gui::TraktSyncDialog dlg{ctrl};
+    dlg.setDryRun(false);
+    EXPECT_TRUE(dlg.executeSync());
+    EXPECT_NE(dlg.reportText().toStdString().find("watched(pull=1"), std::string::npos);
+    ASSERT_NE(ctrl.movieModel()->movieAt(0), nullptr);
+    EXPECT_TRUE(ctrl.movieModel()->movieAt(0)->watched);
+    EXPECT_EQ(ctrl.movieModel()->movieAt(0)->playCount, 3U);
+
+    ctrl.disconnectTrakt();
+    EXPECT_FALSE(ctrl.isTraktAuthorized());
+    EXPECT_FALSE(fs.exists("/trakt_cfg/trakt_auth.json"));
+}
+
+
+TEST(FileManagerQtTest, PostProcessStoreDialogAndAfterNfoHook) {
+    struct StubProcRunner final : public tfm::media::IProcessRunner {
+        std::vector<std::vector<std::string>> calls{};
+        tfm::media::DecodeError run(const std::vector<std::string>& argv,
+                                    const tfm::media::ProcessPipeOpts&,
+                                    const tfm::file::CancelToken&,
+                                    std::vector<std::uint8_t>& outBytes) override {
+            calls.push_back(argv);
+            outBytes = toBytes("hook-ok");
+            return tfm::media::DecodeError::Ok;
+        }
+    };
+
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/pp_lib/Dune (2021)"), tfm::file::FileError::Ok);
+    StubProcRunner runner{};
+    FileManagerController ctrl{fs};
+    ctrl.setProcessRunner(&runner);
+    ctrl.setDataDir(QStringLiteral("/pp_cfg"));
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/pp_lib"), tfm::media::DataSourceKind::Movies));
+
+    tfm::media::Movie m{};
+    m.title = "Dune";
+    m.year = tfm::media::ReleaseYear::create(2021U);
+    tfm::media::MediaFile mf{};
+    mf.relativePath = "Dune (2021)/Dune (2021).mkv";
+    mf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(mf);
+    ctrl.movieModel()->setMovies({m});
+
+    // Configure an AfterNfoWrite action via PostProcessDialog and persist to post_process.json.
+    tfm::gui::PostProcessDialog dlg{ctrl, tfm::media::PostProcessScope::Movies, 0};
+    tfm::media::PostProcessAction act{};
+    act.name = "OnNfo";
+    act.mode = tfm::media::PostProcessMode::DirectCommand;
+    act.trigger = tfm::media::PostProcessTrigger::AfterNfoWrite;
+    act.scope = tfm::media::PostProcessScope::Movies;
+    act.command = "notify-tool";
+    act.args = {"${title}", "${year}"};
+    dlg.loadAction(act);
+    EXPECT_TRUE(dlg.runSelected(true));  // Dry-run does not invoke runner.
+    EXPECT_TRUE(runner.calls.empty());
+    EXPECT_NE(dlg.outputText().toStdString().find("notify-tool"), std::string::npos);
+    EXPECT_TRUE(fs.exists("/pp_cfg/post_process.json"));
+
+    // Writing movie NFO automatically fires the AfterNfoWrite hook!
+    EXPECT_TRUE(ctrl.writeMovieNfo(0, tfm::media::NfoDialect::Kodi));
+    ASSERT_EQ(runner.calls.size(), 1U);
+    ASSERT_EQ(runner.calls[0U].size(), 3U);
+    EXPECT_EQ(runner.calls[0U][1U], "Dune");
+    EXPECT_EQ(runner.calls[0U][2U], "2021");
+}
+
+
+TEST(FileManagerQtTest, StartupRecoveryBannerDiagnosticsAndTempSweep) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/qt_rec_cfg"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.createDirs("/qt_rec_lib"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/qt_rec_lib/new.mkv", toBytes("mkv")), tfm::file::FileError::Ok);
+
+    // Seed an orphan temp file (5s old -> survives 1h startup sweep, removed by explicit clean).
+    const auto nowMs{std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count()};
+    fs.setClockMs(static_cast<std::int64_t>(nowMs) - 5000);
+    ASSERT_EQ(fs.writeAtomic("/qt_rec_cfg/.tfm-tmp-777777-1", toBytes("orphan")),
+              tfm::file::FileError::Ok);
+
+    tfm::file::RenameJournal pending{};
+    pending.moves.push_back(
+        tfm::file::RenameJournalEntry{"/qt_rec_lib/orig.mkv", "/qt_rec_lib/new.mkv"});
+    const std::string jPath{tfm::file::RenameJournalStore::defaultPath("/qt_rec_cfg")};
+    ASSERT_EQ(tfm::file::RenameJournalStore::save(fs, jPath, pending), tfm::file::FileError::Ok);
+
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+    ASSERT_NE(win.recoveryBanner(), nullptr);
+    EXPECT_TRUE(win.recoveryBanner()->isHidden());
+
+    QSignalSpy detectedSpy{&ctrl, &FileManagerController::pendingJournalDetected};
+    QSignalSpy changedSpy{&ctrl, &FileManagerController::pendingJournalChanged};
+    ctrl.setDataDir(QStringLiteral("/qt_rec_cfg"));
+
+    EXPECT_TRUE(ctrl.hasPendingRenameJournal());
+    EXPECT_EQ(ctrl.pendingRenameJournalPath(), QString::fromStdString(jPath));
+    EXPECT_EQ(detectedSpy.count(), 1);
+    EXPECT_GE(changedSpy.count(), 1);
+    EXPECT_FALSE(win.recoveryBanner()->isHidden());
+
+    tfm::gui::DiagnosticsDialog diag{ctrl};
+    EXPECT_TRUE(diag.reportText().contains(QStringLiteral("PENDING")));
+
+    // Rollback clears journal, hides banner, and updates DiagnosticsDialog report.
+    const QString summary{ctrl.recoverRenameJournal(tfm::file::JournalRecoveryMode::Rollback)};
+    EXPECT_TRUE(summary.contains(QStringLiteral("reverted: 1")));
+    EXPECT_FALSE(ctrl.hasPendingRenameJournal());
+    EXPECT_TRUE(win.recoveryBanner()->isHidden());
+    EXPECT_TRUE(fs.exists("/qt_rec_lib/orig.mkv"));
+    EXPECT_FALSE(fs.exists("/qt_rec_lib/new.mkv"));
+
+    diag.refreshReport();
+    EXPECT_TRUE(diag.reportText().contains(QStringLiteral("OK (none)")));
+
+    // Explicit temp cleanup sweeps remaining non-live-PID temp file.
+    EXPECT_EQ(ctrl.cleanOrphanTempFiles(), 1);
+    EXPECT_FALSE(fs.exists("/qt_rec_cfg/.tfm-tmp-777777-1"));
+}
+
+
+TEST(FileManagerQtTest, EntityEditDialogRoundTripValidationAndPersistence) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/ee_movies"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/ee_movies/Dune.mkv", toBytes("vid")), tfm::file::FileError::Ok);
+
+    // 1. Movie 7-tab round-trip, cast reordering, extended artwork, and validation guards.
+    tfm::media::Movie m{};
+    m.id = tfm::media::MediaId{42U};
+    m.sourceId = tfm::media::MediaId{7U};
+    m.title = "Dune";
+    m.originalTitle = "Dune";
+    m.sortTitle = "Dune";
+    m.tagline = "Beyond fear, destiny awaits.";
+    m.plot = "Paul Atreides journeys to Arrakis.";
+    m.setName = "Dune Collection";
+    m.year = tfm::media::ReleaseYear::create(2021U);
+    m.runtime = tfm::media::RuntimeMinutes::create(155U);
+    m.premiered = "2021-10-22";
+    m.certification = "PG-13";
+    m.edition = tfm::media::MediaEdition::Imax;
+    m.mediaSource = tfm::media::MediaSource::UhdBluRay;
+    m.directors = {"Denis Villeneuve"};
+    m.writers = {"Jon Spaihts"};
+    m.producers = {"Mary Parent"};
+    m.studios = {"Warner Bros."};
+    m.countries = {"USA"};
+    m.spokenLanguages = {"English"};
+    m.top250 = 100U;
+    m.playCount = 3U;
+    m.watched = true;
+    m.note = "Reference Atmos mix";
+    m.trailerUrl = "https://www.youtube.com/watch?v=8g18jFHCLXk";
+    m.genres = {"Sci-Fi", "Adventure"};
+    m.tags = {"4K"};
+    m.cast = {{"Actor A", "Role A", ""}, {"Actor B", "Role B", ""}};
+    m.artwork = {{"clearart.png", tfm::media::ArtworkKind::ClearArt}};
+    m.externalIds = {{"tt1160419", tfm::media::ExternalProvider::Imdb, true}};
+    m.ratings = {{"imdb", 1000U, tfm::media::RatingScore::create(8.0F), true}};
+    tfm::media::MediaFile vf{};
+    vf.relativePath = "Dune.mkv";
+    vf.kind = tfm::file::MediaFileKind::Video;
+    m.files.push_back(vf);
+
+    tfm::gui::EntityEditDialog mDlg{m};
+    ASSERT_NE(mDlg.tabWidget(), nullptr);
+    EXPECT_EQ(mDlg.tabWidget()->count(), 7);
+    mDlg.moveCastRow(0, 1);
+    mDlg.addArtworkRow(tfm::media::ArtworkKind::KeyArt, QStringLiteral("keyart.jpg"));
+    mDlg.setLockData(true);
+    mDlg.setWriteNfo(true);
+
+    QString err{};
+    EXPECT_TRUE(mDlg.validateInput(err));
+    const tfm::media::Movie builtM{mDlg.buildMovie()};
+    EXPECT_EQ(builtM.title, "Dune");
+    EXPECT_EQ(builtM.setName, "Dune Collection");
+    EXPECT_EQ(builtM.edition, tfm::media::MediaEdition::Imax);
+    EXPECT_EQ(builtM.mediaSource, tfm::media::MediaSource::UhdBluRay);
+    EXPECT_EQ(builtM.top250, 100U);
+    EXPECT_EQ(builtM.playCount, 3U);
+    EXPECT_TRUE(builtM.lockData);
+    EXPECT_TRUE(mDlg.writeNfoRequested());
+    ASSERT_EQ(builtM.cast.size(), 2U);
+    EXPECT_EQ(builtM.cast[0U].name, "Actor B");
+    ASSERT_EQ(builtM.artwork.size(), 2U);
+    EXPECT_EQ(builtM.artwork[0U].kind, tfm::media::ArtworkKind::ClearArt);
+    EXPECT_EQ(builtM.artwork[1U].kind, tfm::media::ArtworkKind::KeyArt);
+
+    // Validation rejections: empty title, bad ISO date, out-of-range year, unsafe trailer.
+    mDlg.setTitleText(QStringLiteral("   "));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setTitleText(QStringLiteral("Dune"));
+    mDlg.setDateText(QStringLiteral("2021-13-45"));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setDateText(QStringLiteral("2021-10-22"));
+    mDlg.setYearValue(1700);
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setYearValue(2021);
+    mDlg.setTrailerUrl(QStringLiteral("-evil-flag"));
+    EXPECT_FALSE(mDlg.validateInput(err));
+    mDlg.setTrailerUrl(QStringLiteral("plugin://plugin.video.youtube/play/?video_id=abc"));
+    EXPECT_TRUE(mDlg.validateInput(err));
+
+    // 2. Controller updateMovie() preserves immutable id/sourceId/files and writes NFO.
+    FileManagerController ctrl{fs};
+    ASSERT_TRUE(ctrl.addDataSource(QStringLiteral("/ee_movies"), tfm::media::DataSourceKind::Movies));
+    ctrl.movieModel()->setMovies({m});
+
+    tfm::media::Movie tamper{builtM};
+    tamper.id = tfm::media::MediaId{999U};
+    tamper.sourceId = tfm::media::MediaId{888U};
+    tamper.files.clear();
+    tamper.title = "Dune: Part One";
+    EXPECT_FALSE(ctrl.updateMovie(-1, tamper));
+    EXPECT_FALSE(ctrl.updateMovie(5, tamper));
+    QSignalSpy updSpy{&ctrl, &FileManagerController::entityUpdated};
+    ASSERT_TRUE(ctrl.updateMovie(0, tamper, true));
+    EXPECT_EQ(updSpy.count(), 1);
+    const tfm::media::Movie* savedM{ctrl.movieModel()->movieAt(0)};
+    ASSERT_NE(savedM, nullptr);
+    EXPECT_EQ(savedM->id.value(), 42U);
+    EXPECT_EQ(savedM->sourceId.value(), 7U);
+    EXPECT_EQ(savedM->files.size(), 1U);
+    EXPECT_EQ(savedM->title, "Dune: Part One");
+    EXPECT_TRUE(fs.exists("/ee_movies/Dune.nfo"));
+    std::vector<std::uint8_t> nfoBytes{};
+    ASSERT_EQ(fs.readBytes("/ee_movies/Dune.nfo", nfoBytes), tfm::file::FileError::Ok);
+    const std::string nfoXml{reinterpret_cast<const char*>(nfoBytes.data()), nfoBytes.size()};
+    EXPECT_NE(nfoXml.find("<lockdata>true</lockdata>"), std::string::npos);
+
+    // 3. TvShow & Episode edit round-trip + out-of-range guards.
+    tfm::media::TvShow show{};
+    show.id = tfm::media::MediaId{11U};
+    show.title = "Andor";
+    show.status = "Continuing";
+    tfm::media::Episode ep{};
+    ep.id = tfm::media::MediaId{101U};
+    ep.showId = show.id;
+    ep.seasonNumber = 1U;
+    ep.episodeNumber = 1U;
+    ep.title = "Kassa";
+    ep.aired = "2022-09-21";
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    s1.episodes.push_back(ep);
+    show.seasons.push_back(s1);
+    ctrl.tvShowModel()->setShows({show});
+
+    tfm::gui::EntityEditDialog sDlg{show};
+    sDlg.setLockData(true);
+    ASSERT_TRUE(ctrl.updateTvShow(0, sDlg.buildTvShow(), false));
+    EXPECT_TRUE(ctrl.tvShowModel()->showAt(0)->lockData);
+    EXPECT_EQ(ctrl.tvShowModel()->showAt(0)->seasons.size(), 1U);
+
+    tfm::gui::EntityEditDialog eDlg{ep, QStringLiteral("Andor")};
+    eDlg.setTitleText(QStringLiteral("Kassa (Edited)"));
+    eDlg.setLockData(true);
+    EXPECT_FALSE(ctrl.updateEpisode(0, 5, 0, eDlg.buildEpisode()));
+    ASSERT_TRUE(ctrl.updateEpisode(0, 0, 0, eDlg.buildEpisode()));
+    EXPECT_EQ(ctrl.tvShowModel()->showAt(0)->seasons[0U].episodes[0U].title, "Kassa (Edited)");
+    EXPECT_TRUE(ctrl.tvShowModel()->showAt(0)->seasons[0U].episodes[0U].lockData);
+}
+
+
+TEST(FileManagerQtTest, ExtractedDialogsConstructAndHandleEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    // KodiRpcDialog and MediaServerDialog construct safely with default configs.
+    tfm::gui::KodiRpcDialog kodiDlg{ctrl};
+    EXPECT_EQ(kodiDlg.windowTitle(), QStringLiteral("Kodi JSON-RPC"));
+
+    tfm::gui::MediaServerDialog serverDlg{ctrl};
+    EXPECT_EQ(serverDlg.windowTitle(), QStringLiteral("Media Server Refresh"));
+
+    // Out-of-range showRow must not crash MissingEpisodesDialog or EpisodeOrderDialog.
+    tfm::gui::MissingEpisodesDialog emptyMissing{ctrl, 99};
+    EXPECT_TRUE(emptyMissing.windowTitle().startsWith(QStringLiteral("Missing Episodes")));
+
+    tfm::gui::EpisodeOrderDialog emptyOrder{ctrl, 99};
+    EXPECT_TRUE(emptyOrder.windowTitle().startsWith(QStringLiteral("Episode Order Compare")));
+
+    // Valid show populates window title with show name.
+    tfm::media::TvShow show{};
+    show.title = "Andor";
+    tfm::media::Season s1{};
+    s1.seasonNumber = 1U;
+    tfm::media::Episode e1{};
+    e1.seasonNumber = 1U;
+    e1.episodeNumber = 1U;
+    e1.title = "Kassa";
+    s1.episodes.push_back(e1);
+    show.seasons.push_back(s1);
+    ctrl.tvShowModel()->setShows({show});
+
+    tfm::gui::MissingEpisodesDialog validMissing{ctrl, 0};
+    EXPECT_EQ(validMissing.windowTitle(), QStringLiteral("Missing Episodes - Andor"));
+
+    tfm::gui::EpisodeOrderDialog validOrder{ctrl, 0};
+    EXPECT_EQ(validOrder.windowTitle(), QStringLiteral("Episode Order Compare - Andor"));
+}
+
+
+TEST(FileManagerQtTest, ScanSettingsDialogApiServerControlsAndFailClosed) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::gui::ScanSettingsDialog dlg{ctrl};
+
+    // Safe defaults: disabled, loopback, port 7878, empty key.
+    EXPECT_FALSE(dlg.apiEnabled());
+    EXPECT_EQ(dlg.apiHost(), QStringLiteral("127.0.0.1"));
+    EXPECT_EQ(dlg.apiPort(), 7878U);
+    EXPECT_TRUE(dlg.apiKey().isEmpty());
+
+    // Fail-closed when enabled with empty API key.
+    dlg.setApiOptions(true, QStringLiteral("127.0.0.1"), 0U, QString{});
+    dlg.applyAndAccept();
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+
+    // Starts on ephemeral port with valid API key.
+    dlg.setApiOptions(true, QStringLiteral("127.0.0.1"), 0U, QStringLiteral("gui-secret"));
+    dlg.applyAndAccept();
+    EXPECT_TRUE(ctrl.isApiServerRunning());
+    EXPECT_GT(ctrl.apiServerPort(), 0U);
+
+    // Stops cleanly when disabled.
+    dlg.setApiOptions(false, QStringLiteral("127.0.0.1"), 0U, QStringLiteral("gui-secret"));
+    dlg.applyAndAccept();
+    EXPECT_FALSE(ctrl.isApiServerRunning());
+
+    // Reset restores defaults.
+    dlg.setApiOptions(true, QStringLiteral("::1"), 9090U, QStringLiteral("temp"));
+    dlg.resetDefaults();
+    EXPECT_FALSE(dlg.apiEnabled());
+    EXPECT_EQ(dlg.apiHost(), QStringLiteral("127.0.0.1"));
+    EXPECT_EQ(dlg.apiPort(), 7878U);
+    EXPECT_TRUE(dlg.apiKey().isEmpty());
+}
+
+} // namespace

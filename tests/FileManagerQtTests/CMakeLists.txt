@@ -1,7 +1,11 @@
 set(CMAKE_AUTOMOC ON)
 
 add_executable(TestFileManagerQt
+    TestQtHelpers.h
     TestFileManagerQt.cpp
+    TestModels.cpp
+    TestController.cpp
+    TestMainWindow.cpp
 )
 
 target_link_libraries(TestFileManagerQt

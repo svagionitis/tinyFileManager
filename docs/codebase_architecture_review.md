@@ -107,7 +107,7 @@ flowchart TD
 
 ### Remaining Large-File Split Candidates (Optional)
 
-- `tests/FileManagerQtTests/TestFileManagerQt.cpp` (can be split into `TestModels.cpp`, `TestController.cpp`, `TestMainWindow.cpp`).
+- ~~`tests/FileManagerQtTests/TestFileManagerQt.cpp`~~ **Done** — split into `TestQtHelpers.h`, `TestFileManagerQt.cpp`, `TestModels.cpp`, `TestController.cpp`, and `TestMainWindow.cpp` ([qt_tests_split_plan.md](qt_tests_split_plan.md)).
 - ~~`apps/cli/CliApp.cpp`~~ **Done** — split into 6 command-group TUs ([cli_app_split_plan.md](cli_app_split_plan.md)).
 - ~~`libs/MediaCore/BuiltinMediaProbe.cpp`, `libs/MediaCore/SqliteCatalogStore.cpp`, `libs/MediaCore/NfoCodec.cpp`~~ **Done** — split into 11 cohesive TUs + 3 private `*Helpers.h` headers ([mediacore_large_files_split_plan.md](mediacore_large_files_split_plan.md)).
 - ~~`JsonLite` & `XmlLite` conformance / edge-case tests~~ **Done** — 14/14 `JsonLiteTests.*` and 18/18 `XmlLiteTest.*` ([json_xml_lite_conformance_tests_plan.md](json_xml_lite_conformance_tests_plan.md)).
