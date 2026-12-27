@@ -109,7 +109,7 @@ flowchart TD
 
 - `tests/FileManagerQtTests/TestFileManagerQt.cpp` (can be split into `TestModels.cpp`, `TestController.cpp`, `TestMainWindow.cpp`).
 - ~~`apps/cli/CliApp.cpp`~~ **Done** — split into 6 command-group TUs ([cli_app_split_plan.md](cli_app_split_plan.md)).
-- `libs/MediaCore/BuiltinMediaProbe.cpp`, `libs/MediaCore/SqliteCatalogStore.cpp`, `libs/MediaCore/NfoCodec.cpp`.
+- ~~`libs/MediaCore/BuiltinMediaProbe.cpp`, `libs/MediaCore/SqliteCatalogStore.cpp`, `libs/MediaCore/NfoCodec.cpp`~~ **Done** — split into 11 cohesive TUs + 3 private `*Helpers.h` headers ([mediacore_large_files_split_plan.md](mediacore_large_files_split_plan.md)).
 
 ---
 

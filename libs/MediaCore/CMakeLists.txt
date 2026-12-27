@@ -1,6 +1,10 @@
 add_library(MediaCore STATIC
     BuiltinMediaProbe.h
+    BuiltinMediaProbeHelpers.h
     BuiltinMediaProbe.cpp
+    BuiltinMediaProbeMp4.cpp
+    BuiltinMediaProbeMkv.cpp
+    BuiltinMediaProbeContainers.cpp
     DiscProbeHelper.h
     DiscProbeHelper.cpp
     EpisodeOrdering.h
@@ -95,7 +99,10 @@ add_library(MediaCore STATIC
     NativeWhisperGenerator.h
     NativeWhisperGenerator.cpp
     NfoCodec.h
+    NfoCodecHelpers.h
     NfoCodec.cpp
+    NfoCodecTv.cpp
+    NfoCodecMusic.cpp
     NfoNamingPolicy.h
     NfoNamingPolicy.cpp
     PerceptualHash.h
@@ -105,7 +112,11 @@ add_library(MediaCore STATIC
     PostProcessRunner.h
     PostProcessRunner.cpp
     SqliteCatalogStore.h
+    SqliteCatalogHelpers.h
     SqliteCatalogStore.cpp
+    SqliteCatalogStoreMedia.cpp
+    SqliteCatalogStoreMusic.cpp
+    SqliteCatalogStoreScan.cpp
     SrtCodec.h
     SrtCodec.cpp
     UiViewPrefs.h
