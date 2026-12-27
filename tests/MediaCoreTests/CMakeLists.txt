@@ -1,5 +1,6 @@
 add_executable(TestMediaCore
     TestMediaValueObjects.cpp
+    TestXmlLite.cpp
     TestNfoCodec.cpp
     TestBuiltinMediaProbe.cpp
     TestFullMediaProbing.cpp
