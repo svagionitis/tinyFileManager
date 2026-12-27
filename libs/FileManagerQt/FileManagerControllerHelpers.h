@@ -4,6 +4,8 @@
 
 #include <string>
 
+#include "FileTypes.h"
+
 namespace tfm::qt {
 
 /// @brief Join a root directory path and relative path using forward slash when needed.
@@ -15,10 +17,7 @@ namespace tfm::qt {
     if (root.empty() || rel.empty()) {
         return rel;
     }
-    if ((root.back() == '/') || (root.back() == '\\')) {
-        return root + rel;
-    }
-    return root + "/" + rel;
+    return tfm::file::joinRelPath(root, rel);
 }
 
 } // namespace tfm::qt

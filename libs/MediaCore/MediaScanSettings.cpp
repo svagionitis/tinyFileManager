@@ -20,16 +20,6 @@ namespace {
 
 constexpr std::size_t kMaxConfigLines{1024U};
 
-std::string_view trimAscii(std::string_view sv) noexcept {
-    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r')) {
-        sv.remove_prefix(1U);
-    }
-    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r')) {
-        sv.remove_suffix(1U);
-    }
-    return sv;
-}
-
 bool isSafeToken(std::string_view sv) noexcept {
     if (sv.empty()) {
         return false;
@@ -128,7 +118,7 @@ std::string MediaScanSettings::cleanTitle(std::string_view raw) const {
     }
 
     if (out.empty()) {
-        return std::string{trimAscii(raw)};
+        return std::string{tfm::file::trimAsciiView(raw)};
     }
     return out;
 }
@@ -160,14 +150,14 @@ tfm::file::FileError MediaScanSettings::load(const tfm::file::IFileSystem& fs,
     while (pos < text.size() && lines < kMaxConfigLines) {
         const std::size_t nl{text.find('\n', pos)};
         const std::size_t end{(nl == std::string::npos) ? text.size() : nl};
-        const std::string_view line{trimAscii(std::string_view{text.data() + pos, end - pos})};
+        const std::string_view line{tfm::file::trimAsciiView(std::string_view{text.data() + pos, end - pos})};
         ++lines;
 
         if (!line.empty() && line.front() != '#') {
             const std::size_t eq{line.find('=')};
             if (eq != std::string_view::npos && eq > 0U) {
-                const std::string_view key{trimAscii(line.substr(0U, eq))};
-                const std::string_view val{trimAscii(line.substr(eq + 1U))};
+                const std::string_view key{tfm::file::trimAsciiView(line.substr(0U, eq))};
+                const std::string_view val{tfm::file::trimAsciiView(line.substr(eq + 1U))};
                 bool flag{false};
                 std::uint64_t u64{0U};
 

@@ -560,6 +560,19 @@ TEST(TestCliParser, TableDrivenFlagsEdgeCasesAndBounds) {
     const CliParseResult rootRes{CliParser::parse({"sets", "list", "--root", "/lib"})};
     ASSERT_EQ(rootRes.code, CliExitCode::Ok);
     EXPECT_EQ(rootRes.request.targetDir, "/lib");
+
+    // --api-key routes to subsApiKey for `subs` and apiKey for other commands (`serve`).
+    const CliParseResult subKey{
+        CliParser::parse({"subs", "search", "/v/a.mkv", "--api-key", "sub-sec"})};
+    ASSERT_EQ(subKey.code, CliExitCode::Ok);
+    EXPECT_EQ(subKey.request.subsApiKey, "sub-sec");
+    EXPECT_TRUE(subKey.request.apiKey.empty());
+
+    const CliParseResult srvKey{
+        CliParser::parse({"serve", "--port", "8080", "--api-key", "srv-sec"})};
+    ASSERT_EQ(srvKey.code, CliExitCode::Ok);
+    EXPECT_EQ(srvKey.request.apiKey, "srv-sec");
+    EXPECT_TRUE(srvKey.request.subsApiKey.empty());
 }
 
 } // namespace

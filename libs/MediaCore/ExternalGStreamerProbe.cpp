@@ -30,16 +30,6 @@ enum class SectionKind : std::uint8_t {
     Subtitle
 };
 
-std::string_view trimAscii(std::string_view s) noexcept {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) {
-        s.remove_prefix(1U);
-    }
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
-        s.remove_suffix(1U);
-    }
-    return s;
-}
-
 bool startsWithIgnoreCase(std::string_view text, std::string_view prefix) noexcept {
     return (text.size() >= prefix.size()) &&
            tfm::file::equalsIgnoreCase(text.substr(0U, prefix.size()), prefix);
@@ -58,7 +48,7 @@ bool containsIgnoreCase(std::string_view hay, std::string_view needle) noexcept 
 }
 
 bool parseU64Prefix(std::string_view s, std::uint64_t& out) noexcept {
-    s = trimAscii(s);
+    s = tfm::file::trimAsciiView(s);
     if (s.empty() || !tfm::file::isAsciiDigit(s.front())) {
         return false;
     }
@@ -78,7 +68,7 @@ bool parseU64Prefix(std::string_view s, std::uint64_t& out) noexcept {
 }
 
 bool parseFraction(std::string_view s, double& out) noexcept {
-    s = trimAscii(s);
+    s = tfm::file::trimAsciiView(s);
     const std::size_t slash{s.find('/')};
     if (slash == std::string_view::npos) {
         return false;
@@ -95,7 +85,7 @@ bool parseFraction(std::string_view s, double& out) noexcept {
 
 bool parseHmsDurationMs(std::string_view s, std::uint64_t& outMs) noexcept {
     // Format: H:MM:SS.nnnnnnnnn
-    s = trimAscii(s);
+    s = tfm::file::trimAsciiView(s);
     const std::size_t c1{s.find(':')};
     if (c1 == std::string_view::npos) {
         return false;
@@ -127,7 +117,7 @@ bool parseHmsDurationMs(std::string_view s, std::uint64_t& outMs) noexcept {
 }
 
 std::string extractCapsName(std::string_view val) {
-    val = trimAscii(val);
+    val = tfm::file::trimAsciiView(val);
     const std::size_t comma{val.find(',')};
     if (comma != std::string_view::npos) {
         val = val.substr(0U, comma);
@@ -139,7 +129,7 @@ std::string extractCapsName(std::string_view val) {
     if (val.size() > 2U && val.substr(0U, 2U) == "x-") {
         val.remove_prefix(2U);
     }
-    return std::string{trimAscii(val)};
+    return std::string{tfm::file::trimAsciiView(val)};
 }
 
 } // namespace
@@ -199,7 +189,7 @@ bool ExternalGStreamerProbe::parseDiscovererOutput(std::string_view text, TechIn
         if (nl == std::string_view::npos) {
             nl = text.size();
         }
-        const std::string_view line{trimAscii(text.substr(pos, nl - pos))};
+        const std::string_view line{tfm::file::trimAsciiView(text.substr(pos, nl - pos))};
         pos = (nl < text.size()) ? (nl + 1U) : text.size();
         if (line.empty()) {
             continue;
@@ -291,11 +281,11 @@ bool ExternalGStreamerProbe::parseDiscovererOutput(std::string_view text, TechIn
                     curAudio.bitrateKbps = static_cast<std::uint32_t>(br / 1000ULL);
                 }
             } else if (startsWithIgnoreCase(line, "Language code:")) {
-                curAudio.language = std::string{trimAscii(line.substr(14U))};
+                curAudio.language = std::string{tfm::file::trimAsciiView(line.substr(14U))};
             }
         } else if (section == SectionKind::Subtitle && hasCurSub) {
             if (startsWithIgnoreCase(line, "Language code:")) {
-                curSub.language = std::string{trimAscii(line.substr(14U))};
+                curSub.language = std::string{tfm::file::trimAsciiView(line.substr(14U))};
             }
         }
     }

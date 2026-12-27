@@ -90,8 +90,8 @@ flowchart TD
 - ~~**TUI keybindings**~~ **Done** ([plan](tui_keybindings_plan.md)): Bound `M` (`ListMovieSets` / `MovieSets` modal) and `S` (`ToggleApiServer`) in `TuiState.cpp` / `TuiApp.cpp` without colliding with `'m'` or `'s'`.
 - ~~**GUI server controls**~~ **Done** ([plan](gui_server_controls_plan.md)): Added `"REST API"` tab to `ScanSettingsDialog` wiring `FileManagerController::{start,stop}ApiServer()` with password-masked fail-closed API key and status label.
 - ~~**TVDb episode pagination notice**~~ **Done** ([plan](tvdb_pagination_notice_plan.md)): Added `EpisodeGroup::truncated`, propagated from `TvdbScraper::fetchEpisodeGroups()` when hitting `kMaxTvdbPages = 20U`, and displayed `" [partial]"` in `EpisodeOrderDialog`.
-- **Pre-existing duplicate `--api-key` flag in `CliParser.cpp`:** Original `--api-key` branch routed to `req.apiKey` and shadowed `req.subsApiKey` (preserved during table-drive refactor).
-- **Remaining subset `trimAscii` / `joinPath` copies:** `ExternalGStreamerProbe.cpp`, `MediaScanSettings.cpp`, `LibraryWorkspace.cpp`, `CliApp.cpp`, `RenamerEngine.cpp`, and `FileManagerControllerHelpers.h::joinRootRel()` were left separate to preserve minor whitespace / empty-`rel` edge semantics.
+- ~~**Pre-existing duplicate `--api-key` flag in `CliParser.cpp`**~~ **Done** ([plan](final_p2_cleanup_plan.md)): Removed from `kStringFlags[]` and routed in `parseSubsFlag()` (`subs` -> `req.subsApiKey`, all others -> `req.apiKey`).
+- ~~**Remaining subset `trimAscii` / `joinPath` copies**~~ **Done** ([plan](final_p2_cleanup_plan.md)): Consolidated `ExternalGStreamerProbe.cpp`, `MediaScanSettings.cpp`, `LibraryWorkspace.cpp`, `CliApp.cpp`, and `RenamerEngine.cpp` onto `tfm::file::trimAscii*` / `joinRelPath()`, and simplified `joinRootRel()` to delegate while keeping its empty-`rel` guard.
 
 ---
 
@@ -117,7 +117,7 @@ flowchart TD
 
 | Suite | Result |
 | :--- | :--- |
-| `TestFileCore` | **108/108 passed** (incl. 8/8 `JsonLiteTests.*`) |
+| `TestFileCore` | **109/109 passed** (incl. 8/8 `JsonLiteTests.*` & helper edge tests) |
 | `TestMediaCore` | **142/142 passed** (incl. dual-stack `HttpApiServer`, `GET /api/v1/jobs/{id}`, `X-Request-Id`, duplicate-header auth) |
 | `TestScraperCore` | **58/58 passed** (incl. TVDb pagination `truncated` flag) |
 | `TestCliTui` | **53/53 passed** (incl. table-driven `CliParser`, `serve` loop, and TUI `M`/`S` hotkeys) |

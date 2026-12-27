@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "AsciiUtils.h"
 #include "CancelToken.h"
 #include "CatalogSnapshotCodec.h"
 #include "DisplayFormat.h"
@@ -26,18 +27,6 @@
 namespace tfm::media {
 
 namespace {
-
-[[nodiscard]] std::string trimAscii(std::string_view text) {
-    std::size_t start{0U};
-    std::size_t end{text.size()};
-    while ((start < end) && ((text[start] == ' ') || (text[start] == '\t'))) {
-        ++start;
-    }
-    while ((end > start) && ((text[end - 1U] == ' ') || (text[end - 1U] == '\t'))) {
-        --end;
-    }
-    return std::string{text.substr(start, end - start)};
-}
 
 [[nodiscard]] std::string baseFileName(std::string_view rel) {
     const std::size_t slash{rel.find_last_of("/\\")};
@@ -127,7 +116,7 @@ void LibraryWorkspace::setTaskObserver(tfm::file::TaskTracker::ObserverFn observ
 }
 
 WorkspaceDrainResult LibraryWorkspace::setDataDir(std::string dirPath) {
-    const std::string trimmed{trimAscii(dirPath)};
+    const std::string trimmed{tfm::file::trimAscii(dirPath)};
     configDir_ = trimmed;
     dataDir_ = trimmed;
     if (configDir_.empty()) {
@@ -301,7 +290,7 @@ bool LibraryWorkspace::addSource(std::string_view rootPath, DataSourceKind kind)
     if (rootPath.find('\0') != std::string_view::npos) {
         return false;
     }
-    const std::string trimmed{trimAscii(rootPath)};
+    const std::string trimmed{tfm::file::trimAscii(rootPath)};
     if (trimmed.empty()) {
         return false;
     }

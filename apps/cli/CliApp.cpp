@@ -75,16 +75,6 @@ namespace tfm::cli {
 
 namespace {
 
-[[nodiscard]] std::string joinPath(std::string_view root, std::string_view rel) {
-    if (rel.empty()) {
-        return std::string{root};
-    }
-    if (!root.empty() && (root.back() == '/')) {
-        return std::string{root} + std::string{rel};
-    }
-    return std::string{root} + "/" + std::string{rel};
-}
-
 [[nodiscard]] std::string_view libraryKindLabel(LibraryKind kind) noexcept {
     switch (kind) {
         case LibraryKind::Files:
@@ -226,7 +216,7 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
 }
 
 CliExitCode CliApp::runInit(const CliRequest& req) {
-    const std::string metaDir{joinPath(req.targetDir, ".tfm")};
+    const std::string metaDir{tfm::file::joinRelPath(req.targetDir, ".tfm")};
     if (fs_.createDirs(metaDir) != tfm::file::FileError::Ok) {
         err_ << "Failed to create " << metaDir << "\n";
         return CliExitCode::RuntimeError;
@@ -236,7 +226,7 @@ CliExitCode CliApp::runInit(const CliRequest& req) {
         "{\n  \"version\": 1,\n  \"type\": \"" +
         std::string{libraryKindLabel(req.libraryKind)} +
         "\"\n}\n"};
-    const std::string cfgPath{joinPath(metaDir, "config.json")};
+    const std::string cfgPath{tfm::file::joinRelPath(metaDir, "config.json")};
     if (fs_.writeAtomic(cfgPath, strToBytes(cfgJson)) != tfm::file::FileError::Ok) {
         err_ << "Failed to write " << cfgPath << "\n";
         return CliExitCode::RuntimeError;
@@ -323,7 +313,7 @@ CliExitCode CliApp::runScan(const CliRequest& req) {
             if (i > 0U) {
                 out_ << ",";
             }
-            const std::string full{joinPath(allEntries[i].root, allEntries[i].entry.path.view())};
+            const std::string full{tfm::file::joinRelPath(allEntries[i].root, allEntries[i].entry.path.view())};
             out_ << "{\"source\":\"" << CliOutput::escapeJson(allEntries[i].root)
                  << "\",\"path\":\"" << CliOutput::escapeJson(allEntries[i].entry.path.view())
                  << "\",\"size\":" << allEntries[i].entry.stat.sizeBytes;
@@ -515,7 +505,7 @@ CliExitCode CliApp::runRename(const CliRequest& req) {
         if (req.probeMedia) {
             const tfm::media::BuiltinMediaProbe probe{};
             tfm::media::TechInfo tech{};
-            if (probe.probe(fs_, joinPath(req.targetDir, grp.primary.path.view()), tech) ==
+            if (probe.probe(fs_, tfm::file::joinRelPath(req.targetDir, grp.primary.path.view()), tech) ==
                 tfm::media::ProbeError::Ok) {
                 tfm::media::MediaBadgeFormatter::fillRenameMeta(tech, rReq.meta);
             }
@@ -717,7 +707,7 @@ CliExitCode CliApp::runDup(const CliRequest& req) {
             cand.kind = isVid ? tfm::media::MediaDupKind::Video : tfm::media::MediaDupKind::Audio;
             cand.sourceId = tfm::media::MediaId{static_cast<std::uint64_t>(r + 1U)};
             cand.relativePath = entry.path.str();
-            cand.fullPath = joinPath(rr.rootDir, cand.relativePath);
+            cand.fullPath = tfm::file::joinRelPath(rr.rootDir, cand.relativePath);
             cand.fileSize = tfm::file::FileSize{entry.stat.sizeBytes};
             cand.mtime = tfm::file::FileTimestamp{entry.stat.mtimeMs};
             (void)probe.probe(fs_, cand.fullPath, cand.tech);
@@ -1276,7 +1266,7 @@ CliExitCode CliApp::runArtwork(const CliRequest& req) {
              << "\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
              << "\",\"filename\":\"" << CliOutput::escapeJson(rendered) << "\"}\n";
     } else {
-        out_ << "Artwork (" << kindSlug << ") -> " << joinPath(req.targetDir, rendered) << "\n";
+        out_ << "Artwork (" << kindSlug << ") -> " << tfm::file::joinRelPath(req.targetDir, rendered) << "\n";
     }
     return CliExitCode::Ok;
 }
@@ -1298,7 +1288,7 @@ CliExitCode CliApp::runTrailer(const CliRequest& req) {
             out_ << "{\"status\":\"ready\",\"targetDir\":\"" << CliOutput::escapeJson(req.targetDir)
                  << "\",\"filename\":\"" << CliOutput::escapeJson(preview) << "\"}\n";
         } else {
-            out_ << "Trailer target -> " << joinPath(req.targetDir, preview) << "\n";
+            out_ << "Trailer target -> " << tfm::file::joinRelPath(req.targetDir, preview) << "\n";
         }
         return CliExitCode::Ok;
     }

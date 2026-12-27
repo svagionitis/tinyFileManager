@@ -60,18 +60,6 @@ std::string toLowerKey(std::string_view path) {
     return out;
 }
 
-std::string joinPath(std::string_view root, std::string_view rel) {
-    if (rel.empty()) {
-        return std::string{root};
-    }
-    std::string out{root};
-    if (!out.empty() && out.back() != '/' && out.back() != '\\') {
-        out.push_back('/');
-    }
-    out.append(rel);
-    return out;
-}
-
 std::string parentOf(std::string_view path) {
     const std::size_t slash{path.find_last_of("/\\")};
     if (slash == std::string_view::npos) {
@@ -505,9 +493,9 @@ RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem&
     }
 
     std::set<std::string> sourceLowerSet{};
-    sourceLowerSet.insert(toLowerKey(joinPath(req.rootDir, req.primaryRel.view())));
+    sourceLowerSet.insert(toLowerKey(tfm::file::joinRelPath(req.rootDir, req.primaryRel.view())));
     for (const RelativePath& sc : req.sidecarRels) {
-        sourceLowerSet.insert(toLowerKey(joinPath(req.rootDir, sc.view())));
+        sourceLowerSet.insert(toLowerKey(tfm::file::joinRelPath(req.rootDir, sc.view())));
     }
 
     std::set<std::string> targetLowerSet{};
@@ -529,8 +517,8 @@ RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem&
         return true;
     };
 
-    if (!addMove(joinPath(req.rootDir, req.primaryRel.view()),
-                 joinPath(req.rootDir, validPrimary->view()))) {
+    if (!addMove(tfm::file::joinRelPath(req.rootDir, req.primaryRel.view()),
+                 tfm::file::joinRelPath(req.rootDir, validPrimary->view()))) {
         plan.items.clear();
         return plan;
     }
@@ -547,7 +535,7 @@ RenamePlan RenamerEngine::buildPlan(const RenameRequest& req, const IFileSystem&
             plan.items.clear();
             return plan;
         }
-        if (!addMove(joinPath(req.rootDir, sc.view()), joinPath(req.rootDir, validSc->view()))) {
+        if (!addMove(tfm::file::joinRelPath(req.rootDir, sc.view()), tfm::file::joinRelPath(req.rootDir, validSc->view()))) {
             plan.items.clear();
             return plan;
         }

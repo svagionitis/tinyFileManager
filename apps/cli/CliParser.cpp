@@ -130,7 +130,6 @@ static constexpr StringFlagSpec kStringFlags[]{
     {"--local", &CliRequest::targetDir},
     {"--target", &CliRequest::remoteTarget},
     {"--host", &CliRequest::apiHost},
-    {"--api-key", &CliRequest::apiKey},
     {"--out", &CliRequest::exportOutPath},
     {"--ffmpeg", &CliRequest::ffmpegPath},
     {"--gst-launch", &CliRequest::gstLaunchPath},
@@ -708,6 +707,18 @@ static constexpr StringFlagSpec kStringFlags[]{
 
 [[nodiscard]] FlagMatch parseSubsFlag(std::string_view tok, ParseCtx& ctx) {
     CliRequest& req{ctx.res.request};
+    if (tok == "--api-key") {
+        const std::string* v{ctx.needVal(tok)};
+        if (v == nullptr) {
+            return FlagMatch::Error;
+        }
+        if (req.command == CliCommandKind::Subs) {
+            req.subsApiKey = *v;
+        } else {
+            req.apiKey = *v;
+        }
+        return FlagMatch::Matched;
+    }
     if (tok == "--translate") {
         req.asrTaskMode = tfm::media::AsrTaskMode::TranslateToEnglish;
         return FlagMatch::Matched;
