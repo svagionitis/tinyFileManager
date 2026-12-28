@@ -2,6 +2,7 @@
 
 > Detailed engineering plan for **Section 2.8 (Extended Facet Filters)** of [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md).
 > Builds on [faceted_filtering_plan.md](faceted_filtering_plan.md), [rich_entity_fields_plan.md](rich_entity_fields_plan.md), and [context_menus_and_columns_plan.md](context_menus_and_columns_plan.md).
+> See also [ui_step2_facet_filter_plan.md](ui_step2_facet_filter_plan.md) for contextual page visibility and collapsible drawer layout.
 
 ## 1. Objective & Gap Matrix
 

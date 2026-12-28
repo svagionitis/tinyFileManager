@@ -163,12 +163,15 @@ void MainWindow::setupUi() {
     // Center pane: FacetFilterBar + stacked table views with proxy filtering.
     auto centerWrapOwner{std::make_unique<QWidget>(mainSplitter_)};
     QWidget* centerWrap{centerWrapOwner.release()};
+    // Prevent mainSplitter_ from collapsing centerWrap to 0px when facetBar_ is hidden.
+    centerWrap->setMinimumWidth(320);
     auto centerLayoutOwner{std::make_unique<QVBoxLayout>(centerWrap)};
     QVBoxLayout* centerLayout{centerLayoutOwner.release()};
     centerLayout->setContentsMargins(0, 0, 0, 0);
 
     auto facetOwner{std::make_unique<FacetFilterBar>(centerWrap)};
     facetBar_ = facetOwner.release();
+    facetBar_->setVisible(false);
     centerLayout->addWidget(facetBar_);
 
     auto stackOwner{std::make_unique<QStackedWidget>(centerWrap)};
@@ -817,9 +820,15 @@ void MainWindow::setupToolbar() {
 
 void MainWindow::selectPage(int index) {
     if ((centerStack_ != nullptr) && (index >= 0) && (index < centerStack_->count())) {
+        const bool isMedia{index == 1 || index == 2};
         centerStack_->setCurrentIndex(index);
-        syncFacetOptions();
-        applyFacetFilter();
+        if (facetBar_ != nullptr) {
+            facetBar_->setVisible(isMedia);
+        }
+        if (isMedia) {
+            syncFacetOptions();
+            applyFacetFilter();
+        }
     }
 }
 
@@ -852,8 +861,9 @@ void MainWindow::applyFacetFilter() {
     }
     movieProxy_.setCriteria(crit);
     tvShowProxy_.setCriteria(crit);
-    if (facetBar_ != nullptr) {
-        if (currentPage() == 2) {
+    const int page{currentPage()};
+    if (facetBar_ != nullptr && (page == 1 || page == 2)) {
+        if (page == 2) {
             facetBar_->updateMatchCount(tvShowProxy_.rowCount(), controller_.tvShowModel()->rowCount());
         } else {
             facetBar_->updateMatchCount(movieProxy_.rowCount(), controller_.movieModel()->rowCount());

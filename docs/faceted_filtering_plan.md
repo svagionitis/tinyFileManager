@@ -1,6 +1,6 @@
 # Detailed Implementation Plan: Faceted & Missing-Metadata Filtering
 
-> Parent roadmap: [future_features.md](future_features.md) | Probing & badges: [stream_probing_badges_plan.md](stream_probing_badges_plan.md)
+> Parent roadmap: [future_features.md](future_features.md) | Probing & badges: [stream_probing_badges_plan.md](stream_probing_badges_plan.md) | UI simplification: [ui_step2_facet_filter_plan.md](ui_step2_facet_filter_plan.md)
 
 ## 1. Objective & Architectural Constraints
 

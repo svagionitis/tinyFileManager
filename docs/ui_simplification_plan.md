@@ -73,6 +73,7 @@ flowchart LR
 - **Verify:** Build `tfm-gui` and verify all 20 actions remain reachable via toolbar or menus with zero warnings.
 
 ### Step 2: Make `FacetFilterBar` Contextual & Collapsible
+- **Detailed plan:** [ui_step2_facet_filter_plan.md](ui_step2_facet_filter_plan.md)
 - **Files:** [FacetFilterBar.h](../apps/gui-qt/FacetFilterBar.h), [FacetFilterBar.cpp](../apps/gui-qt/FacetFilterBar.cpp), [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)
 - **Changes:**
   - In `MainWindow::selectPage(int index)`, show `facetBar_` only on media pages (`Movies` = index 1, `TV Shows` = index 2). Hide it on `Files` (0), `Music` (3), `Sync Conflicts` (4), `Duplicates` (5), and `Storage Map` (6).

@@ -1870,4 +1870,71 @@ TEST(FileManagerQtTest, FilterDebounceAndFacetCoalescingBatchUpdates) {
     EXPECT_EQ(spy.count(), 2);
 }
 
+TEST(FileManagerQtTest, FacetFilterBarContextualVisibilityByPage) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    tfm::gui::FacetFilterBar* bar{win.facetFilterBar()};
+    ASSERT_NE(bar, nullptr);
+
+    // Non-media pages hide FacetFilterBar.
+    const int hiddenPages[]{0, 3, 4, 5, 6};
+    for (const int page : hiddenPages) {
+        win.selectPage(page);
+        EXPECT_TRUE(bar->isHidden()) << "FacetFilterBar should be hidden on page " << page;
+    }
+
+    // Movies (1) and TV Shows (2) show FacetFilterBar collapsed by default.
+    const int mediaPages[]{1, 2};
+    for (const int page : mediaPages) {
+        win.selectPage(page);
+        EXPECT_FALSE(bar->isHidden()) << "FacetFilterBar should be visible on page " << page;
+        EXPECT_FALSE(bar->isDrawerVisible());
+        EXPECT_FALSE(bar->isExtendedVisible());
+    }
+}
+
+TEST(FileManagerQtTest, FacetFilterBarDrawerToggleBadgeAndClear) {
+    tfm::gui::FacetFilterBar bar{};
+    auto* filtersBtn{bar.findChild<QPushButton*>(QStringLiteral("facetFiltersBtn"))};
+    auto* clearBtn{bar.findChild<QPushButton*>(QStringLiteral("facetClearBtn"))};
+    ASSERT_NE(filtersBtn, nullptr);
+    ASSERT_NE(clearBtn, nullptr);
+
+    EXPECT_FALSE(bar.isDrawerVisible());
+    EXPECT_FALSE(bar.isExtendedVisible());
+    EXPECT_EQ(bar.activeFilterCount(), 0);
+    EXPECT_EQ(filtersBtn->text(), QStringLiteral("Filters"));
+    EXPECT_TRUE(clearBtn->isHidden());
+
+    filtersBtn->setChecked(true);
+    EXPECT_TRUE(bar.isDrawerVisible());
+    filtersBtn->setChecked(false);
+    EXPECT_FALSE(bar.isDrawerVisible());
+
+    // setExtendedVisible(true) must also reveal drawerRow_ so isExtendedVisible() stays consistent.
+    bar.setExtendedVisible(true);
+    EXPECT_TRUE(bar.isDrawerVisible());
+    EXPECT_TRUE(bar.isExtendedVisible());
+
+    // Setting hasMovieSet and movieSet together counts as one facet, not two.
+    tfm::media::MediaFilterCriteria crit{};
+    crit.hasNfo = tfm::media::TriFilter::OnlyNo;
+    crit.resolution = tfm::media::ResolutionFilter::Uhd4K;
+    crit.hasMovieSet = tfm::media::TriFilter::OnlyYes;
+    crit.movieSet = "Dune";
+    bar.applyCriteria(crit);
+    EXPECT_EQ(bar.activeFilterCount(), 3);
+    EXPECT_EQ(filtersBtn->text(), QStringLiteral("Filters (3)"));
+    EXPECT_FALSE(clearBtn->isHidden());
+
+    // Clear resets count, badge, and hides Clear button while keeping drawer open.
+    clearBtn->click();
+    EXPECT_EQ(bar.activeFilterCount(), 0);
+    EXPECT_EQ(filtersBtn->text(), QStringLiteral("Filters"));
+    EXPECT_TRUE(clearBtn->isHidden());
+    EXPECT_TRUE(bar.isDrawerVisible());
+}
+
 } // namespace

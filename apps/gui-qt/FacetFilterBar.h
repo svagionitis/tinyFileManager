@@ -67,6 +67,17 @@ public:
     /// @param[in] sources Ordered `(sourceId, displayLabel)` pairs.
     void setDataSources(const QVector<QPair<std::uint64_t, QString>>& sources);
 
+    /// @brief Show or hide the collapsible primary-facets drawer.
+    /// @param[in] visible True to display the drawer.
+    void setDrawerVisible(bool visible);
+
+    /// @brief Check whether the collapsible primary-facets drawer is currently visible.
+    [[nodiscard]] bool isDrawerVisible() const noexcept;
+
+    /// @brief Count active UI-bound facet filters (excludes textQuery).
+    /// @return Number of active facets.
+    [[nodiscard]] int activeFilterCount() const;
+
     /// @brief Show or hide the secondary extended-facets row.
     /// @param[in] visible True to display Row 2.
     void setExtendedVisible(bool visible);
@@ -95,9 +106,12 @@ signals:
 
 private:
     void emitCurrent();
+    void updateSummaryControls();
 
     bool updating_{false};
     QTimer* emitTimer_{nullptr};
+    QPushButton* filtersBtn_{nullptr};
+    QWidget* drawerRow_{nullptr};
     QComboBox* presetCombo_{nullptr};
     QPushButton* savePresetBtn_{nullptr};
     QPushButton* delPresetBtn_{nullptr};

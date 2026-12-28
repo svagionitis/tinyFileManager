@@ -65,6 +65,62 @@ void selectOrInsertText(QComboBox* combo, const std::string& val) {
     combo->setCurrentIndex(idx);
 }
 
+int countActiveFacets(const tfm::media::MediaFilterCriteria& c) noexcept {
+    int count{0};
+    if (c.hasNfo == tfm::media::TriFilter::OnlyNo) {
+        ++count;
+    }
+    if (c.hasArtwork == tfm::media::TriFilter::OnlyNo) {
+        ++count;
+    }
+    if (c.hasSubtitles == tfm::media::TriFilter::OnlyNo) {
+        ++count;
+    }
+    if (c.hasTrailer == tfm::media::TriFilter::OnlyNo) {
+        ++count;
+    }
+    if (c.isDuplicate == tfm::media::TriFilter::OnlyYes) {
+        ++count;
+    }
+    if (c.watched != tfm::media::TriFilter::Any) {
+        ++count;
+    }
+    if (c.resolution != tfm::media::ResolutionFilter::Any) {
+        ++count;
+    }
+    if (!c.videoCodec.empty()) {
+        ++count;
+    }
+    if (c.minYear > 0U) {
+        ++count;
+    }
+    if (c.maxYear > 0U) {
+        ++count;
+    }
+    if (!c.genre.empty()) {
+        ++count;
+    }
+    if (!c.tag.empty()) {
+        ++count;
+    }
+    if (!c.certification.empty()) {
+        ++count;
+    }
+    if (!c.studio.empty()) {
+        ++count;
+    }
+    if (c.mediaSource != tfm::media::MediaSource::Unknown) {
+        ++count;
+    }
+    if (c.dataSourceId != 0U) {
+        ++count;
+    }
+    if (c.hasMovieSet != tfm::media::TriFilter::Any || !c.movieSet.empty()) {
+        ++count;
+    }
+    return count;
+}
+
 } // namespace
 
 FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
@@ -83,15 +139,50 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
     outer->setContentsMargins(4, 2, 4, 2);
     outer->setSpacing(2);
 
-    auto row1Owner{std::make_unique<QHBoxLayout>()};
-    QHBoxLayout* layout{row1Owner.release()};
-    layout->setContentsMargins(0, 0, 0, 0);
-    outer->addLayout(layout);
+    // Summary row: always visible on media pages when drawer is collapsed.
+    auto summaryOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* summary{summaryOwner.release()};
+    summary->setContentsMargins(0, 0, 0, 0);
+    outer->addLayout(summary);
 
-    auto makeCheck = [this, layout](const QString& text) -> QCheckBox* {
-        auto cb{std::make_unique<QCheckBox>(text, this)};
+    auto filtersBtnOwner{std::make_unique<QPushButton>(tr("Filters"), this)};
+    filtersBtn_ = filtersBtnOwner.release();
+    filtersBtn_->setObjectName(QStringLiteral("facetFiltersBtn"));
+    filtersBtn_->setCheckable(true);
+    filtersBtn_->setChecked(false);
+    summary->addWidget(filtersBtn_);
+
+    auto clearOwner{std::make_unique<QPushButton>(tr("Clear"), this)};
+    clearBtn_ = clearOwner.release();
+    clearBtn_->setObjectName(QStringLiteral("facetClearBtn"));
+    clearBtn_->setVisible(false);
+    summary->addWidget(clearBtn_);
+
+    summary->addStretch();
+
+    auto countOwner{std::make_unique<QLabel>(this)};
+    countLabel_ = countOwner.release();
+    countLabel_->setObjectName(QStringLiteral("facetCountLabel"));
+    summary->addWidget(countLabel_);
+
+    // Collapsible drawer housing primary facets, presets, and extended row.
+    auto drawerOwner{std::make_unique<QWidget>(this)};
+    drawerRow_ = drawerOwner.release();
+    drawerRow_->setObjectName(QStringLiteral("facetDrawerRow"));
+    auto drawerLayoutOwner{std::make_unique<QVBoxLayout>(drawerRow_)};
+    QVBoxLayout* drawerLayout{drawerLayoutOwner.release()};
+    drawerLayout->setContentsMargins(0, 2, 0, 0);
+    drawerLayout->setSpacing(2);
+
+    auto row1aOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* row1a{row1aOwner.release()};
+    row1a->setContentsMargins(0, 0, 0, 0);
+    drawerLayout->addLayout(row1a);
+
+    auto makeCheck = [this, row1a](const QString& text) -> QCheckBox* {
+        auto cb{std::make_unique<QCheckBox>(text, drawerRow_)};
         QCheckBox* ptr{cb.release()};
-        layout->addWidget(ptr);
+        row1a->addWidget(ptr);
         connect(ptr, &QCheckBox::toggled, this, [this](bool) { emitCurrent(); });
         return ptr;
     };
@@ -101,15 +192,21 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
     missingSubsCheck_ = makeCheck(QStringLiteral("No Subs"));
     missingTrailerCheck_ = makeCheck(QStringLiteral("No Trailer"));
     duplicatesCheck_ = makeCheck(QStringLiteral("Duplicates"));
+    row1a->addStretch();
 
-    auto watchedOwner{std::make_unique<QComboBox>(this)};
+    auto row1bOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* layout{row1bOwner.release()};
+    layout->setContentsMargins(0, 0, 0, 0);
+    drawerLayout->addLayout(layout);
+
+    auto watchedOwner{std::make_unique<QComboBox>(drawerRow_)};
     watchedCombo_ = watchedOwner.release();
     watchedCombo_->addItems({QStringLiteral("Watched: All"),
                              QStringLiteral("Watched"),
                              QStringLiteral("Unwatched")});
     layout->addWidget(watchedCombo_);
 
-    auto resOwner{std::make_unique<QComboBox>(this)};
+    auto resOwner{std::make_unique<QComboBox>(drawerRow_)};
     resCombo_ = resOwner.release();
     resCombo_->addItems({QStringLiteral("Res: All"),
                          QStringLiteral("4K"),
@@ -119,7 +216,7 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
                          QStringLiteral("SD")});
     layout->addWidget(resCombo_);
 
-    auto codecOwner{std::make_unique<QComboBox>(this)};
+    auto codecOwner{std::make_unique<QComboBox>(drawerRow_)};
     codecCombo_ = codecOwner.release();
     codecCombo_->addItems({QStringLiteral("Codec: All"),
                            QStringLiteral("HEVC"),
@@ -129,7 +226,7 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
     layout->addWidget(codecCombo_);
 
     auto makeYearSpin = [this, layout](const QString& prefix) -> QSpinBox* {
-        auto sp{std::make_unique<QSpinBox>(this)};
+        auto sp{std::make_unique<QSpinBox>(drawerRow_)};
         QSpinBox* ptr{sp.release()};
         ptr->setRange(0, 2150);
         ptr->setSpecialValueText(prefix + QStringLiteral(": Any"));
@@ -143,37 +240,30 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
     minYearSpin_ = makeYearSpin(QStringLiteral("From"));
     maxYearSpin_ = makeYearSpin(QStringLiteral("To"));
 
-    auto moreOwner{std::make_unique<QPushButton>(QStringLiteral("More"), this)};
+    auto moreOwner{std::make_unique<QPushButton>(QStringLiteral("More"), drawerRow_)};
     moreBtn_ = moreOwner.release();
     moreBtn_->setCheckable(true);
     moreBtn_->setChecked(false);
     layout->addWidget(moreBtn_);
 
-    auto clearOwner{std::make_unique<QPushButton>(QStringLiteral("Clear"), this)};
-    clearBtn_ = clearOwner.release();
-    layout->addWidget(clearBtn_);
-
-    auto presetOwner{std::make_unique<QComboBox>(this)};
+    auto presetOwner{std::make_unique<QComboBox>(drawerRow_)};
     presetCombo_ = presetOwner.release();
     presetCombo_->addItem(QStringLiteral("Presets..."));
     layout->addWidget(presetCombo_);
 
-    auto savePresetOwner{std::make_unique<QPushButton>(QStringLiteral("Save..."), this)};
+    auto savePresetOwner{std::make_unique<QPushButton>(QStringLiteral("Save..."), drawerRow_)};
     savePresetBtn_ = savePresetOwner.release();
     layout->addWidget(savePresetBtn_);
 
-    auto delPresetOwner{std::make_unique<QPushButton>(QStringLiteral("Del"), this)};
+    auto delPresetOwner{std::make_unique<QPushButton>(QStringLiteral("Del"), drawerRow_)};
     delPresetBtn_ = delPresetOwner.release();
     layout->addWidget(delPresetBtn_);
-
-    auto countOwner{std::make_unique<QLabel>(this)};
-    countLabel_ = countOwner.release();
-    layout->addWidget(countLabel_);
     layout->addStretch();
 
     // Row 2: Extended facets (Genre, Tag, Certification, Studio, Media Source, Data Source, Movie Set).
-    auto extWrapOwner{std::make_unique<QWidget>(this)};
+    auto extWrapOwner{std::make_unique<QWidget>(drawerRow_)};
     extendedRow_ = extWrapOwner.release();
+    extendedRow_->setObjectName(QStringLiteral("facetExtendedRow"));
     auto row2Owner{std::make_unique<QHBoxLayout>(extendedRow_)};
     QHBoxLayout* row2{row2Owner.release()};
     row2->setContentsMargins(0, 0, 0, 0);
@@ -223,8 +313,16 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
     row2->addStretch();
 
     extendedRow_->setVisible(false);
-    outer->addWidget(extendedRow_);
+    drawerLayout->addWidget(extendedRow_);
 
+    drawerRow_->setVisible(false);
+    outer->addWidget(drawerRow_);
+
+    connect(filtersBtn_, &QPushButton::toggled, this, [this](bool checked) {
+        if (drawerRow_ != nullptr) {
+            drawerRow_->setVisible(checked);
+        }
+    });
     connect(moreBtn_, &QPushButton::toggled, this, [this](bool checked) {
         if (extendedRow_ != nullptr) {
             extendedRow_->setVisible(checked);
@@ -254,6 +352,8 @@ FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
             emit deletePresetRequested(name);
         }
     });
+
+    updateSummaryControls();
 }
 
 tfm::media::MediaFilterCriteria FacetFilterBar::currentCriteria() const {
@@ -576,7 +676,27 @@ void FacetFilterBar::setDataSources(const QVector<QPair<std::uint64_t, QString>>
     updating_ = false;
 }
 
+void FacetFilterBar::setDrawerVisible(bool visible) {
+    if (filtersBtn_ != nullptr) {
+        filtersBtn_->setChecked(visible);
+    }
+    if (drawerRow_ != nullptr) {
+        drawerRow_->setVisible(visible);
+    }
+}
+
+bool FacetFilterBar::isDrawerVisible() const noexcept {
+    return (drawerRow_ != nullptr) && drawerRow_->isVisibleTo(this);
+}
+
+int FacetFilterBar::activeFilterCount() const {
+    return countActiveFacets(currentCriteria());
+}
+
 void FacetFilterBar::setExtendedVisible(bool visible) {
+    if (visible) {
+        setDrawerVisible(true);
+    }
     if (moreBtn_ != nullptr) {
         moreBtn_->setChecked(visible);
     }
@@ -596,6 +716,7 @@ void FacetFilterBar::flushCriteria() {
     if (updating_) {
         return;
     }
+    updateSummaryControls();
     emit criteriaChanged(currentCriteria());
 }
 
@@ -607,11 +728,22 @@ void FacetFilterBar::emitCurrent() {
     if (updating_) {
         return;
     }
+    updateSummaryControls();
     if (emitTimer_ != nullptr) {
         emitTimer_->start();
         return;
     }
     emit criteriaChanged(currentCriteria());
+}
+
+void FacetFilterBar::updateSummaryControls() {
+    const int n{countActiveFacets(currentCriteria())};
+    if (filtersBtn_ != nullptr) {
+        filtersBtn_->setText((n > 0) ? tr("Filters (%1)").arg(n) : tr("Filters"));
+    }
+    if (clearBtn_ != nullptr) {
+        clearBtn_->setVisible(n > 0);
+    }
 }
 
 } // namespace tfm::gui
