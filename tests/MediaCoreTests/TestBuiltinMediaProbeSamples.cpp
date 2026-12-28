@@ -9,7 +9,11 @@
 
 #include <gtest/gtest.h>
 
+#include "AudioTagReader.h"
 #include "BuiltinMediaProbe.h"
+#include "BuiltinWavDecoder.h"
+#include "CancelToken.h"
+#include "IMediaDecoder.h"
 #include "IMediaProbe.h"
 #include "LocalFileSystem.h"
 #include "MediaEntities.h"
@@ -354,6 +358,85 @@ TEST(BuiltinProbeSamples, ProbesHdr10Hlg3dTrueHdDtsIsoCoverMp3AndLetterbox) {
     tfm::file::FileStat st{};
     EXPECT_EQ(fs.stat(samplePath("sample_10s.opus"), st), tfm::file::FileError::Ok);
     EXPECT_GT(st.sizeBytes, 0U);
+}
+
+TEST(BuiltinProbeSamples, ProbesWebmMovTextAttachedPicAndNewAudioVideoFixtures) {
+    tfm::file::LocalFileSystem fs{};
+    BuiltinMediaProbe probe{};
+
+    // WebM (VP8 + Opus 2ch)
+    TechInfo webmVp8{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s.webm"), webmVp8), ProbeError::Ok);
+    EXPECT_EQ(webmVp8.container, "mkv");
+    EXPECT_EQ(webmVp8.width, 320U);
+    EXPECT_EQ(webmVp8.height, 240U);
+    EXPECT_EQ(webmVp8.videoCodec, "V_VP8");
+    ASSERT_EQ(webmVp8.audioStreams.size(), 1U);
+    EXPECT_EQ(webmVp8.audioStreams[0U].codec, "A_OPUS");
+    EXPECT_EQ(webmVp8.audioStreams[0U].channels, 2U);
+
+    // WebM (VP9 + Opus 2ch)
+    TechInfo webmVp9{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_vp9.webm"), webmVp9), ProbeError::Ok);
+    EXPECT_EQ(webmVp9.container, "mkv");
+    EXPECT_EQ(webmVp9.width, 320U);
+    EXPECT_EQ(webmVp9.height, 240U);
+    EXPECT_EQ(webmVp9.videoCodec, "V_VP9");
+    ASSERT_EQ(webmVp9.audioStreams.size(), 1U);
+    EXPECT_EQ(webmVp9.audioStreams[0U].codec, "A_OPUS");
+    EXPECT_EQ(webmVp9.audioStreams[0U].channels, 2U);
+
+    // MP4 (HEVC + AAC 2ch + embedded mov_text subtitle)
+    TechInfo movText{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_hevc_movtext.mp4"), movText),
+              ProbeError::Ok);
+    EXPECT_EQ(movText.container, "mp4");
+    EXPECT_EQ(movText.width, 320U);
+    EXPECT_EQ(movText.height, 240U);
+    EXPECT_EQ(movText.audioChannels, 2U);
+    EXPECT_EQ(movText.sampleRateHz, 48000U);
+
+    // MP4 (H.264 + AAC 2ch + embedded MJPEG attached_pic)
+    TechInfo attached{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_attached_pic.mp4"), attached),
+              ProbeError::Ok);
+    EXPECT_EQ(attached.container, "mp4");
+    EXPECT_EQ(attached.width, 320U);
+    EXPECT_EQ(attached.height, 240U);
+    EXPECT_EQ(attached.audioChannels, 2U);
+
+    // M4A (ALAC 48 kHz 2ch)
+    TechInfo alac{};
+    ASSERT_EQ(probe.probe(fs, samplePath("sample_10s_alac.m4a"), alac), ProbeError::Ok);
+    EXPECT_EQ(alac.container, "mp4");
+    EXPECT_EQ(alac.audioChannels, 2U);
+    EXPECT_EQ(alac.sampleRateHz, 48000U);
+
+    // Ogg/Vorbis metadata via AudioTagReader
+    tfm::media::AudioTags oggTags{};
+    ASSERT_TRUE(tfm::media::AudioTagReader::readTags(fs, samplePath("sample_10s.ogg"), oggTags));
+    EXPECT_EQ(oggTags.title, "Sample Vorbis");
+    EXPECT_EQ(oggTags.artist, "TFM");
+    EXPECT_EQ(oggTags.album, "Fixtures");
+
+    // WAV PCM 11.025 kHz mono via BuiltinWavDecoder
+    ASSERT_TRUE(tfm::media::BuiltinWavDecoder::probeWav(fs, samplePath("sample_10s.wav")));
+    tfm::file::CancelToken cancel{};
+    tfm::media::AudioPcmBuffer pcm{};
+    ASSERT_EQ(tfm::media::BuiltinWavDecoder::decodeAudioPcm(
+                  fs, samplePath("sample_10s.wav"), 10U, cancel, pcm),
+              tfm::media::DecodeError::Ok);
+    EXPECT_EQ(pcm.sampleRateHz, 11025U);
+    EXPECT_GT(pcm.samples.size(), 100000U);
+
+    // Raw H.264 Annex-B and MPEG-2 VOB fixture presence / non-empty checks
+    tfm::file::FileStat h264Stat{};
+    EXPECT_EQ(fs.stat(samplePath("sample_10s.h264"), h264Stat), tfm::file::FileError::Ok);
+    EXPECT_GT(h264Stat.sizeBytes, 0U);
+
+    tfm::file::FileStat vobStat{};
+    EXPECT_EQ(fs.stat(samplePath("sample_10s_mpeg2.vob"), vobStat), tfm::file::FileError::Ok);
+    EXPECT_GT(vobStat.sizeBytes, 0U);
 }
 
 } // namespace
