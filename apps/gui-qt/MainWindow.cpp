@@ -59,6 +59,7 @@
 #include "TraktSyncDialog.h"
 #include "UiMotion.h"
 #include "DisplayFormat.h"
+#include "FileTableModel.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
 
@@ -233,7 +234,68 @@ void MainWindow::setupUi() {
     connect(syncComparison_, &SyncComparisonWidget::filtersRequested, this,
             &MainWindow::openSyncFilterDialog);
 
-    centerStack_->addWidget(fileView_);
+    QHeaderView* fileHeader{fileView_->horizontalHeader()};
+    fileHeader->setStretchLastSection(false);
+    // Avoid ResizeToContents per project table-performance invariant.
+    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColPath, QHeaderView::Stretch);
+    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColKind, QHeaderView::Interactive);
+    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColSize, QHeaderView::Interactive);
+    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColModified,
+                                     QHeaderView::Interactive);
+    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColKind, 72);
+    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColSize, 88);
+    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColModified, 140);
+
+    auto fileStackOwner{std::make_unique<QStackedWidget>(centerStack_)};
+    filePageStack_ = fileStackOwner.release();
+    filePageStack_->setObjectName(QStringLiteral("filePageStack"));
+    filePageStack_->addWidget(fileView_);
+
+    auto fileEmptyOwner{std::make_unique<QWidget>(filePageStack_)};
+    fileEmptyPage_ = fileEmptyOwner.release();
+    fileEmptyPage_->setObjectName(QStringLiteral("fileEmptyPage"));
+    auto emptyLayoutOwner{std::make_unique<QVBoxLayout>(fileEmptyPage_)};
+    QVBoxLayout* emptyLayout{emptyLayoutOwner.release()};
+    emptyLayout->addStretch(1);
+    auto emptyLblOwner{std::make_unique<QLabel>(fileEmptyPage_)};
+    fileEmptyLabel_ = emptyLblOwner.release();
+    fileEmptyLabel_->setObjectName(QStringLiteral("fileEmptyLabel"));
+    fileEmptyLabel_->setAlignment(Qt::AlignCenter);
+    emptyLayout->addWidget(fileEmptyLabel_);
+    auto emptyBtnOwner{std::make_unique<QPushButton>(fileEmptyPage_)};
+    fileEmptyBtn_ = emptyBtnOwner.release();
+    fileEmptyBtn_->setObjectName(QStringLiteral("fileEmptyBtn"));
+    emptyLayout->addWidget(fileEmptyBtn_, 0, Qt::AlignHCenter);
+    emptyLayout->addStretch(1);
+    filePageStack_->addWidget(fileEmptyPage_);
+
+    connect(fileEmptyBtn_, &QPushButton::clicked, this, [this]() {
+        if (controller_.fileModel()->rowCount() == 0) {
+            openDataSourcesDialog();
+            return;
+        }
+        if (filterEdit_ != nullptr) {
+            filterEdit_->clear();
+        }
+        setFilterText(QString{});
+    });
+    connect(controller_.fileModel(), &QAbstractItemModel::modelReset,
+            this, &MainWindow::updateFileEmptyState);
+    connect(controller_.fileModel(), &QAbstractItemModel::rowsInserted,
+            this, &MainWindow::updateFileEmptyState);
+    connect(controller_.fileModel(), &QAbstractItemModel::rowsRemoved,
+            this, &MainWindow::updateFileEmptyState);
+    connect(&fileProxy_, &QAbstractItemModel::modelReset,
+            this, &MainWindow::updateFileEmptyState);
+    connect(&fileProxy_, &QAbstractItemModel::rowsInserted,
+            this, &MainWindow::updateFileEmptyState);
+    connect(&fileProxy_, &QAbstractItemModel::rowsRemoved,
+            this, &MainWindow::updateFileEmptyState);
+    connect(&fileProxy_, &QAbstractItemModel::layoutChanged,
+            this, &MainWindow::updateFileEmptyState);
+
+    centerStack_->addWidget(filePageStack_);
+    updateFileEmptyState();
 
     // Movies page (index 1): flat table (default) + toggleable Set -> Movie Tree View.
     auto moviePageOwner{std::make_unique<QWidget>(centerStack_)};
@@ -894,6 +956,25 @@ void MainWindow::setInspectorVisible(bool visible) {
             mainSplitter_->setSizes(sizes);
         }
     }
+}
+
+void MainWindow::updateFileEmptyState() {
+    if (filePageStack_ == nullptr || fileEmptyLabel_ == nullptr || fileEmptyBtn_ == nullptr) {
+        return;
+    }
+    if (controller_.fileModel()->rowCount() == 0) {
+        fileEmptyLabel_->setText(tr("No sources scanned yet"));
+        fileEmptyBtn_->setText(tr("Add Data Source..."));
+        filePageStack_->setCurrentIndex(1);
+        return;
+    }
+    if (fileProxy_.rowCount() == 0) {
+        fileEmptyLabel_->setText(tr("No items match the current filter"));
+        fileEmptyBtn_->setText(tr("Clear Filter"));
+        filePageStack_->setCurrentIndex(1);
+        return;
+    }
+    filePageStack_->setCurrentIndex(0);
 }
 
 void MainWindow::selectPage(int index) {
@@ -1606,6 +1687,7 @@ void MainWindow::retranslateUi() {
     if (syncMenuBtn_ != nullptr) {
         syncMenuBtn_->setText(tr("Sync"));
     }
+    updateFileEmptyState();
 }
 
 int MainWindow::currentShowRow() const noexcept {

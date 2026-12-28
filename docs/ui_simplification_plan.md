@@ -108,6 +108,7 @@ flowchart LR
 - **Verify:** Visible tabs (`Files`, `Details`, `NFO`) fit without tab scroll arrows at 260 px minimum width; `Traffic` remains accessible via `Tools`.
 
 ### Step 5: Fix Center Table Column Proportions & Add Empty State
+- **Detailed plan:** [ui_step5_table_empty_state_plan.md](ui_step5_table_empty_state_plan.md)
 - **Files:** [MainWindow.h](../apps/gui-qt/MainWindow.h), [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)
 - **Changes:**
   - In `applyTableLayout()` default path (when no persisted layout exists), avoid letting `Modified` stretch to fill the viewport. For `fileView_`, set `Path` column to `QHeaderView::Stretch` (or assign sensible default widths with `Path` widest) and size `Kind`, `Size`, `Modified` to contents.

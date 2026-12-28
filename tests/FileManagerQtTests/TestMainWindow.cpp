@@ -2064,4 +2064,69 @@ TEST(FileManagerQtTest, InspectorAutoRevealsOnCatalogSelection) {
     EXPECT_FALSE(tabs->isHidden());
 }
 
+TEST(FileManagerQtTest, FileTableColumnProportionsFavorPathAndAvoidResizeToContents) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    QTableView* fileView{win.tableViewForKey(QStringLiteral("files"))};
+    ASSERT_NE(fileView, nullptr);
+    QHeaderView* header{fileView->horizontalHeader()};
+    ASSERT_NE(header, nullptr);
+
+    EXPECT_FALSE(header->stretchLastSection());
+    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColPath), QHeaderView::Stretch);
+    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColKind),
+              QHeaderView::Interactive);
+    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColSize),
+              QHeaderView::Interactive);
+    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColModified),
+              QHeaderView::Interactive);
+    EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColKind), 72);
+    EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColSize), 88);
+    EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColModified), 140);
+}
+
+TEST(FileManagerQtTest, FilePageEmptyStateSwitchesBetweenNoSourcesFilterMissAndRows) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* stack{win.findChild<QStackedWidget*>(QStringLiteral("filePageStack"))};
+    auto* label{win.findChild<QLabel*>(QStringLiteral("fileEmptyLabel"))};
+    auto* btn{win.findChild<QPushButton*>(QStringLiteral("fileEmptyBtn"))};
+    ASSERT_NE(stack, nullptr);
+    ASSERT_NE(label, nullptr);
+    ASSERT_NE(btn, nullptr);
+
+    // No sources scanned yet.
+    EXPECT_EQ(stack->currentIndex(), 1);
+    EXPECT_EQ(label->text(), QStringLiteral("No sources scanned yet"));
+    EXPECT_EQ(btn->text(), QStringLiteral("Add Data Source..."));
+
+    // Seeding an entry switches to the file table.
+    const auto rel{tfm::file::RelativePath::create("movies/Arrival.mkv")};
+    ASSERT_TRUE(rel.has_value());
+    tfm::file::ScannedEntry entry{
+        *rel, tfm::file::FileStat{1024U, 1700000000000, false}, tfm::file::MediaFileKind::Video};
+    ctrl.fileModel()->setEntries({entry});
+    EXPECT_EQ(stack->currentIndex(), 0);
+
+    // Non-matching filter shows filter-miss prompt and Clear Filter button.
+    win.setFilterText(QStringLiteral("zzz_no_match"));
+    EXPECT_EQ(stack->currentIndex(), 1);
+    EXPECT_EQ(label->text(), QStringLiteral("No items match the current filter"));
+    EXPECT_EQ(btn->text(), QStringLiteral("Clear Filter"));
+
+    // Clicking Clear Filter restores table view.
+    btn->click();
+    EXPECT_EQ(stack->currentIndex(), 0);
+
+    // Clearing model returns to no-sources prompt.
+    ctrl.fileModel()->setEntries({});
+    EXPECT_EQ(stack->currentIndex(), 1);
+    EXPECT_EQ(label->text(), QStringLiteral("No sources scanned yet"));
+    EXPECT_EQ(btn->text(), QStringLiteral("Add Data Source..."));
+}
+
 } // namespace

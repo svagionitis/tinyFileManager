@@ -189,6 +189,7 @@ private:
     void setupUi();
     void setupToolbar();
     void setInspectorVisible(bool visible);
+    void updateFileEmptyState();
     void applyFacetFilter();
     void setupTableMenus(QTableView* view, const QString& tableKey, int page);
     void applyAllTableLayouts();
@@ -212,6 +213,10 @@ private:
     QTimer* filterDebounceTimer_{nullptr};
     FacetFilterBar* facetBar_{nullptr};
     QStackedWidget* centerStack_{nullptr};
+    QStackedWidget* filePageStack_{nullptr};
+    QWidget* fileEmptyPage_{nullptr};
+    QLabel* fileEmptyLabel_{nullptr};
+    QPushButton* fileEmptyBtn_{nullptr};
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};
     QTreeView* movieSetTreeView_{nullptr};
