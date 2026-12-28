@@ -30,6 +30,7 @@
 #include <QPushButton>
 #include <QSize>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolBar>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -631,8 +632,21 @@ void MainWindow::setupUi() {
         }
     });
 
+    auto timerOwner{std::make_unique<QTimer>(this)};
+    filterDebounceTimer_ = timerOwner.release();
+    filterDebounceTimer_->setSingleShot(true);
+    filterDebounceTimer_->setInterval(kFilterDebounceMs);
+    connect(filterDebounceTimer_, &QTimer::timeout, this, [this]() {
+        if (filterEdit_ != nullptr) {
+            setFilterText(filterEdit_->text());
+        }
+    });
     connect(navRail_, &QListWidget::currentRowChanged, this, &MainWindow::selectPage);
-    connect(filterEdit_, &QLineEdit::textChanged, this, &MainWindow::setFilterText);
+    connect(filterEdit_, &QLineEdit::textChanged, this, [this](const QString&) {
+        if (filterDebounceTimer_ != nullptr) {
+            filterDebounceTimer_->start();
+        }
+    });
     connect(facetBar_, &FacetFilterBar::criteriaChanged,
             this, [this](const tfm::media::MediaFilterCriteria&) { applyFacetFilter(); });
     connect(facetBar_, &FacetFilterBar::savePresetRequested, this, [this]() {
@@ -753,9 +767,16 @@ int MainWindow::currentPage() const noexcept {
 }
 
 void MainWindow::setFilterText(const QString& text) {
+    if (filterDebounceTimer_ != nullptr) {
+        filterDebounceTimer_->stop();
+    }
     fileProxy_.setFilterFixedString(text);
     musicProxy_.setFilterFixedString(text);
     applyFacetFilter();
+}
+
+bool MainWindow::hasPendingFilter() const noexcept {
+    return (filterDebounceTimer_ != nullptr) && filterDebounceTimer_->isActive();
 }
 
 void MainWindow::applyFacetFilter() {

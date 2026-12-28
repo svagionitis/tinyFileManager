@@ -11,8 +11,11 @@
 
 #include <QHBoxLayout>
 #include <QString>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QVariant>
+
+#include "ThemePalette.h"
 
 namespace tfm::gui {
 namespace {
@@ -65,6 +68,16 @@ void selectOrInsertText(QComboBox* combo, const std::string& val) {
 } // namespace
 
 FacetFilterBar::FacetFilterBar(QWidget* parent) : QWidget{parent} {
+    auto timerOwner{std::make_unique<QTimer>(this)};
+    emitTimer_ = timerOwner.release();
+    emitTimer_->setSingleShot(true);
+    emitTimer_->setInterval(kFilterDebounceMs);
+    connect(emitTimer_, &QTimer::timeout, this, [this]() {
+        if (!updating_) {
+            emit criteriaChanged(currentCriteria());
+        }
+    });
+
     auto outerOwner{std::make_unique<QVBoxLayout>(this)};
     QVBoxLayout* outer{outerOwner.release()};
     outer->setContentsMargins(4, 2, 4, 2);
@@ -458,7 +471,7 @@ void FacetFilterBar::applyCriteria(const tfm::media::MediaFilterCriteria& criter
         setExtendedVisible(true);
     }
     updating_ = false;
-    emitCurrent();
+    flushCriteria();
 }
 
 void FacetFilterBar::setPresetNames(const QStringList& names) {
@@ -576,8 +589,26 @@ bool FacetFilterBar::isExtendedVisible() const noexcept {
     return (extendedRow_ != nullptr) && extendedRow_->isVisibleTo(this);
 }
 
+void FacetFilterBar::flushCriteria() {
+    if (emitTimer_ != nullptr) {
+        emitTimer_->stop();
+    }
+    if (updating_) {
+        return;
+    }
+    emit criteriaChanged(currentCriteria());
+}
+
+bool FacetFilterBar::hasPendingEmit() const noexcept {
+    return (emitTimer_ != nullptr) && emitTimer_->isActive();
+}
+
 void FacetFilterBar::emitCurrent() {
     if (updating_) {
+        return;
+    }
+    if (emitTimer_ != nullptr) {
+        emitTimer_->start();
         return;
     }
     emit criteriaChanged(currentCriteria());

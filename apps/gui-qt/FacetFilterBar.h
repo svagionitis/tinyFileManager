@@ -18,6 +18,8 @@
 
 #include "MediaFilter.h"
 
+class QTimer;
+
 namespace tfm::gui {
 
 /// @class FacetFilterBar
@@ -72,6 +74,12 @@ public:
     /// @brief Check whether the secondary extended-facets row is currently visible.
     [[nodiscard]] bool isExtendedVisible() const noexcept;
 
+    /// @brief Cancel any pending debounce timer and emit criteriaChanged immediately.
+    void flushCriteria();
+
+    /// @brief Check whether a coalesced criteriaChanged emission is currently pending.
+    [[nodiscard]] bool hasPendingEmit() const noexcept;
+
 signals:
     /// @brief Emitted whenever any facet control changes.
     void criteriaChanged(const tfm::media::MediaFilterCriteria& criteria);
@@ -89,6 +97,7 @@ private:
     void emitCurrent();
 
     bool updating_{false};
+    QTimer* emitTimer_{nullptr};
     QComboBox* presetCombo_{nullptr};
     QPushButton* savePresetBtn_{nullptr};
     QPushButton* delPresetBtn_{nullptr};

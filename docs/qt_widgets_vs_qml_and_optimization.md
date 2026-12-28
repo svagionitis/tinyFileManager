@@ -79,8 +79,8 @@ flowchart TD
 | 4 | Avoid `QHeaderView::ResizeToContents` on large models | Movie/TV/music tables (5,000+ rows) | Zero `ResizeToContents` calls; `Interactive` + bounded `sampleResizeColumns()` (cap 50 rows). See [qt_header_resize_mode_plan.md](qt_header_resize_mode_plan.md) |
 | 5 | Backing `QPixmap` cache | [StorageMapWidget.cpp](../apps/gui-qt/StorageMapWidget.cpp) | Unified DPR-aware `QPixmap` backing cache across Cushion, Flat, Sunburst + labels; blits on hover. See [qt_storagemap_backing_cache_plan.md](qt_storagemap_backing_cache_plan.md) |
 | 6 | Bounded `ArtworkCache` & off-thread decoding | [ArtworkCache.cpp](../libs/FileManagerQt/ArtworkCache.cpp) | Bounded LRU (`128` entries) + `QImageReader::setScaledSize()` worker decode + in-flight dedup. See [qt_artwork_cache_async_decode_plan.md](qt_artwork_cache_async_decode_plan.md) |
-| 7 | Coalesce updates & debounce filter | Bulk scan/scrape, [FacetFilterBar.cpp](../apps/gui-qt/FacetFilterBar.cpp) | Batch `dataChanged`/`beginInsertRows`; debounce filter text (~150 ms) before `invalidateFilter()` |
-| 8 | Precompute delegate styles | [BadgeDelegate.cpp](../apps/gui-qt/BadgeDelegate.cpp) | Reuse precomputed `QColor`/`QFont`/`QFontMetrics` instead of reallocating per cell in `paint()` |
+| 7 | Coalesce updates & debounce filter | Bulk scan/scrape, [FacetFilterBar.cpp](../apps/gui-qt/FacetFilterBar.cpp), [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp) | Done — `150 ms` debounce timer in `MainWindow` + coalescing timer in `FacetFilterBar` (sync programmatic APIs preserved). See [qt_debounce_coalesce_updates_plan.md](qt_debounce_coalesce_updates_plan.md) |
+| 8 | Precompute delegate styles | [BadgeDelegate.cpp](../apps/gui-qt/BadgeDelegate.cpp) | Done — `StyleCache` reuses `QColor`/`QFont`/`QFontMetrics` invalidated only on font change. See [qt_refined_delegates_plan.md](qt_refined_delegates_plan.md) |
 
 ---
 

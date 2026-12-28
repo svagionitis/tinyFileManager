@@ -1569,4 +1569,49 @@ TEST(FileManagerQtTest, ArtworkCacheDecodesScaledOffThreadAndDeduplicates) {
     QCoreApplication::processEvents();
 }
 
+TEST(FileManagerQtTest, FilterDebounceAndFacetCoalescingBatchUpdates) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    // Programmatic setFilterText() applies synchronously and leaves no pending timer.
+    win.setFilterText(QStringLiteral("matrix"));
+    EXPECT_FALSE(win.hasPendingFilter());
+
+    // Rapid interactive edits in filterEdit_ arm the debounce timer instead of applying immediately.
+    auto* filterEdit{win.findChild<QLineEdit*>()};
+    ASSERT_NE(filterEdit, nullptr);
+    filterEdit->setText(QStringLiteral("m"));
+    filterEdit->setText(QStringLiteral("ma"));
+    filterEdit->setText(QStringLiteral("mat"));
+    EXPECT_TRUE(win.hasPendingFilter());
+
+    // Programmatic call cancels the pending debounce timer.
+    win.setFilterText(QStringLiteral("dune"));
+    EXPECT_FALSE(win.hasPendingFilter());
+
+    // FacetFilterBar coalesces rapid checkbox toggles into a single criteriaChanged emission.
+    tfm::gui::FacetFilterBar bar{};
+    QSignalSpy spy{&bar, &tfm::gui::FacetFilterBar::criteriaChanged};
+    const auto checks{bar.findChildren<QCheckBox*>()};
+    ASSERT_GE(checks.size(), 3);
+    checks[0]->setChecked(true);
+    checks[1]->setChecked(true);
+    checks[2]->setChecked(true);
+    EXPECT_TRUE(bar.hasPendingEmit());
+    EXPECT_EQ(spy.count(), 0);
+
+    // Waiting for the single-shot debounce timer emits exactly once.
+    ASSERT_TRUE(spy.wait(tfm::gui::kFilterDebounceMs + 400));
+    EXPECT_EQ(spy.count(), 1);
+    EXPECT_FALSE(bar.hasPendingEmit());
+
+    // applyCriteria() and clearFilters() cancel pending debounce and emit synchronously.
+    checks[0]->setChecked(false);
+    EXPECT_TRUE(bar.hasPendingEmit());
+    bar.clearFilters();
+    EXPECT_FALSE(bar.hasPendingEmit());
+    EXPECT_EQ(spy.count(), 2);
+}
+
 } // namespace

@@ -25,6 +25,7 @@ inline constexpr int kToastHoldMs{2400};
 inline constexpr int kHeaderSampleRows{50};
 inline constexpr int kHeaderMinColWidth{56};
 inline constexpr int kHeaderMaxColWidth{420};
+inline constexpr int kFilterDebounceMs{150};
 
 /// @brief Build a fixed-pitch font for aligned numeric table columns (size, duration, bitrate).
 /// @return System fixed-pitch font sized to 11 px.

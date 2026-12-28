@@ -21,6 +21,8 @@
 #include <QTreeView>
 #include <QWidget>
 
+class QTimer;
+
 #include "DataSourcesDialog.h"
 #include "FacetFilterBar.h"
 #include "FileManagerController.h"
@@ -56,9 +58,12 @@ public:
     /// @return Active QStackedWidget index.
     [[nodiscard]] int currentPage() const noexcept;
 
-    /// @brief Apply a live filter string to the center table proxy models.
+    /// @brief Apply a live filter string to the center table proxy models (cancels pending debounce).
     /// @param[in] text Substring filter.
     void setFilterText(const QString& text);
+
+    /// @brief Check whether a debounced filter text update is currently pending.
+    [[nodiscard]] bool hasPendingFilter() const noexcept;
 
     /// @brief Load and apply the embedded ThemeDark.qss stylesheet.
     /// @return True if resource loaded and applied.
@@ -200,6 +205,7 @@ private:
     QSplitter* mainSplitter_{nullptr};
     QListWidget* navRail_{nullptr};
     QLineEdit* filterEdit_{nullptr};
+    QTimer* filterDebounceTimer_{nullptr};
     FacetFilterBar* facetBar_{nullptr};
     QStackedWidget* centerStack_{nullptr};
     QTableView* fileView_{nullptr};
