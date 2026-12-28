@@ -188,6 +188,7 @@ protected:
 private:
     void setupUi();
     void setupToolbar();
+    void setInspectorVisible(bool visible);
     void applyFacetFilter();
     void setupTableMenus(QTableView* view, const QString& tableKey, int page);
     void applyAllTableLayouts();
@@ -238,6 +239,8 @@ private:
     QToolButton* mediaMenuBtn_{nullptr};
     QToolButton* toolsMenuBtn_{nullptr};
     QToolButton* syncMenuBtn_{nullptr};
+    QAction* inspectorToggleAct_{nullptr};
+    QAction* trafficToggleAct_{nullptr};
     TaskProgressBarWidget* taskBar_{nullptr};
     TaskPopupDialog* taskPopup_{nullptr};
 };

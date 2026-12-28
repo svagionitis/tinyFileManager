@@ -1,6 +1,6 @@
 # Implementation Plan: Rich Visual Inspector Panel
 
-> Related docs: [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [actors_headshot_caching_plan.md](actors_headshot_caching_plan.md) | [artwork_categories_plan.md](artwork_categories_plan.md) | [media_probe_ui_presentation_plan.md](media_probe_ui_presentation_plan.md)
+> Related docs: [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [actors_headshot_caching_plan.md](actors_headshot_caching_plan.md) | [artwork_categories_plan.md](artwork_categories_plan.md) | [media_probe_ui_presentation_plan.md](media_probe_ui_presentation_plan.md) | [ui_step4_inspector_plan.md](ui_step4_inspector_plan.md)
 
 ## 1. Problem Statement
 

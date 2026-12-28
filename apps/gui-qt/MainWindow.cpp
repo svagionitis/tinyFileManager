@@ -28,6 +28,7 @@
 #include <QMessageBox>
 #include <QPoint>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
 #include <QStatusBar>
@@ -556,9 +557,11 @@ void MainWindow::setupUi() {
     storageMap_ = mapOwner.release();
     centerStack_->addWidget(storageMap_);
 
-    // Right inspector panel.
+    // Right inspector panel (hidden until selection or explicit toggle).
     auto tabsOwner{std::make_unique<QTabWidget>(mainSplitter_)};
     inspectorTabs_ = tabsOwner.release();
+    inspectorTabs_->setObjectName(QStringLiteral("inspectorTabs"));
+    inspectorTabs_->setUsesScrollButtons(false);
     inspectorTabs_->setMinimumWidth(260);
     mainSplitter_->addWidget(inspectorTabs_);
 
@@ -572,7 +575,17 @@ void MainWindow::setupUi() {
     mediaFilesView_ = mediaFilesOwner.release();
     mediaFilesView_->setModel(controller_.mediaFilesModel());
     mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    mediaFilesView_->horizontalHeader()->setStretchLastSection(true);
+    QHeaderView* mfHeader{mediaFilesView_->horizontalHeader()};
+    mfHeader->setStretchLastSection(false);
+    // Avoid ResizeToContents per project table-performance invariant.
+    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColKind, QHeaderView::Interactive);
+    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColPath, QHeaderView::Stretch);
+    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColSize, QHeaderView::Interactive);
+    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColBadges, QHeaderView::Interactive);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColKind, 56);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColSize, 68);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColBadges, 72);
+    mediaFilesView_->setColumnHidden(tfm::qt::MediaFilesModel::kColModified, true);
     mediaFilesView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
     mediaFilesView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
     enableSmoothScroll(mediaFilesView_);
@@ -598,24 +611,27 @@ void MainWindow::setupUi() {
     enableHover(tvShowView_);
     enableHover(musicView_);
     enableHover(mediaFilesView_);
-    inspectorTabs_->addTab(mediaFilesView_, QStringLiteral("Media Files"));
+    inspectorTabs_->addTab(mediaFilesView_, tr("Files"));
 
     connect(movieView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex& curr, const QModelIndex&) {
                 if (curr.isValid()) {
                     controller_.selectMovie(movieProxy_.mapToSource(curr).row());
+                    setInspectorVisible(true);
                 }
             });
     connect(tvShowView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex& curr, const QModelIndex&) {
                 if (curr.isValid()) {
                     controller_.selectTvShow(tvShowProxy_.mapToSource(curr).row());
+                    setInspectorVisible(true);
                 }
             });
     connect(musicView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex& curr, const QModelIndex&) {
                 if (curr.isValid()) {
                     controller_.selectSong(musicProxy_.mapToSource(curr).row());
+                    setInspectorVisible(true);
                 }
             });
     connect(movieView_, &QTableView::doubleClicked, this, [this](const QModelIndex&) {
@@ -628,7 +644,7 @@ void MainWindow::setupUi() {
     auto visualOwner{std::make_unique<VisualInspectorWidget>(inspectorTabs_)};
     visualInspector_ = visualOwner.release();
     detailsText_ = visualInspector_->detailsEdit();
-    inspectorTabs_->addTab(visualInspector_, QStringLiteral("Details"));
+    inspectorTabs_->addTab(visualInspector_, tr("Details"));
     connect(&controller_, &tfm::qt::FileManagerController::selectedInspectorChanged,
             this, [this]() {
                 visualInspector_->setInspectorData(controller_.selectedInspector());
@@ -637,11 +653,13 @@ void MainWindow::setupUi() {
     auto nfoOwner{std::make_unique<QPlainTextEdit>(inspectorTabs_)};
     nfoPreview_ = nfoOwner.release();
     nfoPreview_->setReadOnly(true);
-    inspectorTabs_->addTab(nfoPreview_, QStringLiteral("Raw NFO"));
+    inspectorTabs_->addTab(nfoPreview_, tr("NFO"));
 
     auto trafficOwner{std::make_unique<TrafficInspectorWidget>(256U, inspectorTabs_)};
     trafficInspector_ = trafficOwner.release();
-    inspectorTabs_->addTab(trafficInspector_, QStringLiteral("Traffic"));
+    inspectorTabs_->addTab(trafficInspector_, tr("Traffic"));
+    inspectorTabs_->setTabVisible(3, false);
+    inspectorTabs_->setVisible(false);
 
     connect(inspectorTabs_, &QTabWidget::currentChanged, this, [this](int idx) {
         if (inspectorTabs_ != nullptr) {
@@ -804,6 +822,34 @@ void MainWindow::setupToolbar() {
     toolsMenu_->addSeparator();
     QAction* settingsAct{addMenuAct(toolsMenu_, IconId::Sliders, tr("Scan Settings..."))};
     QAction* diagAct{addMenuAct(toolsMenu_, IconId::Wrench, tr("Diagnostics..."))};
+    toolsMenu_->addSeparator();
+    inspectorToggleAct_ = toolsMenu_->addAction(tr("Show Inspector"));
+    inspectorToggleAct_->setObjectName(QStringLiteral("toggleInspectorAct"));
+    inspectorToggleAct_->setCheckable(true);
+    inspectorToggleAct_->setChecked(false);
+    inspectorToggleAct_->setMenuRole(QAction::NoRole);
+    trafficToggleAct_ = toolsMenu_->addAction(tr("Show Traffic Inspector"));
+    trafficToggleAct_->setObjectName(QStringLiteral("toggleTrafficAct"));
+    trafficToggleAct_->setCheckable(true);
+    trafficToggleAct_->setChecked(false);
+    trafficToggleAct_->setMenuRole(QAction::NoRole);
+
+    connect(inspectorToggleAct_, &QAction::toggled, this,
+            [this](bool checked) { setInspectorVisible(checked); });
+    connect(trafficToggleAct_, &QAction::toggled, this, [this](bool checked) {
+        if (inspectorTabs_ == nullptr) {
+            return;
+        }
+        // Capture before hiding tab 3; Qt otherwise shifts currentIndex to tab 2 first.
+        const bool wasOnTraffic{inspectorTabs_->currentIndex() == 3};
+        inspectorTabs_->setTabVisible(3, checked);
+        if (checked) {
+            setInspectorVisible(true);
+            inspectorTabs_->setCurrentIndex(3);
+        } else if (wasOnTraffic) {
+            inspectorTabs_->setCurrentIndex(0);
+        }
+    });
 
     syncMenuBtn_ = makeMenuBtn(
         tr("Sync"), QStringLiteral("syncMenuBtn"), QStringLiteral("syncMenu"), syncMenu_);
@@ -828,6 +874,26 @@ void MainWindow::setupToolbar() {
     connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
     connect(serverAct, &QAction::triggered, this, &MainWindow::openServerDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
+}
+
+void MainWindow::setInspectorVisible(bool visible) {
+    if (inspectorTabs_ == nullptr) {
+        return;
+    }
+    if (inspectorToggleAct_ != nullptr) {
+        const QSignalBlocker blocker{inspectorToggleAct_};
+        inspectorToggleAct_->setChecked(visible);
+    }
+    inspectorTabs_->setVisible(visible);
+    if (visible && mainSplitter_ != nullptr) {
+        QList<int> sizes{mainSplitter_->sizes()};
+        if (sizes.size() == 3 && sizes[2] < 260) {
+            const int deficit{260 - sizes[2]};
+            sizes[2] = 260;
+            sizes[1] = std::max(320, sizes[1] - deficit);
+            mainSplitter_->setSizes(sizes);
+        }
+    }
 }
 
 void MainWindow::selectPage(int index) {
@@ -1517,10 +1583,16 @@ void MainWindow::retranslateUi() {
         navRail_->item(6)->setText(tr("Storage Map"));
     }
     if (inspectorTabs_ != nullptr && inspectorTabs_->count() >= 4) {
-        inspectorTabs_->setTabText(0, tr("Media Files"));
+        inspectorTabs_->setTabText(0, tr("Files"));
         inspectorTabs_->setTabText(1, tr("Details"));
-        inspectorTabs_->setTabText(2, tr("Raw NFO"));
+        inspectorTabs_->setTabText(2, tr("NFO"));
         inspectorTabs_->setTabText(3, tr("Traffic"));
+    }
+    if (inspectorToggleAct_ != nullptr) {
+        inspectorToggleAct_->setText(tr("Show Inspector"));
+    }
+    if (trafficToggleAct_ != nullptr) {
+        trafficToggleAct_->setText(tr("Show Traffic Inspector"));
     }
     if (mainToolBar_ != nullptr) {
         mainToolBar_->setWindowTitle(tr("Library"));

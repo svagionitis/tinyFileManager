@@ -1234,7 +1234,8 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
     auto collectMenuActions = [](QMenu* menu) -> QList<QAction*> {
         QList<QAction*> out{};
         for (QAction* act : menu->actions()) {
-            if (act != nullptr && !act->isSeparator()) {
+            // Skip separators and text-only checkable view toggles.
+            if (act != nullptr && !act->isSeparator() && !act->isCheckable()) {
                 out.push_back(act);
             }
         }
@@ -1342,7 +1343,7 @@ TEST(FileManagerQtTest, ToolbarMenusLayoutAndEdgeCases) {
     };
     const MenuSpec specs[]{
         {"mediaMenuBtn", "mediaMenu", "Media", 1},
-        {"toolsMenuBtn", "toolsMenu", "Tools", 1},
+        {"toolsMenuBtn", "toolsMenu", "Tools", 2},
         {"syncMenuBtn", "syncMenu", "Sync", 1},
     };
 
@@ -1959,12 +1960,21 @@ TEST(FileManagerQtTest, NavRailBoundsAndSplitterSizingPolicy) {
     win.show();
     QCoreApplication::processEvents();
 
+    // Inspector starts hidden until selection or Tools -> Show Inspector.
     const QList<int> initSizes{splitter->sizes()};
     ASSERT_EQ(initSizes.size(), 3);
     EXPECT_GE(initSizes[0], 160);
     EXPECT_LE(initSizes[0], 200);
     EXPECT_GE(initSizes[1], 320);
-    EXPECT_GE(initSizes[2], 260);
+    EXPECT_EQ(initSizes[2], 0);
+
+    auto* toggleInspector{win.findChild<QAction*>(QStringLiteral("toggleInspectorAct"))};
+    ASSERT_NE(toggleInspector, nullptr);
+    toggleInspector->setChecked(true);
+    QCoreApplication::processEvents();
+    const QList<int> openSizes{splitter->sizes()};
+    ASSERT_EQ(openSizes.size(), 3);
+    EXPECT_GE(openSizes[2], 260);
 
     // Narrow edge case: no pane collapses to 0 and horizontal scrollbar stays off.
     win.resize(800, 600);
@@ -1983,6 +1993,75 @@ TEST(FileManagerQtTest, NavRailBoundsAndSplitterSizingPolicy) {
     ASSERT_EQ(wideSizes.size(), 3);
     EXPECT_LE(wideSizes[0], 200);
     EXPECT_GE(wideSizes[1], 320);
+}
+
+TEST(FileManagerQtTest, InspectorTabsDefaultStateAndToggles) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* tabs{win.findChild<QTabWidget*>(QStringLiteral("inspectorTabs"))};
+    auto* toggleInspector{win.findChild<QAction*>(QStringLiteral("toggleInspectorAct"))};
+    auto* toggleTraffic{win.findChild<QAction*>(QStringLiteral("toggleTrafficAct"))};
+    ASSERT_NE(tabs, nullptr);
+    ASSERT_NE(toggleInspector, nullptr);
+    ASSERT_NE(toggleTraffic, nullptr);
+    ASSERT_NE(win.trafficInspector(), nullptr);
+
+    EXPECT_TRUE(tabs->isHidden());
+    EXPECT_FALSE(tabs->usesScrollButtons());
+    EXPECT_EQ(tabs->count(), 4);
+    EXPECT_EQ(tabs->tabText(0), QStringLiteral("Files"));
+    EXPECT_EQ(tabs->tabText(1), QStringLiteral("Details"));
+    EXPECT_EQ(tabs->tabText(2), QStringLiteral("NFO"));
+    EXPECT_EQ(tabs->tabText(3), QStringLiteral("Traffic"));
+    EXPECT_FALSE(tabs->isTabVisible(3));
+
+    auto* mediaFilesView{qobject_cast<QTableView*>(tabs->widget(0))};
+    ASSERT_NE(mediaFilesView, nullptr);
+    EXPECT_TRUE(mediaFilesView->isColumnHidden(tfm::qt::MediaFilesModel::kColModified));
+    EXPECT_EQ(mediaFilesView->horizontalHeader()->sectionResizeMode(tfm::qt::MediaFilesModel::kColPath),
+              QHeaderView::Stretch);
+    EXPECT_EQ(mediaFilesView->horizontalHeader()->sectionResizeMode(tfm::qt::MediaFilesModel::kColSize),
+              QHeaderView::Interactive);
+
+    // Enabling Traffic reveals both the tab and the inspector pane and selects tab 3.
+    toggleTraffic->setChecked(true);
+    EXPECT_TRUE(tabs->isTabVisible(3));
+    EXPECT_FALSE(tabs->isHidden());
+    EXPECT_EQ(tabs->currentIndex(), 3);
+    EXPECT_TRUE(toggleInspector->isChecked());
+
+    // Disabling Traffic hides the tab and falls back to tab 0.
+    toggleTraffic->setChecked(false);
+    EXPECT_FALSE(tabs->isTabVisible(3));
+    EXPECT_EQ(tabs->currentIndex(), 0);
+
+    // Disabling Inspector hides the pane.
+    toggleInspector->setChecked(false);
+    EXPECT_TRUE(tabs->isHidden());
+}
+
+TEST(FileManagerQtTest, InspectorAutoRevealsOnCatalogSelection) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::media::Movie m{};
+    m.id = tfm::media::MediaId{1U};
+    m.title = "Arrival";
+    ctrl.movieModel()->setMovies({m});
+
+    MainWindow win{ctrl};
+    win.selectPage(1);
+    auto* tabs{win.findChild<QTabWidget*>(QStringLiteral("inspectorTabs"))};
+    ASSERT_NE(tabs, nullptr);
+    EXPECT_TRUE(tabs->isHidden());
+
+    QTableView* movieView{win.tableViewForKey(QStringLiteral("movies"))};
+    ASSERT_NE(movieView, nullptr);
+    ASSERT_NE(movieView->model(), nullptr);
+    ASSERT_GE(movieView->model()->rowCount(), 1);
+    movieView->setCurrentIndex(movieView->model()->index(0, 0));
+    EXPECT_FALSE(tabs->isHidden());
 }
 
 } // namespace

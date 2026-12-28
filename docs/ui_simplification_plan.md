@@ -94,6 +94,7 @@ flowchart LR
 - **Verify:** No nav rail label is truncated (`Files`, `Movies`, `TV Shows`, `Music`, `Sync Conflicts`, `Duplicates`, `Storage Map`) and no horizontal scrollbar appears at `1100x700`.
 
 ### Step 4: Simplify Right Inspector Tabs & Default Visibility
+- **Detailed plan:** [ui_step4_inspector_plan.md](ui_step4_inspector_plan.md)
 - **Files:** [MainWindow.h](../apps/gui-qt/MainWindow.h), [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)
 - **Changes:**
   - Shorten tab labels in `setupUi()` and `retranslateUi()`:
