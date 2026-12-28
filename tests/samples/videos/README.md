@@ -37,6 +37,9 @@ The extra H.264+AAC+SRT, 10-bit HEVC+AAC 5.1+multi-sub, AAC 5.1 MP4, AC-3 5.1 AV
 | [sample_10s_cover.mp3](sample_10s_cover.mp3) | MP3 | — | MP3 128 kbps 44.1 kHz 2ch | — | 161,220 | ID3v2.4 + embedded PNG `APIC` |
 | [sample_10s_letterbox.mp4](sample_10s_letterbox.mp4) | MP4 | H.264 (`320x240`, `320x136` active) | AAC 48 kHz 2ch | — | 193,197 | 2.35:1 letterbox for aspect tests |
 | [sample_10s.eng.srt](sample_10s.eng.srt) | SRT | — | — | External sidecar (`eng`) | 117 | Sidecar matching `sample_10s.mp4` |
+| [sample_10s.webm](sample_10s.webm) | WebM | VP8 (`libvpx`, `yuv420p`) | Opus 48 kHz 2ch | — | 245,518 | WebM EBML container |
+| [sample_10s.h264](sample_10s.h264) | Raw H.264 | H.264 (`libx264`, Annex-B) | — | — | 34,521 | Raw elementary stream |
+| [sample_10s_hevc_movtext.mp4](sample_10s_hevc_movtext.mp4) | MP4 | HEVC (`libx265`, `yuv420p`) | AAC 48 kHz 2ch (`eng`) | `mov_text` (`eng`) | 142,535 | `+faststart`, HEVC + embedded `mov_text` |
 
 ## Reproduction Commands
 
@@ -254,4 +257,27 @@ ffmpeg -y -hide_banner -loglevel error \
   -f lavfi -i sine=frequency=440:duration=10 \
   -t 10 -c:v libx264 -pix_fmt yuv420p \
   -c:a aac -ar 48000 -ac 2 -movflags +faststart sample_10s_letterbox.mp4
+
+# WebM: VP8 + Opus 2ch
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=10 \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v libvpx -b:v 150k -pix_fmt yuv420p \
+  -c:a libopus -b:a 64k -ar 48000 -ac 2 sample_10s.webm
+
+# Raw H.264 Annex-B elementary stream
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=10 \
+  -t 10 -c:v libx264 -pix_fmt yuv420p -f h264 sample_10s.h264
+
+# MP4 (faststart): HEVC + AAC 2ch + embedded mov_text subtitle
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=10 \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -i sample_10s.eng.srt \
+  -t 10 -map 0:v -map 1:a -map 2:s \
+  -c:v libx265 -pix_fmt yuv420p \
+  -c:a aac -ar 48000 -ac 2 -metadata:s:a:0 language=eng \
+  -c:s mov_text -metadata:s:s:0 language=eng \
+  -movflags +faststart sample_10s_hevc_movtext.mp4
 ```
