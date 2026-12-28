@@ -64,6 +64,8 @@
 #include "FileTableModel.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
+#include "MusicTableModel.h"
+#include "TvShowTableModel.h"
 
 static void initGuiResources() {
     Q_INIT_RESOURCE(resources);
@@ -215,7 +217,7 @@ void MainWindow::setupUi() {
         view->setSortingEnabled(true);
         view->setSelectionBehavior(QAbstractItemView::SelectRows);
         view->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        view->horizontalHeader()->setStretchLastSection(true);
+        view->horizontalHeader()->setStretchLastSection(false);
         view->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
         view->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
         enableSmoothScroll(view);
@@ -237,20 +239,6 @@ void MainWindow::setupUi() {
     conflictView_ = syncComparison_->conflictView();
     connect(syncComparison_, &SyncComparisonWidget::filtersRequested, this,
             &MainWindow::openSyncFilterDialog);
-
-    QHeaderView* fileHeader{fileView_->horizontalHeader()};
-    fileHeader->setStretchLastSection(false);
-    // Use Interactive on all columns so users can resize Path manually (Stretch locks it).
-    // Avoid ResizeToContents per project table-performance invariant.
-    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColPath, QHeaderView::Interactive);
-    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColKind, QHeaderView::Interactive);
-    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColSize, QHeaderView::Interactive);
-    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColModified,
-                                     QHeaderView::Interactive);
-    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColPath, 480);
-    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColKind, 72);
-    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColSize, 88);
-    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColModified, 140);
 
     setupEmptyState(fileSlot_, fileView_, controller_.fileModel(), &fileProxy_,
                     QStringLiteral("file"), false, centerStack_);
@@ -608,12 +596,13 @@ void MainWindow::setupUi() {
     mediaFilesView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     QHeaderView* mfHeader{mediaFilesView_->horizontalHeader()};
     mfHeader->setStretchLastSection(false);
-    // Avoid ResizeToContents per project table-performance invariant.
+    // Avoid ResizeToContents and Stretch lock; keep all columns user-resizable.
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColKind, QHeaderView::Interactive);
-    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColPath, QHeaderView::Stretch);
+    mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColPath, QHeaderView::Interactive);
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColSize, QHeaderView::Interactive);
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColBadges, QHeaderView::Interactive);
     mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColKind, 56);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColPath, 160);
     mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColSize, 68);
     mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColBadges, 72);
     mediaFilesView_->setColumnHidden(tfm::qt::MediaFilesModel::kColModified, true);
@@ -1609,7 +1598,27 @@ void MainWindow::applyTableLayout(QTableView* view, const QString& tableKey) {
     }
     std::optional<tfm::media::TableColumnLayout> opt{controller_.tableLayout(tableKey)};
     if (!opt.has_value()) {
-        sampleResizeColumns(view);
+        auto applyWidths = [view](const std::vector<int>& widths) {
+            QHeaderView* header{view->horizontalHeader()};
+            header->setStretchLastSection(false);
+            for (std::size_t col{0U}; col < widths.size(); ++col) {
+                const int c{static_cast<int>(col)};
+                // Keep all columns Interactive so users can resize freely without ResizeToContents.
+                header->setSectionResizeMode(c, QHeaderView::Interactive);
+                view->setColumnWidth(c, widths[col]);
+            }
+        };
+        if (tableKey == QStringLiteral("files")) {
+            applyWidths({480, 72, 88, 140});
+        } else if (tableKey == QStringLiteral("movies")) {
+            applyWidths({280, 64, 80, 76, 180});
+        } else if (tableKey == QStringLiteral("tvshows")) {
+            applyWidths({280, 64, 76, 80, 120});
+        } else if (tableKey == QStringLiteral("music")) {
+            applyWidths({160, 160, 56, 240, 80, 160});
+        } else {
+            sampleResizeColumns(view);
+        }
         return;
     }
     const int colCount{view->model()->columnCount()};

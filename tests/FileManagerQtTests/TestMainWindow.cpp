@@ -2022,7 +2022,10 @@ TEST(FileManagerQtTest, InspectorTabsDefaultStateAndToggles) {
     ASSERT_NE(mediaFilesView, nullptr);
     EXPECT_TRUE(mediaFilesView->isColumnHidden(tfm::qt::MediaFilesModel::kColModified));
     EXPECT_EQ(mediaFilesView->horizontalHeader()->sectionResizeMode(tfm::qt::MediaFilesModel::kColPath),
-              QHeaderView::Stretch);
+              QHeaderView::Interactive);
+    EXPECT_EQ(mediaFilesView->columnWidth(tfm::qt::MediaFilesModel::kColPath), 160);
+    mediaFilesView->setColumnWidth(tfm::qt::MediaFilesModel::kColPath, 220);
+    EXPECT_EQ(mediaFilesView->columnWidth(tfm::qt::MediaFilesModel::kColPath), 220);
     EXPECT_EQ(mediaFilesView->horizontalHeader()->sectionResizeMode(tfm::qt::MediaFilesModel::kColSize),
               QHeaderView::Interactive);
 
@@ -2383,6 +2386,43 @@ TEST(FileManagerQtTest, MoviesSetsToggleAndTvTreeToggleRespectPageStacks) {
     EXPECT_TRUE(tvStack->isHidden());
     treeBtn->setChecked(false);
     EXPECT_FALSE(tvStack->isHidden());
+}
+
+TEST(FileManagerQtTest, CatalogTablesFavorTitleAndAllowManualResize) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    struct TableSpec {
+        const char* key;
+        int titleCol;
+    };
+    const TableSpec specs[]{
+        {"movies", tfm::qt::MovieTableModel::kColTitle},
+        {"tvshows", tfm::qt::TvShowTableModel::kColTitle},
+        {"music", tfm::qt::MusicTableModel::kColTitle},
+    };
+
+    for (const TableSpec& spec : specs) {
+        QTableView* view{win.tableViewForKey(QString::fromLatin1(spec.key))};
+        ASSERT_NE(view, nullptr) << spec.key;
+        QHeaderView* header{view->horizontalHeader()};
+        ASSERT_NE(header, nullptr) << spec.key;
+        EXPECT_FALSE(header->stretchLastSection()) << spec.key;
+
+        const int titleWidth{view->columnWidth(spec.titleCol)};
+        for (int c{0}; c < header->count(); ++c) {
+            EXPECT_EQ(header->sectionResizeMode(c), QHeaderView::Interactive)
+                << spec.key << " col " << c;
+            if (c != spec.titleCol) {
+                EXPECT_GT(titleWidth, view->columnWidth(c)) << spec.key << " col " << c;
+            }
+        }
+
+        // Title column must stay manually resizable.
+        view->setColumnWidth(spec.titleCol, 320);
+        EXPECT_EQ(view->columnWidth(spec.titleCol), 320) << spec.key;
+    }
 }
 
 } // namespace

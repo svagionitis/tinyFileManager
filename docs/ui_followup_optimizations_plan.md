@@ -80,11 +80,13 @@ flowchart LR
 - **Verify:** Assert `filterEdit->isHidden()` on pages `4..6` and visible with page-specific placeholder on `0..3`.
 
 ### 5. Unlock `mediaFilesView_` `kColPath`
+- **Detailed plan:** [ui_followup_column_widths_plan.md](ui_followup_column_widths_plan.md)
 - **Problem:** `mediaFilesView_` still sets `MediaFilesModel::kColPath` to `QHeaderView::Stretch`, preventing manual dragging (same issue already fixed on `fileView_`).
 - **Change:** Switch `MediaFilesModel::kColPath` to `QHeaderView::Interactive` with a sensible default width (e.g. `160 px`).
 - **Verify:** Assert `sectionResizeMode(kColPath) == QHeaderView::Interactive` and verify `setColumnWidth(kColPath, ...)` updates width.
 
 ### 6. Favor `Title` Over Last Column on `Movies`, `TV Shows`, `Music`
+- **Detailed plan:** [ui_followup_column_widths_plan.md](ui_followup_column_widths_plan.md)
 - **Problem:** `makeTable()` still sets `setStretchLastSection(true)` on `movieView_`, `tvShowView_`, and `musicView_`, stretching the rightmost metadata column rather than `Title`.
 - **Change:** Disable `setStretchLastSection(false)` for those three catalog tables and assign `QHeaderView::Interactive` with a wider default `Title` column (avoiding `ResizeToContents` per the project performance invariant).
 - **Verify:** `HeaderResizeModesAvoidResizeToContentsAndSampleBound` stays green and `Title` is the widest default column on all three views.
