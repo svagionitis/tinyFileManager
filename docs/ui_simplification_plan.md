@@ -84,6 +84,7 @@ flowchart LR
 - **Verify:** Verify default state on `Files` hides `FacetFilterBar`; default state on `Movies`/`TV Shows` shows only the compact row; toggling `Filters` reveals all facet and preset controls.
 
 ### Step 3: Fix Left Navigation Rail Width & Scrollbars
+- **Detailed plan:** [ui_step3_nav_rail_plan.md](ui_step3_nav_rail_plan.md)
 - **Files:** [MainWindow.cpp](../apps/gui-qt/MainWindow.cpp)
 - **Changes:**
   - Set `navRail_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff)`.

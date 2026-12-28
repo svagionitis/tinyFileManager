@@ -138,12 +138,17 @@ void MainWindow::setupUi() {
 
     auto splitterOwner{std::make_unique<QSplitter>(central)};
     mainSplitter_ = splitterOwner.release();
+    mainSplitter_->setObjectName(QStringLiteral("mainSplitter"));
+    mainSplitter_->setChildrenCollapsible(false);
     rootLayout->addWidget(mainSplitter_, 1);
 
     // Left navigation rail.
     auto railOwner{std::make_unique<QListWidget>(mainSplitter_)};
     navRail_ = railOwner.release();
+    navRail_->setObjectName(QStringLiteral("navRail"));
     navRail_->setUniformItemSizes(true);
+    navRail_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    navRail_->setTextElideMode(Qt::ElideRight);
     enableSmoothScroll(navRail_);
     navRail_->setIconSize(QSize{18, 18});
     auto addNav = [this](IconId iconId, const QString& label) {
@@ -157,7 +162,8 @@ void MainWindow::setupUi() {
     addNav(IconId::Sync, QStringLiteral("Sync Conflicts"));
     addNav(IconId::Duplicates, QStringLiteral("Duplicates"));
     addNav(IconId::Storage, QStringLiteral("Storage Map"));
-    navRail_->setMaximumWidth(190);
+    navRail_->setMinimumWidth(160);
+    navRail_->setMaximumWidth(200);
     mainSplitter_->addWidget(navRail_);
 
     // Center pane: FacetFilterBar + stacked table views with proxy filtering.
@@ -555,6 +561,12 @@ void MainWindow::setupUi() {
     inspectorTabs_ = tabsOwner.release();
     inspectorTabs_->setMinimumWidth(260);
     mainSplitter_->addWidget(inspectorTabs_);
+
+    // Give extra horizontal space to the center pane and keep rail labels untruncated.
+    mainSplitter_->setStretchFactor(0, 0);
+    mainSplitter_->setStretchFactor(1, 1);
+    mainSplitter_->setStretchFactor(2, 0);
+    mainSplitter_->setSizes({170, 670, 260});
 
     auto mediaFilesOwner{std::make_unique<QTableView>(inspectorTabs_)};
     mediaFilesView_ = mediaFilesOwner.release();

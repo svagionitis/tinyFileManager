@@ -1937,4 +1937,52 @@ TEST(FileManagerQtTest, FacetFilterBarDrawerToggleBadgeAndClear) {
     EXPECT_TRUE(bar.isDrawerVisible());
 }
 
+TEST(FileManagerQtTest, NavRailBoundsAndSplitterSizingPolicy) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* navRail{win.findChild<QListWidget*>(QStringLiteral("navRail"))};
+    auto* splitter{win.findChild<QSplitter*>(QStringLiteral("mainSplitter"))};
+    ASSERT_NE(navRail, nullptr);
+    ASSERT_NE(splitter, nullptr);
+
+    EXPECT_EQ(navRail->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+    EXPECT_EQ(navRail->textElideMode(), Qt::ElideRight);
+    EXPECT_EQ(navRail->minimumWidth(), 160);
+    EXPECT_EQ(navRail->maximumWidth(), 200);
+
+    ASSERT_EQ(splitter->count(), 3);
+    EXPECT_FALSE(splitter->childrenCollapsible());
+
+    // Show offscreen so Qt runs layout and applies splitter sizes and pane minimums.
+    win.show();
+    QCoreApplication::processEvents();
+
+    const QList<int> initSizes{splitter->sizes()};
+    ASSERT_EQ(initSizes.size(), 3);
+    EXPECT_GE(initSizes[0], 160);
+    EXPECT_LE(initSizes[0], 200);
+    EXPECT_GE(initSizes[1], 320);
+    EXPECT_GE(initSizes[2], 260);
+
+    // Narrow edge case: no pane collapses to 0 and horizontal scrollbar stays off.
+    win.resize(800, 600);
+    QCoreApplication::processEvents();
+    const QList<int> narrowSizes{splitter->sizes()};
+    ASSERT_EQ(narrowSizes.size(), 3);
+    EXPECT_GT(narrowSizes[0], 0);
+    EXPECT_GT(narrowSizes[1], 0);
+    EXPECT_GT(narrowSizes[2], 0);
+    EXPECT_EQ(navRail->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+
+    // Wide edge case: nav rail stays capped at 200 px instead of stealing center space.
+    win.resize(1600, 900);
+    QCoreApplication::processEvents();
+    const QList<int> wideSizes{splitter->sizes()};
+    ASSERT_EQ(wideSizes.size(), 3);
+    EXPECT_LE(wideSizes[0], 200);
+    EXPECT_GE(wideSizes[1], 320);
+}
+
 } // namespace
