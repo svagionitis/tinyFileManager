@@ -110,6 +110,8 @@ MusicLayoutMode slugToLayout(std::string_view slug) noexcept {
 
 constexpr std::size_t kMaxArrayItems{4096U};
 constexpr std::size_t kConfigMaxDepth{16U};
+constexpr std::size_t kMaxFieldProviders{64U};
+constexpr std::size_t kMaxProvidersPerField{16U};
 constexpr double kDefaultMatchScore{0.75};
 
 std::string_view overwriteToSlug(ScrapeOverwritePolicy p) noexcept {
@@ -155,6 +157,60 @@ std::string formatScore(double score) {
     return oss.str();
 }
 
+void appendFieldProviders(
+    std::string& out,
+    const std::map<std::string, std::vector<std::string>, std::less<>>& fp) {
+    out.append(",\n    \"fieldProviders\": {");
+    if (!fp.empty()) {
+        std::size_t idx{0U};
+        for (const auto& [fieldKey, providers] : fp) {
+            out.append("\n      \"");
+            out.append(CatalogExporter::escapeJson(fieldKey));
+            out.append("\": ");
+            ConfigJsonWriter::appendStringArray(out, providers);
+            if (++idx < fp.size()) {
+                out.push_back(',');
+            }
+        }
+        out.append("\n    }");
+    } else {
+        out.push_back('}');
+    }
+}
+
+bool parseFieldProviders(
+    const tfm::file::JsonValue& obj,
+    std::map<std::string, std::vector<std::string>, std::less<>>& out) {
+    const tfm::file::JsonValue* const n{obj.find("fieldProviders")};
+    if (n == nullptr) {
+        return true;
+    }
+    if (!n->isObject() || (n->objectVal.size() > kMaxFieldProviders)) {
+        return false;
+    }
+    out.clear();
+    for (const auto& [fieldKey, val] : n->objectVal) {
+        if (fieldKey.empty() || !val.isArray() ||
+            (val.arrayVal.size() > kMaxProvidersPerField)) {
+            return false;
+        }
+        std::vector<std::string> providers{};
+        providers.reserve(val.arrayVal.size());
+        for (const tfm::file::JsonValue& item : val.arrayVal) {
+            if (!item.isString()) {
+                return false;
+            }
+            if (!item.stringVal.empty()) {
+                providers.push_back(item.stringVal);
+            }
+        }
+        if (!providers.empty()) {
+            out[fieldKey] = std::move(providers);
+        }
+    }
+    return true;
+}
+
 void appendScrapeObject(std::string& out, const ScrapeSettings& s) {
     out.append(",\n  \"scrape\": {\n");
     out.append("    \"preferredScraper\": \"");
@@ -195,6 +251,7 @@ void appendScrapeObject(std::string& out, const ScrapeSettings& s) {
     ConfigJsonWriter::appendStringArray(out, s.subtitleLanguages);
     out.append(",\n    \"autoDownloadSubtitles\": ");
     out.append(s.autoDownloadSubtitles ? "true" : "false");
+    appendFieldProviders(out, s.fieldProviders);
     out.append("\n  }");
 }
 
@@ -222,7 +279,8 @@ bool parseScrapeObject(const tfm::file::JsonValue& obj, ScrapeSettings& out) {
         !obj.readStrArr("artworkLanguages", out.artworkLanguages, kMaxArrayItems) ||
         !obj.readBool("preferTextlessFanart", out.preferTextlessFanart) ||
         !obj.readStrArr("subtitleLanguages", out.subtitleLanguages, kMaxArrayItems) ||
-        !obj.readBool("autoDownloadSubtitles", out.autoDownloadSubtitles)) {
+        !obj.readBool("autoDownloadSubtitles", out.autoDownloadSubtitles) ||
+        !parseFieldProviders(obj, out.fieldProviders)) {
         return false;
     }
     out.minMatchScore = ScrapeSettings::clampMatchScore(score);

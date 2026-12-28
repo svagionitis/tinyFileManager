@@ -195,12 +195,17 @@ ScraperError MetaScraper::fetchMovie(
     bool anySuccess{false};
     ScraperError lastError{ScraperError::NotFound};
     std::map<std::string, tfm::media::Movie, std::less<>> fetchedCache{};
+    std::map<std::string, ScraperError, std::less<>> failedCache{};
 
     auto fetchFromProvider = [&](const std::string& slug, tfm::media::Movie& out) -> ScraperError {
         const auto cached{fetchedCache.find(slug)};
         if (cached != fetchedCache.end()) {
             out = cached->second;
             return ScraperError::Ok;
+        }
+        const auto failed{failedCache.find(slug)};
+        if (failed != failedCache.end()) {
+            return failed->second;
         }
         const auto idIt{idsByProvider.find(slug)};
         if (idIt == idsByProvider.end()) {
@@ -215,9 +220,60 @@ ScraperError MetaScraper::fetchMovie(
             metaScraper->fetchMovie(idIt->second, ScrapeOptions::withLanguage(lang), out)};
         if (err == ScraperError::Ok) {
             fetchedCache[slug] = out;
+        } else {
+            failedCache[slug] = err;
         }
         return err;
     };
+
+    // 0. Per-field provider overrides (first non-empty wins; empty falls back to coreOrder).
+    auto applyMovieField = [&](const std::string& key, const tfm::media::Movie& src) {
+        if (key == "title" && outMovie.title.empty()) { outMovie.title = src.title; }
+        else if (key == "originalTitle" && outMovie.originalTitle.empty()) { outMovie.originalTitle = src.originalTitle; }
+        else if (key == "sortTitle" && outMovie.sortTitle.empty()) { outMovie.sortTitle = src.sortTitle; }
+        else if (key == "tagline" && outMovie.tagline.empty()) { outMovie.tagline = src.tagline; }
+        else if (key == "plot" && outMovie.plot.empty()) { outMovie.plot = src.plot; }
+        else if (key == "year" && !outMovie.year.has_value()) { outMovie.year = src.year; }
+        else if (key == "runtime" && !outMovie.runtime.has_value()) { outMovie.runtime = src.runtime; }
+        else if (key == "genres" && outMovie.genres.empty()) { outMovie.genres = src.genres; }
+        else if (key == "tags" && outMovie.tags.empty()) { outMovie.tags = src.tags; }
+        else if (key == "directors" && outMovie.directors.empty()) { outMovie.directors = src.directors; }
+        else if (key == "cast" && outMovie.cast.empty()) { outMovie.cast = src.cast; }
+        else if (key == "certification" && outMovie.certification.empty()) { outMovie.certification = src.certification; }
+        else if (key == "studios" && outMovie.studios.empty()) { outMovie.studios = src.studios; }
+        else if (key == "countries" && outMovie.countries.empty()) { outMovie.countries = src.countries; }
+        else if (key == "spokenLanguages" && outMovie.spokenLanguages.empty()) { outMovie.spokenLanguages = src.spokenLanguages; }
+        else if (key == "premiered" && outMovie.premiered.empty()) { outMovie.premiered = src.premiered; }
+        else if (key == "writers" && outMovie.writers.empty()) { outMovie.writers = src.writers; }
+        else if (key == "producers" && outMovie.producers.empty()) { outMovie.producers = src.producers; }
+        else if (key == "trailerUrl" && outMovie.trailerUrl.empty()) { outMovie.trailerUrl = src.trailerUrl; }
+        else if (key == "top250" && outMovie.top250 == 0U) { outMovie.top250 = src.top250; }
+        else if (key == "setName" && outMovie.setName.empty()) { outMovie.setName = src.setName; }
+    };
+    for (const auto& [fieldKey, order] : policy_.fieldOrder) {
+        for (const std::string& slug : order) {
+            tfm::media::Movie partial{};
+            const ScraperError err{fetchFromProvider(slug, partial)};
+            if (err == ScraperError::Ok) {
+                anySuccess = true;
+                applyMovieField(fieldKey, partial);
+                for (const tfm::media::ExternalId& ext : partial.externalIds) {
+                    bool exists{false};
+                    for (const tfm::media::ExternalId& cur : outMovie.externalIds) {
+                        if (cur.provider == ext.provider && cur.id == ext.id) {
+                            exists = true;
+                            break;
+                        }
+                    }
+                    if (!exists) {
+                        outMovie.externalIds.push_back(ext);
+                    }
+                }
+            } else {
+                lastError = err;
+            }
+        }
+    }
 
     // 1. Core metadata in configured priority order.
     for (const std::string& slug : policy_.coreOrder) {
@@ -424,12 +480,17 @@ ScraperError MetaScraper::fetchTvShow(
     bool anySuccess{false};
     ScraperError lastError{ScraperError::NotFound};
     std::map<std::string, tfm::media::TvShow, std::less<>> fetchedCache{};
+    std::map<std::string, ScraperError, std::less<>> failedCache{};
 
     auto fetchFromProvider = [&](const std::string& slug, tfm::media::TvShow& out) -> ScraperError {
         const auto cached{fetchedCache.find(slug)};
         if (cached != fetchedCache.end()) {
             out = cached->second;
             return ScraperError::Ok;
+        }
+        const auto failed{failedCache.find(slug)};
+        if (failed != failedCache.end()) {
+            return failed->second;
         }
         const auto idIt{idsByProvider.find(slug)};
         if (idIt == idsByProvider.end()) {
@@ -443,9 +504,39 @@ ScraperError MetaScraper::fetchTvShow(
             metaScraper->fetchTvShow(idIt->second, ScrapeOptions::withLanguage(lang), out)};
         if (err == ScraperError::Ok) {
             fetchedCache[slug] = out;
+        } else {
+            failedCache[slug] = err;
         }
         return err;
     };
+
+    // 0. Per-field provider overrides (first non-empty wins; empty falls back to coreOrder).
+    auto applyShowField = [&](const std::string& key, const tfm::media::TvShow& src) {
+        if (key == "title" && outShow.title.empty()) { outShow.title = src.title; }
+        else if (key == "originalTitle" && outShow.originalTitle.empty()) { outShow.originalTitle = src.originalTitle; }
+        else if (key == "plot" && outShow.plot.empty()) { outShow.plot = src.plot; }
+        else if (key == "status" && outShow.status.empty()) { outShow.status = src.status; }
+        else if (key == "year" && !outShow.year.has_value()) { outShow.year = src.year; }
+        else if (key == "genres" && outShow.genres.empty()) { outShow.genres = src.genres; }
+        else if (key == "cast" && outShow.cast.empty()) { outShow.cast = src.cast; }
+        else if (key == "certification" && outShow.certification.empty()) { outShow.certification = src.certification; }
+        else if (key == "studios" && outShow.studios.empty()) { outShow.studios = src.studios; }
+        else if (key == "countries" && outShow.countries.empty()) { outShow.countries = src.countries; }
+        else if (key == "spokenLanguages" && outShow.spokenLanguages.empty()) { outShow.spokenLanguages = src.spokenLanguages; }
+        else if (key == "premiered" && outShow.premiered.empty()) { outShow.premiered = src.premiered; }
+    };
+    for (const auto& [fieldKey, order] : policy_.fieldOrder) {
+        for (const std::string& slug : order) {
+            tfm::media::TvShow partial{};
+            const ScraperError err{fetchFromProvider(slug, partial)};
+            if (err == ScraperError::Ok) {
+                anySuccess = true;
+                applyShowField(fieldKey, partial);
+            } else {
+                lastError = err;
+            }
+        }
+    }
 
     // 1. Core metadata and episodes merged in priority order.
     for (const std::string& slug : policy_.coreOrder) {

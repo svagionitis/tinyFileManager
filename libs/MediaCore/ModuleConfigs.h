@@ -5,6 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +55,9 @@ struct ScrapeSettings final {
     bool preferTextlessFanart{true};
     std::vector<std::string> subtitleLanguages{"en"};
     bool autoDownloadSubtitles{false};
+
+    /// @brief Optional per-field ordered provider overrides keyed by ScrapeFieldMask key.
+    std::map<std::string, std::vector<std::string>, std::less<>> fieldProviders{};
 
     /// @brief Clamp match score into [0.0, 1.0] (non-finite values map to 0.75).
     [[nodiscard]] static double clampMatchScore(double score) noexcept;

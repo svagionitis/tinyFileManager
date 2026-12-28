@@ -20,6 +20,8 @@ struct MetaPolicy final {
     std::vector<std::string> coreOrder{};    ///< Priority order for title, plot, year, genres, cast.
     std::vector<std::string> ratingOrder{};  ///< Providers queried and merged for ratings.
     std::vector<std::string> artworkOrder{}; ///< Providers queried and merged for artwork.
+    /// @brief Optional per-field ordered provider overrides keyed by ScrapeFieldMask key.
+    std::map<std::string, std::vector<std::string>, std::less<>> fieldOrder{};
 };
 
 /// @class MetaScraper

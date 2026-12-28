@@ -455,4 +455,40 @@ TEST(ModuleConfigsTest, RejectsMalformedScrapeObjectAndRecoversViaStore) {
     EXPECT_EQ(loaded.movies.scrape.preferredScraper, "tmdb");
 }
 
+TEST(ModuleConfigsTest, FieldProvidersRoundTripAndValidationBounds) {
+    MoviesConfig cfg{};
+    EXPECT_TRUE(cfg.scrape.fieldProviders.empty());
+    cfg.scrape.fieldProviders["plot"] = {"tmdb", "imdb"};
+    cfg.scrape.fieldProviders["ratings"] = {"imdb", "omdb"};
+
+    const std::string json{MoviesConfig::toJson(cfg)};
+    EXPECT_NE(json.find("\"fieldProviders\""), std::string::npos);
+
+    MoviesConfig loaded{};
+    ASSERT_TRUE(MoviesConfig::fromJson(json, loaded));
+    ASSERT_EQ(loaded.scrape.fieldProviders.size(), 2U);
+    EXPECT_EQ(loaded.scrape.fieldProviders["plot"],
+              (std::vector<std::string>{"tmdb", "imdb"}));
+    EXPECT_EQ(loaded.scrape.fieldProviders["ratings"],
+              (std::vector<std::string>{"imdb", "omdb"}));
+
+    // Malformed fieldProviders rejected cleanly.
+    MoviesConfig bad{};
+    EXPECT_FALSE(MoviesConfig::fromJson(R"({"scrape":{"fieldProviders":[]}})", bad));
+    EXPECT_FALSE(MoviesConfig::fromJson(R"({"scrape":{"fieldProviders":{"plot":"tmdb"}}})", bad));
+    EXPECT_FALSE(MoviesConfig::fromJson(R"({"scrape":{"fieldProviders":{"plot":[123]}}})", bad));
+    EXPECT_FALSE(MoviesConfig::fromJson(R"({"scrape":{"fieldProviders":{"":["tmdb"]}}})", bad));
+
+    // Oversized provider list (> 16) rejected.
+    std::string tooMany{R"({"scrape":{"fieldProviders":{"plot":[)"};
+    for (int i{0}; i < 17; ++i) {
+        if (i > 0) {
+            tooMany.push_back(',');
+        }
+        tooMany.append("\"p" + std::to_string(i) + "\"");
+    }
+    tooMany.append("]}}}");
+    EXPECT_FALSE(MoviesConfig::fromJson(tooMany, bad));
+}
+
 } // namespace

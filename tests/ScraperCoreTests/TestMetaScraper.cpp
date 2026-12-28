@@ -262,4 +262,102 @@ TEST(MetaScraperTests, FetchesAndMergesTvShowWithEpisodesRatingsAndPartialFailur
               tfm::scraper::ScraperError::RateLimited);
 }
 
+TEST(MetaScraperTests, PerFieldRoutingFetchesEachProviderOnceAndFallsBack) {
+    class CountingMovieProvider final : public tfm::scraper::IMetadataScraper {
+    public:
+        CountingMovieProvider(std::string slug, tfm::scraper::ScraperError err,
+                              tfm::media::Movie payload)
+            : id_{*tfm::scraper::ScraperId::create(slug)}
+            , err_{err}
+            , payload_{std::move(payload)} {}
+
+        const tfm::scraper::ScraperId& id() const noexcept override { return id_; }
+        std::string_view displayName() const noexcept override { return id_.view(); }
+        tfm::scraper::ScraperCaps capabilities() const noexcept override {
+            tfm::scraper::ScraperCaps c{};
+            c.metadata = true;
+            return c;
+        }
+        [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> configSchema() const override {
+            return {};
+        }
+        void configure(const tfm::scraper::ScraperConfig&) override {}
+        tfm::scraper::ScraperError search(const tfm::scraper::ScraperQuery&,
+                                          std::vector<tfm::scraper::SearchResult>&) override {
+            return tfm::scraper::ScraperError::NotFound;
+        }
+        tfm::scraper::ScraperError fetchMovie(const tfm::media::ExternalId&,
+                                              const tfm::scraper::ScrapeOptions&,
+                                              tfm::media::Movie& outMovie) override {
+            ++calls;
+            if (err_ != tfm::scraper::ScraperError::Ok) {
+                return err_;
+            }
+            outMovie = payload_;
+            return tfm::scraper::ScraperError::Ok;
+        }
+        tfm::scraper::ScraperError fetchTvShow(const tfm::media::ExternalId&,
+                                               const tfm::scraper::ScrapeOptions&,
+                                               tfm::media::TvShow&) override {
+            return tfm::scraper::ScraperError::NotFound;
+        }
+
+        int calls{0};
+
+    private:
+        tfm::scraper::ScraperId id_;
+        tfm::scraper::ScraperError err_;
+        tfm::media::Movie payload_;
+    };
+
+    tfm::media::Movie tmdbMov{};
+    tmdbMov.title = "TMDb Title";
+    tmdbMov.plot = "TMDb Plot";
+    tmdbMov.certification = "PG-13";
+    tmdbMov.tagline = "TMDb Tagline";
+
+    tfm::media::Movie imdbMov{};
+    imdbMov.title = "IMDb Title";
+    imdbMov.plot = "IMDb Plot";
+    imdbMov.certification = "R";
+
+    auto tmdb{std::make_shared<CountingMovieProvider>(
+        "tmdb", tfm::scraper::ScraperError::Ok, tmdbMov)};
+    auto imdb{std::make_shared<CountingMovieProvider>(
+        "imdb", tfm::scraper::ScraperError::Ok, imdbMov)};
+    auto down{std::make_shared<CountingMovieProvider>(
+        "omdb", tfm::scraper::ScraperError::RateLimited, tfm::media::Movie{})};
+
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(tmdb));
+    ASSERT_TRUE(reg.registerProvider(imdb));
+    ASSERT_TRUE(reg.registerProvider(down));
+
+    tfm::scraper::MetaPolicy pol{};
+    pol.coreOrder = {"tmdb", "imdb"};
+    pol.fieldOrder["plot"] = {"omdb", "imdb"};
+    pol.fieldOrder["certification"] = {"omdb", "imdb"};
+    pol.fieldOrder["tagline"] = {"unknown", "imdb"}; // IMDb has empty tagline -> falls back to coreOrder.
+
+    const tfm::scraper::MetaScraper meta{reg, pol};
+    const std::map<std::string, tfm::media::ExternalId, std::less<>> ids{
+        {"tmdb", {"1", tfm::media::ExternalProvider::Tmdb, true}},
+        {"imdb", {"tt1", tfm::media::ExternalProvider::Imdb, true}},
+        {"omdb", {"tt1", tfm::media::ExternalProvider::Imdb, true}},
+    };
+
+    tfm::media::Movie merged{};
+    ASSERT_EQ(meta.fetchMovie(ids, tfm::scraper::LanguageCode::english(), merged),
+              tfm::scraper::ScraperError::Ok);
+    EXPECT_EQ(merged.title, "TMDb Title");
+    EXPECT_EQ(merged.plot, "IMDb Plot");
+    EXPECT_EQ(merged.certification, "R");
+    EXPECT_EQ(merged.tagline, "TMDb Tagline");
+
+    // Fetch-once invariant: each provider (including failing omdb) is called at most once.
+    EXPECT_EQ(tmdb->calls, 1);
+    EXPECT_EQ(imdb->calls, 1);
+    EXPECT_EQ(down->calls, 1);
+}
+
 } // namespace
