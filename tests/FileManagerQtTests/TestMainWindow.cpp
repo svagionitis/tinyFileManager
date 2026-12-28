@@ -20,7 +20,9 @@
 #include <QTemporaryDir>
 #include <QThreadPool>
 #include <QToolBar>
+#include <QToolButton>
 #include <QWidget>
+#include <QWidgetAction>
 
 #include "BadgeDelegate.h"
 #include "EditorDelegates.h"
@@ -1208,18 +1210,50 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
     FileManagerController ctrl{fs};
     MainWindow win{ctrl};
 
-    QToolBar* toolbar{win.findChild<QToolBar*>()};
+    QToolBar* toolbar{win.findChild<QToolBar*>(QStringLiteral("libraryToolBar"))};
     ASSERT_NE(toolbar, nullptr);
     QListWidget* navRail{win.findChild<QListWidget*>()};
     ASSERT_NE(navRail, nullptr);
 
+    QMenu* mediaMenu{win.findChild<QMenu*>(QStringLiteral("mediaMenu"))};
+    QMenu* toolsMenu{win.findChild<QMenu*>(QStringLiteral("toolsMenu"))};
+    QMenu* syncMenu{win.findChild<QMenu*>(QStringLiteral("syncMenu"))};
+    ASSERT_NE(mediaMenu, nullptr);
+    ASSERT_NE(toolsMenu, nullptr);
+    ASSERT_NE(syncMenu, nullptr);
+
     QList<QAction*> toolbarActions{};
     for (QAction* act : toolbar->actions()) {
-        if (act != nullptr && !act->isSeparator()) {
+        // Skip separators and QWidgetAction items (spacer + menu buttons).
+        if (act != nullptr && !act->isSeparator() && qobject_cast<QWidgetAction*>(act) == nullptr) {
             toolbarActions.push_back(act);
         }
     }
-    EXPECT_EQ(toolbarActions.size(), 20);
+    EXPECT_EQ(toolbarActions.size(), 5);
+
+    auto collectMenuActions = [](QMenu* menu) -> QList<QAction*> {
+        QList<QAction*> out{};
+        for (QAction* act : menu->actions()) {
+            if (act != nullptr && !act->isSeparator()) {
+                out.push_back(act);
+            }
+        }
+        return out;
+    };
+
+    const QList<QAction*> mediaActions{collectMenuActions(mediaMenu)};
+    const QList<QAction*> toolsActions{collectMenuActions(toolsMenu)};
+    const QList<QAction*> syncActions{collectMenuActions(syncMenu)};
+    EXPECT_EQ(mediaActions.size(), 6);
+    EXPECT_EQ(toolsActions.size(), 5);
+    EXPECT_EQ(syncActions.size(), 4);
+
+    QList<QAction*> allChromeActions{};
+    allChromeActions.append(toolbarActions);
+    allChromeActions.append(mediaActions);
+    allChromeActions.append(toolsActions);
+    allChromeActions.append(syncActions);
+    EXPECT_EQ(allChromeActions.size(), 20);
     EXPECT_EQ(navRail->count(), 7);
 
     auto renderRgbaBytes = [](const QIcon& icon) -> QByteArray {
@@ -1257,19 +1291,96 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
         labels.push_back(item->text());
     }
 
-    for (const QAction* act : toolbarActions) {
-        EXPECT_FALSE(act->icon().isNull()) << "Toolbar action null icon: " << act->text().toStdString();
+    for (const QAction* act : allChromeActions) {
+        EXPECT_FALSE(act->icon().isNull()) << "Chrome action null icon: " << act->text().toStdString();
         const QByteArray bytes{renderRgbaBytes(act->icon())};
-        EXPECT_FALSE(bytes.isEmpty()) << "Toolbar action empty pixmap: " << act->text().toStdString();
-        EXPECT_TRUE(hasVisiblePixel(bytes)) << "Toolbar action blank SVG: " << act->text().toStdString();
+        EXPECT_FALSE(bytes.isEmpty()) << "Chrome action empty pixmap: " << act->text().toStdString();
+        EXPECT_TRUE(hasVisiblePixel(bytes)) << "Chrome action blank SVG: " << act->text().toStdString();
         EXPECT_FALSE(seenImages.contains(bytes))
-            << "Duplicate icon detected on toolbar action: " << act->text().toStdString();
+            << "Duplicate icon detected on chrome action: " << act->text().toStdString();
         seenImages.insert(bytes);
         labels.push_back(act->text());
     }
 
     EXPECT_EQ(seenImages.size(), static_cast<qsizetype>(labels.size()));
     EXPECT_EQ(seenImages.size(), 27);
+}
+
+TEST(FileManagerQtTest, ToolbarMenusLayoutAndEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    QToolBar* toolbar{win.findChild<QToolBar*>(QStringLiteral("libraryToolBar"))};
+    ASSERT_NE(toolbar, nullptr);
+    EXPECT_FALSE(toolbar->isMovable());
+    EXPECT_FALSE(toolbar->isFloatable());
+    EXPECT_EQ(toolbar->toolButtonStyle(), Qt::ToolButtonTextBesideIcon);
+    EXPECT_EQ(toolbar->iconSize(), QSize(16, 16));
+
+    int primaryCount{0};
+    QSet<QString> seenTexts{};
+    for (QAction* act : toolbar->actions()) {
+        if (act == nullptr || act->isSeparator() || qobject_cast<QWidgetAction*>(act) != nullptr) {
+            continue;
+        }
+        ++primaryCount;
+        EXPECT_FALSE(act->text().isEmpty());
+        EXPECT_FALSE(act->toolTip().isEmpty());
+        EXPECT_EQ(act->menuRole(), QAction::NoRole);
+        EXPECT_TRUE(act->isEnabled());
+        EXPECT_FALSE(seenTexts.contains(act->text())) << act->text().toStdString();
+        seenTexts.insert(act->text());
+    }
+    EXPECT_EQ(primaryCount, 5);
+
+    struct MenuSpec {
+        const char* btnName;
+        const char* menuName;
+        const char* expectedLabel;
+        int expectedSeparators;
+    };
+    const MenuSpec specs[]{
+        {"mediaMenuBtn", "mediaMenu", "Media", 1},
+        {"toolsMenuBtn", "toolsMenu", "Tools", 1},
+        {"syncMenuBtn", "syncMenu", "Sync", 1},
+    };
+
+    for (const MenuSpec& spec : specs) {
+        QToolButton* btn{win.findChild<QToolButton*>(QString::fromLatin1(spec.btnName))};
+        ASSERT_NE(btn, nullptr) << spec.btnName;
+        EXPECT_EQ(btn->popupMode(), QToolButton::InstantPopup);
+        EXPECT_EQ(btn->toolButtonStyle(), Qt::ToolButtonTextOnly);
+        EXPECT_EQ(btn->text(), QString::fromLatin1(spec.expectedLabel));
+
+        QMenu* menu{win.findChild<QMenu*>(QString::fromLatin1(spec.menuName))};
+        ASSERT_NE(menu, nullptr) << spec.menuName;
+        EXPECT_EQ(btn->menu(), menu);
+
+        int separators{0};
+        for (QAction* act : menu->actions()) {
+            ASSERT_NE(act, nullptr);
+            if (act->isSeparator()) {
+                ++separators;
+                continue;
+            }
+            EXPECT_FALSE(act->text().isEmpty());
+            EXPECT_EQ(act->menuRole(), QAction::NoRole);
+            EXPECT_TRUE(act->isEnabled());
+            EXPECT_FALSE(seenTexts.contains(act->text())) << act->text().toStdString();
+            seenTexts.insert(act->text());
+        }
+        EXPECT_EQ(separators, spec.expectedSeparators) << spec.menuName;
+    }
+
+    // Live retranslate must preserve toolbar title, menu button labels, and action count.
+    win.retranslateUi();
+    EXPECT_EQ(toolbar->windowTitle(), QStringLiteral("Library"));
+    for (const MenuSpec& spec : specs) {
+        QToolButton* btn{win.findChild<QToolButton*>(QString::fromLatin1(spec.btnName))};
+        ASSERT_NE(btn, nullptr);
+        EXPECT_EQ(btn->text(), QString::fromLatin1(spec.expectedLabel));
+    }
 }
 
 TEST(FileManagerQtTest, NewIconSvgsResourcePathsThemeTintsAndEdgeCases) {

@@ -29,9 +29,11 @@
 #include <QPoint>
 #include <QPushButton>
 #include <QSize>
+#include <QSizePolicy>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 
@@ -698,51 +700,9 @@ void MainWindow::setupUi() {
     navRail_->setCurrentRow(0);
     statusBar()->showMessage(QStringLiteral("Ready"));
 
-    // Top toolbar for multi-source management and scanning.
+    // Top toolbar with primary labelled actions and grouped secondary menus.
     setWindowIcon(loadIcon(IconId::AppGui));
-    QToolBar* toolbar{addToolBar(QStringLiteral("Library"))};
-    toolbar->setIconSize(QSize{16, 16});
-    QAction* sourcesAct{toolbar->addAction(loadIcon(IconId::Database), QStringLiteral("Data Sources..."))};
-    QAction* scanAllAct{toolbar->addAction(loadIcon(IconId::ScanRefresh), QStringLiteral("Scan All Sources"))};
-    QAction* settingsAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Scan Settings..."))};
-    QAction* artworkAct{toolbar->addAction(loadIcon(IconId::Image), QStringLiteral("Artwork && Trailers..."))};
-    QAction* scrapeMatchAct{toolbar->addAction(loadIcon(IconId::Search), QStringLiteral("Scrape && Match..."))};
-    QAction* subsAct{toolbar->addAction(loadIcon(IconId::Subtitles), QStringLiteral("Subtitles..."))};
-    QAction* renameAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Rename Preview..."))};
-    QAction* nfoAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("NFO Tools..."))};
-    QAction* diagAct{toolbar->addAction(loadIcon(IconId::Wrench), QStringLiteral("Diagnostics..."))};
-    QAction* traktAct{toolbar->addAction(loadIcon(IconId::CloudSync), QStringLiteral("Trakt Sync..."))};
-    QAction* postAct{toolbar->addAction(loadIcon(IconId::Terminal), QStringLiteral("Post-Process..."))};
-    QAction* kodiAct{toolbar->addAction(loadIcon(IconId::Cast), QStringLiteral("Kodi..."))};
-    QAction* serverAct{toolbar->addAction(loadIcon(IconId::Server), QStringLiteral("Server..."))};
-    QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Filter), QStringLiteral("Sync Filters..."))};
-    QAction* editAct{toolbar->addAction(loadIcon(IconId::Edit), QStringLiteral("Edit..."))};
-    QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::BulkEdit), QStringLiteral("Bulk Edit..."))};
-    QAction* exportAct{toolbar->addAction(loadIcon(IconId::Export), QStringLiteral("Export Catalog..."))};
-    QAction* reprobeAct{toolbar->addAction(loadIcon(IconId::Probe), QStringLiteral("Re-probe Media"))};
-    QAction* aspectAct{toolbar->addAction(loadIcon(IconId::AspectRatio), QStringLiteral("Detect Aspect"))};
-    QAction* stillAct{toolbar->addAction(loadIcon(IconId::Camera), QStringLiteral("Grab Still"))};
-    connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
-    connect(scanAllAct, &QAction::triggered, &controller_,
-            &tfm::qt::FileManagerController::scanAllSources);
-    connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
-    connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
-    connect(scrapeMatchAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
-    connect(subsAct, &QAction::triggered, this, &MainWindow::openSubtitleDialog);
-    connect(renameAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
-    connect(nfoAct, &QAction::triggered, this, &MainWindow::openNfoToolsDialog);
-    connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
-    connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
-    connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
-    connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
-    connect(serverAct, &QAction::triggered, this, &MainWindow::openServerDialog);
-    connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
-    connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
-    connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
-    connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
-    connect(reprobeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
-    connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
-    connect(stillAct, &QAction::triggered, this, &MainWindow::grabSelectedStill);
+    setupToolbar();
 
     // Clickable bottom progress bar + anchored remaining-jobs popup (tinyMediaManager style).
     auto taskBarOwner{std::make_unique<TaskProgressBarWidget>(this)};
@@ -752,6 +712,107 @@ void MainWindow::setupUi() {
     auto popupOwner{std::make_unique<TaskPopupDialog>(controller_, this)};
     taskPopup_ = popupOwner.release();
     connect(taskBar_, &TaskProgressBarWidget::clicked, this, &MainWindow::toggleTaskPopup);
+}
+
+void MainWindow::setupToolbar() {
+    mainToolBar_ = addToolBar(tr("Library"));
+    mainToolBar_->setObjectName(QStringLiteral("libraryToolBar"));
+    mainToolBar_->setMovable(false);
+    mainToolBar_->setFloatable(false);
+    mainToolBar_->setIconSize(QSize{16, 16});
+    mainToolBar_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+
+    auto addPrimary = [this](IconId iconId, const QString& label, const QString& tip) -> QAction* {
+        QAction* act{mainToolBar_->addAction(loadIcon(iconId), label)};
+        act->setToolTip(tip);
+        act->setMenuRole(QAction::NoRole);
+        return act;
+    };
+
+    QAction* sourcesAct{addPrimary(IconId::Database, tr("Sources"), tr("Data Sources..."))};
+    QAction* scanAllAct{addPrimary(IconId::ScanRefresh, tr("Scan"), tr("Scan All Sources"))};
+    QAction* scrapeMatchAct{addPrimary(IconId::Search, tr("Scrape"), tr("Scrape && Match..."))};
+    QAction* renameAct{addPrimary(IconId::Rename, tr("Rename"), tr("Rename Preview..."))};
+    QAction* editAct{addPrimary(IconId::Edit, tr("Edit"), tr("Edit..."))};
+
+    connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
+    connect(scanAllAct, &QAction::triggered, &controller_,
+            &tfm::qt::FileManagerController::scanAllSources);
+    connect(scrapeMatchAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
+    connect(renameAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
+    connect(editAct, &QAction::triggered, this, &MainWindow::openEntityEditDialog);
+
+    auto spacerOwner{std::make_unique<QWidget>(mainToolBar_)};
+    spacerOwner->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    mainToolBar_->addWidget(spacerOwner.release());
+
+    auto makeMenuBtn = [this](const QString& title,
+                              const QString& btnName,
+                              const QString& menuName,
+                              QMenu*& outMenu) -> QToolButton* {
+        auto btnOwner{std::make_unique<QToolButton>(mainToolBar_)};
+        QToolButton* btn{btnOwner.release()};
+        btn->setObjectName(btnName);
+        btn->setText(title);
+        btn->setPopupMode(QToolButton::InstantPopup);
+        btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        auto menuOwner{std::make_unique<QMenu>(btn)};
+        outMenu = menuOwner.release();
+        outMenu->setObjectName(menuName);
+        btn->setMenu(outMenu);
+        mainToolBar_->addWidget(btn);
+        return btn;
+    };
+
+    auto addMenuAct = [](QMenu* menu, IconId iconId, const QString& text) -> QAction* {
+        QAction* act{menu->addAction(loadIcon(iconId), text)};
+        // Prevent platform plugins from relocating Settings/Diagnostics out of menus.
+        act->setMenuRole(QAction::NoRole);
+        return act;
+    };
+
+    mediaMenuBtn_ = makeMenuBtn(
+        tr("Media"), QStringLiteral("mediaMenuBtn"), QStringLiteral("mediaMenu"), mediaMenu_);
+    QAction* artworkAct{addMenuAct(mediaMenu_, IconId::Image, tr("Artwork && Trailers..."))};
+    QAction* subsAct{addMenuAct(mediaMenu_, IconId::Subtitles, tr("Subtitles..."))};
+    QAction* bulkEditAct{addMenuAct(mediaMenu_, IconId::BulkEdit, tr("Bulk Edit..."))};
+    mediaMenu_->addSeparator();
+    QAction* reprobeAct{addMenuAct(mediaMenu_, IconId::Probe, tr("Re-probe Media"))};
+    QAction* aspectAct{addMenuAct(mediaMenu_, IconId::AspectRatio, tr("Detect Aspect"))};
+    QAction* stillAct{addMenuAct(mediaMenu_, IconId::Camera, tr("Grab Still"))};
+
+    toolsMenuBtn_ = makeMenuBtn(
+        tr("Tools"), QStringLiteral("toolsMenuBtn"), QStringLiteral("toolsMenu"), toolsMenu_);
+    QAction* nfoAct{addMenuAct(toolsMenu_, IconId::Code, tr("NFO Tools..."))};
+    QAction* exportAct{addMenuAct(toolsMenu_, IconId::Export, tr("Export Catalog..."))};
+    QAction* postAct{addMenuAct(toolsMenu_, IconId::Terminal, tr("Post-Process..."))};
+    toolsMenu_->addSeparator();
+    QAction* settingsAct{addMenuAct(toolsMenu_, IconId::Sliders, tr("Scan Settings..."))};
+    QAction* diagAct{addMenuAct(toolsMenu_, IconId::Wrench, tr("Diagnostics..."))};
+
+    syncMenuBtn_ = makeMenuBtn(
+        tr("Sync"), QStringLiteral("syncMenuBtn"), QStringLiteral("syncMenu"), syncMenu_);
+    QAction* traktAct{addMenuAct(syncMenu_, IconId::CloudSync, tr("Trakt Sync..."))};
+    QAction* kodiAct{addMenuAct(syncMenu_, IconId::Cast, tr("Kodi..."))};
+    QAction* serverAct{addMenuAct(syncMenu_, IconId::Server, tr("Server..."))};
+    syncMenu_->addSeparator();
+    QAction* syncFilterAct{addMenuAct(syncMenu_, IconId::Filter, tr("Sync Filters..."))};
+
+    connect(artworkAct, &QAction::triggered, this, &MainWindow::openArtworkDialog);
+    connect(subsAct, &QAction::triggered, this, &MainWindow::openSubtitleDialog);
+    connect(bulkEditAct, &QAction::triggered, this, &MainWindow::openBulkEditDialog);
+    connect(reprobeAct, &QAction::triggered, this, &MainWindow::reprobeSelected);
+    connect(aspectAct, &QAction::triggered, this, &MainWindow::detectSelectedAspect);
+    connect(stillAct, &QAction::triggered, this, &MainWindow::grabSelectedStill);
+    connect(nfoAct, &QAction::triggered, this, &MainWindow::openNfoToolsDialog);
+    connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
+    connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
+    connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
+    connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
+    connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
+    connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
+    connect(serverAct, &QAction::triggered, this, &MainWindow::openServerDialog);
+    connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
 }
 
 void MainWindow::selectPage(int index) {
@@ -1438,6 +1499,18 @@ void MainWindow::retranslateUi() {
         inspectorTabs_->setTabText(1, tr("Details"));
         inspectorTabs_->setTabText(2, tr("Raw NFO"));
         inspectorTabs_->setTabText(3, tr("Traffic"));
+    }
+    if (mainToolBar_ != nullptr) {
+        mainToolBar_->setWindowTitle(tr("Library"));
+    }
+    if (mediaMenuBtn_ != nullptr) {
+        mediaMenuBtn_->setText(tr("Media"));
+    }
+    if (toolsMenuBtn_ != nullptr) {
+        toolsMenuBtn_->setText(tr("Tools"));
+    }
+    if (syncMenuBtn_ != nullptr) {
+        syncMenuBtn_->setText(tr("Sync"));
     }
 }
 

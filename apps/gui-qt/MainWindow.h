@@ -22,6 +22,8 @@
 #include <QWidget>
 
 class QTimer;
+class QToolBar;
+class QToolButton;
 
 #include "DataSourcesDialog.h"
 #include "FacetFilterBar.h"
@@ -185,6 +187,7 @@ protected:
 
 private:
     void setupUi();
+    void setupToolbar();
     void applyFacetFilter();
     void setupTableMenus(QTableView* view, const QString& tableKey, int page);
     void applyAllTableLayouts();
@@ -228,6 +231,13 @@ private:
     VisualInspectorWidget* visualInspector_{nullptr};
     QPlainTextEdit* nfoPreview_{nullptr};
     TrafficInspectorWidget* trafficInspector_{nullptr};
+    QToolBar* mainToolBar_{nullptr};
+    QMenu* mediaMenu_{nullptr};
+    QMenu* toolsMenu_{nullptr};
+    QMenu* syncMenu_{nullptr};
+    QToolButton* mediaMenuBtn_{nullptr};
+    QToolButton* toolsMenuBtn_{nullptr};
+    QToolButton* syncMenuBtn_{nullptr};
     TaskProgressBarWidget* taskBar_{nullptr};
     TaskPopupDialog* taskPopup_{nullptr};
 };

@@ -6,6 +6,7 @@ Related docs:
 - [qt_hidpi_svg_icons_plan.md](qt_hidpi_svg_icons_plan.md)
 - [app_icons_and_visual_identity_plan.md](app_icons_and_visual_identity_plan.md)
 - [multi_source_and_task_bar_plan.md](multi_source_and_task_bar_plan.md)
+- [ui_step1_toolbar_menus_plan.md](ui_step1_toolbar_menus_plan.md) (regroups 15 of the 20 toolbar actions into `Media`/`Tools`/`Sync` menus while keeping all 27 icons unique)
 
 ---
 

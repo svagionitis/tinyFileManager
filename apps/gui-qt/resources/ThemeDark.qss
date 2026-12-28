@@ -65,3 +65,17 @@ QToolBar {
     padding: 2px 4px;
     border-bottom: 1px solid #2d3136;
 }
+
+QToolBar QToolButton {
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+QToolBar QToolButton:hover {
+    background-color: #262a2f;
+}
+
+QToolBar QToolButton::menu-indicator {
+    subcontrol-position: right center;
+    padding-right: 2px;
+}
