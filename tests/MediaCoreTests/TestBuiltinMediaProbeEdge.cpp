@@ -31,11 +31,6 @@ using tfm::media::Stereo3DFormat;
 using tfm::media::TechInfo;
 using tfm::test::MockFileSystem;
 
-void putBe16(std::vector<std::uint8_t>& out, std::uint16_t v) {
-    out.push_back(static_cast<std::uint8_t>((v >> 8U) & 0xFFU));
-    out.push_back(static_cast<std::uint8_t>(v & 0xFFU));
-}
-
 void putBe32(std::vector<std::uint8_t>& out, std::uint32_t v) {
     for (int i{3}; i >= 0; --i) {
         out.push_back(static_cast<std::uint8_t>((v >> (static_cast<unsigned>(i) * 8U)) & 0xFFU));
