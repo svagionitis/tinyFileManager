@@ -68,6 +68,8 @@ namespace {
             return "External Tool Diagnostics";
         case TuiModalKind::ConfirmDelete:
             return "Confirm Duplicate Delete";
+        case TuiModalKind::MovieSets:
+            return "Movie Sets";
         case TuiModalKind::None:
             return "";
     }
