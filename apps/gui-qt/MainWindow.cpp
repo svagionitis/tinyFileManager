@@ -1244,6 +1244,7 @@ void MainWindow::applyTableLayout(QTableView* view, const QString& tableKey) {
     }
     std::optional<tfm::media::TableColumnLayout> opt{controller_.tableLayout(tableKey)};
     if (!opt.has_value()) {
+        sampleResizeColumns(view);
         return;
     }
     const int colCount{view->model()->columnCount()};

@@ -2,16 +2,20 @@
 /// @brief Implementation of Fusion base style, dark QPalette, and lean QSS loader.
 #include "ThemePalette.h"
 
+#include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QColor>
 #include <QFile>
 #include <QFont>
 #include <QFontDatabase>
+#include <QFontMetrics>
+#include <QHeaderView>
 #include <QIODevice>
 #include <QString>
 #include <QStyle>
 #include <QStyleFactory>
+#include <QTableView>
 
 static void initThemeResources() {
     Q_INIT_RESOURCE(resources);
@@ -93,6 +97,52 @@ void enableSmoothScroll(QAbstractItemView* view) {
     }
     view->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+}
+
+void sampleResizeColumns(QTableView* view, int maxSampleRows, int minWidth, int maxWidth) {
+    if (view == nullptr) {
+        return;
+    }
+    QAbstractItemModel* model{view->model()};
+    QHeaderView* header{view->horizontalHeader()};
+    if ((model == nullptr) || (header == nullptr)) {
+        return;
+    }
+    const int colCount{model->columnCount()};
+    if (colCount <= 0) {
+        return;
+    }
+
+    const int lo{(minWidth <= maxWidth) ? minWidth : maxWidth};
+    const int hi{(minWidth <= maxWidth) ? maxWidth : minWidth};
+    const int safeFloor{(lo > 0) ? lo : 1};
+    const int safeCeil{(hi >= safeFloor) ? hi : safeFloor};
+    const int rowCount{model->rowCount()};
+    const int sampleLimit{(maxSampleRows > 0) ? ((rowCount < maxSampleRows) ? rowCount : maxSampleRows) : 0};
+
+    constexpr int kCellPadPx{24};
+    const QFontMetrics fm{view->font()};
+    const QFontMetrics hfm{header->font()};
+
+    for (int col{0}; col < colCount; ++col) {
+        header->setSectionResizeMode(col, QHeaderView::Interactive);
+        int width{hfm.horizontalAdvance(model->headerData(col, Qt::Horizontal, Qt::DisplayRole).toString()) +
+                  kCellPadPx};
+        for (int row{0}; row < sampleLimit; ++row) {
+            const int cellW{fm.horizontalAdvance(
+                                  model->data(model->index(row, col), Qt::DisplayRole).toString()) +
+                              kCellPadPx};
+            if (cellW > width) {
+                width = cellW;
+            }
+        }
+        if (width < safeFloor) {
+            width = safeFloor;
+        } else if (width > safeCeil) {
+            width = safeCeil;
+        }
+        header->resizeSection(col, width);
+    }
 }
 
 } // namespace tfm::gui

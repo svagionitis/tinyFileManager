@@ -1377,4 +1377,64 @@ TEST(FileManagerQtTest, EditorDelegatesReplaceCellWidgetsAndRoundTrip) {
     EXPECT_EQ(built.externalIds[0U].provider, tfm::media::ExternalProvider::Imdb);
 }
 
+TEST(FileManagerQtTest, HeaderResizeModesAvoidResizeToContentsAndSampleBound) {
+    // Null and model-less guards must be safe no-ops.
+    tfm::gui::sampleResizeColumns(nullptr);
+    QTableView modelLess{};
+    tfm::gui::sampleResizeColumns(&modelLess);
+
+    // MainWindow tables and trees must never use QHeaderView::ResizeToContents.
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    for (const QTableView* table : win.findChildren<QTableView*>()) {
+        const QHeaderView* header{table->horizontalHeader()};
+        ASSERT_NE(header, nullptr);
+        for (int c{0}; c < header->count(); ++c) {
+            EXPECT_NE(header->sectionResizeMode(c), QHeaderView::ResizeToContents);
+        }
+    }
+    for (const QTreeView* tree : win.findChildren<QTreeView*>()) {
+        const QHeaderView* header{tree->header()};
+        ASSERT_NE(header, nullptr);
+        for (int c{0}; c < header->count(); ++c) {
+            EXPECT_NE(header->sectionResizeMode(c), QHeaderView::ResizeToContents);
+        }
+    }
+
+    // Empty and zero-column models must be handled safely.
+    QStandardItemModel emptyModel{0, 0};
+    QTableView view{};
+    view.setModel(&emptyModel);
+    tfm::gui::sampleResizeColumns(&view);
+
+    // Bounded sampling ignores outliers beyond maxSampleRows and clamps [min, max].
+    QStandardItemModel bigModel{1000, 3};
+    bigModel.setHeaderData(0, Qt::Horizontal, QStringLiteral("A"));
+    bigModel.setHeaderData(1, Qt::Horizontal, QStringLiteral("Very Long Column"));
+    bigModel.setHeaderData(2, Qt::Horizontal, QStringLiteral("Sampled"));
+    for (int r{0}; r < 1000; ++r) {
+        bigModel.setData(bigModel.index(r, 0), QStringLiteral("x"));
+        bigModel.setData(bigModel.index(r, 1), QString(200, QLatin1Char('W')));
+        bigModel.setData(bigModel.index(r, 2), (r == 999) ? QString(200, QLatin1Char('Z'))
+                                                          : QStringLiteral("ok"));
+    }
+    view.setModel(&bigModel);
+    tfm::gui::sampleResizeColumns(&view, 10, 60, 260);
+    const QHeaderView* h{view.horizontalHeader()};
+    ASSERT_NE(h, nullptr);
+    EXPECT_EQ(h->sectionResizeMode(0), QHeaderView::Interactive);
+    EXPECT_EQ(h->sectionResizeMode(1), QHeaderView::Interactive);
+    EXPECT_EQ(h->sectionResizeMode(2), QHeaderView::Interactive);
+    EXPECT_EQ(h->sectionSize(0), 60);
+    EXPECT_EQ(h->sectionSize(1), 260);
+    EXPECT_LT(h->sectionSize(2), 200);
+
+    // Inverted bounds and maxSampleRows <= 0 normalize safely.
+    tfm::gui::sampleResizeColumns(&view, 0, 200, 80);
+    EXPECT_GE(h->sectionSize(0), 80);
+    EXPECT_LE(h->sectionSize(0), 200);
+}
+
 } // namespace

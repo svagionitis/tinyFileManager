@@ -7,6 +7,7 @@
 
 class QAbstractItemView;
 class QApplication;
+class QTableView;
 
 namespace tfm::gui {
 
@@ -21,6 +22,9 @@ inline constexpr int kBannerFadeMs{160};
 inline constexpr int kTabFadeMs{120};
 inline constexpr int kToastFadeMs{180};
 inline constexpr int kToastHoldMs{2400};
+inline constexpr int kHeaderSampleRows{50};
+inline constexpr int kHeaderMinColWidth{56};
+inline constexpr int kHeaderMaxColWidth{420};
 
 /// @brief Build a fixed-pitch font for aligned numeric table columns (size, duration, bitrate).
 /// @return System fixed-pitch font sized to 11 px.
@@ -38,5 +42,15 @@ inline constexpr int kToastHoldMs{2400};
 /// @brief Enable pixel-based vertical and horizontal scrolling on an item view.
 /// @param[in,out] view Target item view (no-op if nullptr).
 void enableSmoothScroll(QAbstractItemView* view);
+
+/// @brief Resize table columns interactively using header text and a bounded row sample.
+/// @param[in,out] view Target table view (no-op if nullptr or missing model/header).
+/// @param[in] maxSampleRows Maximum number of rows inspected per column.
+/// @param[in] minWidth Minimum clamped column width in pixels.
+/// @param[in] maxWidth Maximum clamped column width in pixels.
+void sampleResizeColumns(QTableView* view,
+                         int maxSampleRows = kHeaderSampleRows,
+                         int minWidth = kHeaderMinColWidth,
+                         int maxWidth = kHeaderMaxColWidth);
 
 } // namespace tfm::gui
