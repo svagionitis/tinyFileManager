@@ -2,6 +2,7 @@
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
 #include <QAbstractItemView>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
@@ -9,14 +10,20 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTableView>
+#include <QWidget>
 
 #include "BadgeDelegate.h"
+#include "IconFactory.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
 #include "TestQtHelpers.h"
 #include "ThemePalette.h"
 #include "TvShowTableModel.h"
+#include "UiMotion.h"
+
+#include <cmath>
+#include <limits>
 
 #include <cstdint>
 
@@ -1108,6 +1115,130 @@ TEST(FileManagerQtTest, RefinedDelegatePaintsBadgesStatusDotAndCardOffscreen) {
     EXPECT_GE(badgeDelCount, 3);
     EXPECT_GE(statusDotDelCount, 2);
     EXPECT_GE(mouseTrackedCount, 4);
+}
+
+TEST(FileManagerQtTest, IconFactoryCachesBySizeDprAndColorAndBoundsEntries) {
+    tfm::gui::clearIconCache();
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 0U);
+
+    // Distinct (id, logicalPx, dpr, color) produce distinct cache entries.
+    const QPixmap p1{tfm::gui::loadIconPixmap(tfm::gui::IconId::Film, 20, 1.0, QColor{0xE2, 0xE8, 0xF0})};
+    const std::size_t afterFirst{tfm::gui::iconCacheSize()};
+    EXPECT_EQ(afterFirst, 1U);
+    if (!p1.isNull()) {
+        EXPECT_EQ(p1.width(), 20);
+        EXPECT_DOUBLE_EQ(p1.devicePixelRatio(), 1.0);
+    }
+
+    // Exact repeat hits cache without growing entry count.
+    const QPixmap p1Repeat{tfm::gui::loadIconPixmap(tfm::gui::IconId::Film, 20, 1.0, QColor{0xE2, 0xE8, 0xF0})};
+    EXPECT_EQ(tfm::gui::iconCacheSize(), afterFirst);
+    EXPECT_EQ(p1Repeat.size(), p1.size());
+
+    // Fractional DPR rounds physical size cleanly.
+    const QPixmap p125{tfm::gui::loadIconPixmap(tfm::gui::IconId::Film, 20, 1.25, QColor{0xE2, 0xE8, 0xF0})};
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 2U);
+    if (!p125.isNull()) {
+        EXPECT_EQ(p125.width(), static_cast<int>(std::lround(20.0 * 1.25)));
+        EXPECT_DOUBLE_EQ(p125.devicePixelRatio(), 1.25);
+    }
+
+    const QPixmap p150{tfm::gui::loadIconPixmap(tfm::gui::IconId::Film, 20, 1.5, QColor{0xE2, 0xE8, 0xF0})};
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 3U);
+    if (!p150.isNull()) {
+        EXPECT_EQ(p150.width(), 30);
+        EXPECT_DOUBLE_EQ(p150.devicePixelRatio(), 1.5);
+    }
+
+    // Different tint color creates distinct cache entry for monochrome icons.
+    static_cast<void>(tfm::gui::loadIconPixmap(tfm::gui::IconId::Film, 20, 1.0, QColor{0x38, 0xBD, 0xF8}));
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 4U);
+
+    // Multi-color icons ignore tint differences in the cache key.
+    const std::size_t beforePoster{tfm::gui::iconCacheSize()};
+    static_cast<void>(tfm::gui::loadIconPixmap(tfm::gui::IconId::PlaceholderPoster, 32, 1.0, QColor{0xFF, 0x00, 0x00}));
+    static_cast<void>(tfm::gui::loadIconPixmap(tfm::gui::IconId::PlaceholderPoster, 32, 1.0, QColor{0x00, 0xFF, 0x00}));
+    EXPECT_EQ(tfm::gui::iconCacheSize(), beforePoster + 1U);
+
+    // Invalid size and DPR values clamp safely without crashing.
+    const QPixmap clampedLow{tfm::gui::loadIconPixmap(tfm::gui::IconId::Search, 0, -2.0, QColor{0xE2, 0xE8, 0xF0})};
+    const QPixmap clampedHigh{tfm::gui::loadIconPixmap(tfm::gui::IconId::Search, 5000, 99.0, QColor{0xE2, 0xE8, 0xF0})};
+    const QPixmap clampedNan{tfm::gui::loadIconPixmap(
+        tfm::gui::IconId::Search, 16, std::numeric_limits<qreal>::quiet_NaN(), QColor{0xE2, 0xE8, 0xF0})};
+    if (!clampedLow.isNull()) {
+        EXPECT_EQ(clampedLow.width(), 1);
+        EXPECT_DOUBLE_EQ(clampedLow.devicePixelRatio(), 1.0);
+    }
+    if (!clampedHigh.isNull()) {
+        EXPECT_EQ(clampedHigh.width(), 4096);
+        EXPECT_DOUBLE_EQ(clampedHigh.devicePixelRatio(), 4.0);
+    }
+    if (!clampedNan.isNull()) {
+        EXPECT_EQ(clampedNan.width(), 16);
+        EXPECT_DOUBLE_EQ(clampedNan.devicePixelRatio(), 1.0);
+    }
+
+    // Legacy loadIcon() still returns a valid non-null QIcon.
+    EXPECT_FALSE(tfm::gui::loadIcon(tfm::gui::IconId::Folder).isNull());
+
+    // Cache cap prevents unbounded memory growth.
+    tfm::gui::clearIconCache();
+    for (int sz{1}; sz <= static_cast<int>(tfm::gui::kMaxIconCacheEntries) + 20; ++sz) {
+        static_cast<void>(tfm::gui::loadIconPixmap(tfm::gui::IconId::Tv, sz, 1.0, QColor{0xE2, 0xE8, 0xF0}));
+    }
+    EXPECT_LE(tfm::gui::iconCacheSize(), tfm::gui::kMaxIconCacheEntries);
+    tfm::gui::clearIconCache();
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 0U);
+}
+
+TEST(FileManagerQtTest, UiMotionHandlesNullDisabledRapidToggleAndTabFade) {
+    ASSERT_NE(qApp, nullptr);
+
+    // Null widget guards must be safe no-ops.
+    tfm::gui::animateReveal(nullptr, true);
+    tfm::gui::animateReveal(nullptr, false);
+    tfm::gui::animateTabFade(nullptr);
+    tfm::gui::showToast(nullptr, QStringLiteral("Hello"));
+    tfm::gui::showToast(nullptr, QStringLiteral(""));
+
+    QWidget parent{};
+    parent.resize(400, 300);
+    QWidget banner{&parent};
+    banner.setVisible(false);
+
+    // Motion disabled toggles visibility synchronously.
+    tfm::gui::setMotionEnabled(false);
+    EXPECT_FALSE(tfm::gui::motionEnabled());
+    tfm::gui::animateReveal(&banner, true);
+    EXPECT_FALSE(banner.isHidden());
+    tfm::gui::animateReveal(&banner, false);
+    EXPECT_TRUE(banner.isHidden());
+
+    // Re-enable motion and verify synchronous show + rapid toggle cancellation.
+    tfm::gui::setMotionEnabled(true);
+    tfm::gui::animateReveal(&banner, true, 160);
+    EXPECT_FALSE(banner.isHidden());
+    tfm::gui::animateReveal(&banner, false, 160);
+    tfm::gui::animateReveal(&banner, true, 160);
+    EXPECT_FALSE(banner.isHidden());
+
+    // Tab fade handles valid page and zero duration cleanly.
+    QWidget tabPage{&parent};
+    tfm::gui::animateTabFade(&tabPage, 120);
+    tfm::gui::animateTabFade(&tabPage, 0);
+
+    // Empty toast is ignored; valid toast is non-focus-stealing and click-through.
+    tfm::gui::showToast(&parent, QStringLiteral(""), 100);
+    EXPECT_TRUE(parent.findChildren<QLabel*>(QStringLiteral("tfmToast")).isEmpty());
+    tfm::gui::showToast(&parent, QStringLiteral("Saved"), 50);
+    const auto toasts{parent.findChildren<QLabel*>(QStringLiteral("tfmToast"))};
+    ASSERT_EQ(toasts.size(), 1);
+    EXPECT_TRUE(toasts[0]->testAttribute(Qt::WA_TransparentForMouseEvents));
+    EXPECT_TRUE(toasts[0]->testAttribute(Qt::WA_ShowWithoutActivating));
+    EXPECT_FALSE(toasts[0]->isHidden());
+
+    // Restore default motion state.
+    tfm::gui::setMotionEnabled(true);
 }
 
 } // namespace

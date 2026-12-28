@@ -62,6 +62,8 @@ add_library(GuiQtCore STATIC
     I18nManager.cpp
     ThemePalette.h
     ThemePalette.cpp
+    UiMotion.h
+    UiMotion.cpp
     resources.qrc
 )
 

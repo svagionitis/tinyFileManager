@@ -53,6 +53,7 @@
 #include "SyncFilterDialog.h"
 #include "ThemePalette.h"
 #include "TraktSyncDialog.h"
+#include "UiMotion.h"
 #include "DisplayFormat.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
@@ -124,9 +125,7 @@ void MainWindow::setupUi() {
         static_cast<void>(controller_.recoverRenameJournal(tfm::file::JournalRecoveryMode::Resume));
     });
     connect(dismissBtn, &QPushButton::clicked, this, [this]() {
-        if (recoveryBanner_ != nullptr) {
-            recoveryBanner_->setVisible(false);
-        }
+        animateReveal(recoveryBanner_, false);
     });
 
     auto filterOwner{std::make_unique<QLineEdit>(central)};
@@ -624,6 +623,12 @@ void MainWindow::setupUi() {
     auto trafficOwner{std::make_unique<TrafficInspectorWidget>(256U, inspectorTabs_)};
     trafficInspector_ = trafficOwner.release();
     inspectorTabs_->addTab(trafficInspector_, QStringLiteral("Traffic"));
+
+    connect(inspectorTabs_, &QTabWidget::currentChanged, this, [this](int idx) {
+        if (inspectorTabs_ != nullptr) {
+            animateTabFade(inspectorTabs_->widget(idx));
+        }
+    });
 
     connect(navRail_, &QListWidget::currentRowChanged, this, &MainWindow::selectPage);
     connect(filterEdit_, &QLineEdit::textChanged, this, &MainWindow::setFilterText);
@@ -1377,7 +1382,7 @@ void MainWindow::updateRecoveryBanner(bool pending) {
     if (recoveryBanner_ == nullptr) {
         return;
     }
-    recoveryBanner_->setVisible(pending);
+    animateReveal(recoveryBanner_, pending);
     if (pending && (recoveryLabel_ != nullptr)) {
         const QString path{controller_.pendingRenameJournalPath()};
         recoveryLabel_->setText(

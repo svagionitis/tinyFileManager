@@ -17,6 +17,10 @@ inline constexpr double kBadgeRadius{4.0};
 inline constexpr double kCardRadius{6.0};
 inline constexpr int kStatusDotSize{7};
 inline constexpr int kRowHoverAlpha{36};
+inline constexpr int kBannerFadeMs{160};
+inline constexpr int kTabFadeMs{120};
+inline constexpr int kToastFadeMs{180};
+inline constexpr int kToastHoldMs{2400};
 
 /// @brief Build a fixed-pitch font for aligned numeric table columns (size, duration, bitrate).
 /// @return System fixed-pitch font sized to 11 px.

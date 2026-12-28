@@ -2,9 +2,12 @@
 /// @brief Cached HiDPI theme-aware SVG icon loader for tfm-gui.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
+#include <QColor>
 #include <QIcon>
+#include <QPixmap>
 #include <QString>
 
 namespace tfm::gui {
@@ -44,12 +47,39 @@ enum class IconTone : std::uint8_t {
     Muted
 };
 
+/// @brief Maximum number of cached icon/pixmap entries before cache reset.
+inline constexpr std::size_t kMaxIconCacheEntries{256U};
+
 /// @brief Return the Qt resource path (`:/icons/...`) for an IconId.
 /// @param[in] id Target icon identifier.
 /// @return Resource path string.
 [[nodiscard]] QString iconResourcePath(IconId id);
 
-/// @brief Load a cached, HiDPI, theme-tinted QIcon for the requested IconId.
+/// @brief Load a cached HiDPI QPixmap rendered at exact logical size and DPR.
+/// @param[in] id Target icon identifier.
+/// @param[in] logicalPx Logical width/height in pixels (clamped to [1, 1024]).
+/// @param[in] dpr Device pixel ratio (clamped to [1.0, 4.0]).
+/// @param[in] color Optional tint color for monochrome icons (ignored for multi-color SVGs).
+/// @return Rendered QPixmap with devicePixelRatio set, or null QPixmap on error.
+[[nodiscard]] QPixmap loadIconPixmap(IconId id,
+                                     int logicalPx,
+                                     qreal dpr,
+                                     const QColor& color = QColor{});
+
+/// @brief Load a cached, HiDPI, theme-tinted QIcon for an explicit size and DPR.
+/// @param[in] id Target icon identifier.
+/// @param[in] logicalPx Logical width/height in pixels (clamped to [1, 1024]).
+/// @param[in] dpr Device pixel ratio (clamped to [1.0, 4.0]).
+/// @param[in] darkTheme True for dark theme stroke palette, false for light theme.
+/// @param[in] tone Semantic tint (`Normal`, `Active`, or `Muted`).
+/// @return Non-null QIcon ready for QAction, QListWidgetItem, or QWidget::setWindowIcon().
+[[nodiscard]] QIcon loadIconForDpr(IconId id,
+                                   int logicalPx,
+                                   qreal dpr,
+                                   bool darkTheme = true,
+                                   IconTone tone = IconTone::Normal);
+
+/// @brief Load a cached, HiDPI, theme-tinted QIcon using default size and screen DPR.
 /// @param[in] id Target icon identifier.
 /// @param[in] darkTheme True for dark theme stroke palette, false for light theme.
 /// @param[in] tone Semantic tint (`Normal`, `Active`, or `Muted`).
@@ -57,5 +87,12 @@ enum class IconTone : std::uint8_t {
 [[nodiscard]] QIcon loadIcon(IconId id,
                              bool darkTheme = true,
                              IconTone tone = IconTone::Normal);
+
+/// @brief Clear all cached SVG icon and pixmap entries.
+void clearIconCache();
+
+/// @brief Return total number of entries currently held in icon and pixmap caches.
+/// @return Combined cache entry count.
+[[nodiscard]] std::size_t iconCacheSize() noexcept;
 
 } // namespace tfm::gui

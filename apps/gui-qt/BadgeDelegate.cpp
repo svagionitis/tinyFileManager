@@ -237,11 +237,10 @@ void BadgeDelegate::paintPosterCard(QPainter* painter,
     QPixmap pixmap{raw.canConvert<QPixmap>() ? raw.value<QPixmap>() : QPixmap{}};
     if (pixmap.isNull()) {
         const qreal dpr{painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0};
-        const QSize targetSize{static_cast<int>(static_cast<qreal>(cardRect.width()) * dpr),
-                               static_cast<int>(static_cast<qreal>(cardRect.height()) * dpr)};
-        const QIcon fallback{loadIcon(IconId::PlaceholderPoster)};
-        pixmap = fallback.pixmap(targetSize);
-        pixmap.setDevicePixelRatio(dpr);
+        const int targetPx{(cardRect.width() > cardRect.height())
+                               ? cardRect.width()
+                               : cardRect.height()};
+        pixmap = loadIconPixmap(IconId::PlaceholderPoster, targetPx, dpr);
     }
 
     if (!pixmap.isNull()) {
