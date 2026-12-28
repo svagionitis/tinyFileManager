@@ -123,27 +123,25 @@ Every JSON config enforces:
 ### 3.3 `movies.json` (`MoviesConfig`)
 - `version`: `1`
 - `dataSources[]`: `ManagedDataSource` entries for `DataSourceKind::Movies`
-- `scrapers`: `preferred` (`"tmdb"`), `fallbacks[]` (`["omdb", "imdb", "wikidata"]`), `artwork[]` (`["tmdb", "fanart"]`), `subtitles[]` (`["opensubtitles"]`)
+- `scrape`: unified `ScrapeSettings` object (replaces flat `preferredScraper` / `fallbackScrapers` / `artworkScrapers` / `subtitleScrapers` / `subtitleLanguages` / `autoDownloadSubtitles`; defaults: `"tmdb"`, `["omdb", "imdb", "wikidata"]`, `["tmdb", "fanart"]`, `["opensubtitles"]`, `subtitleLanguages: ["en"]`, `autoDownloadSubtitles: false`). Target schema and plan: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md).
 - `nfo`: `format` (`"kodi"`), `filename` (`"<stem>.nfo"`), `parseOnScan` (`true`)
 - `renamer`: `folderPattern` (`"${title} (${year})"`), `filePattern` (`"${title} (${year})"`)
 - `artwork`: `posterTemplate` (`"poster.jpg"`), `fanartTemplate` (`"fanart.jpg"`), `trailerTemplate` (`"${stem}-trailer.strm"`)
-- `subtitles`: `languages[]` (`["en"]`), `autoDownload` (`false`)
 - `scanner`: `minVideoSizeBytes` (`0`), `enableStacking` (`true`), `detectDiscFolders` (`true`), `ignoreSamples` (`true`), `probeMediaOnScan` (`false`), `extrasFolderNames[]`, `trailerFolderNames[]`, `subtitleFolderNames[]`, `artworkFolderNames[]`, `cleanTitleTokens[]`
 
 ### 3.4 `tvShows.json` (`TvShowsConfig`)
 - `version`: `1`
 - `dataSources[]`: `ManagedDataSource` entries for `DataSourceKind::TvShows`
-- `scrapers`: `preferred` (`"tvdb"`), `fallbacks[]` (`["tmdb", "nextepisode"]`), `artwork[]` (`["tvdb", "fanart", "tmdb"]`), `subtitles[]` (`["opensubtitles"]`)
+- `scrape`: unified `ScrapeSettings` object (replaces flat scraper/subtitle keys; defaults: `"tvdb"`, `["tmdb", "nextepisode"]`, `["tvdb", "fanart", "tmdb"]`, `["opensubtitles"]`, `subtitleLanguages: ["en"]`, `autoDownloadSubtitles: false`). Target schema and plan: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md).
 - `nfo`: `format` (`"kodi"`), `showFilename` (`"tvshow.nfo"`), `episodeFilename` (`"<stem>.nfo"`), `parseOnScan` (`true`)
 - `renamer`: `showFolderPattern` (`"${showTitle} (${year})"`), `seasonFolderPattern` (`"Season ${season02}"`), `episodeFilePattern` (`"${showTitle} - S${season02}E${episode02} - ${episodeTitle}"`), `specialsFolderName` (`"Specials"`)
 - `artwork`: `posterTemplate` (`"poster.jpg"`), `fanartTemplate` (`"fanart.jpg"`)
-- `subtitles`: `languages[]` (`["en"]`), `autoDownload` (`false`)
 - `scanner`: `minVideoSizeBytes` (`0`), `ignoreSamples` (`true`), `probeMediaOnScan` (`false`), `subtitleFolderNames[]`, `artworkFolderNames[]`, `cleanTitleTokens[]`
 
 ### 3.5 `music.json` (`MusicConfig`)
 - `version`: `1`
 - `dataSources[]`: `ManagedDataSource` entries for `DataSourceKind::Music`
-- `scrapers`: `preferred` (`"musicbrainz"`), `fallbacks[]` (`["theaudiodb", "discogs", "lastfm"]`), `artwork[]` (`["theaudiodb", "fanart"]`)
+- `scrape`: unified `ScrapeSettings` object (replaces flat scraper keys; defaults: `"musicbrainz"`, `["theaudiodb", "discogs", "lastfm"]`, `["theaudiodb", "fanart"]`). Target schema and plan: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md).
 - `nfo`: `parseOnScan` (`true`)
 - `renamer`: `artistFolderPattern` (`"${artist}"`), `albumFolderPattern` (`"${album} (${year})"`), `trackFilePattern` (`"${track02} - ${title}"`)
 - `artwork`: `coverTemplate` (`"cover.jpg"`)

@@ -31,17 +31,40 @@ enum class ScrapeOverwritePolicy : std::uint8_t {
 /// @struct ScrapeSettings
 /// @brief Common scraping policy shared by MoviesConfig, TvShowsConfig, and MusicConfig.
 struct ScrapeSettings final {
+    std::string preferredScraper{};
+    std::vector<std::string> fallbackScrapers{};
+    std::vector<std::string> artworkScrapers{};
+    std::vector<std::string> subtitleScrapers{};
+    std::vector<std::string> trailerScrapers{};
+
     std::string language{"en"};
     std::string certificationCountry{"US"};
     std::string releaseDateCountry{};
     double minMatchScore{0.75};
     bool enableFallback{true};
     ScrapeOverwritePolicy overwritePolicy{ScrapeOverwritePolicy::KeepExisting};
+
     bool fetchAllRatings{true};
     std::vector<std::string> ratingSources{};
     bool capitalizeTitles{false};
+    std::vector<std::string> enabledFields{};
+
     std::vector<std::string> artworkLanguages{"en"};
     bool preferTextlessFanart{true};
+    std::vector<std::string> subtitleLanguages{"en"};
+    bool autoDownloadSubtitles{false};
+
+    /// @brief Clamp match score into [0.0, 1.0] (non-finite values map to 0.75).
+    [[nodiscard]] static double clampMatchScore(double score) noexcept;
+
+    /// @brief Default ScrapeSettings for MoviesConfig.
+    [[nodiscard]] static ScrapeSettings defaultMovies();
+
+    /// @brief Default ScrapeSettings for TvShowsConfig.
+    [[nodiscard]] static ScrapeSettings defaultTvShows();
+
+    /// @brief Default ScrapeSettings for MusicConfig.
+    [[nodiscard]] static ScrapeSettings defaultMusic();
 };
 
 /// @struct FilesConfig
@@ -81,11 +104,7 @@ struct MoviesConfig final {
 
     std::uint32_t version{kCurrentVersion};
     std::vector<ManagedDataSource> dataSources{};
-
-    std::string preferredScraper{"tmdb"};
-    std::vector<std::string> fallbackScrapers{"omdb", "imdb", "wikidata"};
-    std::vector<std::string> artworkScrapers{"tmdb", "fanart"};
-    std::vector<std::string> subtitleScrapers{"opensubtitles"};
+    ScrapeSettings scrape{ScrapeSettings::defaultMovies()};
 
     std::string nfoFormat{"kodi"};
     std::string nfoFilename{"<stem>.nfo"};
@@ -104,9 +123,6 @@ struct MoviesConfig final {
     std::string setArtworkLayout{"kodi-subfolder"};
     std::string setArtworkIdSuffix{"none"};
     bool cacheActorThumbs{false};
-
-    std::vector<std::string> subtitleLanguages{"en"};
-    bool autoDownloadSubtitles{false};
 
     std::uint64_t minVideoSizeBytes{0U};
     bool enableStacking{true};
@@ -161,11 +177,7 @@ struct TvShowsConfig final {
 
     std::uint32_t version{kCurrentVersion};
     std::vector<ManagedDataSource> dataSources{};
-
-    std::string preferredScraper{"tvdb"};
-    std::vector<std::string> fallbackScrapers{"tmdb", "nextepisode"};
-    std::vector<std::string> artworkScrapers{"tvdb", "fanart", "tmdb"};
-    std::vector<std::string> subtitleScrapers{"opensubtitles"};
+    ScrapeSettings scrape{ScrapeSettings::defaultTvShows()};
 
     std::string nfoFormat{"kodi"};
     std::string showNfoFilename{"tvshow.nfo"};
@@ -180,9 +192,6 @@ struct TvShowsConfig final {
     std::string posterTemplate{"poster.jpg"};
     std::string fanartTemplate{"fanart.jpg"};
     bool cacheActorThumbs{false};
-
-    std::vector<std::string> subtitleLanguages{"en"};
-    bool autoDownloadSubtitles{false};
 
     std::uint64_t minVideoSizeBytes{0U};
     bool ignoreSamples{true};
@@ -225,10 +234,7 @@ struct MusicConfig final {
 
     std::uint32_t version{kCurrentVersion};
     std::vector<ManagedDataSource> dataSources{};
-
-    std::string preferredScraper{"musicbrainz"};
-    std::vector<std::string> fallbackScrapers{"theaudiodb", "discogs", "lastfm"};
-    std::vector<std::string> artworkScrapers{"theaudiodb", "fanart"};
+    ScrapeSettings scrape{ScrapeSettings::defaultMusic()};
 
     bool parseNfoOnScan{true};
 

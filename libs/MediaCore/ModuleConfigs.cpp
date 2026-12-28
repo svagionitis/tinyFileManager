@@ -2,10 +2,13 @@
 /// @brief Implementation of modular JSON configuration files (`files.json`, `movies.json`, `tvShows.json`, `music.json`).
 #include "ModuleConfigs.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
+#include <locale>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -107,6 +110,135 @@ MusicLayoutMode slugToLayout(std::string_view slug) noexcept {
 
 constexpr std::size_t kMaxArrayItems{4096U};
 constexpr std::size_t kConfigMaxDepth{16U};
+constexpr double kDefaultMatchScore{0.75};
+
+std::string_view overwriteToSlug(ScrapeOverwritePolicy p) noexcept {
+    switch (p) {
+        case ScrapeOverwritePolicy::OverwriteSelected:
+            return "overwrite_selected";
+        case ScrapeOverwritePolicy::ForceOverwrite:
+            return "force_overwrite";
+        case ScrapeOverwritePolicy::KeepExisting:
+        default:
+            return "keep_existing";
+    }
+}
+
+ScrapeOverwritePolicy slugToOverwrite(std::string_view slug) noexcept {
+    if (tfm::file::equalsIgnoreCase(slug, "overwrite_selected")) {
+        return ScrapeOverwritePolicy::OverwriteSelected;
+    }
+    if (tfm::file::equalsIgnoreCase(slug, "force_overwrite")) {
+        return ScrapeOverwritePolicy::ForceOverwrite;
+    }
+    return ScrapeOverwritePolicy::KeepExisting;
+}
+
+bool readDoubleField(const tfm::file::JsonValue& obj,
+                     std::string_view key,
+                     double& dst) noexcept {
+    const tfm::file::JsonValue* const n{obj.find(key)};
+    if (n == nullptr) {
+        return true;
+    }
+    if (!n->isNumber() || !std::isfinite(n->numberVal)) {
+        return false;
+    }
+    dst = n->numberVal;
+    return true;
+}
+
+std::string formatScore(double score) {
+    std::ostringstream oss{};
+    oss.imbue(std::locale::classic());
+    oss << ScrapeSettings::clampMatchScore(score);
+    return oss.str();
+}
+
+void appendScrapeObject(std::string& out, const ScrapeSettings& s) {
+    out.append(",\n  \"scrape\": {\n");
+    out.append("    \"preferredScraper\": \"");
+    out.append(CatalogExporter::escapeJson(s.preferredScraper));
+    out.append("\",\n    \"fallbackScrapers\": ");
+    ConfigJsonWriter::appendStringArray(out, s.fallbackScrapers);
+    out.append(",\n    \"artworkScrapers\": ");
+    ConfigJsonWriter::appendStringArray(out, s.artworkScrapers);
+    out.append(",\n    \"subtitleScrapers\": ");
+    ConfigJsonWriter::appendStringArray(out, s.subtitleScrapers);
+    out.append(",\n    \"trailerScrapers\": ");
+    ConfigJsonWriter::appendStringArray(out, s.trailerScrapers);
+    out.append(",\n    \"language\": \"");
+    out.append(CatalogExporter::escapeJson(s.language));
+    out.append("\",\n    \"certificationCountry\": \"");
+    out.append(CatalogExporter::escapeJson(s.certificationCountry));
+    out.append("\",\n    \"releaseDateCountry\": \"");
+    out.append(CatalogExporter::escapeJson(s.releaseDateCountry));
+    out.append("\",\n    \"minMatchScore\": ");
+    out.append(formatScore(s.minMatchScore));
+    out.append(",\n    \"enableFallback\": ");
+    out.append(s.enableFallback ? "true" : "false");
+    out.append(",\n    \"overwritePolicy\": \"");
+    out.append(overwriteToSlug(s.overwritePolicy));
+    out.append("\",\n    \"fetchAllRatings\": ");
+    out.append(s.fetchAllRatings ? "true" : "false");
+    out.append(",\n    \"ratingSources\": ");
+    ConfigJsonWriter::appendStringArray(out, s.ratingSources);
+    out.append(",\n    \"capitalizeTitles\": ");
+    out.append(s.capitalizeTitles ? "true" : "false");
+    out.append(",\n    \"enabledFields\": ");
+    ConfigJsonWriter::appendStringArray(out, s.enabledFields);
+    out.append(",\n    \"artworkLanguages\": ");
+    ConfigJsonWriter::appendStringArray(out, s.artworkLanguages);
+    out.append(",\n    \"preferTextlessFanart\": ");
+    out.append(s.preferTextlessFanart ? "true" : "false");
+    out.append(",\n    \"subtitleLanguages\": ");
+    ConfigJsonWriter::appendStringArray(out, s.subtitleLanguages);
+    out.append(",\n    \"autoDownloadSubtitles\": ");
+    out.append(s.autoDownloadSubtitles ? "true" : "false");
+    out.append("\n  }");
+}
+
+bool parseScrapeObject(const tfm::file::JsonValue& obj, ScrapeSettings& out) {
+    if (!obj.isObject()) {
+        return false;
+    }
+    std::string policyStr{};
+    double score{out.minMatchScore};
+    if (!obj.readStr("preferredScraper", out.preferredScraper) ||
+        !obj.readStrArr("fallbackScrapers", out.fallbackScrapers, kMaxArrayItems) ||
+        !obj.readStrArr("artworkScrapers", out.artworkScrapers, kMaxArrayItems) ||
+        !obj.readStrArr("subtitleScrapers", out.subtitleScrapers, kMaxArrayItems) ||
+        !obj.readStrArr("trailerScrapers", out.trailerScrapers, kMaxArrayItems) ||
+        !obj.readStr("language", out.language) ||
+        !obj.readStr("certificationCountry", out.certificationCountry) ||
+        !obj.readStr("releaseDateCountry", out.releaseDateCountry) ||
+        !readDoubleField(obj, "minMatchScore", score) ||
+        !obj.readBool("enableFallback", out.enableFallback) ||
+        !obj.readStr("overwritePolicy", policyStr) ||
+        !obj.readBool("fetchAllRatings", out.fetchAllRatings) ||
+        !obj.readStrArr("ratingSources", out.ratingSources, kMaxArrayItems) ||
+        !obj.readBool("capitalizeTitles", out.capitalizeTitles) ||
+        !obj.readStrArr("enabledFields", out.enabledFields, kMaxArrayItems) ||
+        !obj.readStrArr("artworkLanguages", out.artworkLanguages, kMaxArrayItems) ||
+        !obj.readBool("preferTextlessFanart", out.preferTextlessFanart) ||
+        !obj.readStrArr("subtitleLanguages", out.subtitleLanguages, kMaxArrayItems) ||
+        !obj.readBool("autoDownloadSubtitles", out.autoDownloadSubtitles)) {
+        return false;
+    }
+    out.minMatchScore = ScrapeSettings::clampMatchScore(score);
+    if (!policyStr.empty()) {
+        out.overwritePolicy = slugToOverwrite(policyStr);
+    }
+    return true;
+}
+
+bool readScrapeField(const tfm::file::JsonValue& root, ScrapeSettings& out) {
+    const tfm::file::JsonValue* const n{root.find("scrape")};
+    if (n == nullptr) {
+        return true;
+    }
+    return parseScrapeObject(*n, out);
+}
 
 bool readSourcesField(const tfm::file::JsonValue& obj,
                       DataSourceKind defaultKind,
@@ -260,6 +392,51 @@ tfm::file::FileError saveWithBackup(tfm::file::IFileSystem& fs,
 }
 
 } // namespace
+
+// --- ScrapeSettings ---
+
+double ScrapeSettings::clampMatchScore(double score) noexcept {
+    if (!std::isfinite(score)) {
+        return kDefaultMatchScore;
+    }
+    if (score < 0.0) {
+        return 0.0;
+    }
+    if (score > 1.0) {
+        return 1.0;
+    }
+    return score;
+}
+
+ScrapeSettings ScrapeSettings::defaultMovies() {
+    ScrapeSettings s{};
+    s.preferredScraper = "tmdb";
+    s.fallbackScrapers = {"omdb", "imdb", "wikidata"};
+    s.artworkScrapers = {"tmdb", "fanart"};
+    s.subtitleScrapers = {"opensubtitles"};
+    s.subtitleLanguages = {"en"};
+    return s;
+}
+
+ScrapeSettings ScrapeSettings::defaultTvShows() {
+    ScrapeSettings s{};
+    s.preferredScraper = "tvdb";
+    s.fallbackScrapers = {"tmdb", "nextepisode"};
+    s.artworkScrapers = {"tvdb", "fanart", "tmdb"};
+    s.subtitleScrapers = {"opensubtitles"};
+    s.subtitleLanguages = {"en"};
+    return s;
+}
+
+ScrapeSettings ScrapeSettings::defaultMusic() {
+    ScrapeSettings s{};
+    s.preferredScraper = "musicbrainz";
+    s.fallbackScrapers = {"theaudiodb", "discogs", "lastfm"};
+    s.artworkScrapers = {"theaudiodb", "fanart"};
+    s.subtitleScrapers = {};
+    s.subtitleLanguages = {};
+    return s;
+}
 
 // --- FilesConfig ---
 
@@ -445,14 +622,7 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     out.append(std::to_string(cfg.version));
     out.append(",\n  \"dataSources\": ");
     ConfigJsonWriter::appendSources(out, cfg.dataSources, 4U);
-    out.append(",\n  \"preferredScraper\": \"");
-    out.append(CatalogExporter::escapeJson(cfg.preferredScraper));
-    out.append("\",\n  \"fallbackScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.fallbackScrapers);
-    out.append(",\n  \"artworkScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.artworkScrapers);
-    out.append(",\n  \"subtitleScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.subtitleScrapers);
+    appendScrapeObject(out, cfg.scrape);
     out.append(",\n  \"nfoFormat\": \"");
     out.append(CatalogExporter::escapeJson(cfg.nfoFormat));
     out.append("\",\n  \"nfoFilename\": \"");
@@ -483,10 +653,6 @@ std::string MoviesConfig::toJson(const MoviesConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.setArtworkIdSuffix));
     out.append("\",\n  \"cacheActorThumbs\": ");
     out.append(cfg.cacheActorThumbs ? "true" : "false");
-    out.append(",\n  \"subtitleLanguages\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.subtitleLanguages);
-    out.append(",\n  \"autoDownloadSubtitles\": ");
-    out.append(cfg.autoDownloadSubtitles ? "true" : "false");
     out.append(",\n  \"minVideoSizeBytes\": ");
     out.append(std::to_string(cfg.minVideoSizeBytes));
     out.append(",\n  \"enableStacking\": ");
@@ -523,10 +689,7 @@ bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
     }
     return root.readU32("version", outCfg.version) &&
            readSourcesField(root, DataSourceKind::Movies, outCfg.dataSources) &&
-           root.readStr("preferredScraper", outCfg.preferredScraper) &&
-           root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) &&
-           root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) &&
-           root.readStrArr("subtitleScrapers", outCfg.subtitleScrapers, kMaxArrayItems) &&
+           readScrapeField(root, outCfg.scrape) &&
            root.readStr("nfoFormat", outCfg.nfoFormat) &&
            root.readStr("nfoFilename", outCfg.nfoFilename) &&
            root.readStrArr("nfoFilenames", outCfg.nfoFilenames, kMaxArrayItems) &&
@@ -542,8 +705,6 @@ bool MoviesConfig::fromJson(std::string_view jsonText, MoviesConfig& outCfg) {
            root.readStr("fanartTemplate", outCfg.fanartTemplate) &&
            root.readBool("cacheActorThumbs", outCfg.cacheActorThumbs) &&
            root.readStr("trailerTemplate", outCfg.trailerTemplate) &&
-           root.readStrArr("subtitleLanguages", outCfg.subtitleLanguages, kMaxArrayItems) &&
-           root.readBool("autoDownloadSubtitles", outCfg.autoDownloadSubtitles) &&
            root.readU64("minVideoSizeBytes", outCfg.minVideoSizeBytes) &&
            root.readBool("enableStacking", outCfg.enableStacking) &&
            root.readBool("detectDiscFolders", outCfg.detectDiscFolders) &&
@@ -612,14 +773,7 @@ std::string TvShowsConfig::toJson(const TvShowsConfig& cfg) {
     out.append(std::to_string(cfg.version));
     out.append(",\n  \"dataSources\": ");
     ConfigJsonWriter::appendSources(out, cfg.dataSources, 4U);
-    out.append(",\n  \"preferredScraper\": \"");
-    out.append(CatalogExporter::escapeJson(cfg.preferredScraper));
-    out.append("\",\n  \"fallbackScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.fallbackScrapers);
-    out.append(",\n  \"artworkScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.artworkScrapers);
-    out.append(",\n  \"subtitleScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.subtitleScrapers);
+    appendScrapeObject(out, cfg.scrape);
     out.append(",\n  \"nfoFormat\": \"");
     out.append(CatalogExporter::escapeJson(cfg.nfoFormat));
     out.append("\",\n  \"showNfoFilename\": \"");
@@ -642,10 +796,6 @@ std::string TvShowsConfig::toJson(const TvShowsConfig& cfg) {
     out.append(CatalogExporter::escapeJson(cfg.fanartTemplate));
     out.append("\",\n  \"cacheActorThumbs\": ");
     out.append(cfg.cacheActorThumbs ? "true" : "false");
-    out.append(",\n  \"subtitleLanguages\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.subtitleLanguages);
-    out.append(",\n  \"autoDownloadSubtitles\": ");
-    out.append(cfg.autoDownloadSubtitles ? "true" : "false");
     out.append(",\n  \"minVideoSizeBytes\": ");
     out.append(std::to_string(cfg.minVideoSizeBytes));
     out.append(",\n  \"ignoreSamples\": ");
@@ -674,10 +824,7 @@ bool TvShowsConfig::fromJson(std::string_view jsonText, TvShowsConfig& outCfg) {
     }
     return root.readU32("version", outCfg.version) &&
            readSourcesField(root, DataSourceKind::TvShows, outCfg.dataSources) &&
-           root.readStr("preferredScraper", outCfg.preferredScraper) &&
-           root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) &&
-           root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) &&
-           root.readStrArr("subtitleScrapers", outCfg.subtitleScrapers, kMaxArrayItems) &&
+           readScrapeField(root, outCfg.scrape) &&
            root.readStr("nfoFormat", outCfg.nfoFormat) &&
            root.readStr("showNfoFilename", outCfg.showNfoFilename) &&
            root.readStr("episodeNfoFilename", outCfg.episodeNfoFilename) &&
@@ -689,8 +836,6 @@ bool TvShowsConfig::fromJson(std::string_view jsonText, TvShowsConfig& outCfg) {
            root.readStr("posterTemplate", outCfg.posterTemplate) &&
            root.readStr("fanartTemplate", outCfg.fanartTemplate) &&
            root.readBool("cacheActorThumbs", outCfg.cacheActorThumbs) &&
-           root.readStrArr("subtitleLanguages", outCfg.subtitleLanguages, kMaxArrayItems) &&
-           root.readBool("autoDownloadSubtitles", outCfg.autoDownloadSubtitles) &&
            root.readU64("minVideoSizeBytes", outCfg.minVideoSizeBytes) &&
            root.readBool("ignoreSamples", outCfg.ignoreSamples) &&
            root.readBool("probeMediaOnScan", outCfg.probeMediaOnScan) &&
@@ -755,12 +900,7 @@ std::string MusicConfig::toJson(const MusicConfig& cfg) {
     out.append(std::to_string(cfg.version));
     out.append(",\n  \"dataSources\": ");
     ConfigJsonWriter::appendSources(out, cfg.dataSources, 4U);
-    out.append(",\n  \"preferredScraper\": \"");
-    out.append(CatalogExporter::escapeJson(cfg.preferredScraper));
-    out.append("\",\n  \"fallbackScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.fallbackScrapers);
-    out.append(",\n  \"artworkScrapers\": ");
-    ConfigJsonWriter::appendStringArray(out, cfg.artworkScrapers);
+    appendScrapeObject(out, cfg.scrape);
     out.append(",\n  \"parseNfoOnScan\": ");
     out.append(cfg.parseNfoOnScan ? "true" : "false");
     out.append(",\n  \"renamerArtistFolderPattern\": \"");
@@ -800,9 +940,7 @@ bool MusicConfig::fromJson(std::string_view jsonText, MusicConfig& outCfg) {
     std::string layoutStr{};
     if (!root.readU32("version", outCfg.version) ||
         !readSourcesField(root, DataSourceKind::Music, outCfg.dataSources) ||
-        !root.readStr("preferredScraper", outCfg.preferredScraper) ||
-        !root.readStrArr("fallbackScrapers", outCfg.fallbackScrapers, kMaxArrayItems) ||
-        !root.readStrArr("artworkScrapers", outCfg.artworkScrapers, kMaxArrayItems) ||
+        !readScrapeField(root, outCfg.scrape) ||
         !root.readBool("parseNfoOnScan", outCfg.parseNfoOnScan) ||
         !root.readStr("renamerArtistFolderPattern", outCfg.renamerArtistFolderPattern) ||
         !root.readStr("renamerAlbumFolderPattern", outCfg.renamerAlbumFolderPattern) ||

@@ -1,6 +1,6 @@
 # Scraper Settings Architecture & Implementation Plan
 
-> Related docs: [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [additional_metadata_scrapers_plan.md](additional_metadata_scrapers_plan.md) | [meta_scraper_tv_shows_plan.md](meta_scraper_tv_shows_plan.md) | [subtitle_providers_plan.md](subtitle_providers_plan.md)
+> Related docs: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md) | [module_json_configs_plan.md](module_json_configs_plan.md) | [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [additional_metadata_scrapers_plan.md](additional_metadata_scrapers_plan.md) | [meta_scraper_tv_shows_plan.md](meta_scraper_tv_shows_plan.md) | [subtitle_providers_plan.md](subtitle_providers_plan.md)
 
 Clean-slate design and implementation plan for **tinyMediaManager-style 3-layer scraping settings** across Tier 1 (`libs/ScraperCore`, `libs/MediaCore`), Tier 2 (`libs/FileManagerQt`), and Tier 3 (`apps/cli`, `apps/tui`, `apps/gui-qt`).
 
@@ -281,9 +281,9 @@ struct ScrapeSettings final {
 };
 ```
 
-- Remove the old duplicate top-level fields (`preferredScraper`, `fallbackScrapers`, `artworkScrapers`, `subtitleScrapers`, `subtitleLanguages`, `autoDownloadSubtitles`) from `MoviesConfig`, `TvShowsConfig`, and `MusicConfig`.
-- `AppConfig` (`config.json`) adds global `httpProxyUrl` (`""`) and `httpTimeoutMs` (`10000U`).
-- Clean `toScrapeOptions()` helper converts `ScrapeSettings` -> `tfm::scraper::ScrapeOptions`.
+- Remove the old duplicate top-level fields (`preferredScraper`, `fallbackScrapers`, `artworkScrapers`, `subtitleScrapers`, `subtitleLanguages`, `autoDownloadSubtitles`) from `MoviesConfig`, `TvShowsConfig`, and `MusicConfig` — detailed plan in [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md).
+- `AppConfig` (`config.json`) already has global `httpProxyUrl` (`""`) and `httpTimeoutMs` (`10000U`) in [AppConfig.h](../libs/MediaCore/AppConfig.h#L42-L43).
+- `MediaCore` does not link `ScraperCore`; mapping `ScrapeSettings` -> `tfm::scraper::ScrapeOptions` belongs in Tier 2 (`FileManagerQt`) or `ScraperCore`, not in `ModuleConfigs.h`.
 
 ---
 
@@ -370,11 +370,11 @@ Mapped directly to all 32 providers registered in [ScraperRegistry.cpp](../libs/
    - Added [ScraperConfigStore.h](../libs/ScraperCore/ScraperConfigStore.h)/[ScraperConfigStore.cpp](../libs/ScraperCore/ScraperConfigStore.cpp) with atomic JSON `<dir>/<providerId>.json` load/save/reset/redaction over `IFileSystem`, `ScraperId` traversal rejection, `64 KiB` cap, and `JsonLite` depth bounds.
    - *Verify:* round-trip, redaction (`<REDACTED>`/`<EMPTY>`), traversal, corrupt/oversized/fault-injection tests pass.
 
-3. **Unified `ScrapeSettings` & `MetadataMerge` (`libs/MediaCore` + `libs/ScraperCore`) — *Pending***
-   - Replace duplicate top-level scraper fields in `MoviesConfig`, `TvShowsConfig`, and `MusicConfig` with `ScrapeSettings`.
-   - Add `httpProxyUrl` / `httpTimeoutMs` to `AppConfig`.
-   - Refactor `MetadataMerge` / `IScraper` signatures to take `ScrapeOptions` directly.
-   - *Verify:* update affected config/merge tests; add MC/DC vectors for `KeepExisting` / `OverwriteSelected` / `ForceOverwrite` x `ScrapeFieldMask`.
+3. **Unified `ScrapeSettings` & `MetadataMerge` (`libs/MediaCore` + `libs/ScraperCore`) — *Partially implemented***
+   - Done: replaced duplicate top-level scraper/subtitle fields in `MoviesConfig`, `TvShowsConfig`, and `MusicConfig` with unified `ScrapeSettings scrape{...}` (`"scrape"` JSON object), added default factories and `clampMatchScore()`, updated `TestModuleConfigs.cpp` and `TestController.cpp` (detailed plan: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md)).
+   - Done: `AppConfig` `httpProxyUrl` / `httpTimeoutMs` already added in [AppConfig.h](../libs/MediaCore/AppConfig.h#L42-L43).
+   - Pending: refactor `MetadataMerge` / `IScraper` signatures to take `ScrapeOptions` directly.
+   - *Verify:* `TestModuleConfigs` (9/9) and `TestController` pass; add MC/DC vectors for `KeepExisting` / `OverwriteSelected` / `ForceOverwrite` x `ScrapeFieldMask` when refactoring `MetadataMerge`.
 
 4. **All 32 providers declare `configSchema()` (`libs/ScraperCore`) — *Implemented***
    - Implemented declarative `configSchema()` in `TmdbScraper`, `TvdbScraper`, `ImdbScraper`, `AniDbScraper`, `FanartScraper`, `MpdbScraper`, `TraktScraper`, and `OpenSubtitlesScraper`; remaining 24 providers return `{}`.
@@ -401,3 +401,16 @@ Mapped directly to all 32 providers registered in [ScraperRegistry.cpp](../libs/
 - **Untrusted JSON:** `64 KiB` cap, `JsonLite` recursion depth cap, zero `std::regex`.
 - **Zero-heap `noexcept` fast paths (`ERR55-CPP`):** `ScraperConfig::get*()` and `hasField()` perform zero heap allocations.
 - **DO-178C-inspired coverage:** MC/DC vectors for `ScrapeOverwritePolicy` x `ScrapeFieldMask` and option validation guards; I/O fault injection for missing, unreadable, truncated, and corrupt JSON.
+
+---
+
+## 8. Remaining Incomplete Items (tMM Parity Gap)
+
+Compared against tinyMediaManager (`MediaProviderConfig`, `MediaSearchAndScrapeOptions`, **Settings -> Movies/TV Shows -> Scraper**, and the Universal Scraper):
+
+1. ~~**Duplicate top-level fields in [ModuleConfigs.h](../libs/MediaCore/ModuleConfigs.h):**~~ *Done* — replaced flat fields on `MoviesConfig`, `TvShowsConfig`, and `MusicConfig` with unified `ScrapeSettings scrape{...}` (`"scrape"` JSON object) and expanded unit/edge-case tests ([module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md)).
+2. **`IScraperProvider::configSchema()` & `ScrapeOptions` refactor:** `configSchema()` still defaults to `{}` rather than `= 0`, and `IMetadataScraper` / `IArtworkScraper` / `ITrailerScraper` / `IMusicScraper` + `MetadataMerge` still accept bare `LanguageCode` in places instead of unified `ScrapeOptions`.
+3. **GUI Common tab parity:** confirm [ScraperSettingsDialog.cpp](../apps/gui-qt/ScraperSettingsDialog.cpp) exposes `certificationCountry`, `releaseDateCountry`, `minMatchScore`, `overwritePolicy`, the `ScrapeField` checkbox grid, `ratingSources`, and artwork/subtitle languages.
+4. **Universal / per-field multi-provider routing:** tMM's Universal Scraper allows assigning a specific provider per metadata field (e.g., TMDb for plot, IMDb for ratings); current codebase supports fallback/merge only.
+5. **TUI parity:** read-only provider config summary and quick `overwritePolicy` / `language` toggles from Section 5 remain open.
+6. **Optional OS keychain (`ISecretStore`):** not yet implemented (deliberately avoiding tMM's hardcoded AES key/salt).

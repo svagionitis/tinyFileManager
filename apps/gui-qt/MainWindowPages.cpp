@@ -395,10 +395,6 @@ void MainWindow::buildInspectorPane() {
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColPath, QHeaderView::Interactive);
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColSize, QHeaderView::Interactive);
     mfHeader->setSectionResizeMode(tfm::qt::MediaFilesModel::kColBadges, QHeaderView::Interactive);
-    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColKind, 56);
-    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColPath, 160);
-    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColSize, 68);
-    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColBadges, 72);
     mediaFilesView_->setColumnHidden(tfm::qt::MediaFilesModel::kColModified, true);
     mediaFilesView_->verticalHeader()->setMinimumSectionSize(tfm::gui::kTableRowHeight);
     mediaFilesView_->verticalHeader()->setDefaultSectionSize(tfm::gui::kTableRowHeight);
@@ -426,6 +422,11 @@ void MainWindow::buildInspectorPane() {
     enableHover(musicView_);
     enableHover(mediaFilesView_);
     inspectorTabs_->addTab(mediaFilesView_, tr("Files"));
+    // Apply column widths after adding to the tab widget so QHeaderView retains them.
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColKind, 56);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColPath, 160);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColSize, 68);
+    mediaFilesView_->setColumnWidth(tfm::qt::MediaFilesModel::kColBadges, 72);
 
     connect(movieView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
             [this](const QModelIndex& curr, const QModelIndex&) {

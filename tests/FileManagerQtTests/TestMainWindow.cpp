@@ -1526,10 +1526,16 @@ TEST(FileManagerQtTest, UniformItemSizesEnabledOnListAndTreeViews) {
 
     tfm::gui::ScrapeMatchDialog scrapeDlg{ctrl, tfm::scraper::ScraperMediaKind::Movie, 0};
     const auto scrapeLists{scrapeDlg.findChildren<QListView*>()};
-    EXPECT_GE(scrapeLists.size(), 1);
+    int scrapeViewCount{0};
     for (const QListView* list : scrapeLists) {
+        // Skip internal QComboBox popup views (QComboBoxListView).
+        if (QString::fromLatin1(list->metaObject()->className()) != QStringLiteral("QListView")) {
+            continue;
+        }
+        ++scrapeViewCount;
         EXPECT_TRUE(list->uniformItemSizes());
     }
+    EXPECT_GE(scrapeViewCount, 1);
 
     tfm::gui::PostProcessDialog postDlg{ctrl, tfm::media::PostProcessScope::Movies, 0};
     const auto postLists{postDlg.findChildren<QListWidget*>()};

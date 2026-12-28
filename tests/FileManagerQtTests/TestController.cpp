@@ -307,7 +307,7 @@ TEST(FileManagerQtTests, GenericFilesAutoPopulatesAllMediaTabsAndSqlite) {
         QSignalSpy statusSpy{&c3, &FileManagerController::statusChanged};
         c3.setDataDir(QString::fromUtf8(dataRoot.c_str()));
         EXPECT_EQ(c3.dataSourceModel()->rowCount(), 1);
-        EXPECT_EQ(c3.moviesConfig().preferredScraper, "tmdb");
+        EXPECT_EQ(c3.moviesConfig().scrape.preferredScraper, "tmdb");
         EXPECT_TRUE(lfs.exists(dataRoot + "/backup/movies.json.bak.1"));
         EXPECT_GE(statusSpy.count(), 1);
 
@@ -543,14 +543,14 @@ TEST(FileManagerQtTests, WorkspaceDelegationHandlesCorruptConfigDestroyInFlightA
         EXPECT_FALSE(ctrl.filesConfig().autoIndexMedia);
 
         tfm::media::MoviesConfig mcfg{ctrl.moviesConfig()};
-        mcfg.preferredScraper = "imdb";
+        mcfg.scrape.preferredScraper = "imdb";
         ctrl.updateMoviesConfig(mcfg);
-        EXPECT_EQ(ctrl.moviesConfig().preferredScraper, "imdb");
+        EXPECT_EQ(ctrl.moviesConfig().scrape.preferredScraper, "imdb");
 
         tfm::media::TvShowsConfig tcfg{ctrl.tvShowsConfig()};
-        tcfg.preferredScraper = "tvdb";
+        tcfg.scrape.preferredScraper = "tvdb";
         ctrl.updateTvShowsConfig(tcfg);
-        EXPECT_EQ(ctrl.tvShowsConfig().preferredScraper, "tvdb");
+        EXPECT_EQ(ctrl.tvShowsConfig().scrape.preferredScraper, "tvdb");
 
         tfm::media::MusicConfig mucfg{ctrl.musicConfig()};
         mucfg.minAudioSizeBytes = 2048U;
