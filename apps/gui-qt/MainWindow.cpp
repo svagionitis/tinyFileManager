@@ -560,10 +560,26 @@ void MainWindow::setupUi() {
     enableSmoothScroll(mediaFilesView_);
     auto movieBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MovieTableModel::kBadgesRole, this)};
     movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges, movieBadgeDel.release());
+    auto movieWatchedDel{std::make_unique<BadgeDelegate>(
+        DelegateMode::StatusDot, Qt::DisplayRole, this)};
+    movieView_->setItemDelegateForColumn(tfm::qt::MovieTableModel::kColWatched, movieWatchedDel.release());
+    auto tvStatusDel{std::make_unique<BadgeDelegate>(
+        DelegateMode::StatusDot, Qt::DisplayRole, this)};
+    tvShowView_->setItemDelegateForColumn(tfm::qt::TvShowTableModel::kColStatus, tvStatusDel.release());
     auto musicBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MusicTableModel::kBadgesRole, this)};
     musicView_->setItemDelegateForColumn(tfm::qt::MusicTableModel::kColBadges, musicBadgeDel.release());
     auto filesBadgeDel{std::make_unique<BadgeDelegate>(tfm::qt::MediaFilesModel::kBadgesRole, this)};
     mediaFilesView_->setItemDelegateForColumn(tfm::qt::MediaFilesModel::kColBadges, filesBadgeDel.release());
+
+    auto enableHover = [](QAbstractItemView* view) {
+        if ((view != nullptr) && (view->viewport() != nullptr)) {
+            view->viewport()->setMouseTracking(true);
+        }
+    };
+    enableHover(movieView_);
+    enableHover(tvShowView_);
+    enableHover(musicView_);
+    enableHover(mediaFilesView_);
     inspectorTabs_->addTab(mediaFilesView_, QStringLiteral("Media Files"));
 
     connect(movieView_->selectionModel(), &QItemSelectionModel::currentRowChanged, this,

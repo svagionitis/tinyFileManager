@@ -1,11 +1,22 @@
 /// @file TestMainWindow.cpp
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
 #include <QAbstractItemView>
+#include <QImage>
+#include <QPainter>
 #include <QPalette>
+#include <QPixmap>
+#include <QStandardItemModel>
 #include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QTableView>
 
+#include "BadgeDelegate.h"
+#include "MediaFilesModel.h"
+#include "MovieTableModel.h"
+#include "MusicTableModel.h"
 #include "TestQtHelpers.h"
 #include "ThemePalette.h"
+#include "TvShowTableModel.h"
 
 #include <cstdint>
 
@@ -927,6 +938,176 @@ TEST(FileManagerQtTest, TypographySpacingAndTabularFontApplied) {
     const QString sheet{qApp->styleSheet()};
     EXPECT_TRUE(sheet.contains(QStringLiteral("padding: 6px 10px")));
     EXPECT_TRUE(sheet.contains(QStringLiteral("QTableView::item, QTreeView::item")));
+}
+
+TEST(FileManagerQtTest, RefinedDelegatePaintsBadgesStatusDotAndCardOffscreen) {
+    ASSERT_NE(qApp, nullptr);
+    ASSERT_TRUE(tfm::gui::applyDarkTheme(*qApp));
+
+    constexpr int kBadgeRole{Qt::UserRole + 1};
+    constexpr int kThumbRole{Qt::UserRole + 2};
+
+    QStandardItemModel model{1, 3};
+    model.setData(model.index(0, 0),
+                  QStringList{QStringLiteral("4K"), QStringLiteral("DV"), QStringLiteral("HEVC"),
+                              QStringLiteral("Atmos"), QStringLiteral("")},
+                  kBadgeRole);
+    model.setData(model.index(0, 1), QStringLiteral("Yes"), Qt::DisplayRole);
+    QPixmap validPoster{40, 60};
+    validPoster.fill(QColor{37, 99, 235});
+    model.setData(model.index(0, 2), validPoster, kThumbRole);
+
+    tfm::gui::BadgeDelegate badgesDel{kBadgeRole};
+    tfm::gui::BadgeDelegate dotDel{tfm::gui::DelegateMode::StatusDot, Qt::DisplayRole};
+    tfm::gui::BadgeDelegate cardDel{tfm::gui::DelegateMode::PosterCard, kThumbRole};
+
+    EXPECT_EQ(badgesDel.mode(), tfm::gui::DelegateMode::Badges);
+    EXPECT_EQ(dotDel.mode(), tfm::gui::DelegateMode::StatusDot);
+    EXPECT_EQ(cardDel.mode(), tfm::gui::DelegateMode::PosterCard);
+
+    QStyleOptionViewItem opt{};
+    opt.rect = QRect{0, 0, 220, 32};
+    opt.palette = tfm::gui::makeDarkPalette();
+    opt.font.setPixelSize(12);
+
+    // Null painter and invalid index guards must be safe no-ops across all modes.
+    badgesDel.paint(nullptr, opt, model.index(0, 0));
+    dotDel.paint(nullptr, opt, model.index(0, 1));
+    cardDel.paint(nullptr, opt, model.index(0, 2));
+    EXPECT_EQ(badgesDel.sizeHint(opt, QModelIndex{}), (QSize{0, 0}));
+    EXPECT_EQ(dotDel.sizeHint(opt, QModelIndex{}), (QSize{0, 0}));
+    EXPECT_EQ(cardDel.sizeHint(opt, QModelIndex{}), (QSize{0, 0}));
+
+    auto render = [&](const tfm::gui::BadgeDelegate& del,
+                      const QModelIndex& idx,
+                      QStyleOptionViewItem itemOpt,
+                      const QSize& imgSize = QSize{220, 32},
+                      qreal dpr = 1.0) {
+        QImage img{static_cast<int>(static_cast<qreal>(imgSize.width()) * dpr),
+                   static_cast<int>(static_cast<qreal>(imgSize.height()) * dpr),
+                   QImage::Format_ARGB32_Premultiplied};
+        img.setDevicePixelRatio(dpr);
+        img.fill(Qt::transparent);
+        QPainter painter{&img};
+        del.paint(&painter, itemOpt, idx);
+        return img;
+    };
+
+    // Badges: default, hover, and selected render distinct pixels.
+    const QImage badgeDefault{render(badgesDel, model.index(0, 0), opt)};
+    QStyleOptionViewItem hoverOpt{opt};
+    hoverOpt.state |= QStyle::State_MouseOver;
+    const QImage badgeHover{render(badgesDel, model.index(0, 0), hoverOpt)};
+    QStyleOptionViewItem selOpt{opt};
+    selOpt.state |= QStyle::State_Selected;
+    const QImage badgeSel{render(badgesDel, model.index(0, 0), selOpt)};
+    EXPECT_NE(badgeDefault, badgeHover);
+    EXPECT_NE(badgeDefault, badgeSel);
+    EXPECT_NE(badgeHover, badgeSel);
+
+    // Narrow rect truncates pills cleanly without crashing.
+    QStyleOptionViewItem narrowOpt{opt};
+    narrowOpt.rect = QRect{0, 0, 12, 26};
+    static_cast<void>(render(badgesDel, model.index(0, 0), narrowOpt, QSize{12, 26}));
+
+    // Empty badge list falls back gracefully.
+    model.setData(model.index(0, 0), QStringList{}, kBadgeRole);
+    static_cast<void>(render(badgesDel, model.index(0, 0), opt));
+    model.setData(model.index(0, 0),
+                  QStringList{QStringLiteral("4K"), QStringLiteral("AV1")},
+                  kBadgeRole);
+
+    // StyleCache stability and font invalidation on sizeHint().
+    const QSize hint1{badgesDel.sizeHint(opt, model.index(0, 0))};
+    const QSize hint2{badgesDel.sizeHint(opt, model.index(0, 0))};
+    EXPECT_EQ(hint1, hint2);
+    EXPECT_GT(hint1.width(), 0);
+    EXPECT_GT(hint1.height(), 0);
+    QStyleOptionViewItem bigFontOpt{opt};
+    bigFontOpt.font.setPixelSize(20);
+    const QSize hintBig{badgesDel.sizeHint(bigFontOpt, model.index(0, 0))};
+    EXPECT_GT(hintBig.width(), hint1.width());
+    EXPECT_GT(hintBig.height(), hint1.height());
+
+    // StatusDot: positive, active, neutral, and empty strings + hover/selected distinction.
+    const QImage dotDefault{render(dotDel, model.index(0, 1), opt)};
+    const QImage dotHover{render(dotDel, model.index(0, 1), hoverOpt)};
+    const QImage dotSel{render(dotDel, model.index(0, 1), selOpt)};
+    EXPECT_NE(dotDefault, dotHover);
+    EXPECT_NE(dotDefault, dotSel);
+    for (const QString& status : {QStringLiteral("No"),
+                                  QStringLiteral("Continuing"),
+                                  QStringLiteral("Ended"),
+                                  QStringLiteral("-"),
+                                  QStringLiteral("")}) {
+        model.setData(model.index(0, 1), status, Qt::DisplayRole);
+        const QSize dotHint{dotDel.sizeHint(opt, model.index(0, 1))};
+        EXPECT_GT(dotHint.width(), 0);
+        EXPECT_GT(dotHint.height(), 0);
+        static_cast<void>(render(dotDel, model.index(0, 1), opt));
+    }
+
+    // PosterCard: valid pixmap, null pixmap fallback, tiny rect guard, and HiDPI rendering.
+    QStyleOptionViewItem cardOpt{opt};
+    cardOpt.rect = QRect{0, 0, 108, 156};
+    const QSize cardHint{cardDel.sizeHint(cardOpt, model.index(0, 2))};
+    EXPECT_GT(cardHint.width(), 0);
+    EXPECT_GT(cardHint.height(), 0);
+    const QImage cardPopulated{render(cardDel, model.index(0, 2), cardOpt, QSize{108, 156}, 2.0)};
+    EXPECT_FALSE(cardPopulated.isNull());
+    model.setData(model.index(0, 2), QVariant{}, kThumbRole);
+    const QImage cardFallback{render(cardDel, model.index(0, 2), cardOpt, QSize{108, 156}, 1.5)};
+    EXPECT_FALSE(cardFallback.isNull());
+    EXPECT_NE(cardPopulated.pixelColor(54, 78), Qt::transparent);
+    QStyleOptionViewItem tinyCardOpt{cardOpt};
+    tinyCardOpt.rect = QRect{0, 0, 4, 4};
+    static_cast<void>(render(cardDel, model.index(0, 2), tinyCardOpt, QSize{4, 4}));
+
+    // MainWindow integration: verify delegates and viewport mouse tracking.
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    const auto tables{win.findChildren<QTableView*>()};
+    int badgeDelCount{0};
+    int statusDotDelCount{0};
+    int mouseTrackedCount{0};
+    for (const QTableView* table : tables) {
+        if ((table->viewport() != nullptr) && table->viewport()->hasMouseTracking()) {
+            ++mouseTrackedCount;
+        }
+        if (const auto* del{qobject_cast<const tfm::gui::BadgeDelegate*>(
+                table->itemDelegateForColumn(tfm::qt::MovieTableModel::kColBadges))};
+            del != nullptr) {
+            if (del->mode() == tfm::gui::DelegateMode::Badges) {
+                ++badgeDelCount;
+            }
+        }
+        if (const auto* del{qobject_cast<const tfm::gui::BadgeDelegate*>(
+                table->itemDelegateForColumn(tfm::qt::MusicTableModel::kColBadges))};
+            del != nullptr) {
+            if (del->mode() == tfm::gui::DelegateMode::Badges) {
+                ++badgeDelCount;
+            }
+        }
+        if (const auto* del{qobject_cast<const tfm::gui::BadgeDelegate*>(
+                table->itemDelegateForColumn(tfm::qt::MovieTableModel::kColWatched))};
+            del != nullptr) {
+            if (del->mode() == tfm::gui::DelegateMode::StatusDot) {
+                ++statusDotDelCount;
+            }
+        }
+        if (const auto* del{qobject_cast<const tfm::gui::BadgeDelegate*>(
+                table->itemDelegateForColumn(tfm::qt::TvShowTableModel::kColStatus))};
+            del != nullptr) {
+            if (del->mode() == tfm::gui::DelegateMode::StatusDot) {
+                ++statusDotDelCount;
+            }
+        }
+    }
+    EXPECT_GE(badgeDelCount, 3);
+    EXPECT_GE(statusDotDelCount, 2);
+    EXPECT_GE(mouseTrackedCount, 4);
 }
 
 } // namespace
