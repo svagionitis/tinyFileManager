@@ -22,6 +22,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -77,6 +78,12 @@ void ensureWinsock() noexcept {}
 void closeNative(NativeSock s) noexcept {
     if (s >= 0) {
         static_cast<void>(close(s));
+    }
+}
+
+void shutdownNative(NativeSock s) noexcept {
+    if (s >= 0) {
+        static_cast<void>(shutdown(s, SHUT_RDWR));
     }
 }
 
@@ -232,10 +239,21 @@ void HttpApiServer::closeListenSocket() noexcept {
 
 void HttpApiServer::stop() noexcept {
     const bool wasRunning{running_.exchange(false)};
+#if defined(_WIN32)
     closeListenSocket();
     if (acceptThread_.joinable()) {
         acceptThread_.join();
     }
+#else
+    const std::intptr_t lh{listenSock_.load()};
+    if (lh != -1) {
+        shutdownNative(fromHandle(lh));
+    }
+    if (acceptThread_.joinable()) {
+        acceptThread_.join();
+    }
+    closeListenSocket();
+#endif
     if (wasRunning) {
         boundPort_.store(0U);
     }
@@ -247,6 +265,29 @@ void HttpApiServer::acceptLoop() {
         if (lh == -1) {
             break;
         }
+#if !defined(_WIN32)
+        pollfd pfd{};
+        pfd.fd = fromHandle(lh);
+        pfd.events = POLLIN;
+        const int ready{poll(&pfd, 1U, 100)};
+        if (ready == 0) {
+            continue;
+        }
+        if (ready < 0) {
+            if (!running_.load()) {
+                break;
+            }
+            continue;
+        }
+        if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+            if (!running_.load()) {
+                break;
+            }
+        }
+        if ((pfd.revents & POLLIN) == 0) {
+            continue;
+        }
+#endif
         const NativeSock client{accept(fromHandle(lh), nullptr, nullptr)};
         if (client == kInvalidSock) {
             if (!running_.load()) {
