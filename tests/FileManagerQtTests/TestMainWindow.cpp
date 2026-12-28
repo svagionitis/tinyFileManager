@@ -1,15 +1,21 @@
 /// @file TestMainWindow.cpp
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
 #include <QAbstractItemView>
+#include <QCoreApplication>
+#include <QFile>
+#include <QIODevice>
 #include <QImage>
 #include <QLabel>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTableView>
+#include <QTemporaryDir>
+#include <QThreadPool>
 #include <QWidget>
 
 #include "BadgeDelegate.h"
@@ -18,6 +24,7 @@
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
+#include "StorageMapWidget.h"
 #include "TestQtHelpers.h"
 #include "ThemePalette.h"
 #include "TvShowTableModel.h"
@@ -1435,6 +1442,131 @@ TEST(FileManagerQtTest, HeaderResizeModesAvoidResizeToContentsAndSampleBound) {
     tfm::gui::sampleResizeColumns(&view, 0, 200, 80);
     EXPECT_GE(h->sectionSize(0), 80);
     EXPECT_LE(h->sectionSize(0), 200);
+}
+
+TEST(FileManagerQtTest, StorageMapWidgetCachesBackingPixmapAcrossHoverRepaints) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::gui::StorageMapWidget map{ctrl};
+    map.resize(900, 400);
+
+    // Empty tree renders without populating backing cache.
+    static_cast<void>(map.grab());
+    EXPECT_EQ(map.cacheRenderCount(), 0U);
+    EXPECT_TRUE(map.backingCacheSize().isEmpty());
+
+    // Populate a small mock scan so DiskUsageTree is non-empty.
+    ASSERT_EQ(fs.createDirs("/movies"), tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/movies/film1.mkv", std::vector<std::uint8_t>(4096U, 1U)),
+              tfm::file::FileError::Ok);
+    ASSERT_EQ(fs.writeAtomic("/movies/poster.jpg", std::vector<std::uint8_t>(1024U, 2U)),
+              tfm::file::FileError::Ok);
+    QSignalSpy scanSpy{&ctrl, &tfm::qt::FileManagerController::scanCompleted};
+    ctrl.scanDirectory(QStringLiteral("/movies"));
+    ASSERT_TRUE(scanSpy.wait(3000));
+
+    // Cushion, Flat, and Sunburst each render once and reuse cache across repaints.
+    for (const auto& cfg : std::vector<std::pair<tfm::file::LayoutAlgorithm, tfm::file::CushionMode>>{
+             {tfm::file::LayoutAlgorithm::Squarified, tfm::file::CushionMode::Enabled},
+             {tfm::file::LayoutAlgorithm::Squarified, tfm::file::CushionMode::Flat},
+             {tfm::file::LayoutAlgorithm::Sunburst, tfm::file::CushionMode::Enabled}}) {
+        map.setAlgorithm(cfg.first);
+        map.setCushionMode(cfg.second);
+        static_cast<void>(map.grab());
+        const std::uint64_t afterFirst{map.cacheRenderCount()};
+        EXPECT_GT(afterFirst, 0U);
+        EXPECT_FALSE(map.backingCacheSize().isEmpty());
+
+        // Repeated hover/expose repaints must blit backing pixmap without re-rendering.
+        static_cast<void>(map.grab());
+        static_cast<void>(map.grab());
+        EXPECT_EQ(map.cacheRenderCount(), afterFirst);
+    }
+
+    // Resize invalidates and increments cacheRenderCount().
+    const std::uint64_t beforeResize{map.cacheRenderCount()};
+    map.resize(520, 360);
+    static_cast<void>(map.grab());
+    EXPECT_GT(map.cacheRenderCount(), beforeResize);
+}
+
+TEST(FileManagerQtTest, ArtworkCacheDecodesScaledOffThreadAndDeduplicates) {
+    QTemporaryDir tmp{};
+    ASSERT_TRUE(tmp.isValid());
+    const QString pngPath{tmp.filePath(QStringLiteral("poster.png"))};
+    QImage src{400, 200, QImage::Format_ARGB32};
+    src.fill(QColor{37, 99, 235});
+    ASSERT_TRUE(src.save(pngPath, "PNG"));
+
+    const QString badPath{tmp.filePath(QStringLiteral("corrupt.png"))};
+    {
+        QFile f{badPath};
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write("not a png");
+    }
+
+    // Pure decodeScaledImage() edge cases.
+    EXPECT_TRUE(tfm::qt::decodeScaledImage(QString{}, QSize{100, 100}).isNull());
+    EXPECT_TRUE(tfm::qt::decodeScaledImage(tmp.filePath(QStringLiteral("missing.png")), QSize{100, 100}).isNull());
+    EXPECT_TRUE(tfm::qt::decodeScaledImage(badPath, QSize{100, 100}).isNull());
+
+    const QImage scaled{tfm::qt::decodeScaledImage(pngPath, QSize{100, 100})};
+    ASSERT_FALSE(scaled.isNull());
+    EXPECT_EQ(scaled.width(), 100);
+    EXPECT_EQ(scaled.height(), 50);
+
+    // Async requestFile() validation, deduplication, and completion.
+    ArtworkCache cache{4U};
+    EXPECT_FALSE(cache.requestFile(std::string{}, pngPath, QSize{64, 64}));
+    EXPECT_FALSE(cache.requestFile("k", QString{}, QSize{64, 64}));
+
+    bool gotCallback{false};
+    QPixmap received{};
+    ASSERT_TRUE(cache.requestFile("poster", pngPath, QSize{80, 80},
+                                  [&](const std::string&, const QPixmap& pm) {
+                                      gotCallback = true;
+                                      received = pm;
+                                  }));
+    // Duplicate key while in-flight is deduplicated.
+    EXPECT_FALSE(cache.requestFile("poster", pngPath, QSize{80, 80}));
+
+    EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(5000));
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(gotCallback);
+    EXPECT_FALSE(received.isNull());
+    EXPECT_EQ(cache.inFlightCount(), 0U);
+    EXPECT_EQ(cache.size(), 1U);
+
+    // Subsequent call hits LRU cache synchronously.
+    bool gotHit{false};
+    ASSERT_TRUE(cache.requestFile("poster", pngPath, QSize{80, 80},
+                                  [&](const std::string&, const QPixmap& pm) {
+                                      gotHit = !pm.isNull();
+                                  }));
+    EXPECT_TRUE(gotHit);
+    EXPECT_EQ(cache.inFlightCount(), 0U);
+
+    // Corrupt file completes cleanly and releases in-flight slot.
+    bool gotBadCb{false};
+    QPixmap badPm{};
+    ASSERT_TRUE(cache.requestFile("bad", badPath, QSize{64, 64},
+                                  [&](const std::string&, const QPixmap& pm) {
+                                      gotBadCb = true;
+                                      badPm = pm;
+                                  }));
+    EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(5000));
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(gotBadCb);
+    EXPECT_TRUE(badPm.isNull());
+    EXPECT_EQ(cache.inFlightCount(), 0U);
+
+    // Destruction while in-flight must not crash.
+    {
+        ArtworkCache ephemeral{2U};
+        static_cast<void>(ephemeral.requestFile("ephem", pngPath, QSize{64, 64}));
+    }
+    EXPECT_TRUE(QThreadPool::globalInstance()->waitForDone(5000));
+    QCoreApplication::processEvents();
 }
 
 } // namespace

@@ -11,7 +11,9 @@
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPaintEvent>
+#include <QPixmap>
 #include <QResizeEvent>
+#include <QSize>
 #include <QSpinBox>
 #include <QWidget>
 
@@ -47,6 +49,12 @@ public:
     /// @brief Return currently active LayoutAlgorithm.
     [[nodiscard]] tfm::file::LayoutAlgorithm algorithm() const noexcept { return algo_; }
 
+    /// @brief Return count of full backing-pixmap renders since construction.
+    [[nodiscard]] std::uint64_t cacheRenderCount() const noexcept { return cacheRenderCount_; }
+
+    /// @brief Return logical size of the current backing pixmap cache.
+    [[nodiscard]] QSize backingCacheSize() const noexcept { return backingLogicalSize_; }
+
     /// @brief Recompute layout geometry and invalidate cached rendering buffer.
     void rebuildLayout();
 
@@ -59,6 +67,8 @@ protected:
 private:
     void updateBreadcrumbs();
     void renderCushionCache(int width, int height);
+    void renderBackingCache(const QRect& area, qreal dpr);
+    void paintHoverOverlay(QPainter& painter, const QRect& area);
     [[nodiscard]] QRect canvasRect() const noexcept;
     [[nodiscard]] std::uint32_t hitTestPoint(const QPointF& pos) const noexcept;
 
@@ -77,6 +87,11 @@ private:
     std::vector<tfm::file::LayoutRect> rects_{};
     std::vector<tfm::file::LayoutArc> arcs_{};
     QImage cushionCache_{};
+    QPixmap backingCache_{};
+    QSize backingLogicalSize_{};
+    QSize lastWidgetSize_{};
+    qreal cacheDpr_{1.0};
+    std::uint64_t cacheRenderCount_{0U};
     bool cacheDirty_{true};
 };
 

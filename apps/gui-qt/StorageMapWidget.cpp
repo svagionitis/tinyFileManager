@@ -247,21 +247,28 @@ void StorageMapWidget::renderCushionCache(int width, int height) {
     cacheDirty_ = false;
 }
 
-void StorageMapWidget::paintEvent(QPaintEvent*) {
-    QPainter painter{this};
-    painter.setRenderHint(QPainter::Antialiasing, true);
-
-    const QRect area{canvasRect()};
-    painter.fillRect(area, QColor{26, 28, 32});
-
-    const tfm::file::DiskUsageTree& tree{controller_.diskUsageTree()};
-    if (tree.empty()) {
-        painter.setPen(QColor{180, 185, 195});
-        painter.drawText(area, Qt::AlignCenter,
-                         QStringLiteral("Scan a directory to visualize disk usage"));
+void StorageMapWidget::renderBackingCache(const QRect& area, qreal dpr) {
+    if (area.width() <= 0 || area.height() <= 0) {
+        backingCache_ = QPixmap{};
+        backingLogicalSize_ = QSize{};
+        cacheDirty_ = false;
         return;
     }
 
+    const qreal safeDpr{(std::isfinite(dpr) && dpr >= 1.0) ? dpr : 1.0};
+    const int physW{std::max(1, static_cast<int>(std::lround(static_cast<double>(area.width()) * safeDpr)))};
+    const int physH{std::max(1, static_cast<int>(std::lround(static_cast<double>(area.height()) * safeDpr)))};
+    backingCache_ = QPixmap{physW, physH};
+    backingCache_.setDevicePixelRatio(safeDpr);
+    backingCache_.fill(QColor{26, 28, 32});
+    backingLogicalSize_ = area.size();
+    cacheDpr_ = safeDpr;
+
+    QPainter painter{&backingCache_};
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.translate(-area.x(), -area.y());
+
+    const tfm::file::DiskUsageTree& tree{controller_.diskUsageTree()};
     if (algo_ == tfm::file::LayoutAlgorithm::Sunburst) {
         const double cx{area.x() + (area.width() * 0.5)};
         const double cy{area.y() + (area.height() * 0.5)};
@@ -280,11 +287,7 @@ void StorageMapWidget::paintEvent(QPaintEvent*) {
             path.arcTo(innerBox, a.startAngleDeg + a.sweepAngleDeg, -a.sweepAngleDeg);
             path.closeSubpath();
 
-            QColor fill{colorForKind(a.kind)};
-            if (a.nodeIdx == hoveredNode_) {
-                fill = fill.lighter(130);
-            }
-            painter.fillPath(path, fill);
+            painter.fillPath(path, colorForKind(a.kind));
             painter.setPen(QPen{QColor{24, 26, 30}, 1.0});
             painter.drawPath(path);
         }
@@ -295,46 +298,114 @@ void StorageMapWidget::paintEvent(QPaintEvent*) {
             painter.drawText(area, Qt::AlignCenter,
                              QString::fromStdString(tfm::file::formatFileSize(root->totalBytes)));
         }
+    } else {
+        if (cushionMode_ == tfm::file::CushionMode::Enabled) {
+            renderCushionCache(area.width(), area.height());
+            painter.drawImage(area.topLeft(), cushionCache_);
+        } else {
+            for (const tfm::file::LayoutRect& r : rects_) {
+                const QRectF qRect{r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h};
+                painter.fillRect(qRect, colorForKind(r.kind));
+                painter.setPen(QPen{QColor{24, 26, 30}, 1.0});
+                painter.drawRect(qRect);
+            }
+        }
+        // Bake cell labels once into backing pixmap so hover repaints avoid text layout.
+        for (const tfm::file::LayoutRect& r : rects_) {
+            if (!r.isDirectory && r.bounds.w >= 64.0 && r.bounds.h >= 20.0) {
+                const tfm::file::DiskNode* const nd{tree.nodeAt(r.nodeIdx)};
+                if (nd != nullptr) {
+                    const QRectF qRect{r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h};
+                    painter.setPen(QColor{250, 250, 250});
+                    painter.drawText(qRect.adjusted(3.0, 2.0, -3.0, -2.0),
+                                     Qt::AlignLeft | Qt::AlignTop,
+                                     QString::fromUtf8(nd->name.c_str()));
+                }
+            }
+        }
+    }
+
+    cacheDirty_ = false;
+    ++cacheRenderCount_;
+}
+
+void StorageMapWidget::paintHoverOverlay(QPainter& painter, const QRect& area) {
+    if (hoveredNode_ == tfm::file::kInvalidDiskNode) {
         return;
     }
+    if (algo_ == tfm::file::LayoutAlgorithm::Sunburst) {
+        const double cx{area.x() + (area.width() * 0.5)};
+        const double cy{area.y() + (area.height() * 0.5)};
+        const double maxR{std::min(area.width(), area.height()) * 0.48};
+        for (const tfm::file::LayoutArc& a : arcs_) {
+            if (a.nodeIdx != hoveredNode_) {
+                continue;
+            }
+            const double rIn{a.innerRadius * maxR};
+            const double rOut{a.outerRadius * maxR};
+            const QRectF outerBox{cx - rOut, cy - rOut, 2.0 * rOut, 2.0 * rOut};
+            const QRectF innerBox{cx - rIn, cy - rIn, 2.0 * rIn, 2.0 * rIn};
+            const double startRad{(a.startAngleDeg * kPi) / 180.0};
 
-    // Rectangular layouts: Cushion cached image or Flat vector fill.
-    if (cushionMode_ == tfm::file::CushionMode::Enabled) {
-        if (cacheDirty_ || cushionCache_.size() != area.size()) {
-            renderCushionCache(area.width(), area.height());
+            QPainterPath path{};
+            path.moveTo(cx + (rOut * std::cos(startRad)), cy - (rOut * std::sin(startRad)));
+            path.arcTo(outerBox, a.startAngleDeg, a.sweepAngleDeg);
+            path.arcTo(innerBox, a.startAngleDeg + a.sweepAngleDeg, -a.sweepAngleDeg);
+            path.closeSubpath();
+
+            painter.fillPath(path, colorForKind(a.kind).lighter(130));
+            painter.setPen(QPen{QColor{255, 255, 255}, 1.5});
+            painter.drawPath(path);
+            return;
         }
-        painter.drawImage(area.topLeft(), cushionCache_);
-    } else {
-        for (const tfm::file::LayoutRect& r : rects_) {
-            const QRectF qRect{r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h};
-            painter.fillRect(qRect, colorForKind(r.kind));
-            painter.setPen(QPen{QColor{24, 26, 30}, 1.0});
-            painter.drawRect(qRect);
-        }
+        return;
     }
-
-    // Draw readable labels on sufficiently large cells and highlight hovered cell.
     for (const tfm::file::LayoutRect& r : rects_) {
-        const QRectF qRect{r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h};
         if (r.nodeIdx == hoveredNode_) {
+            const QRectF qRect{r.bounds.x, r.bounds.y, r.bounds.w, r.bounds.h};
             painter.setPen(QPen{QColor{255, 255, 255}, 2.0});
             painter.drawRect(qRect);
-        }
-        if (!r.isDirectory && r.bounds.w >= 64.0 && r.bounds.h >= 20.0) {
-            const tfm::file::DiskNode* const nd{tree.nodeAt(r.nodeIdx)};
-            if (nd != nullptr) {
-                painter.setPen(QColor{250, 250, 250});
-                painter.drawText(qRect.adjusted(3.0, 2.0, -3.0, -2.0),
-                                 Qt::AlignLeft | Qt::AlignTop,
-                                 QString::fromUtf8(nd->name.c_str()));
-            }
+            return;
         }
     }
 }
 
+void StorageMapWidget::paintEvent(QPaintEvent*) {
+    QPainter painter{this};
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    const QRect area{canvasRect()};
+    painter.fillRect(area, QColor{26, 28, 32});
+
+    const tfm::file::DiskUsageTree& tree{controller_.diskUsageTree()};
+    if (tree.empty()) {
+        backingCache_ = QPixmap{};
+        backingLogicalSize_ = QSize{};
+        painter.setPen(QColor{180, 185, 195});
+        painter.drawText(area, Qt::AlignCenter,
+                         QStringLiteral("Scan a directory to visualize disk usage"));
+        return;
+    }
+
+    const qreal rawDpr{devicePixelRatioF()};
+    const qreal dpr{(std::isfinite(rawDpr) && rawDpr >= 1.0) ? rawDpr : 1.0};
+    const bool sizeChanged{backingLogicalSize_ != area.size()};
+    const bool dprChanged{std::abs(cacheDpr_ - dpr) > 1e-3};
+    if (cacheDirty_ || backingCache_.isNull() || sizeChanged || dprChanged) {
+        renderBackingCache(area, dpr);
+    }
+    if (!backingCache_.isNull()) {
+        painter.drawPixmap(area.topLeft(), backingCache_);
+    }
+    paintHoverOverlay(painter, area);
+}
+
 void StorageMapWidget::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
-    rebuildLayout();
+    if ((event != nullptr) && (event->size() != lastWidgetSize_)) {
+        lastWidgetSize_ = event->size();
+        rebuildLayout();
+    }
 }
 
 std::uint32_t StorageMapWidget::hitTestPoint(const QPointF& pos) const noexcept {
