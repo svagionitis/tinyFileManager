@@ -188,6 +188,7 @@ protected:
 private:
     void setupUi();
     void setupToolbar();
+    void setupShortcuts();
     void setInspectorVisible(bool visible);
     void updateFileEmptyState();
     void applyFacetFilter();
@@ -244,6 +245,7 @@ private:
     QToolButton* mediaMenuBtn_{nullptr};
     QToolButton* toolsMenuBtn_{nullptr};
     QToolButton* syncMenuBtn_{nullptr};
+    QAction* scanAllAct_{nullptr};
     QAction* inspectorToggleAct_{nullptr};
     QAction* trafficToggleAct_{nullptr};
     TaskProgressBarWidget* taskBar_{nullptr};

@@ -12,6 +12,7 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QSet>
+#include <QShortcut>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -2173,6 +2174,71 @@ TEST(FileManagerQtTest, TaskProgressBarHidesWhenIdleAndHandlesTransitions) {
     barWidget.updateStatus(1, 75, longHeadline);
     EXPECT_FALSE(bar->isHidden());
     EXPECT_NE(barWidget.labelText().indexOf(QStringLiteral("...")), -1);
+}
+
+TEST(FileManagerQtTest, FilterEditClearButtonAndEscShortcut) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* filterEdit{win.findChild<QLineEdit*>(QStringLiteral("filterEdit"))};
+    ASSERT_NE(filterEdit, nullptr);
+    EXPECT_TRUE(filterEdit->isClearButtonEnabled());
+
+    auto* clearSc{win.findChild<QShortcut*>(QStringLiteral("shortcutClearFilter"))};
+    ASSERT_NE(clearSc, nullptr);
+    EXPECT_EQ(clearSc->key(), QKeySequence(Qt::Key_Escape));
+    EXPECT_EQ(clearSc->context(), Qt::WidgetShortcut);
+
+    filterEdit->setText(QStringLiteral("matrix"));
+    EXPECT_TRUE(win.hasPendingFilter());
+    emit clearSc->activated();
+    EXPECT_TRUE(filterEdit->text().isEmpty());
+    EXPECT_FALSE(win.hasPendingFilter());
+
+    // Activating Esc when already empty is a safe no-op.
+    emit clearSc->activated();
+    EXPECT_TRUE(filterEdit->text().isEmpty());
+}
+
+TEST(FileManagerQtTest, MainWindowShortcutsWireActionsAndPages) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* focusSc{win.findChild<QShortcut*>(QStringLiteral("shortcutFocusFilter"))};
+    ASSERT_NE(focusSc, nullptr);
+    EXPECT_EQ(focusSc->key(), QKeySequence(Qt::CTRL | Qt::Key_F));
+    EXPECT_EQ(focusSc->context(), Qt::WindowShortcut);
+
+    auto* toggleInspector{win.findChild<QAction*>(QStringLiteral("toggleInspectorAct"))};
+    ASSERT_NE(toggleInspector, nullptr);
+    EXPECT_EQ(toggleInspector->shortcut(), QKeySequence(Qt::CTRL | Qt::Key_I));
+
+    QToolBar* toolbar{win.findChild<QToolBar*>(QStringLiteral("libraryToolBar"))};
+    ASSERT_NE(toolbar, nullptr);
+    QAction* scanAct{nullptr};
+    for (QAction* act : toolbar->actions()) {
+        if (act != nullptr && act->text() == QStringLiteral("Scan")) {
+            scanAct = act;
+            break;
+        }
+    }
+    ASSERT_NE(scanAct, nullptr);
+    const QList<QKeySequence> scanKeys{scanAct->shortcuts()};
+    ASSERT_EQ(scanKeys.size(), 2);
+    EXPECT_EQ(scanKeys[0], QKeySequence(Qt::Key_F5));
+    EXPECT_EQ(scanKeys[1], QKeySequence(Qt::CTRL | Qt::Key_R));
+    EXPECT_FALSE(scanAct->toolTip().isEmpty());
+
+    for (int i{0}; i < 7; ++i) {
+        auto* pageSc{win.findChild<QShortcut*>(QStringLiteral("shortcutPage%1").arg(i + 1))};
+        ASSERT_NE(pageSc, nullptr) << "Missing shortcutPage" << (i + 1);
+        EXPECT_EQ(pageSc->key(), QKeySequence(Qt::CTRL | (Qt::Key_1 + i)));
+        EXPECT_EQ(pageSc->context(), Qt::WindowShortcut);
+        emit pageSc->activated();
+        EXPECT_EQ(win.currentPage(), i);
+    }
 }
 
 } // namespace

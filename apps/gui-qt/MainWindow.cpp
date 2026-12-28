@@ -23,11 +23,13 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeySequence>
 #include <QListWidgetItem>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPoint>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
@@ -135,7 +137,9 @@ void MainWindow::setupUi() {
 
     auto filterOwner{std::make_unique<QLineEdit>(central)};
     filterEdit_ = filterOwner.release();
-    filterEdit_->setPlaceholderText(QStringLiteral("Filter files, movies, music..."));
+    filterEdit_->setObjectName(QStringLiteral("filterEdit"));
+    filterEdit_->setClearButtonEnabled(true);
+    filterEdit_->setPlaceholderText(tr("Filter files, movies, music... (Ctrl+F)"));
     rootLayout->addWidget(filterEdit_);
 
     auto splitterOwner{std::make_unique<QSplitter>(central)};
@@ -827,13 +831,13 @@ void MainWindow::setupToolbar() {
     };
 
     QAction* sourcesAct{addPrimary(IconId::Database, tr("Sources"), tr("Data Sources..."))};
-    QAction* scanAllAct{addPrimary(IconId::ScanRefresh, tr("Scan"), tr("Scan All Sources"))};
+    scanAllAct_ = addPrimary(IconId::ScanRefresh, tr("Scan"), tr("Scan All Sources (F5 / Ctrl+R)"));
     QAction* scrapeMatchAct{addPrimary(IconId::Search, tr("Scrape"), tr("Scrape && Match..."))};
     QAction* renameAct{addPrimary(IconId::Rename, tr("Rename"), tr("Rename Preview..."))};
     QAction* editAct{addPrimary(IconId::Edit, tr("Edit"), tr("Edit..."))};
 
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
-    connect(scanAllAct, &QAction::triggered, &controller_,
+    connect(scanAllAct_, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);
     connect(scrapeMatchAct, &QAction::triggered, this, &MainWindow::openScrapeMatchDialog);
     connect(renameAct, &QAction::triggered, this, &MainWindow::openRenameDialog);
@@ -938,6 +942,55 @@ void MainWindow::setupToolbar() {
     connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);
     connect(serverAct, &QAction::triggered, this, &MainWindow::openServerDialog);
     connect(syncFilterAct, &QAction::triggered, this, &MainWindow::openSyncFilterDialog);
+    setupShortcuts();
+}
+
+void MainWindow::setupShortcuts() {
+    if (scanAllAct_ != nullptr) {
+        scanAllAct_->setShortcuts({QKeySequence{Qt::Key_F5}, QKeySequence{Qt::CTRL | Qt::Key_R}});
+        scanAllAct_->setShortcutContext(Qt::WindowShortcut);
+    }
+    if (inspectorToggleAct_ != nullptr) {
+        inspectorToggleAct_->setShortcut(QKeySequence{Qt::CTRL | Qt::Key_I});
+        inspectorToggleAct_->setShortcutContext(Qt::WindowShortcut);
+    }
+
+    auto focusOwner{std::make_unique<QShortcut>(QKeySequence{Qt::CTRL | Qt::Key_F}, this)};
+    QShortcut* focusSc{focusOwner.release()};
+    focusSc->setObjectName(QStringLiteral("shortcutFocusFilter"));
+    focusSc->setContext(Qt::WindowShortcut);
+    connect(focusSc, &QShortcut::activated, this, [this]() {
+        if (filterEdit_ != nullptr) {
+            filterEdit_->setFocus(Qt::ShortcutFocusReason);
+            filterEdit_->selectAll();
+        }
+    });
+
+    if (filterEdit_ != nullptr) {
+        // Scope Esc to filterEdit_ so dialogs/popups keep their own Esc handling.
+        auto clearOwner{std::make_unique<QShortcut>(QKeySequence{Qt::Key_Escape}, filterEdit_)};
+        QShortcut* clearSc{clearOwner.release()};
+        clearSc->setObjectName(QStringLiteral("shortcutClearFilter"));
+        clearSc->setContext(Qt::WidgetShortcut);
+        connect(clearSc, &QShortcut::activated, this, [this]() {
+            if (filterEdit_ != nullptr && !filterEdit_->text().isEmpty()) {
+                filterEdit_->clear();
+                setFilterText(QString{});
+            }
+        });
+    }
+
+    for (int i{0}; i < 7; ++i) {
+        auto pageOwner{std::make_unique<QShortcut>(QKeySequence{Qt::CTRL | (Qt::Key_1 + i)}, this)};
+        QShortcut* pageSc{pageOwner.release()};
+        pageSc->setObjectName(QStringLiteral("shortcutPage%1").arg(i + 1));
+        pageSc->setContext(Qt::WindowShortcut);
+        connect(pageSc, &QShortcut::activated, this, [this, i]() {
+            if (navRail_ != nullptr && i < navRail_->count()) {
+                navRail_->setCurrentRow(i);
+            }
+        });
+    }
 }
 
 void MainWindow::setInspectorVisible(bool visible) {
@@ -1654,7 +1707,7 @@ void MainWindow::changeEvent(QEvent* event) {
 
 void MainWindow::retranslateUi() {
     if (filterEdit_ != nullptr) {
-        filterEdit_->setPlaceholderText(tr("Filter files, movies, music..."));
+        filterEdit_->setPlaceholderText(tr("Filter files, movies, music... (Ctrl+F)"));
     }
     if (navRail_ != nullptr && navRail_->count() >= 7) {
         navRail_->item(0)->setText(tr("Files"));

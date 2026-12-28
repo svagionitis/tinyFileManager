@@ -149,3 +149,7 @@ flowchart LR
 - [ ] Relative doc paths check passes: `python3 .agents/skills/relative-paths-docs/scripts/verify_relative_paths.py --strict`
 - [ ] Function length and conversion checks pass for touched files: `python3 scripts/verify_function_lengths.py apps tests` and `python3 scripts/verify_type_conversions.py apps tests`
 - [ ] Visual sanity check screenshot at `1100x700` and `1440x900` confirms no clipped labels, no idle scrollbars, and clear visual hierarchy.
+
+## 7. Follow-Up Optimizations
+
+See [ui_followup_optimizations_plan.md](ui_followup_optimizations_plan.md) for the next-phase backlog (keyboard shortcuts, search clear button, Movies/TV/Music empty states, contextual filter visibility, unlocking `mediaFilesView_` `kColPath`, `Title` column proportions, and layout state persistence).
