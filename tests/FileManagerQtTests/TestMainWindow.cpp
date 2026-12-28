@@ -2241,4 +2241,148 @@ TEST(FileManagerQtTest, MainWindowShortcutsWireActionsAndPages) {
     }
 }
 
+TEST(FileManagerQtTest, CatalogEmptyStatesCoverMoviesTvShowsAndMusic) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* movieStack{win.findChild<QStackedWidget*>(QStringLiteral("moviePageStack"))};
+    auto* tvStack{win.findChild<QStackedWidget*>(QStringLiteral("tvPageStack"))};
+    auto* musicStack{win.findChild<QStackedWidget*>(QStringLiteral("musicPageStack"))};
+    auto* movieLabel{win.findChild<QLabel*>(QStringLiteral("movieEmptyLabel"))};
+    auto* movieBtn{win.findChild<QPushButton*>(QStringLiteral("movieEmptyBtn"))};
+    ASSERT_NE(movieStack, nullptr);
+    ASSERT_NE(tvStack, nullptr);
+    ASSERT_NE(musicStack, nullptr);
+    ASSERT_NE(movieLabel, nullptr);
+    ASSERT_NE(movieBtn, nullptr);
+
+    // Startup: all 3 show no-sources prompt.
+    EXPECT_EQ(movieStack->currentIndex(), 1);
+    EXPECT_EQ(tvStack->currentIndex(), 1);
+    EXPECT_EQ(musicStack->currentIndex(), 1);
+    EXPECT_EQ(movieLabel->text(), QStringLiteral("No sources scanned yet"));
+    EXPECT_EQ(movieBtn->text(), QStringLiteral("Add Data Source..."));
+
+    // Seed one item in each model -> all 3 switch to table (index 0).
+    tfm::media::Movie m{};
+    m.id = tfm::media::MediaId{1U};
+    m.title = "Arrival";
+    ctrl.movieModel()->setMovies({m});
+
+    tfm::media::TvShow s{};
+    s.id = tfm::media::MediaId{2U};
+    s.title = "Severance";
+    ctrl.tvShowModel()->setShows({s});
+
+    tfm::media::Song song{};
+    song.id = tfm::media::MediaId{3U};
+    song.title = "Time";
+    ctrl.musicModel()->setSongs({song});
+
+    EXPECT_EQ(movieStack->currentIndex(), 0);
+    EXPECT_EQ(tvStack->currentIndex(), 0);
+    EXPECT_EQ(musicStack->currentIndex(), 0);
+
+    // Text filter miss -> all 3 show filter-miss prompt.
+    win.setFilterText(QStringLiteral("zzz_no_match"));
+    EXPECT_EQ(movieStack->currentIndex(), 1);
+    EXPECT_EQ(tvStack->currentIndex(), 1);
+    EXPECT_EQ(musicStack->currentIndex(), 1);
+    EXPECT_EQ(movieLabel->text(), QStringLiteral("No items match the current filter"));
+    EXPECT_EQ(movieBtn->text(), QStringLiteral("Clear Filter"));
+
+    // Clicking Clear Filter restores all 3 tables.
+    movieBtn->click();
+    EXPECT_EQ(movieStack->currentIndex(), 0);
+    EXPECT_EQ(tvStack->currentIndex(), 0);
+    EXPECT_EQ(musicStack->currentIndex(), 0);
+
+    // Facet filter miss on Movies triggers Clear Filter and clicking resets facets.
+    tfm::media::MediaFilterCriteria crit{};
+    crit.resolution = tfm::media::ResolutionFilter::Uhd4K;
+    win.facetFilterBar()->applyCriteria(crit);
+    EXPECT_EQ(movieStack->currentIndex(), 1);
+    EXPECT_EQ(movieBtn->text(), QStringLiteral("Clear Filter"));
+    movieBtn->click();
+    EXPECT_EQ(movieStack->currentIndex(), 0);
+    EXPECT_EQ(win.facetFilterBar()->activeFilterCount(), 0);
+
+    // Clearing models returns all 3 to no-sources prompt.
+    ctrl.movieModel()->setMovies({});
+    ctrl.tvShowModel()->setShows({});
+    ctrl.musicModel()->setSongs({});
+    EXPECT_EQ(movieStack->currentIndex(), 1);
+    EXPECT_EQ(tvStack->currentIndex(), 1);
+    EXPECT_EQ(musicStack->currentIndex(), 1);
+    EXPECT_EQ(movieLabel->text(), QStringLiteral("No sources scanned yet"));
+}
+
+TEST(FileManagerQtTest, FilterEditVisibilityAndPlaceholderTrackActivePage) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* filterEdit{win.findChild<QLineEdit*>(QStringLiteral("filterEdit"))};
+    ASSERT_NE(filterEdit, nullptr);
+
+    const char* expectedPlaceholders[]{
+        "Filter files... (Ctrl+F)",
+        "Filter movies... (Ctrl+F)",
+        "Filter TV shows... (Ctrl+F)",
+        "Filter music... (Ctrl+F)",
+    };
+    for (int p{0}; p < 4; ++p) {
+        win.selectPage(p);
+        EXPECT_FALSE(filterEdit->isHidden()) << "Page " << p;
+        EXPECT_EQ(filterEdit->placeholderText(), QString::fromLatin1(expectedPlaceholders[p]));
+    }
+
+    for (int p{4}; p <= 6; ++p) {
+        win.selectPage(p);
+        EXPECT_TRUE(filterEdit->isHidden()) << "Page " << p;
+    }
+
+    win.selectPage(1);
+    EXPECT_FALSE(filterEdit->isHidden());
+    EXPECT_EQ(filterEdit->placeholderText(), QStringLiteral("Filter movies... (Ctrl+F)"));
+}
+
+TEST(FileManagerQtTest, MoviesSetsToggleAndTvTreeToggleRespectPageStacks) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    auto* movieStack{win.findChild<QStackedWidget*>(QStringLiteral("moviePageStack"))};
+    auto* tvStack{win.findChild<QStackedWidget*>(QStringLiteral("tvPageStack"))};
+    ASSERT_NE(movieStack, nullptr);
+    ASSERT_NE(tvStack, nullptr);
+
+    QPushButton* setsBtn{nullptr};
+    QPushButton* treeBtn{nullptr};
+    for (QPushButton* btn : win.findChildren<QPushButton*>()) {
+        if (btn->text() == QStringLiteral("Sets View")) {
+            setsBtn = btn;
+        } else if (btn->text().startsWith(QStringLiteral("Tree View"))) {
+            treeBtn = btn;
+        }
+    }
+    ASSERT_NE(setsBtn, nullptr);
+    ASSERT_NE(treeBtn, nullptr);
+
+    win.selectPage(1);
+    EXPECT_FALSE(movieStack->isHidden());
+    setsBtn->setChecked(true);
+    EXPECT_TRUE(movieStack->isHidden());
+    setsBtn->setChecked(false);
+    EXPECT_FALSE(movieStack->isHidden());
+
+    win.selectPage(2);
+    EXPECT_FALSE(tvStack->isHidden());
+    treeBtn->setChecked(true);
+    EXPECT_TRUE(tvStack->isHidden());
+    treeBtn->setChecked(false);
+    EXPECT_FALSE(tvStack->isHidden());
+}
+
 } // namespace

@@ -64,6 +64,7 @@ flowchart LR
 - **Verify:** Assert `filterEdit->isClearButtonEnabled()` in `TestMainWindow.cpp`.
 
 ### 3. Empty States for `Movies`, `TV Shows`, and `Music`
+- **Detailed plan:** [ui_followup_empty_filter_plan.md](ui_followup_empty_filter_plan.md)
 - **Problem:** Only `Files` (page 0) has an empty-state prompt; `Movies`, `TV Shows`, and `Music` still show blank dark rectangles when empty or filtered to 0 rows.
 - **Change:** Extract a small reusable helper (e.g. `wrapEmptyState(QTableView*, ...)`) mirroring `filePageStack_` from [ui_step5_table_empty_state_plan.md](ui_step5_table_empty_state_plan.md), keeping `centerStack_` indices (`0..6`) and `tableViewForKey()` unchanged.
   - Empty source -> `"No sources scanned yet"` + **`Add Data Source...`**.
@@ -71,6 +72,7 @@ flowchart LR
 - **Verify:** Extend empty-state tests to cover `Movies`, `TV Shows`, and `Music` transitions (no source -> rows -> filter miss -> clear -> empty).
 
 ### 4. Contextual `filterEdit_` Visibility & Placeholder
+- **Detailed plan:** [ui_followup_empty_filter_plan.md](ui_followup_empty_filter_plan.md)
 - **Problem:** `filterEdit_` stays visible on `Sync Conflicts` (4), `Duplicates` (5), and `Storage Map` (6) where it does not filter those views.
 - **Change:** In `MainWindow::selectPage(int index)`:
   - Show `filterEdit_` on pages `0..3` (`Files`, `Movies`, `TV Shows`, `Music`); hide on `4..6`.

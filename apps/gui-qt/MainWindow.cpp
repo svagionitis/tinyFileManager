@@ -252,56 +252,9 @@ void MainWindow::setupUi() {
     fileView_->setColumnWidth(tfm::qt::FileTableModel::kColSize, 88);
     fileView_->setColumnWidth(tfm::qt::FileTableModel::kColModified, 140);
 
-    auto fileStackOwner{std::make_unique<QStackedWidget>(centerStack_)};
-    filePageStack_ = fileStackOwner.release();
-    filePageStack_->setObjectName(QStringLiteral("filePageStack"));
-    filePageStack_->addWidget(fileView_);
-
-    auto fileEmptyOwner{std::make_unique<QWidget>(filePageStack_)};
-    fileEmptyPage_ = fileEmptyOwner.release();
-    fileEmptyPage_->setObjectName(QStringLiteral("fileEmptyPage"));
-    auto emptyLayoutOwner{std::make_unique<QVBoxLayout>(fileEmptyPage_)};
-    QVBoxLayout* emptyLayout{emptyLayoutOwner.release()};
-    emptyLayout->addStretch(1);
-    auto emptyLblOwner{std::make_unique<QLabel>(fileEmptyPage_)};
-    fileEmptyLabel_ = emptyLblOwner.release();
-    fileEmptyLabel_->setObjectName(QStringLiteral("fileEmptyLabel"));
-    fileEmptyLabel_->setAlignment(Qt::AlignCenter);
-    emptyLayout->addWidget(fileEmptyLabel_);
-    auto emptyBtnOwner{std::make_unique<QPushButton>(fileEmptyPage_)};
-    fileEmptyBtn_ = emptyBtnOwner.release();
-    fileEmptyBtn_->setObjectName(QStringLiteral("fileEmptyBtn"));
-    emptyLayout->addWidget(fileEmptyBtn_, 0, Qt::AlignHCenter);
-    emptyLayout->addStretch(1);
-    filePageStack_->addWidget(fileEmptyPage_);
-
-    connect(fileEmptyBtn_, &QPushButton::clicked, this, [this]() {
-        if (controller_.fileModel()->rowCount() == 0) {
-            openDataSourcesDialog();
-            return;
-        }
-        if (filterEdit_ != nullptr) {
-            filterEdit_->clear();
-        }
-        setFilterText(QString{});
-    });
-    connect(controller_.fileModel(), &QAbstractItemModel::modelReset,
-            this, &MainWindow::updateFileEmptyState);
-    connect(controller_.fileModel(), &QAbstractItemModel::rowsInserted,
-            this, &MainWindow::updateFileEmptyState);
-    connect(controller_.fileModel(), &QAbstractItemModel::rowsRemoved,
-            this, &MainWindow::updateFileEmptyState);
-    connect(&fileProxy_, &QAbstractItemModel::modelReset,
-            this, &MainWindow::updateFileEmptyState);
-    connect(&fileProxy_, &QAbstractItemModel::rowsInserted,
-            this, &MainWindow::updateFileEmptyState);
-    connect(&fileProxy_, &QAbstractItemModel::rowsRemoved,
-            this, &MainWindow::updateFileEmptyState);
-    connect(&fileProxy_, &QAbstractItemModel::layoutChanged,
-            this, &MainWindow::updateFileEmptyState);
-
-    centerStack_->addWidget(filePageStack_);
-    updateFileEmptyState();
+    setupEmptyState(fileSlot_, fileView_, controller_.fileModel(), &fileProxy_,
+                    QStringLiteral("file"), false, centerStack_);
+    centerStack_->addWidget(fileSlot_.stack);
 
     // Movies page (index 1): flat table (default) + toggleable Set -> Movie Tree View.
     auto moviePageOwner{std::make_unique<QWidget>(centerStack_)};
@@ -329,7 +282,9 @@ void MainWindow::setupUi() {
     enableSmoothScroll(movieSetTreeView_);
     movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
 
-    movieLayout->addWidget(movieView_, 1);
+    setupEmptyState(movieSlot_, movieView_, controller_.movieModel(), &movieProxy_,
+                    QStringLiteral("movie"), true, moviePage);
+    movieLayout->addWidget(movieSlot_.stack, 1);
     movieLayout->addWidget(movieSetTreeView_, 1);
     centerStack_->addWidget(moviePage);
 
@@ -337,7 +292,9 @@ void MainWindow::setupUi() {
         if (useSets) {
             movieSetTreeModel_.setMovies(controller_.movieModel()->movies());
         }
-        movieView_->setVisible(!useSets);
+        if (movieSlot_.stack != nullptr) {
+            movieSlot_.stack->setVisible(!useSets);
+        }
         movieSetTreeView_->setVisible(useSets);
     });
     connect(controller_.movieModel(), &QAbstractItemModel::modelReset, this, [this]() {
@@ -468,7 +425,9 @@ void MainWindow::setupUi() {
     enableSmoothScroll(tvShowTreeView_);
     tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
 
-    tvLayout->addWidget(tvShowView_, 1);
+    setupEmptyState(tvSlot_, tvShowView_, controller_.tvShowModel(), &tvShowProxy_,
+                    QStringLiteral("tv"), true, tvPage);
+    tvLayout->addWidget(tvSlot_.stack, 1);
     tvLayout->addWidget(tvShowTreeView_, 1);
     centerStack_->addWidget(tvPage);
 
@@ -476,7 +435,9 @@ void MainWindow::setupUi() {
         if (useTree) {
             tvShowTreeModel_.setShows(controller_.tvShowModel()->shows());
         }
-        tvShowView_->setVisible(!useTree);
+        if (tvSlot_.stack != nullptr) {
+            tvSlot_.stack->setVisible(!useTree);
+        }
         tvShowTreeView_->setVisible(useTree);
     });
     connect(controller_.tvShowModel(), &QAbstractItemModel::modelReset, this, [this]() {
@@ -514,7 +475,9 @@ void MainWindow::setupUi() {
         }
     });
 
-    centerStack_->addWidget(musicView_);
+    setupEmptyState(musicSlot_, musicView_, controller_.musicModel(), &musicProxy_,
+                    QStringLiteral("music"), false, centerStack_);
+    centerStack_->addWidget(musicSlot_.stack);
     centerStack_->addWidget(syncComparison_);
 
     // Duplicates page (index 5): mode/decoder selectors, tree view, and confirmed deletion.
@@ -1013,29 +976,120 @@ void MainWindow::setInspectorVisible(bool visible) {
     }
 }
 
-void MainWindow::updateFileEmptyState() {
-    if (filePageStack_ == nullptr || fileEmptyLabel_ == nullptr || fileEmptyBtn_ == nullptr) {
+void MainWindow::setupEmptyState(EmptyStateSlot& slot,
+                                 QTableView* view,
+                                 QAbstractItemModel* source,
+                                 QAbstractItemModel* proxy,
+                                 const QString& prefix,
+                                 bool hasFacets,
+                                 QWidget* parent) {
+    slot.source = source;
+    slot.proxy = proxy;
+    slot.hasFacets = hasFacets;
+
+    auto stackOwner{std::make_unique<QStackedWidget>(parent)};
+    slot.stack = stackOwner.release();
+    slot.stack->setObjectName(prefix + QStringLiteral("PageStack"));
+    slot.stack->addWidget(view);
+
+    auto emptyOwner{std::make_unique<QWidget>(slot.stack)};
+    QWidget* emptyPage{emptyOwner.release()};
+    emptyPage->setObjectName(prefix + QStringLiteral("EmptyPage"));
+    auto emptyLayoutOwner{std::make_unique<QVBoxLayout>(emptyPage)};
+    QVBoxLayout* emptyLayout{emptyLayoutOwner.release()};
+    emptyLayout->addStretch(1);
+
+    auto emptyLblOwner{std::make_unique<QLabel>(emptyPage)};
+    slot.label = emptyLblOwner.release();
+    slot.label->setObjectName(prefix + QStringLiteral("EmptyLabel"));
+    slot.label->setAlignment(Qt::AlignCenter);
+    emptyLayout->addWidget(slot.label);
+
+    auto emptyBtnOwner{std::make_unique<QPushButton>(emptyPage)};
+    slot.button = emptyBtnOwner.release();
+    slot.button->setObjectName(prefix + QStringLiteral("EmptyBtn"));
+    emptyLayout->addWidget(slot.button, 0, Qt::AlignHCenter);
+    emptyLayout->addStretch(1);
+    slot.stack->addWidget(emptyPage);
+
+    EmptyStateSlot* slotPtr{&slot};
+    connect(slot.button, &QPushButton::clicked, this, [this, slotPtr]() {
+        if (slotPtr->source != nullptr && slotPtr->source->rowCount() == 0) {
+            openDataSourcesDialog();
+            return;
+        }
+        if (filterEdit_ != nullptr) {
+            filterEdit_->clear();
+        }
+        setFilterText(QString{});
+        if (slotPtr->hasFacets && facetBar_ != nullptr) {
+            facetBar_->clearFilters();
+        }
+    });
+
+    auto onChanged = [this, slotPtr]() { updateEmptyState(*slotPtr); };
+    if (source != nullptr) {
+        connect(source, &QAbstractItemModel::modelReset, this, onChanged);
+        connect(source, &QAbstractItemModel::rowsInserted, this, onChanged);
+        connect(source, &QAbstractItemModel::rowsRemoved, this, onChanged);
+    }
+    if (proxy != nullptr) {
+        connect(proxy, &QAbstractItemModel::modelReset, this, onChanged);
+        connect(proxy, &QAbstractItemModel::rowsInserted, this, onChanged);
+        connect(proxy, &QAbstractItemModel::rowsRemoved, this, onChanged);
+        connect(proxy, &QAbstractItemModel::layoutChanged, this, onChanged);
+    }
+    updateEmptyState(slot);
+}
+
+void MainWindow::updateEmptyState(EmptyStateSlot& slot) {
+    if (slot.stack == nullptr || slot.label == nullptr || slot.button == nullptr) {
         return;
     }
-    if (controller_.fileModel()->rowCount() == 0) {
-        fileEmptyLabel_->setText(tr("No sources scanned yet"));
-        fileEmptyBtn_->setText(tr("Add Data Source..."));
-        filePageStack_->setCurrentIndex(1);
+    if (slot.source == nullptr || slot.source->rowCount() == 0) {
+        slot.label->setText(tr("No sources scanned yet"));
+        slot.button->setText(tr("Add Data Source..."));
+        slot.stack->setCurrentIndex(1);
         return;
     }
-    if (fileProxy_.rowCount() == 0) {
-        fileEmptyLabel_->setText(tr("No items match the current filter"));
-        fileEmptyBtn_->setText(tr("Clear Filter"));
-        filePageStack_->setCurrentIndex(1);
+    if (slot.proxy != nullptr && slot.proxy->rowCount() == 0) {
+        slot.label->setText(tr("No items match the current filter"));
+        slot.button->setText(tr("Clear Filter"));
+        slot.stack->setCurrentIndex(1);
         return;
     }
-    filePageStack_->setCurrentIndex(0);
+    slot.stack->setCurrentIndex(0);
+}
+
+void MainWindow::updateFilterChrome(int page) {
+    if (filterEdit_ == nullptr) {
+        return;
+    }
+    const bool filterable{page >= 0 && page <= 3};
+    filterEdit_->setVisible(filterable);
+    switch (page) {
+        case 0:
+            filterEdit_->setPlaceholderText(tr("Filter files... (Ctrl+F)"));
+            break;
+        case 1:
+            filterEdit_->setPlaceholderText(tr("Filter movies... (Ctrl+F)"));
+            break;
+        case 2:
+            filterEdit_->setPlaceholderText(tr("Filter TV shows... (Ctrl+F)"));
+            break;
+        case 3:
+            filterEdit_->setPlaceholderText(tr("Filter music... (Ctrl+F)"));
+            break;
+        default:
+            break;
+    }
 }
 
 void MainWindow::selectPage(int index) {
     if ((centerStack_ != nullptr) && (index >= 0) && (index < centerStack_->count())) {
         const bool isMedia{index == 1 || index == 2};
         centerStack_->setCurrentIndex(index);
+        updateFilterChrome(index);
         if (facetBar_ != nullptr) {
             facetBar_->setVisible(isMedia);
         }
@@ -1053,6 +1107,11 @@ int MainWindow::currentPage() const noexcept {
 void MainWindow::setFilterText(const QString& text) {
     if (filterDebounceTimer_ != nullptr) {
         filterDebounceTimer_->stop();
+    }
+    if (filterEdit_ != nullptr && filterEdit_->text() != text) {
+        // Keep filterEdit_ in sync so applyFacetFilter() reads the programmatic query.
+        const QSignalBlocker blocker{filterEdit_};
+        filterEdit_->setText(text);
     }
     fileProxy_.setFilterFixedString(text);
     musicProxy_.setFilterFixedString(text);
@@ -1706,9 +1765,7 @@ void MainWindow::changeEvent(QEvent* event) {
 }
 
 void MainWindow::retranslateUi() {
-    if (filterEdit_ != nullptr) {
-        filterEdit_->setPlaceholderText(tr("Filter files, movies, music... (Ctrl+F)"));
-    }
+    updateFilterChrome(currentPage());
     if (navRail_ != nullptr && navRail_->count() >= 7) {
         navRail_->item(0)->setText(tr("Files"));
         navRail_->item(1)->setText(tr("Movies"));
@@ -1742,7 +1799,10 @@ void MainWindow::retranslateUi() {
     if (syncMenuBtn_ != nullptr) {
         syncMenuBtn_->setText(tr("Sync"));
     }
-    updateFileEmptyState();
+    updateEmptyState(fileSlot_);
+    updateEmptyState(movieSlot_);
+    updateEmptyState(tvSlot_);
+    updateEmptyState(musicSlot_);
 }
 
 int MainWindow::currentShowRow() const noexcept {

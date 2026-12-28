@@ -21,6 +21,7 @@
 #include <QTreeView>
 #include <QWidget>
 
+class QAbstractItemModel;
 class QTimer;
 class QToolBar;
 class QToolButton;
@@ -190,7 +191,23 @@ private:
     void setupToolbar();
     void setupShortcuts();
     void setInspectorVisible(bool visible);
-    void updateFileEmptyState();
+    struct EmptyStateSlot final {
+        QStackedWidget* stack{nullptr};
+        QLabel* label{nullptr};
+        QPushButton* button{nullptr};
+        QAbstractItemModel* source{nullptr};
+        QAbstractItemModel* proxy{nullptr};
+        bool hasFacets{false};
+    };
+    void setupEmptyState(EmptyStateSlot& slot,
+                         QTableView* view,
+                         QAbstractItemModel* source,
+                         QAbstractItemModel* proxy,
+                         const QString& prefix,
+                         bool hasFacets,
+                         QWidget* parent);
+    void updateEmptyState(EmptyStateSlot& slot);
+    void updateFilterChrome(int page);
     void applyFacetFilter();
     void setupTableMenus(QTableView* view, const QString& tableKey, int page);
     void applyAllTableLayouts();
@@ -214,10 +231,10 @@ private:
     QTimer* filterDebounceTimer_{nullptr};
     FacetFilterBar* facetBar_{nullptr};
     QStackedWidget* centerStack_{nullptr};
-    QStackedWidget* filePageStack_{nullptr};
-    QWidget* fileEmptyPage_{nullptr};
-    QLabel* fileEmptyLabel_{nullptr};
-    QPushButton* fileEmptyBtn_{nullptr};
+    EmptyStateSlot fileSlot_{};
+    EmptyStateSlot movieSlot_{};
+    EmptyStateSlot tvSlot_{};
+    EmptyStateSlot musicSlot_{};
     QTableView* fileView_{nullptr};
     QTableView* movieView_{nullptr};
     QTreeView* movieSetTreeView_{nullptr};
