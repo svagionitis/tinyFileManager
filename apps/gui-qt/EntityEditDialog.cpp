@@ -720,7 +720,7 @@ tfm::media::Movie EntityEditDialog::buildMovie() const {
                  ? tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yearSpin_->value()))
                  : std::nullopt;
     m.runtime = (runtimeSpin_->value() > 0)
-                    ? tfm::media::RuntimeMinutes::create(static_cast<std::uint32_t>(runtimeSpin_->value()))
+                    ? tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(runtimeSpin_->value()))
                     : std::nullopt;
     m.premiered = toStd(dateEdit_->text());
     m.certification = toStd(certEdit_->text());
