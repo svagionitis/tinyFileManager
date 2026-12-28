@@ -1,5 +1,5 @@
 /// @file ScraperSettingsDialog.h
-/// @brief Dynamic schema-driven Qt6 dialog for per-provider scraper settings.
+/// @brief Tabbed Qt6 dialog for common per-module ScrapeSettings and per-provider ScraperConfig.
 #pragma once
 
 #include <map>
@@ -13,10 +13,12 @@
 
 class QCheckBox;
 class QComboBox;
+class QDoubleSpinBox;
 class QFormLayout;
 class QLineEdit;
 class QListWidget;
 class QSpinBox;
+class QTabWidget;
 class QWidget;
 
 namespace tfm::qt {
@@ -24,7 +26,7 @@ namespace tfm::qt {
 class FileManagerController;
 
 /// @class ScraperSettingsDialog
-/// @brief Lets users view, edit, save, and reset per-provider ScraperConfig entries.
+/// @brief Lets users view, edit, save, and reset common ScrapeSettings and per-provider configs.
 class ScraperSettingsDialog final : public QDialog {
     Q_OBJECT
 
@@ -34,15 +36,47 @@ public:
                                    QWidget* parent = nullptr);
 
 private slots:
+    void onModuleChanged(int index);
     void onProviderChanged(int row);
     void onSaveClicked();
     void onResetClicked();
 
 private:
+    QWidget* buildCommonTab();
+    QWidget* buildProvidersTab();
+    void loadCommon(int moduleIdx);
+    void saveCommon();
+    void resetCommon();
+    void setAllFields(bool checked);
     void rebuildForm(const QString& providerId);
     void clearFormWidgets();
 
     FileManagerController& controller_;
+    QTabWidget* tabs_{nullptr};
+
+    // Common tab widgets.
+    QComboBox* moduleCombo_{nullptr};
+    QComboBox* preferredCombo_{nullptr};
+    QLineEdit* fallbackEdit_{nullptr};
+    QLineEdit* artworkEdit_{nullptr};
+    QLineEdit* subtitleEdit_{nullptr};
+    QLineEdit* trailerEdit_{nullptr};
+    QComboBox* languageCombo_{nullptr};
+    QLineEdit* certCountryEdit_{nullptr};
+    QLineEdit* relCountryEdit_{nullptr};
+    QDoubleSpinBox* minScoreSpin_{nullptr};
+    QCheckBox* enableFallbackChk_{nullptr};
+    QComboBox* overwriteCombo_{nullptr};
+    QCheckBox* fetchRatingsChk_{nullptr};
+    QLineEdit* ratingSourcesEdit_{nullptr};
+    QCheckBox* capitalizeTitlesChk_{nullptr};
+    QLineEdit* artLangsEdit_{nullptr};
+    QCheckBox* textlessFanartChk_{nullptr};
+    QLineEdit* subLangsEdit_{nullptr};
+    QCheckBox* autoSubChk_{nullptr};
+    std::map<std::string, QCheckBox*> fieldChecks_{};
+
+    // Providers tab widgets.
     QListWidget* providerList_{nullptr};
     QWidget* formContainer_{nullptr};
     QFormLayout* formLayout_{nullptr};

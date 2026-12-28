@@ -2,21 +2,27 @@
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
 #include <QAbstractItemView>
 #include <QAction>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QIODevice>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QPushButton>
 #include <QSet>
 #include <QShortcut>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QStyle>
 #include <QStyleOptionViewItem>
+#include <QTabWidget>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QThreadPool>
@@ -31,6 +37,7 @@
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
+#include "ScraperSettingsDialog.h"
 #include "StorageMapWidget.h"
 #include "TestQtHelpers.h"
 #include "ThemePalette.h"
@@ -2502,6 +2509,101 @@ TEST(FileManagerQtTest, WorkspacePageEnumMatchesNavRailAndHandlesOutOfBounds) {
     EXPECT_EQ(win.currentPage(), tfm::gui::pageIndex(tfm::gui::WorkspacePage::Movies));
     win.selectPage(99);
     EXPECT_EQ(win.currentPage(), tfm::gui::pageIndex(tfm::gui::WorkspacePage::Movies));
+}
+
+TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCases) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    tfm::media::MoviesConfig mc{ctrl.moviesConfig()};
+    mc.renamerFolderPattern = "${title} [${year}]";
+    ctrl.updateMoviesConfig(mc);
+
+    tfm::qt::ScraperSettingsDialog dlg{ctrl};
+    auto* tabs{dlg.findChild<QTabWidget*>(QStringLiteral("scraperSettingsTabs"))};
+    ASSERT_NE(tabs, nullptr);
+    ASSERT_EQ(tabs->count(), 2);
+    EXPECT_EQ(tabs->tabText(0), QStringLiteral("Common"));
+    EXPECT_EQ(tabs->tabText(1), QStringLiteral("Providers"));
+
+    auto* provList{dlg.findChild<QListWidget*>(QStringLiteral("providerList"))};
+    ASSERT_NE(provList, nullptr);
+    EXPECT_TRUE(provList->uniformItemSizes());
+
+    auto* moduleCombo{dlg.findChild<QComboBox*>(QStringLiteral("commonModuleCombo"))};
+    auto* fallbackEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonFallbackEdit"))};
+    auto* certEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonCertCountryEdit"))};
+    auto* relEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonReleaseCountryEdit"))};
+    auto* scoreSpin{dlg.findChild<QDoubleSpinBox*>(QStringLiteral("commonMinScoreSpin"))};
+    auto* owCombo{dlg.findChild<QComboBox*>(QStringLiteral("commonOverwriteCombo"))};
+    auto* ratingEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonRatingSourcesEdit"))};
+    auto* artLangsEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonArtLangsEdit"))};
+    auto* subLangsEdit{dlg.findChild<QLineEdit*>(QStringLiteral("commonSubLangsEdit"))};
+    auto* saveBtn{dlg.findChild<QPushButton*>(QStringLiteral("scraperSaveBtn"))};
+    auto* resetBtn{dlg.findChild<QPushButton*>(QStringLiteral("scraperResetBtn"))};
+    auto* titleChk{dlg.findChild<QCheckBox*>(QStringLiteral("field_title"))};
+    auto* plotChk{dlg.findChild<QCheckBox*>(QStringLiteral("field_plot"))};
+    auto* taglineChk{dlg.findChild<QCheckBox*>(QStringLiteral("field_tagline"))};
+    ASSERT_NE(moduleCombo, nullptr);
+    ASSERT_NE(fallbackEdit, nullptr);
+    ASSERT_NE(certEdit, nullptr);
+    ASSERT_NE(relEdit, nullptr);
+    ASSERT_NE(scoreSpin, nullptr);
+    ASSERT_NE(owCombo, nullptr);
+    ASSERT_NE(ratingEdit, nullptr);
+    ASSERT_NE(artLangsEdit, nullptr);
+    ASSERT_NE(subLangsEdit, nullptr);
+    ASSERT_NE(saveBtn, nullptr);
+    ASSERT_NE(resetBtn, nullptr);
+    ASSERT_NE(titleChk, nullptr);
+    ASSERT_NE(plotChk, nullptr);
+    ASSERT_NE(taglineChk, nullptr);
+
+    // Defaults loaded for Movies, TV Shows, and Music.
+    EXPECT_EQ(certEdit->text(), QStringLiteral("US"));
+    EXPECT_DOUBLE_EQ(scoreSpin->value(), 0.75);
+    moduleCombo->setCurrentIndex(1);
+    EXPECT_NE(fallbackEdit->text().indexOf(QStringLiteral("tmdb")), -1);
+    moduleCombo->setCurrentIndex(2);
+    EXPECT_TRUE(subLangsEdit->text().isEmpty());
+    moduleCombo->setCurrentIndex(0);
+
+    // Edit Common fields with messy CSV (whitespace, empties, duplicates) and subset of fields.
+    tabs->setCurrentIndex(0);
+    fallbackEdit->setText(QStringLiteral(" imdb , , tmdb , imdb "));
+    certEdit->setText(QStringLiteral("DE"));
+    relEdit->setText(QStringLiteral("GR"));
+    scoreSpin->setValue(0.85);
+    owCombo->setCurrentIndex(1);
+    ratingEdit->setText(QStringLiteral("imdb, rotten_tomatoes, imdb"));
+    artLangsEdit->setText(QStringLiteral("de, en"));
+    subLangsEdit->setText(QStringLiteral("el, en"));
+    taglineChk->setChecked(false);
+    saveBtn->click();
+
+    const tfm::media::MoviesConfig saved{ctrl.moviesConfig()};
+    EXPECT_EQ(saved.renamerFolderPattern, "${title} [${year}]");
+    EXPECT_EQ(saved.scrape.fallbackScrapers, (std::vector<std::string>{"imdb", "tmdb"}));
+    EXPECT_EQ(saved.scrape.certificationCountry, "DE");
+    EXPECT_EQ(saved.scrape.releaseDateCountry, "GR");
+    EXPECT_DOUBLE_EQ(saved.scrape.minMatchScore, 0.85);
+    EXPECT_EQ(saved.scrape.overwritePolicy, tfm::media::ScrapeOverwritePolicy::OverwriteSelected);
+    EXPECT_EQ(saved.scrape.ratingSources, (std::vector<std::string>{"imdb", "rotten_tomatoes"}));
+    EXPECT_EQ(saved.scrape.artworkLanguages, (std::vector<std::string>{"de", "en"}));
+    EXPECT_EQ(saved.scrape.subtitleLanguages, (std::vector<std::string>{"el", "en"}));
+    EXPECT_FALSE(saved.scrape.enabledFields.empty());
+    EXPECT_EQ(saved.scrape.enabledFields.size(), 28U);
+
+    // Reset to Defaults restores Movies defaults and updates UI controls.
+    resetBtn->click();
+    EXPECT_EQ(ctrl.moviesConfig().scrape.certificationCountry, "US");
+    EXPECT_TRUE(ctrl.moviesConfig().scrape.releaseDateCountry.empty());
+    EXPECT_DOUBLE_EQ(ctrl.moviesConfig().scrape.minMatchScore, 0.75);
+    EXPECT_EQ(ctrl.moviesConfig().scrape.overwritePolicy,
+              tfm::media::ScrapeOverwritePolicy::KeepExisting);
+    EXPECT_TRUE(ctrl.moviesConfig().scrape.enabledFields.empty());
+    EXPECT_EQ(certEdit->text(), QStringLiteral("US"));
+    EXPECT_TRUE(taglineChk->isChecked());
 }
 
 } // namespace

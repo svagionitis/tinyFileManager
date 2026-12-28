@@ -1,71 +1,421 @@
 /// @file ScraperSettingsDialog.cpp
-/// @brief Dynamic schema-driven Qt6 dialog for per-provider scraper settings.
+/// @brief Tabbed Qt6 dialog for common per-module ScrapeSettings and per-provider ScraperConfig.
 #include "ScraperSettingsDialog.h"
 
+#include <cstddef>
 #include <cstdint>
+
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLayoutItem>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QStringList>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 #include "FileManagerController.h"
+#include "ModuleConfigs.h"
 #include "ScraperTypes.h"
 
 namespace tfm::qt {
 
+namespace {
+
+struct FieldEntry final {
+    const char* key;
+    const char* label;
+};
+
+// Matches canonical keys in MetadataMerge.cpp (ScrapeFieldMask::setByKey).
+constexpr FieldEntry kScrapeFields[]{
+    {"title", "Title"},
+    {"originalTitle", "Original Title"},
+    {"sortTitle", "Sort Title"},
+    {"tagline", "Tagline"},
+    {"plot", "Plot"},
+    {"year", "Year"},
+    {"runtime", "Runtime"},
+    {"ratings", "Ratings"},
+    {"externalIds", "External IDs"},
+    {"genres", "Genres"},
+    {"tags", "Tags"},
+    {"directors", "Directors"},
+    {"cast", "Cast"},
+    {"artwork", "Artwork"},
+    {"setName", "Movie Set"},
+    {"status", "Status"},
+    {"artistName", "Artist"},
+    {"albumTitle", "Album"},
+    {"lyrics", "Lyrics"},
+    {"trackNumber", "Track #"},
+    {"certification", "Certification"},
+    {"studios", "Studios"},
+    {"countries", "Countries"},
+    {"spokenLanguages", "Spoken Languages"},
+    {"premiered", "Premiered"},
+    {"writers", "Writers"},
+    {"producers", "Producers"},
+    {"trailerUrl", "Trailer URL"},
+    {"top250", "Top 250"},
+};
+
+[[nodiscard]] std::vector<std::string> splitCsv(const QString& text) {
+    std::vector<std::string> out{};
+    std::set<std::string> seen{};
+    const QStringList parts{text.split(QLatin1Char(','))};
+    for (const QString& part : parts) {
+        const std::string trimmed{part.trimmed().toStdString()};
+        if (trimmed.empty() || !seen.insert(trimmed).second) {
+            continue;
+        }
+        out.push_back(trimmed);
+    }
+    return out;
+}
+
+[[nodiscard]] QString joinCsv(const std::vector<std::string>& items) {
+    QStringList parts{};
+    parts.reserve(static_cast<qsizetype>(items.size()));
+    for (const std::string& item : items) {
+        parts.push_back(QString::fromStdString(item));
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
+} // namespace
+
 ScraperSettingsDialog::ScraperSettingsDialog(FileManagerController& controller, QWidget* parent)
     : QDialog{parent}
     , controller_{controller} {
-    setWindowTitle(tr("Scraper Provider Settings"));
-    resize(720, 480);
+    setWindowTitle(tr("Scraper Settings"));
+    resize(780, 560);
 
-    auto* mainLayout{new QHBoxLayout{this}};
+    auto* root{new QVBoxLayout{this}};
 
-    providerList_ = new QListWidget{this};
-    providerList_->setMaximumWidth(200);
-    providerList_->addItems(controller_.allScraperIds());
-    mainLayout->addWidget(providerList_);
-
-    auto* rightCol{new QVBoxLayout{}};
-    auto* scroll{new QScrollArea{this}};
-    scroll->setWidgetResizable(true);
-    formContainer_ = new QWidget{scroll};
-    formLayout_ = new QFormLayout{formContainer_};
-    scroll->setWidget(formContainer_);
-    rightCol->addWidget(scroll, 1);
+    tabs_ = new QTabWidget{this};
+    tabs_->setObjectName(QStringLiteral("scraperSettingsTabs"));
+    tabs_->addTab(buildCommonTab(), tr("Common"));
+    tabs_->addTab(buildProvidersTab(), tr("Providers"));
+    root->addWidget(tabs_, 1);
 
     auto* btnRow{new QHBoxLayout{}};
     auto* resetBtn{new QPushButton{tr("Reset to Defaults"), this}};
+    resetBtn->setObjectName(QStringLiteral("scraperResetBtn"));
     auto* saveBtn{new QPushButton{tr("Save"), this}};
+    saveBtn->setObjectName(QStringLiteral("scraperSaveBtn"));
     auto* closeBtn{new QPushButton{tr("Close"), this}};
     btnRow->addWidget(resetBtn);
     btnRow->addStretch(1);
     btnRow->addWidget(saveBtn);
     btnRow->addWidget(closeBtn);
-    rightCol->addLayout(btnRow);
+    root->addLayout(btnRow);
 
-    mainLayout->addLayout(rightCol, 1);
-
+    connect(moduleCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &ScraperSettingsDialog::onModuleChanged);
     connect(providerList_, &QListWidget::currentRowChanged,
             this, &ScraperSettingsDialog::onProviderChanged);
     connect(saveBtn, &QPushButton::clicked, this, &ScraperSettingsDialog::onSaveClicked);
     connect(resetBtn, &QPushButton::clicked, this, &ScraperSettingsDialog::onResetClicked);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
 
+    loadCommon(0);
     if (providerList_->count() > 0) {
         providerList_->setCurrentRow(0);
+    }
+}
+
+QWidget* ScraperSettingsDialog::buildCommonTab() {
+    auto* scroll{new QScrollArea{this}};
+    scroll->setWidgetResizable(true);
+    auto* container{new QWidget{scroll}};
+    auto* layout{new QVBoxLayout{container}};
+
+    auto* moduleRow{new QHBoxLayout{}};
+    moduleRow->addWidget(new QLabel{tr("Module:"), container});
+    moduleCombo_ = new QComboBox{container};
+    moduleCombo_->setObjectName(QStringLiteral("commonModuleCombo"));
+    moduleCombo_->addItems({tr("Movies"), tr("TV Shows"), tr("Music")});
+    moduleRow->addWidget(moduleCombo_);
+    moduleRow->addStretch(1);
+    layout->addLayout(moduleRow);
+
+    auto* provGroup{new QGroupBox{tr("Providers"), container}};
+    auto* provForm{new QFormLayout{provGroup}};
+    preferredCombo_ = new QComboBox{provGroup};
+    preferredCombo_->setObjectName(QStringLiteral("commonPreferredCombo"));
+    preferredCombo_->addItem(QString{});
+    preferredCombo_->addItems(controller_.allScraperIds());
+    fallbackEdit_ = new QLineEdit{provGroup};
+    fallbackEdit_->setObjectName(QStringLiteral("commonFallbackEdit"));
+    fallbackEdit_->setPlaceholderText(tr("Comma-separated IDs (e.g. omdb, imdb)"));
+    artworkEdit_ = new QLineEdit{provGroup};
+    artworkEdit_->setObjectName(QStringLiteral("commonArtworkEdit"));
+    subtitleEdit_ = new QLineEdit{provGroup};
+    subtitleEdit_->setObjectName(QStringLiteral("commonSubtitleEdit"));
+    trailerEdit_ = new QLineEdit{provGroup};
+    trailerEdit_->setObjectName(QStringLiteral("commonTrailerEdit"));
+    provForm->addRow(tr("Preferred Scraper"), preferredCombo_);
+    provForm->addRow(tr("Fallback Scrapers"), fallbackEdit_);
+    provForm->addRow(tr("Artwork Scrapers"), artworkEdit_);
+    provForm->addRow(tr("Subtitle Scrapers"), subtitleEdit_);
+    provForm->addRow(tr("Trailer Scrapers"), trailerEdit_);
+    layout->addWidget(provGroup);
+
+    auto* locGroup{new QGroupBox{tr("Localization & Matching"), container}};
+    auto* locForm{new QFormLayout{locGroup}};
+    languageCombo_ = new QComboBox{locGroup};
+    languageCombo_->setObjectName(QStringLiteral("commonLanguageCombo"));
+    languageCombo_->setEditable(true);
+    languageCombo_->addItems({QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("fr"),
+                              QStringLiteral("es"), QStringLiteral("it"), QStringLiteral("ja"),
+                              QStringLiteral("el")});
+    certCountryEdit_ = new QLineEdit{locGroup};
+    certCountryEdit_->setObjectName(QStringLiteral("commonCertCountryEdit"));
+    certCountryEdit_->setPlaceholderText(QStringLiteral("US"));
+    relCountryEdit_ = new QLineEdit{locGroup};
+    relCountryEdit_->setObjectName(QStringLiteral("commonReleaseCountryEdit"));
+    relCountryEdit_->setPlaceholderText(tr("Optional ISO 3166-1 alpha-2"));
+    minScoreSpin_ = new QDoubleSpinBox{locGroup};
+    minScoreSpin_->setObjectName(QStringLiteral("commonMinScoreSpin"));
+    minScoreSpin_->setRange(0.0, 1.0);
+    minScoreSpin_->setSingleStep(0.05);
+    minScoreSpin_->setDecimals(2);
+    enableFallbackChk_ = new QCheckBox{tr("Enable fallback scrapers"), locGroup};
+    enableFallbackChk_->setObjectName(QStringLiteral("commonEnableFallbackChk"));
+    overwriteCombo_ = new QComboBox{locGroup};
+    overwriteCombo_->setObjectName(QStringLiteral("commonOverwriteCombo"));
+    overwriteCombo_->addItem(tr("Keep Existing (Fill Empty Only)"),
+                             static_cast<int>(tfm::media::ScrapeOverwritePolicy::KeepExisting));
+    overwriteCombo_->addItem(tr("Overwrite Selected Fields"),
+                             static_cast<int>(tfm::media::ScrapeOverwritePolicy::OverwriteSelected));
+    overwriteCombo_->addItem(tr("Force Overwrite All"),
+                             static_cast<int>(tfm::media::ScrapeOverwritePolicy::ForceOverwrite));
+    locForm->addRow(tr("Language"), languageCombo_);
+    locForm->addRow(tr("Certification Country"), certCountryEdit_);
+    locForm->addRow(tr("Release Date Country"), relCountryEdit_);
+    locForm->addRow(tr("Min Match Score"), minScoreSpin_);
+    locForm->addRow(enableFallbackChk_);
+    locForm->addRow(tr("Overwrite Policy"), overwriteCombo_);
+    layout->addWidget(locGroup);
+
+    auto* rateGroup{new QGroupBox{tr("Ratings & Titles"), container}};
+    auto* rateForm{new QFormLayout{rateGroup}};
+    fetchRatingsChk_ = new QCheckBox{tr("Fetch all ratings"), rateGroup};
+    fetchRatingsChk_->setObjectName(QStringLiteral("commonFetchRatingsChk"));
+    ratingSourcesEdit_ = new QLineEdit{rateGroup};
+    ratingSourcesEdit_->setObjectName(QStringLiteral("commonRatingSourcesEdit"));
+    ratingSourcesEdit_->setPlaceholderText(tr("e.g. imdb, tmdb, rotten_tomatoes"));
+    capitalizeTitlesChk_ = new QCheckBox{tr("Capitalize titles"), rateGroup};
+    capitalizeTitlesChk_->setObjectName(QStringLiteral("commonCapitalizeChk"));
+    rateForm->addRow(fetchRatingsChk_);
+    rateForm->addRow(tr("Rating Sources"), ratingSourcesEdit_);
+    rateForm->addRow(capitalizeTitlesChk_);
+    layout->addWidget(rateGroup);
+
+    auto* mediaGroup{new QGroupBox{tr("Artwork & Subtitles"), container}};
+    auto* mediaForm{new QFormLayout{mediaGroup}};
+    artLangsEdit_ = new QLineEdit{mediaGroup};
+    artLangsEdit_->setObjectName(QStringLiteral("commonArtLangsEdit"));
+    textlessFanartChk_ = new QCheckBox{tr("Prefer textless fanart"), mediaGroup};
+    textlessFanartChk_->setObjectName(QStringLiteral("commonTextlessFanartChk"));
+    subLangsEdit_ = new QLineEdit{mediaGroup};
+    subLangsEdit_->setObjectName(QStringLiteral("commonSubLangsEdit"));
+    autoSubChk_ = new QCheckBox{tr("Auto-download subtitles"), mediaGroup};
+    autoSubChk_->setObjectName(QStringLiteral("commonAutoSubChk"));
+    mediaForm->addRow(tr("Artwork Languages"), artLangsEdit_);
+    mediaForm->addRow(textlessFanartChk_);
+    mediaForm->addRow(tr("Subtitle Languages"), subLangsEdit_);
+    mediaForm->addRow(autoSubChk_);
+    layout->addWidget(mediaGroup);
+
+    auto* fieldsGroup{new QGroupBox{tr("Enabled Scrape Fields"), container}};
+    auto* fieldsOuter{new QVBoxLayout{fieldsGroup}};
+    auto* grid{new QGridLayout{}};
+    constexpr int kCols{3};
+    int idx{0};
+    for (const FieldEntry& entry : kScrapeFields) {
+        auto* chk{new QCheckBox{tr(entry.label), fieldsGroup}};
+        chk->setObjectName(QStringLiteral("field_%1").arg(QLatin1String(entry.key)));
+        fieldChecks_[entry.key] = chk;
+        grid->addWidget(chk, idx / kCols, idx % kCols);
+        ++idx;
+    }
+    fieldsOuter->addLayout(grid);
+
+    auto* fieldBtns{new QHBoxLayout{}};
+    auto* selectAllBtn{new QPushButton{tr("Select All"), fieldsGroup}};
+    auto* clearAllBtn{new QPushButton{tr("Clear All"), fieldsGroup}};
+    fieldBtns->addWidget(selectAllBtn);
+    fieldBtns->addWidget(clearAllBtn);
+    fieldBtns->addStretch(1);
+    fieldsOuter->addLayout(fieldBtns);
+    connect(selectAllBtn, &QPushButton::clicked, this, [this]() { setAllFields(true); });
+    connect(clearAllBtn, &QPushButton::clicked, this, [this]() { setAllFields(false); });
+    layout->addWidget(fieldsGroup);
+
+    layout->addStretch(1);
+    scroll->setWidget(container);
+    return scroll;
+}
+
+QWidget* ScraperSettingsDialog::buildProvidersTab() {
+    auto* tab{new QWidget{this}};
+    auto* mainLayout{new QHBoxLayout{tab}};
+
+    providerList_ = new QListWidget{tab};
+    providerList_->setObjectName(QStringLiteral("providerList"));
+    providerList_->setMaximumWidth(200);
+    providerList_->setUniformItemSizes(true);
+    providerList_->addItems(controller_.allScraperIds());
+    mainLayout->addWidget(providerList_);
+
+    auto* scroll{new QScrollArea{tab}};
+    scroll->setWidgetResizable(true);
+    formContainer_ = new QWidget{scroll};
+    formLayout_ = new QFormLayout{formContainer_};
+    scroll->setWidget(formContainer_);
+    mainLayout->addWidget(scroll, 1);
+    return tab;
+}
+
+void ScraperSettingsDialog::onModuleChanged(int index) {
+    loadCommon(index);
+}
+
+void ScraperSettingsDialog::loadCommon(int moduleIdx) {
+    tfm::media::ScrapeSettings s{};
+    if (moduleIdx == 1) {
+        s = controller_.tvShowsConfig().scrape;
+    } else if (moduleIdx == 2) {
+        s = controller_.musicConfig().scrape;
+    } else {
+        s = controller_.moviesConfig().scrape;
+    }
+
+    const int prefIdx{preferredCombo_->findText(QString::fromStdString(s.preferredScraper))};
+    preferredCombo_->setCurrentIndex((prefIdx >= 0) ? prefIdx : 0);
+    fallbackEdit_->setText(joinCsv(s.fallbackScrapers));
+    artworkEdit_->setText(joinCsv(s.artworkScrapers));
+    subtitleEdit_->setText(joinCsv(s.subtitleScrapers));
+    trailerEdit_->setText(joinCsv(s.trailerScrapers));
+
+    languageCombo_->setCurrentText(QString::fromStdString(s.language));
+    certCountryEdit_->setText(QString::fromStdString(s.certificationCountry));
+    relCountryEdit_->setText(QString::fromStdString(s.releaseDateCountry));
+    minScoreSpin_->setValue(tfm::media::ScrapeSettings::clampMatchScore(s.minMatchScore));
+    enableFallbackChk_->setChecked(s.enableFallback);
+    const int owIdx{overwriteCombo_->findData(static_cast<int>(s.overwritePolicy))};
+    overwriteCombo_->setCurrentIndex((owIdx >= 0) ? owIdx : 0);
+
+    fetchRatingsChk_->setChecked(s.fetchAllRatings);
+    ratingSourcesEdit_->setText(joinCsv(s.ratingSources));
+    capitalizeTitlesChk_->setChecked(s.capitalizeTitles);
+
+    artLangsEdit_->setText(joinCsv(s.artworkLanguages));
+    textlessFanartChk_->setChecked(s.preferTextlessFanart);
+    subLangsEdit_->setText(joinCsv(s.subtitleLanguages));
+    autoSubChk_->setChecked(s.autoDownloadSubtitles);
+
+    if (s.enabledFields.empty()) {
+        setAllFields(true);
+    } else {
+        const std::set<std::string> enabled{s.enabledFields.begin(), s.enabledFields.end()};
+        for (const auto& [key, chk] : fieldChecks_) {
+            chk->setChecked(enabled.count(key) > 0U);
+        }
+    }
+}
+
+void ScraperSettingsDialog::saveCommon() {
+    tfm::media::ScrapeSettings s{};
+    s.preferredScraper = preferredCombo_->currentText().trimmed().toStdString();
+    s.fallbackScrapers = splitCsv(fallbackEdit_->text());
+    s.artworkScrapers = splitCsv(artworkEdit_->text());
+    s.subtitleScrapers = splitCsv(subtitleEdit_->text());
+    s.trailerScrapers = splitCsv(trailerEdit_->text());
+
+    s.language = languageCombo_->currentText().trimmed().toStdString();
+    s.certificationCountry = certCountryEdit_->text().trimmed().toStdString();
+    s.releaseDateCountry = relCountryEdit_->text().trimmed().toStdString();
+    s.minMatchScore = tfm::media::ScrapeSettings::clampMatchScore(minScoreSpin_->value());
+    s.enableFallback = enableFallbackChk_->isChecked();
+    s.overwritePolicy =
+        static_cast<tfm::media::ScrapeOverwritePolicy>(overwriteCombo_->currentData().toInt());
+
+    s.fetchAllRatings = fetchRatingsChk_->isChecked();
+    s.ratingSources = splitCsv(ratingSourcesEdit_->text());
+    s.capitalizeTitles = capitalizeTitlesChk_->isChecked();
+
+    s.artworkLanguages = splitCsv(artLangsEdit_->text());
+    s.preferTextlessFanart = textlessFanartChk_->isChecked();
+    s.subtitleLanguages = splitCsv(subLangsEdit_->text());
+    s.autoDownloadSubtitles = autoSubChk_->isChecked();
+
+    std::vector<std::string> checked{};
+    checked.reserve(fieldChecks_.size());
+    for (const auto& [key, chk] : fieldChecks_) {
+        if (chk->isChecked()) {
+            checked.push_back(key);
+        }
+    }
+    // Empty vector denotes all fields enabled (matches ScrapeSettings default semantics).
+    if (checked.size() != fieldChecks_.size()) {
+        s.enabledFields = std::move(checked);
+    }
+
+    const int idx{moduleCombo_->currentIndex()};
+    if (idx == 1) {
+        tfm::media::TvShowsConfig cfg{controller_.tvShowsConfig()};
+        cfg.scrape = std::move(s);
+        controller_.updateTvShowsConfig(cfg);
+    } else if (idx == 2) {
+        tfm::media::MusicConfig cfg{controller_.musicConfig()};
+        cfg.scrape = std::move(s);
+        controller_.updateMusicConfig(cfg);
+    } else {
+        tfm::media::MoviesConfig cfg{controller_.moviesConfig()};
+        cfg.scrape = std::move(s);
+        controller_.updateMoviesConfig(cfg);
+    }
+}
+
+void ScraperSettingsDialog::resetCommon() {
+    const int idx{moduleCombo_->currentIndex()};
+    if (idx == 1) {
+        tfm::media::TvShowsConfig cfg{controller_.tvShowsConfig()};
+        cfg.scrape = tfm::media::ScrapeSettings::defaultTvShows();
+        controller_.updateTvShowsConfig(cfg);
+    } else if (idx == 2) {
+        tfm::media::MusicConfig cfg{controller_.musicConfig()};
+        cfg.scrape = tfm::media::ScrapeSettings::defaultMusic();
+        controller_.updateMusicConfig(cfg);
+    } else {
+        tfm::media::MoviesConfig cfg{controller_.moviesConfig()};
+        cfg.scrape = tfm::media::ScrapeSettings::defaultMovies();
+        controller_.updateMoviesConfig(cfg);
+    }
+    loadCommon(idx);
+}
+
+void ScraperSettingsDialog::setAllFields(bool checked) {
+    for (const auto& [key, chk] : fieldChecks_) {
+        (void)key;
+        chk->setChecked(checked);
     }
 }
 
@@ -184,6 +534,7 @@ void ScraperSettingsDialog::rebuildForm(const QString& providerId) {
             case tfm::scraper::ScraperOptionType::MultiSelect: {
                 auto* list{new QListWidget{formContainer_}};
                 list->setToolTip(tip);
+                list->setUniformItemSizes(true);
                 list->setMaximumHeight(96);
                 const auto* current{cfg.getList(def.key)};
                 for (const std::string& choice : def.choices) {
@@ -209,6 +560,10 @@ void ScraperSettingsDialog::rebuildForm(const QString& providerId) {
 }
 
 void ScraperSettingsDialog::onSaveClicked() {
+    if ((tabs_ != nullptr) && (tabs_->currentIndex() == 0)) {
+        saveCommon();
+        return;
+    }
     if (activeProviderId_.isEmpty()) {
         return;
     }
@@ -285,6 +640,10 @@ void ScraperSettingsDialog::onSaveClicked() {
 }
 
 void ScraperSettingsDialog::onResetClicked() {
+    if ((tabs_ != nullptr) && (tabs_->currentIndex() == 0)) {
+        resetCommon();
+        return;
+    }
     if (activeProviderId_.isEmpty()) {
         return;
     }
