@@ -34,6 +34,7 @@ class QToolButton;
 #include "FileManagerController.h"
 #include "MediaFilterProxyModel.h"
 #include "ScanSettingsDialog.h"
+#include "ScraperSettingsDialog.h"
 #include "StorageMapWidget.h"
 #include "SyncComparisonWidget.h"
 #include "TaskPopupDialog.h"
@@ -115,6 +116,9 @@ public:
 
     /// @brief Open the client-side ScanSettingsDialog.
     void openScanSettingsDialog();
+
+    /// @brief Open the dynamic per-provider ScraperSettingsDialog.
+    void openScraperSettingsDialog();
 
     /// @brief Open the modal ArtworkChooserDialog for previewing & saving artwork/trailers.
     void openArtworkDialog();

@@ -14,6 +14,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -37,6 +38,31 @@ ScraperCaps ImdbScraper::capabilities() const noexcept {
     ScraperCaps caps{};
     caps.metadata = true;
     return caps;
+}
+
+std::vector<ScraperOptionDef> ImdbScraper::configSchema() const {
+    return {
+        {"includeTvMovie", "Include TV Movies", "Include TV movie results during search.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"includeShort", "Include Shorts", "Include short films during search.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"includeVideoGame", "Include Video Games", "Include video games during search.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"includeAdult", "Include Adult", "Include adult titles during search.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"includeMetacritic", "Include Metacritic", "Include Metacritic score when present.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"localReleaseDate", "Local Release Date", "Prefer release date for configured country.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"includePremiereDate", "Include Premiere Date", "Fall back to premiere date when local release is absent.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"scrapeUncreditedActors", "Uncredited Actors", "Include uncredited cast members.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"scrapeKeywordsPage", "Scrape Keywords Page", "Fetch full keywords page (extra HTTP request).",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"maxKeywordCount", "Max Keywords", "Maximum number of keywords/tags to keep.",
+         ScraperOptionType::Int, ScraperOptionValue::makeInt(5), {}, 0, 100, true}
+    };
 }
 
 void ImdbScraper::configure(const ScraperConfig& config) {
@@ -72,9 +98,23 @@ ScraperError ImdbScraper::search(const ScraperQuery& query,
         return ScraperError::ParseError;
     }
 
+    const bool allowTvMovie{config_.getBool("includeTvMovie", false)};
+    const bool allowShort{config_.getBool("includeShort", false)};
+    const bool allowVideoGame{config_.getBool("includeVideoGame", false)};
+
     for (const tfm::file::JsonValue& item : arr->arrayVal) {
         const std::string_view imdbId{item.getString("id")};
         if (imdbId.empty()) {
+            continue;
+        }
+        const std::string_view qType{item.getString("q")};
+        if (!allowTvMovie && tfm::file::equalsIgnoreCase(qType, "TV movie")) {
+            continue;
+        }
+        if (!allowShort && tfm::file::equalsIgnoreCase(qType, "short")) {
+            continue;
+        }
+        if (!allowVideoGame && tfm::file::equalsIgnoreCase(qType, "video game")) {
             continue;
         }
         SearchResult res{};

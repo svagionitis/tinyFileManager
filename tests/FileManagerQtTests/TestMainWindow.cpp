@@ -1247,7 +1247,7 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
     const QList<QAction*> toolsActions{collectMenuActions(toolsMenu)};
     const QList<QAction*> syncActions{collectMenuActions(syncMenu)};
     EXPECT_EQ(mediaActions.size(), 6);
-    EXPECT_EQ(toolsActions.size(), 5);
+    EXPECT_EQ(toolsActions.size(), 6);
     EXPECT_EQ(syncActions.size(), 4);
 
     QList<QAction*> allChromeActions{};
@@ -1255,7 +1255,7 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
     allChromeActions.append(mediaActions);
     allChromeActions.append(toolsActions);
     allChromeActions.append(syncActions);
-    EXPECT_EQ(allChromeActions.size(), 20);
+    EXPECT_EQ(allChromeActions.size(), 21);
     EXPECT_EQ(navRail->count(), 7);
 
     auto renderRgbaBytes = [](const QIcon& icon) -> QByteArray {
@@ -1305,7 +1305,7 @@ TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
     }
 
     EXPECT_EQ(seenImages.size(), static_cast<qsizetype>(labels.size()));
-    EXPECT_EQ(seenImages.size(), 27);
+    EXPECT_EQ(seenImages.size(), 28);
 }
 
 TEST(FileManagerQtTest, ToolbarMenusLayoutAndEdgeCases) {

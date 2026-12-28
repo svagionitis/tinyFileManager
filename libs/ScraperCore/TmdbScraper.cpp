@@ -17,6 +17,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -26,6 +27,7 @@ namespace tfm::scraper {
 namespace {
 
 constexpr std::string_view kDefaultTmdbBase{"https://api.themoviedb.org/3"};
+constexpr std::string_view kAlternateTmdbBase{"https://api.tmdb.org/3"};
 constexpr std::string_view kTmdbImageBase{"https://image.tmdb.org/t/p/original"};
 constexpr std::string_view kTmdbPreviewBase{"https://image.tmdb.org/t/p/w342"};
 constexpr std::size_t kMaxTmdbEpisodeGroups{16U};
@@ -55,7 +57,12 @@ constexpr std::size_t kMaxCollectionMovies{128U};
 }
 
 std::string buildBaseUrl(const ScraperConfig& cfg) {
-    return cfg.baseUrl.empty() ? std::string{kDefaultTmdbBase} : cfg.baseUrl;
+    if (!cfg.baseUrl.empty()) {
+        return cfg.baseUrl;
+    }
+    return cfg.getBool("alternateServer", false)
+               ? std::string{kAlternateTmdbBase}
+               : std::string{kDefaultTmdbBase};
 }
 
 } // namespace
@@ -72,6 +79,30 @@ ScraperCaps TmdbScraper::capabilities() const noexcept {
     caps.artwork = true;
     caps.trailers = true;
     return caps;
+}
+
+std::vector<ScraperOptionDef> TmdbScraper::configSchema() const {
+    return {
+        {"alternateServer", "Alternate Server", "Use alternate TMDb API endpoint.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"includeAdult", "Include Adult", "Include adult titles in search results.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"scrapeLanguageNames", "Language Names", "Store localized language names instead of ISO codes.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"titleFallback", "Title Fallback", "Enable fallback title language when localized title is missing.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"titleFallbackLanguage", "Fallback Language", "Fallback BCP-47 language tag for titles.",
+         ScraperOptionType::Select, ScraperOptionValue::makeSelect("en-US"),
+         {"en-US", "de-DE", "fr-FR", "es-ES", "it-IT", "ja-JP", "el-GR"}, 0, 0, true},
+        {"localReleaseDate", "Local Release Date", "Prefer release date for configured country.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"includePremiereDate", "Include Premiere Date", "Fall back to premiere date when local release is absent.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"fetchPersonIds", "Fetch Person IDs", "Fetch external TMDb/IMDb IDs for cast and crew.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"saveSeriesTypeToTags", "Series Type Tag", "Save TV series type (Scripted, Miniseries, etc.) as a tag.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true}
+    };
 }
 
 void TmdbScraper::configure(const ScraperConfig& config) {
@@ -92,6 +123,10 @@ ScraperError TmdbScraper::search(const ScraperQuery& query,
     std::string url{buildBaseUrl(config_) + "/search/" + kindSeg + "?query=" + encodedTitle +
                     "&language=" + langStr + "&api_key=" + std::string{config_.apiKey.raw()}};
     std::string cacheKey{"tmdb:search:" + kindSeg + ":" + langStr + ":" + encodedTitle};
+    if (config_.getBool("includeAdult", false)) {
+        url += "&include_adult=true";
+        cacheKey += ":adult";
+    }
     if (query.year.has_value()) {
         const std::string yrStr{std::to_string(query.year->value())};
         url += "&year=" + yrStr;

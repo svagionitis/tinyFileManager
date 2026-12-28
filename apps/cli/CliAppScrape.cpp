@@ -63,6 +63,10 @@
 #include "RenameJournal.h"
 #include "RenamerEngine.h"
 #include "RenamerPresets.h"
+#include "ScraperConfigSchema.h"
+#include "ScraperConfigStore.h"
+#include "ScraperRegistry.h"
+#include "ScraperValueObjects.h"
 #include "TempFileCleaner.h"
 #include "AspectRatioDetector.h"
 #include "CompositeMediaProbe.h"
@@ -436,5 +440,228 @@ CliExitCode CliApp::runPostProcess(const CliRequest& req) {
     return (failed == 0U) ? CliExitCode::Ok : CliExitCode::RuntimeError;
 }
 
+namespace {
+
+class CliNullHttpClient final : public tfm::scraper::IHttpClient {
+public:
+    [[nodiscard]] bool get(const tfm::scraper::HttpRequest& /*req*/,
+                           tfm::scraper::HttpResponse& outResp) override {
+        outResp = tfm::scraper::HttpResponse{};
+        return false;
+    }
+};
+
+[[nodiscard]] bool parseInt64Ascii(std::string_view raw, std::int64_t& out) noexcept {
+    if (raw.empty()) {
+        return false;
+    }
+    bool neg{false};
+    std::size_t idx{0U};
+    if (raw[0U] == '-') {
+        neg = true;
+        idx = 1U;
+    } else if (raw[0U] == '+') {
+        idx = 1U;
+    }
+    if (idx >= raw.size()) {
+        return false;
+    }
+    std::uint64_t acc{0U};
+    constexpr std::uint64_t kMaxPos{9223372036854775807ULL};
+    const std::uint64_t limit{neg ? (kMaxPos + 1ULL) : kMaxPos};
+    for (; idx < raw.size(); ++idx) {
+        const char ch{raw[idx]};
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return false;
+        }
+        const std::uint64_t d{static_cast<std::uint64_t>(ch - '0')};
+        if (acc > ((limit - d) / 10ULL)) {
+            return false;
+        }
+        acc = (acc * 10ULL) + d;
+    }
+    if (neg) {
+        out = (acc == (kMaxPos + 1ULL)) ? (-9223372036854775807LL - 1LL)
+                                        : -static_cast<std::int64_t>(acc);
+    } else {
+        out = static_cast<std::int64_t>(acc);
+    }
+    return true;
+}
+
+[[nodiscard]] bool parseCliOptionVal(const tfm::scraper::ScraperOptionDef& def,
+                                     std::string_view raw,
+                                     tfm::scraper::ScraperOptionValue& outVal) {
+    using tfm::scraper::ScraperOptionType;
+    using tfm::scraper::ScraperOptionValue;
+
+    switch (def.type) {
+        case ScraperOptionType::Text:
+            outVal = ScraperOptionValue::makeText(std::string{raw});
+            return tfm::scraper::validateOptionVal(def, outVal);
+        case ScraperOptionType::Secret:
+            outVal = ScraperOptionValue::makeSecret(std::string{raw});
+            return tfm::scraper::validateOptionVal(def, outVal);
+        case ScraperOptionType::Bool:
+            if (tfm::file::equalsIgnoreCase(raw, "true") || raw == "1") {
+                outVal = ScraperOptionValue::makeBool(true);
+                return true;
+            }
+            if (tfm::file::equalsIgnoreCase(raw, "false") || raw == "0") {
+                outVal = ScraperOptionValue::makeBool(false);
+                return true;
+            }
+            return false;
+        case ScraperOptionType::Int: {
+            std::int64_t parsed{0};
+            if (!parseInt64Ascii(raw, parsed)) {
+                return false;
+            }
+            outVal = ScraperOptionValue::makeInt(parsed);
+            return tfm::scraper::validateOptionVal(def, outVal);
+        }
+        case ScraperOptionType::Select:
+            outVal = ScraperOptionValue::makeSelect(std::string{raw});
+            return tfm::scraper::validateOptionVal(def, outVal);
+        case ScraperOptionType::MultiSelect: {
+            std::vector<std::string> items{};
+            std::size_t start{0U};
+            while (start <= raw.size()) {
+                const std::size_t comma{raw.find(',', start)};
+                const std::string_view tok{
+                    (comma == std::string_view::npos) ? raw.substr(start)
+                                                      : raw.substr(start, comma - start)};
+                if (!tok.empty()) {
+                    items.emplace_back(tok);
+                }
+                if (comma == std::string_view::npos) {
+                    break;
+                }
+                start = comma + 1U;
+            }
+            ScraperOptionValue candidate{ScraperOptionValue::makeList(std::move(items))};
+            return tfm::scraper::normalizeOptVal(def, candidate, outVal);
+        }
+        case ScraperOptionType::SectionLabel:
+            return false;
+    }
+    return false;
+}
+
+} // namespace
+
+CliExitCode CliApp::runScraper(const CliRequest& req) {
+    CliNullHttpClient nullHttp{};
+    tfm::scraper::ScraperRegistry registry{};
+    registry.registerBuiltins(nullHttp);
+
+    const std::string cfgDir{
+        req.dataDir.empty() ? std::string{"data/scrapers"} : (req.dataDir + "/scrapers")};
+    const tfm::scraper::ScraperConfigStore store{cfgDir};
+
+    if (req.scraperAction == "list") {
+        const auto providers{registry.listAll()};
+        if (req.jsonOutput) {
+            out_ << "[";
+            for (std::size_t i{0U}; i < providers.size(); ++i) {
+                const auto& p{providers[i]};
+                if (i > 0U) {
+                    out_ << ",";
+                }
+                const auto caps{p->capabilities()};
+                out_ << "{\"id\":\"" << CliOutput::escapeJson(p->id().str())
+                     << "\",\"name\":\"" << CliOutput::escapeJson(p->displayName())
+                     << "\",\"options\":" << p->configSchema().size()
+                     << ",\"meta\":" << (caps.metadata ? "true" : "false")
+                     << ",\"music\":" << (caps.music ? "true" : "false")
+                     << ",\"artwork\":" << (caps.artwork ? "true" : "false")
+                     << ",\"subtitles\":" << (caps.subtitles ? "true" : "false")
+                     << ",\"trailers\":" << (caps.trailers ? "true" : "false") << "}";
+            }
+            out_ << "]\n";
+        } else {
+            for (const auto& p : providers) {
+                out_ << p->id().str() << "\t" << p->displayName()
+                     << "\toptions=" << p->configSchema().size() << "\n";
+            }
+        }
+        return CliExitCode::Ok;
+    }
+
+    const auto provider{registry.findById(req.scraperProviderId)};
+    if (!provider) {
+        err_ << "Error: Unknown scraper provider: " << req.scraperProviderId << "\n";
+        return CliExitCode::RuntimeError;
+    }
+    const auto schema{provider->configSchema()};
+
+    if (req.scraperAction == "show") {
+        tfm::scraper::ScraperConfig cfg{};
+        if (store.load(fs_, req.scraperProviderId, schema, cfg) != tfm::file::FileError::Ok) {
+            err_ << "Error: Failed to load config for " << req.scraperProviderId << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        out_ << tfm::scraper::ScraperConfigStore::toRedactedJson(cfg, schema);
+        return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "reset") {
+        if (store.reset(fs_, req.scraperProviderId, schema) != tfm::file::FileError::Ok) {
+            err_ << "Error: Failed to reset config for " << req.scraperProviderId << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        out_ << "Reset scraper config for " << req.scraperProviderId << "\n";
+        return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "set") {
+        tfm::scraper::ScraperConfig cfg{};
+        if (store.load(fs_, req.scraperProviderId, schema, cfg) != tfm::file::FileError::Ok) {
+            err_ << "Error: Failed to load config for " << req.scraperProviderId << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        if (req.scraperKey == "apiKey") {
+            cfg.apiKey = tfm::scraper::ApiKey{req.scraperValue};
+        } else if (req.scraperKey == "baseUrl") {
+            cfg.baseUrl = req.scraperValue;
+        } else if (req.scraperKey == "timeoutMs") {
+            std::int64_t parsed{0};
+            if (!parseInt64Ascii(req.scraperValue, parsed) ||
+                parsed <= 0 || parsed > 0xFFFFFFFFLL) {
+                err_ << "Error: Invalid timeoutMs value: " << req.scraperValue << "\n";
+                return CliExitCode::UsageError;
+            }
+            cfg.timeoutMs = static_cast<std::uint32_t>(parsed);
+        } else {
+            const tfm::scraper::ScraperOptionDef* matched{nullptr};
+            for (const auto& def : schema) {
+                if (def.key == req.scraperKey) {
+                    matched = &def;
+                    break;
+                }
+            }
+            if (matched == nullptr) {
+                err_ << "Error: Unknown option '" << req.scraperKey
+                     << "' for provider " << req.scraperProviderId << "\n";
+                return CliExitCode::UsageError;
+            }
+            tfm::scraper::ScraperOptionValue newVal{};
+            if (!parseCliOptionVal(*matched, req.scraperValue, newVal)) {
+                err_ << "Error: Invalid value '" << req.scraperValue
+                     << "' for option '" << req.scraperKey << "'\n";
+                return CliExitCode::UsageError;
+            }
+            cfg.options[req.scraperKey] = std::move(newVal);
+        }
+        if (store.save(fs_, schema, cfg) != tfm::file::FileError::Ok) {
+            err_ << "Error: Failed to save config for " << req.scraperProviderId << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        out_ << tfm::scraper::ScraperConfigStore::toRedactedJson(cfg, schema);
+        return CliExitCode::Ok;
+    }
+
+    return CliExitCode::UsageError;
+}
 
 } // namespace tfm::cli

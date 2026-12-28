@@ -4,12 +4,16 @@
 
 #include <cstdint>
 
+#include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperValueObjects.h"
 
 namespace tfm::scraper {
@@ -52,10 +56,64 @@ struct ScraperCaps final {
 /// @struct ScraperConfig
 /// @brief Per-provider runtime configuration.
 struct ScraperConfig final {
-    ApiKey apiKey{};                                       ///< Provider API key / client ID.
-    std::string baseUrl{};                                 ///< Optional custom base URL override.
-    LanguageCode language{LanguageCode::english()};        ///< Preferred metadata language.
-    std::uint32_t timeoutMs{10000U};                       ///< HTTP timeout in milliseconds.
+    std::string providerId{};                                         ///< Matches IScraperProvider::id().
+    ApiKey apiKey{};                                                  ///< Provider API key / client ID.
+    std::string baseUrl{};                                            ///< Optional custom base URL override.
+    LanguageCode language{LanguageCode::english()};                   ///< Preferred metadata language.
+    std::uint32_t timeoutMs{10000U};                                  ///< HTTP timeout in milliseconds.
+    std::map<std::string, ScraperOptionValue, std::less<>> options{}; ///< Provider-specific typed options.
+
+    /// @brief Read a Bool option value (zero-heap, noexcept).
+    [[nodiscard]] bool getBool(std::string_view key, bool fallback = false) const noexcept {
+        const auto it{options.find(key)};
+        if ((it == options.end()) || (it->second.type != ScraperOptionType::Bool)) {
+            return fallback;
+        }
+        return it->second.boolValue;
+    }
+
+    /// @brief Read an Int option value (zero-heap, noexcept).
+    [[nodiscard]] std::int64_t getInt(std::string_view key, std::int64_t fallback = 0) const noexcept {
+        const auto it{options.find(key)};
+        if ((it == options.end()) || (it->second.type != ScraperOptionType::Int)) {
+            return fallback;
+        }
+        return it->second.intValue;
+    }
+
+    /// @brief Read a Text, Secret, or Select option value (zero-heap, noexcept).
+    [[nodiscard]] std::string_view getString(std::string_view key,
+                                             std::string_view fallback = {}) const noexcept {
+        const auto it{options.find(key)};
+        if (it == options.end()) {
+            return fallback;
+        }
+        const ScraperOptionType t{it->second.type};
+        if ((t != ScraperOptionType::Text) &&
+            (t != ScraperOptionType::Secret) &&
+            (t != ScraperOptionType::Select)) {
+            return fallback;
+        }
+        return it->second.textValue;
+    }
+
+    /// @brief Read a MultiSelect option value pointer, or nullptr if absent/wrong type (zero-heap, noexcept).
+    [[nodiscard]] const std::vector<std::string>* getList(std::string_view key) const noexcept {
+        const auto it{options.find(key)};
+        if ((it == options.end()) || (it->second.type != ScraperOptionType::MultiSelect)) {
+            return nullptr;
+        }
+        return &it->second.listValue;
+    }
+};
+
+/// @struct ScrapeOptions
+/// @brief Runtime per-request scraping options shared across scraper providers.
+struct ScrapeOptions final {
+    LanguageCode language{LanguageCode::english()};    ///< Preferred metadata language.
+    std::string certificationCountry{"US"};            ///< ISO 3166-1 alpha-2 cert country.
+    std::string releaseDateCountry{};                  ///< Optional release-date country override.
+    std::uint64_t fieldMask{0x7FFFFFFFULL};            ///< Explicit field enable bitmask.
 };
 
 /// @struct ScraperQuery

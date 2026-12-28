@@ -53,7 +53,6 @@ public:
 private:
     IHttpClient& http_;
     RateLimiter* limiter_{nullptr};
-    ResponseCache* cache_{nullptr};
     ScraperId id_;
     ScraperConfig config_{};
 };

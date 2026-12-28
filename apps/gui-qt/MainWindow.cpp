@@ -424,6 +424,7 @@ void MainWindow::setupToolbar() {
     QAction* traktAct{addMenuAct(syncMenu_, IconId::CloudSync, tr("Trakt Sync..."))};
     QAction* kodiAct{addMenuAct(syncMenu_, IconId::Cast, tr("Kodi..."))};
     QAction* serverAct{addMenuAct(syncMenu_, IconId::Server, tr("Server..."))};
+    QAction* scraperCfgAct{addMenuAct(toolsMenu_, IconId::Lock, tr("Scraper Settings..."))};
     syncMenu_->addSeparator();
     QAction* syncFilterAct{addMenuAct(syncMenu_, IconId::Filter, tr("Sync Filters..."))};
 
@@ -437,6 +438,7 @@ void MainWindow::setupToolbar() {
     connect(exportAct, &QAction::triggered, this, &MainWindow::openExportDialog);
     connect(postAct, &QAction::triggered, this, &MainWindow::openPostProcessDialog);
     connect(settingsAct, &QAction::triggered, this, &MainWindow::openScanSettingsDialog);
+    connect(scraperCfgAct, &QAction::triggered, this, &MainWindow::openScraperSettingsDialog);
     connect(diagAct, &QAction::triggered, this, &MainWindow::openDiagnosticsDialog);
     connect(traktAct, &QAction::triggered, this, &MainWindow::openTraktSyncDialog);
     connect(kodiAct, &QAction::triggered, this, &MainWindow::openKodiDialog);

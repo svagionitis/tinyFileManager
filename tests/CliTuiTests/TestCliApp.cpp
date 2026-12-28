@@ -955,4 +955,51 @@ TEST(TestCliApp, ServeWaitsUntilCanceledAndServesHealth) {
     EXPECT_NE(liveOut.str().find("HTTP API stopped"), std::string::npos);
 }
 
+TEST(TestCliApp, ScraperConfigListShowSetResetAndRedaction) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // list --json returns all 32 providers
+    ASSERT_EQ(app.run({"scraper", "list", "--json"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"id\":\"tmdb\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"id\":\"opensubtitles\""), std::string::npos);
+
+    // set apiKey and includeAdult, output must redact apiKey
+    out.str("");
+    err.str("");
+    ASSERT_EQ(app.run({"scraper", "set", "tmdb", "apiKey", "my-secret-key", "--data-dir", "/cfg"}),
+              CliExitCode::Ok);
+    EXPECT_EQ(out.str().find("my-secret-key"), std::string::npos);
+    EXPECT_NE(out.str().find("<REDACTED>"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "set", "tmdb", "includeAdult", "true", "--data-dir", "/cfg"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"includeAdult\": true"), std::string::npos);
+
+    // show reflects persisted state, still redacted
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "show", "tmdb", "--data-dir", "/cfg"}), CliExitCode::Ok);
+    EXPECT_EQ(out.str().find("my-secret-key"), std::string::npos);
+    EXPECT_NE(out.str().find("\"includeAdult\": true"), std::string::npos);
+
+    // invalid option / invalid value rejected with UsageError
+    EXPECT_EQ(app.run({"scraper", "set", "tmdb", "unknownOpt", "1", "--data-dir", "/cfg"}),
+              CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "set", "tmdb", "includeAdult", "maybe", "--data-dir", "/cfg"}),
+              CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "show", "nonexistent", "--data-dir", "/cfg"}),
+              CliExitCode::RuntimeError);
+
+    // reset restores defaults
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "reset", "tmdb", "--data-dir", "/cfg"}), CliExitCode::Ok);
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "show", "tmdb", "--data-dir", "/cfg"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"includeAdult\": false"), std::string::npos);
+    EXPECT_NE(out.str().find("<EMPTY>"), std::string::npos);
+}
+
 } // namespace

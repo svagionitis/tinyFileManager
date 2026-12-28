@@ -43,6 +43,8 @@ add_library(GuiQtCore STATIC
     CatalogExportDialog.cpp
     ScrapeMatchDialog.h
     ScrapeMatchDialog.cpp
+    ScraperSettingsDialog.h
+    ScraperSettingsDialog.cpp
     RenamePreviewDialog.h
     RenamePreviewDialog.cpp
     NfoToolsDialog.h

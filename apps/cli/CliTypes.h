@@ -72,7 +72,8 @@ enum class CliCommandKind : std::uint8_t {
     Kodi,
     Server,
     Sets,
-    Serve
+    Serve,
+    Scraper
 };
 
 /// @enum KodiCliAction
@@ -287,6 +288,12 @@ struct CliRequest final {
     std::string apiHost { "127.0.0.1" };
     std::uint16_t apiPort { 7878U };
     std::string apiKey { };
+
+    // Scraper configuration options (`tfm-cli scraper list|show|set|reset`).
+    std::string scraperAction { };
+    std::string scraperProviderId { };
+    std::string scraperKey { };
+    std::string scraperValue { };
 };
 
 /// @struct CliParseResult

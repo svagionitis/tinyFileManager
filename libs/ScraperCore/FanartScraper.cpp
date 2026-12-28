@@ -16,6 +16,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -127,6 +128,15 @@ ScraperCaps FanartScraper::capabilities() const noexcept {
     return caps;
 }
 
+std::vector<ScraperOptionDef> FanartScraper::configSchema() const {
+    return {
+        {"clientKey", "Client Key", "Personal fanart.tv client key for faster access.",
+         ScraperOptionType::Secret, ScraperOptionValue::makeSecret(""), {}, 0, 0, true},
+        {"fetchOldClearLogo", "Legacy ClearLogo", "Include legacy non-HD clearlogo artwork.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true}
+    };
+}
+
 void FanartScraper::configure(const ScraperConfig& config) {
     config_ = config;
 }
@@ -145,6 +155,10 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
     HttpRequest req{};
     req.url = base + "/" + seg + "/" + urlEncode(extId.id) +
               "?api_key=" + std::string{config_.apiKey.raw()};
+    const std::string_view clientKey{config_.getString("clientKey")};
+    if (!clientKey.empty()) {
+        req.url += "&client_key=" + urlEncode(clientKey);
+    }
     req.timeoutMs = config_.timeoutMs;
 
     std::string body{};
@@ -159,16 +173,23 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         return ScraperError::ParseError;
     }
 
+    const bool includeOldLogo{config_.getBool("fetchOldClearLogo", false)};
     if (kind == ScraperMediaKind::TvShow) {
         collectUrls(root, "tvposter", tfm::media::ArtworkKind::Poster, outArtwork);
         collectUrls(root, "showbackground", tfm::media::ArtworkKind::Fanart, outArtwork);
         collectUrls(root, "tvbanner", tfm::media::ArtworkKind::Banner, outArtwork);
         collectUrls(root, "hdtvlogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        if (includeOldLogo) {
+            collectUrls(root, "clearlogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        }
     } else if (kind == ScraperMediaKind::Artist) {
         collectUrls(root, "artistthumb", tfm::media::ArtworkKind::Poster, outArtwork);
         collectUrls(root, "artistbackground", tfm::media::ArtworkKind::Fanart, outArtwork);
         collectUrls(root, "musicbanner", tfm::media::ArtworkKind::Banner, outArtwork);
         collectUrls(root, "hdmusiclogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        if (includeOldLogo) {
+            collectUrls(root, "musiclogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        }
     } else if (kind == ScraperMediaKind::Album) {
         collectUrls(root, "albumcover", tfm::media::ArtworkKind::Poster, outArtwork);
         collectUrls(root, "cdart", tfm::media::ArtworkKind::DiscArt, outArtwork);
@@ -177,6 +198,9 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
         collectUrls(root, "moviebackground", tfm::media::ArtworkKind::Fanart, outArtwork);
         collectUrls(root, "moviebanner", tfm::media::ArtworkKind::Banner, outArtwork);
         collectUrls(root, "hdmovielogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        if (includeOldLogo) {
+            collectUrls(root, "movielogo", tfm::media::ArtworkKind::ClearLogo, outArtwork);
+        }
         collectUrls(root, "moviedisc", tfm::media::ArtworkKind::DiscArt, outArtwork);
     }
     return ScraperError::Ok;
@@ -196,6 +220,10 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
     HttpRequest req{};
     req.url = base + "/" + seg + "/" + urlEncode(extId.id) +
               "?api_key=" + std::string{config_.apiKey.raw()};
+    const std::string_view clientKey{config_.getString("clientKey")};
+    if (!clientKey.empty()) {
+        req.url += "&client_key=" + urlEncode(clientKey);
+    }
     req.timeoutMs = config_.timeoutMs;
 
     std::string body{};
@@ -210,11 +238,15 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         return ScraperError::ParseError;
     }
 
+    const bool includeOldLogo{config_.getBool("fetchOldClearLogo", false)};
     if (kind == ScraperMediaKind::TvShow) {
         collectCandidates(root, "tvposter", tfm::media::ArtworkKind::Poster, id_, outCandidates);
         collectCandidates(root, "showbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
         collectCandidates(root, "tvbanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
         collectCandidates(root, "hdtvlogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        if (includeOldLogo) {
+            collectCandidates(root, "clearlogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        }
         collectCandidates(root, "hdclearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
         collectCandidates(root, "clearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
         collectCandidates(root, "characterart", tfm::media::ArtworkKind::CharacterArt, id_, outCandidates);
@@ -227,6 +259,9 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         collectCandidates(root, "artistbackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
         collectCandidates(root, "musicbanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
         collectCandidates(root, "hdmusiclogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        if (includeOldLogo) {
+            collectCandidates(root, "musiclogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        }
     } else if (kind == ScraperMediaKind::Album) {
         // Fanart.tv /music/albums/{mbid} nests albumcover/cdart under "albums": {"<mbid>": {...}}.
         if (const tfm::file::JsonValue* const albums{root.find("albums")}; albums != nullptr && albums->isObject()) {
@@ -243,6 +278,9 @@ ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId&
         collectCandidates(root, "moviebackground", tfm::media::ArtworkKind::Fanart, id_, outCandidates);
         collectCandidates(root, "moviebanner", tfm::media::ArtworkKind::Banner, id_, outCandidates);
         collectCandidates(root, "hdmovielogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        if (includeOldLogo) {
+            collectCandidates(root, "movielogo", tfm::media::ArtworkKind::ClearLogo, id_, outCandidates);
+        }
         collectCandidates(root, "moviedisc", tfm::media::ArtworkKind::DiscArt, id_, outCandidates);
         collectCandidates(root, "hdmovieclearart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);
         collectCandidates(root, "movieart", tfm::media::ArtworkKind::ClearArt, id_, outCandidates);

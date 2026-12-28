@@ -49,10 +49,9 @@ bool matchesHiPolicy(bool isHi, HearingImpairedPolicy policy) noexcept {
 
 } // namespace
 
-SubSourceScraper::SubSourceScraper(IHttpClient& http, RateLimiter* limiter, ResponseCache* cache)
+SubSourceScraper::SubSourceScraper(IHttpClient& http, RateLimiter* limiter, ResponseCache* /*cache*/)
     : http_{http}
     , limiter_{limiter}
-    , cache_{cache}
     , id_{*ScraperId::create("subsource")} {}
 
 ScraperCaps SubSourceScraper::capabilities() const noexcept {

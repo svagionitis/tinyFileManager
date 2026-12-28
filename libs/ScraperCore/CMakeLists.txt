@@ -65,6 +65,10 @@ add_library(ScraperCore STATIC
     RottenTomatoesScraper.cpp
     ScrapeMatchSession.h
     ScrapeMatchSession.cpp
+    ScraperConfigSchema.h
+    ScraperConfigSchema.cpp
+    ScraperConfigStore.h
+    ScraperConfigStore.cpp
     ScraperRegistry.h
     ScraperRegistry.cpp
     ScraperTypes.h

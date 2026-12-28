@@ -157,6 +157,8 @@ CliExitCode CliApp::run(const std::vector<std::string>& args) {
             return runSets(parsed.request);
         case CliCommandKind::Serve:
             return runServe(parsed.request);
+        case CliCommandKind::Scraper:
+            return runScraper(parsed.request);
     }
 
     return CliExitCode::UsageError;

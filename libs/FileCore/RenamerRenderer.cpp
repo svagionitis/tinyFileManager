@@ -224,10 +224,10 @@ struct LatinFoldEntry final {
     if (cp == 0x0153U) {
         return "oe";
     }
-    if ((cp == 0x0141U)) {
+    if (cp == 0x0141U) {
         return "L";
     }
-    if ((cp == 0x0142U)) {
+    if (cp == 0x0142U) {
         return "l";
     }
     return nullptr;

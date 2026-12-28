@@ -9,6 +9,7 @@
 #include "EpisodeOrdering.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
 
@@ -30,7 +31,12 @@ public:
     /// @brief Return supported scraper capabilities.
     [[nodiscard]] virtual ScraperCaps capabilities() const noexcept = 0;
 
-    /// @brief Apply runtime configuration (API key, base URL, language).
+    /// @brief Return declarative schema describing provider-specific configurable options.
+    [[nodiscard]] virtual std::vector<ScraperOptionDef> configSchema() const {
+        return {};
+    }
+
+    /// @brief Apply runtime configuration (API key, base URL, language, provider options).
     /// @param[in] config Provider configuration.
     virtual void configure(const ScraperConfig& config) = 0;
 };

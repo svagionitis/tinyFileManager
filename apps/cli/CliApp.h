@@ -67,6 +67,7 @@ private:
     [[nodiscard]] CliExitCode runServer(const CliRequest& req);
     [[nodiscard]] CliExitCode runSets(const CliRequest& req);
     [[nodiscard]] CliExitCode runServe(const CliRequest& req);
+    [[nodiscard]] CliExitCode runScraper(const CliRequest& req);
 
     tfm::file::IFileSystem& fs_;
     std::ostream& out_;

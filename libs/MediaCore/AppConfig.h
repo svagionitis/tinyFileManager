@@ -39,6 +39,8 @@ struct AppConfig final {
     std::string apiHost{"127.0.0.1"};
     std::uint16_t apiPort{7878U};
     std::string apiKey{};
+    std::string httpProxyUrl{};
+    std::uint32_t httpTimeoutMs{10000U};
 
     /// @brief Serialize AppConfig into formatted RFC 8259 UTF-8 JSON.
     /// @param[in] config Configuration to serialize.

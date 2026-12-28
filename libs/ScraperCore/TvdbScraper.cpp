@@ -16,6 +16,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -32,6 +33,10 @@ HttpRequest makeAuthReq(const ScraperConfig& cfg, std::string url) {
     req.url = std::move(url);
     req.timeoutMs = cfg.timeoutMs;
     req.headers.emplace_back("Authorization", "Bearer " + std::string{cfg.apiKey.raw()});
+    const std::string_view pin{cfg.getString("pin")};
+    if (!pin.empty()) {
+        req.headers.emplace_back("X-TVDB-Pin", std::string{pin});
+    }
     return req;
 }
 
@@ -136,6 +141,18 @@ ScraperCaps TvdbScraper::capabilities() const noexcept {
     caps.metadata = true;
     caps.artwork = true;
     return caps;
+}
+
+std::vector<ScraperOptionDef> TvdbScraper::configSchema() const {
+    return {
+        {"pin", "Subscriber PIN", "Optional TheTVDB subscriber PIN.",
+         ScraperOptionType::Secret, ScraperOptionValue::makeSecret(""), {}, 0, 0, true},
+        {"scrapeLanguageNames", "Language Names", "Store localized language names instead of ISO codes.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(true), {}, 0, 0, true},
+        {"fallbackLanguage", "Fallback Language", "Fallback ISO 639-1 language when translation is missing.",
+         ScraperOptionType::Select, ScraperOptionValue::makeSelect("en"),
+         {"en", "de", "fr", "es", "it", "ja", "el"}, 0, 0, true}
+    };
 }
 
 void TvdbScraper::configure(const ScraperConfig& config) {

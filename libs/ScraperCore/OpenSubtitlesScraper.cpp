@@ -17,6 +17,7 @@
 #include "MediaValueObjects.h"
 #include "RateLimiter.h"
 #include "ResponseCache.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -121,6 +122,24 @@ ScraperCaps OpenSubtitlesScraper::capabilities() const noexcept {
     ScraperCaps caps{};
     caps.subtitles = true;
     return caps;
+}
+
+std::vector<ScraperOptionDef> OpenSubtitlesScraper::configSchema() const {
+    return {
+        {"username", "Username", "OpenSubtitles.com username (not email).",
+         ScraperOptionType::Text, ScraperOptionValue::makeText(""), {}, 0, 0, true},
+        {"password", "Password", "OpenSubtitles.com account password.",
+         ScraperOptionType::Secret, ScraperOptionValue::makeSecret(""), {}, 0, 0, true},
+        {"trustedSources", "Trusted Sources Only", "Only return subtitles from trusted uploaders.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"aiTranslated", "Include AI Translated", "Include AI-translated subtitles.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"machineTranslated", "Include Machine Translated", "Include machine-translated subtitles.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true},
+        {"subtitleFormat", "Subtitle Format", "Preferred subtitle file format.",
+         ScraperOptionType::Select, ScraperOptionValue::makeSelect("srt"),
+         {"srt", "sub"}, 0, 0, true}
+    };
 }
 
 void OpenSubtitlesScraper::configure(const ScraperConfig& config) {
@@ -311,6 +330,15 @@ ScraperError OpenSubtitlesScraper::searchByQuery(const SubtitleQuery& query,
     }
     appendParam("languages", urlEncode(langsCsv));
     appendParam("hearing_impaired", hiParam);
+    if (config_.getBool("trustedSources", false)) {
+        appendParam("trusted_sources", "only");
+    }
+    if (config_.getBool("aiTranslated", false)) {
+        appendParam("ai_translated", "include");
+    }
+    if (config_.getBool("machineTranslated", false)) {
+        appendParam("machine_translated", "include");
+    }
 
     return executeSearch(params, "osub:name:" + params, outSubs);
 }

@@ -102,6 +102,7 @@ static constexpr CmdSpec kCommands[]{
     {"server", CliCommandKind::Server},
     {"sets", CliCommandKind::Sets},
     {"serve", CliCommandKind::Serve},
+    {"scraper", CliCommandKind::Scraper},
     {"aspect", CliCommandKind::Aspect},
     {"still", CliCommandKind::Still},
     {"sources", CliCommandKind::Sources},
@@ -1769,6 +1770,33 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             if (res.request.apiPort == 0U) {
                 return usageErr("Invalid --port value (expected 1..65535)");
+            }
+            break;
+        case CliCommandKind::Scraper:
+            if (positionals.empty()) {
+                return usageErr("Expected `scraper <list|show|set|reset> [...]`");
+            }
+            res.request.scraperAction = positionals[0U];
+            if (res.request.scraperAction == "list") {
+                break;
+            }
+            if (res.request.scraperAction == "show" || res.request.scraperAction == "reset") {
+                if (positionals.size() < 2U || positionals[1U].empty()) {
+                    return usageErr("`scraper " + res.request.scraperAction +
+                                    "` requires <providerId>");
+                }
+                res.request.scraperProviderId = positionals[1U];
+            } else if (res.request.scraperAction == "set") {
+                if (positionals.size() < 4U || positionals[1U].empty() ||
+                    positionals[2U].empty()) {
+                    return usageErr("`scraper set` requires <providerId> <key> <value>");
+                }
+                res.request.scraperProviderId = positionals[1U];
+                res.request.scraperKey = positionals[2U];
+                res.request.scraperValue = positionals[3U];
+            } else {
+                return usageErr("Invalid scraper action (expected list|show|set|reset): " +
+                                res.request.scraperAction);
             }
             break;
         case CliCommandKind::Help:

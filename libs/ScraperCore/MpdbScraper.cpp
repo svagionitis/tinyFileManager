@@ -13,6 +13,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -38,6 +39,15 @@ ScraperCaps MpdbScraper::capabilities() const noexcept {
     return caps;
 }
 
+std::vector<ScraperOptionDef> MpdbScraper::configSchema() const {
+    return {
+        {"username", "Username", "MPDB.tv account username.",
+         ScraperOptionType::Text, ScraperOptionValue::makeText(""), {}, 0, 0, true},
+        {"aboKey", "Subscription Key", "MPDB.tv subscriber API key.",
+         ScraperOptionType::Secret, ScraperOptionValue::makeSecret(""), {}, 0, 0, true}
+    };
+}
+
 void MpdbScraper::configure(const ScraperConfig& config) {
     config_ = config;
 }
@@ -56,6 +66,14 @@ ScraperError MpdbScraper::search(const ScraperQuery& query,
     const std::string enc{urlEncode(query.title)};
     HttpRequest req{};
     req.url = base + "/search?apikey=" + urlEncode(config_.apiKey.raw()) + "&q=" + enc;
+    const std::string_view username{config_.getString("username")};
+    if (!username.empty()) {
+        req.url += "&username=" + urlEncode(username);
+    }
+    const std::string_view aboKey{config_.getString("aboKey")};
+    if (!aboKey.empty()) {
+        req.url += "&abokey=" + urlEncode(aboKey);
+    }
     req.timeoutMs = config_.timeoutMs;
 
     std::string body{};

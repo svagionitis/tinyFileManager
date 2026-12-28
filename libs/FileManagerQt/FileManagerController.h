@@ -58,6 +58,8 @@
 #include "MetadataMerge.h"
 #include "ScanSettings.h"
 #include "ScrapeCandidateModel.h"
+#include "ScraperConfigSchema.h"
+#include "ScraperConfigStore.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "SubtitleTableModel.h"
@@ -148,6 +150,24 @@ public:
     /// @param[in] kind Target ScraperMediaKind.
     /// @return List of provider slugs.
     [[nodiscard]] QStringList availableScrapers(tfm::scraper::ScraperMediaKind kind) const;
+
+    /// @brief List all registered scraper provider IDs (sorted).
+    [[nodiscard]] QStringList allScraperIds() const;
+
+    /// @brief Return declarative configuration schema for a scraper provider.
+    [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> scraperConfigSchema(
+        const QString& providerId) const;
+
+    /// @brief Load persisted ScraperConfig for providerId (missing file returns defaults).
+    [[nodiscard]] bool loadScraperConfig(const QString& providerId,
+                                         tfm::scraper::ScraperConfig& outCfg) const;
+
+    /// @brief Persist ScraperConfig atomically and apply it to the live provider.
+    [[nodiscard]] bool saveScraperConfig(const QString& providerId,
+                                         const tfm::scraper::ScraperConfig& cfg);
+
+    /// @brief Reset ScraperConfig for providerId to schema defaults and reconfigure provider.
+    [[nodiscard]] bool resetScraperConfig(const QString& providerId);
 
     /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
     /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.

@@ -20,6 +20,30 @@
 
 namespace tfm::media {
 
+/// @enum ScrapeOverwritePolicy
+/// @brief Controls how scraped metadata merges into existing entity fields.
+enum class ScrapeOverwritePolicy : std::uint8_t {
+    KeepExisting = 0U,   ///< Only fill empty fields (safe default).
+    OverwriteSelected,   ///< Overwrite fields enabled in enabledFields.
+    ForceOverwrite       ///< Replace all scraped fields unconditionally.
+};
+
+/// @struct ScrapeSettings
+/// @brief Common scraping policy shared by MoviesConfig, TvShowsConfig, and MusicConfig.
+struct ScrapeSettings final {
+    std::string language{"en"};
+    std::string certificationCountry{"US"};
+    std::string releaseDateCountry{};
+    double minMatchScore{0.75};
+    bool enableFallback{true};
+    ScrapeOverwritePolicy overwritePolicy{ScrapeOverwritePolicy::KeepExisting};
+    bool fetchAllRatings{true};
+    std::vector<std::string> ratingSources{};
+    bool capitalizeTitles{false};
+    std::vector<std::string> artworkLanguages{"en"};
+    bool preferTextlessFanart{true};
+};
+
 /// @struct FilesConfig
 /// @brief Persistent JSON configuration for the Files tab (`files.json`).
 struct FilesConfig final {

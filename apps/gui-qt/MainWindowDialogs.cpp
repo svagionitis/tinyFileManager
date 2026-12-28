@@ -41,6 +41,11 @@ void MainWindow::openScanSettingsDialog() {
     dlg.exec();
 }
 
+void MainWindow::openScraperSettingsDialog() {
+    tfm::qt::ScraperSettingsDialog dlg{controller_, this};
+    dlg.exec();
+}
+
 void MainWindow::openArtworkDialog() {
     ArtworkChooserDialog dlg{controller_, QStringLiteral("."), QStringLiteral("media"), this};
     dlg.exec();

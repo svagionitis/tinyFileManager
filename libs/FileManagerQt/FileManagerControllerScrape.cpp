@@ -69,6 +69,93 @@ QStringList FileManagerController::availableScrapers(tfm::scraper::ScraperMediaK
     return out;
 }
 
+QStringList FileManagerController::allScraperIds() const
+{
+    QStringList out { };
+    if (scraperRegistry_ == nullptr) {
+        return out;
+    }
+    const auto providers { scraperRegistry_->listAll() };
+    for (const auto& provider : providers) {
+        if (!provider) {
+            continue;
+        }
+        const std::string& slug { provider->id().str() };
+        out.push_back(QString::fromUtf8(slug.c_str(), static_cast<qsizetype>(slug.size())));
+    }
+    return out;
+}
+
+std::vector<tfm::scraper::ScraperOptionDef> FileManagerController::scraperConfigSchema(
+    const QString& providerId) const
+{
+    if (scraperRegistry_ == nullptr) {
+        return { };
+    }
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    const auto provider { scraperRegistry_->findById(slug) };
+    if (!provider) {
+        return { };
+    }
+    return provider->configSchema();
+}
+
+bool FileManagerController::loadScraperConfig(const QString& providerId,
+    tfm::scraper::ScraperConfig& outCfg) const
+{
+    if (scraperRegistry_ == nullptr) {
+        return false;
+    }
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    const auto provider { scraperRegistry_->findById(slug) };
+    if (!provider) {
+        return false;
+    }
+    const tfm::scraper::ScraperConfigStore store { workspace_.dataDir() + "/scrapers" };
+    return store.load(fs_, slug, provider->configSchema(), outCfg) == tfm::file::FileError::Ok;
+}
+
+bool FileManagerController::saveScraperConfig(const QString& providerId,
+    const tfm::scraper::ScraperConfig& cfg)
+{
+    if (scraperRegistry_ == nullptr) {
+        return false;
+    }
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    const auto provider { scraperRegistry_->findById(slug) };
+    if (!provider) {
+        return false;
+    }
+    tfm::scraper::ScraperConfig normalized { cfg };
+    normalized.providerId = slug;
+    const auto schema { provider->configSchema() };
+    const tfm::scraper::ScraperConfigStore store { workspace_.dataDir() + "/scrapers" };
+    if (store.save(fs_, schema, normalized) != tfm::file::FileError::Ok) {
+        return false;
+    }
+    provider->configure(normalized);
+    return true;
+}
+
+bool FileManagerController::resetScraperConfig(const QString& providerId)
+{
+    if (scraperRegistry_ == nullptr) {
+        return false;
+    }
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    const auto provider { scraperRegistry_->findById(slug) };
+    if (!provider) {
+        return false;
+    }
+    const auto schema { provider->configSchema() };
+    const tfm::scraper::ScraperConfigStore store { workspace_.dataDir() + "/scrapers" };
+    if (store.reset(fs_, slug, schema) != tfm::file::FileError::Ok) {
+        return false;
+    }
+    provider->configure(tfm::scraper::ScraperConfigStore::defaultsFor(slug, schema));
+    return true;
+}
+
 void FileManagerController::searchScrapeMatches(const QString& providerSlug,
     tfm::scraper::ScraperMediaKind kind,
     const QString& title,

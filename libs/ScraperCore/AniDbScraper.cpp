@@ -14,6 +14,7 @@
 #include "IHttpClient.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -79,7 +80,10 @@ struct AniDbParsed final {
     std::vector<std::string> genres{};
 };
 
-ScraperError parseAnimeXml(std::string_view body, AniDbParsed& out) {
+ScraperError parseAnimeXml(std::string_view body,
+                           AniDbParsed& out,
+                           std::int64_t maxTags,
+                           std::int64_t minWeight) {
     tfm::media::XmlNode root{};
     if (tfm::media::XmlLite::parse(body, root) != tfm::media::XmlError::Ok) {
         return ScraperError::ParseError;
@@ -147,9 +151,23 @@ ScraperError parseAnimeXml(std::string_view body, AniDbParsed& out) {
         }
     }
     if (const tfm::media::XmlNode* const tags{root.findChild("tags")}; tags != nullptr) {
+        const std::size_t cap{(maxTags >= 0) ? static_cast<std::size_t>(maxTags) : 0U};
         for (const tfm::media::XmlNode& tag : tags->children) {
             if (tag.tag != "tag") {
                 continue;
+            }
+            if ((cap > 0U) && (out.genres.size() >= cap)) {
+                break;
+            }
+            if (maxTags == 0) {
+                break;
+            }
+            if (minWeight > 0) {
+                const std::string_view weightAttr{tag.attr("weight")};
+                if (!weightAttr.empty() &&
+                    (static_cast<std::int64_t>(parseU32Text(weightAttr)) < minWeight)) {
+                    continue;
+                }
             }
             if (const tfm::media::XmlNode* const nm{tag.findChild("name")}; nm != nullptr) {
                 const std::string_view nv{trimWs(nm->text)};
@@ -174,6 +192,17 @@ ScraperCaps AniDbScraper::capabilities() const noexcept {
     ScraperCaps caps{};
     caps.metadata = true;
     return caps;
+}
+
+std::vector<ScraperOptionDef> AniDbScraper::configSchema() const {
+    return {
+        {"numberOfTags", "Number of Tags", "Maximum number of AniDB tags to keep.",
+         ScraperOptionType::Int, ScraperOptionValue::makeInt(15), {}, 0, 100, true},
+        {"minimumTagsWeight", "Minimum Tag Weight", "Ignore tags below this AniDB weight threshold.",
+         ScraperOptionType::Int, ScraperOptionValue::makeInt(200), {}, 0, 1000, true},
+        {"characterImage", "Character Images", "Fetch character thumbnail URLs for anime series.",
+         ScraperOptionType::Bool, ScraperOptionValue::makeBool(false), {}, 0, 0, true}
+    };
 }
 
 void AniDbScraper::configure(const ScraperConfig& config) {
@@ -253,7 +282,9 @@ ScraperError AniDbScraper::fetchMovie(const tfm::media::ExternalId& extId,
     }
 
     AniDbParsed parsed{};
-    const ScraperError pErr{parseAnimeXml(body, parsed)};
+    const std::int64_t maxTags{config_.getInt("numberOfTags", 15)};
+    const std::int64_t minWeight{config_.getInt("minimumTagsWeight", 0)};
+    const ScraperError pErr{parseAnimeXml(body, parsed, maxTags, minWeight)};
     if (pErr != ScraperError::Ok) {
         return pErr;
     }
@@ -297,7 +328,9 @@ ScraperError AniDbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
     }
 
     AniDbParsed parsed{};
-    const ScraperError pErr{parseAnimeXml(body, parsed)};
+    const std::int64_t maxTags{config_.getInt("numberOfTags", 15)};
+    const std::int64_t minWeight{config_.getInt("minimumTagsWeight", 0)};
+    const ScraperError pErr{parseAnimeXml(body, parsed, maxTags, minWeight)};
     if (pErr != ScraperError::Ok) {
         return pErr;
     }

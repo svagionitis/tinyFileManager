@@ -13,6 +13,7 @@
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
+#include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 #include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
@@ -28,7 +29,9 @@ HttpRequest makeTraktReq(const ScraperConfig& cfg, std::string url) {
     req.url = std::move(url);
     req.timeoutMs = cfg.timeoutMs;
     req.headers.emplace_back("trakt-api-version", "2");
-    req.headers.emplace_back("trakt-api-key", std::string{cfg.apiKey.raw()});
+    const std::string_view key{
+        cfg.apiKey.empty() ? cfg.getString("clientId") : cfg.apiKey.raw()};
+    req.headers.emplace_back("trakt-api-key", std::string{key});
     return req;
 }
 
@@ -68,6 +71,13 @@ ScraperCaps TraktScraper::capabilities() const noexcept {
     return caps;
 }
 
+std::vector<ScraperOptionDef> TraktScraper::configSchema() const {
+    return {
+        {"clientId", "Client ID", "Trakt.tv application client ID.",
+         ScraperOptionType::Secret, ScraperOptionValue::makeSecret(""), {}, 0, 0, true}
+    };
+}
+
 void TraktScraper::configure(const ScraperConfig& config) {
     config_ = config;
 }
@@ -75,7 +85,7 @@ void TraktScraper::configure(const ScraperConfig& config) {
 ScraperError TraktScraper::search(const ScraperQuery& query,
                                   std::vector<SearchResult>& outResults) {
     outResults.clear();
-    if (config_.apiKey.empty()) {
+    if (config_.apiKey.empty() && config_.getString("clientId").empty()) {
         return ScraperError::Unauthorized;
     }
 

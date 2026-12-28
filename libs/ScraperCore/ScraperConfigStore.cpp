@@ -1,0 +1,372 @@
+/// @file ScraperConfigStore.cpp
+/// @brief Implementation of atomic JSON persistence for per-provider ScraperConfig.
+#include "ScraperConfigStore.h"
+
+#include <cstddef>
+#include <cstdint>
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "JsonLite.h"
+#include "ScraperValueObjects.h"
+
+namespace tfm::scraper {
+
+namespace {
+
+void appendEscaped(std::string& out, std::string_view raw) {
+    out.push_back('"');
+    for (const char ch : raw) {
+        const auto byte{static_cast<std::uint8_t>(ch)};
+        switch (ch) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (byte < 0x20U) {
+                    static constexpr char kHex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out.push_back(kHex[(byte >> 4U) & 0x0FU]);
+                    out.push_back(kHex[byte & 0x0FU]);
+                } else {
+                    out.push_back(ch);
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+void appendStringList(std::string& out, const std::vector<std::string>& items) {
+    out.push_back('[');
+    for (std::size_t i{0U}; i < items.size(); ++i) {
+        if (i > 0U) {
+            out += ", ";
+        }
+        appendEscaped(out, items[i]);
+    }
+    out.push_back(']');
+}
+
+[[nodiscard]] std::string serialize(const ScraperConfig& config,
+                                    const std::vector<ScraperOptionDef>& schema,
+                                    bool redactSecrets) {
+    std::string out{};
+    out.reserve(512U);
+    out += "{\n";
+    out += "  \"version\": " + std::to_string(ScraperConfigStore::kCurrentVersion) + ",\n";
+    out += "  \"providerId\": ";
+    appendEscaped(out, config.providerId);
+    out += ",\n";
+    out += "  \"baseUrl\": ";
+    appendEscaped(out, config.baseUrl);
+    out += ",\n";
+    out += "  \"timeoutMs\": " + std::to_string(config.timeoutMs) + ",\n";
+    out += "  \"apiKey\": ";
+    if (redactSecrets) {
+        appendEscaped(out, config.apiKey.redacted());
+    } else {
+        appendEscaped(out, config.apiKey.raw());
+    }
+    out += ",\n";
+    out += "  \"options\": {";
+
+    bool first{true};
+    for (const ScraperOptionDef& def : schema) {
+        if (def.type == ScraperOptionType::SectionLabel) {
+            continue;
+        }
+        const auto it{config.options.find(def.key)};
+        const ScraperOptionValue& val{(it != config.options.end()) ? it->second : def.defaultValue};
+
+        if (!first) {
+            out.push_back(',');
+        }
+        first = false;
+        out += "\n    ";
+        appendEscaped(out, def.key);
+        out += ": ";
+
+        switch (def.type) {
+            case ScraperOptionType::Text:
+                appendEscaped(out, val.textValue);
+                break;
+            case ScraperOptionType::Secret:
+                if (redactSecrets) {
+                    appendEscaped(out, val.textValue.empty() ? "<EMPTY>" : "<REDACTED>");
+                } else {
+                    appendEscaped(out, val.textValue);
+                }
+                break;
+            case ScraperOptionType::Bool:
+                out += val.boolValue ? "true" : "false";
+                break;
+            case ScraperOptionType::Int:
+                out += std::to_string(val.intValue);
+                break;
+            case ScraperOptionType::Select:
+                appendEscaped(out, val.textValue);
+                break;
+            case ScraperOptionType::MultiSelect:
+                appendStringList(out, val.listValue);
+                break;
+            case ScraperOptionType::SectionLabel:
+                break;
+        }
+    }
+
+    if (!first) {
+        out.push_back('\n');
+        out += "  ";
+    }
+    out += "}\n}\n";
+    return out;
+}
+
+[[nodiscard]] bool parseOptionNode(const ScraperOptionDef& def,
+                                   const tfm::file::JsonValue& node,
+                                   ScraperOptionValue& outValue) {
+    ScraperOptionValue raw{};
+    raw.type = def.type;
+
+    switch (def.type) {
+        case ScraperOptionType::Text:
+        case ScraperOptionType::Secret:
+        case ScraperOptionType::Select:
+            if (!node.isString()) {
+                return false;
+            }
+            raw.textValue = node.stringVal;
+            return normalizeOptVal(def, raw, outValue);
+
+        case ScraperOptionType::Bool:
+            if (!node.isBool()) {
+                return false;
+            }
+            raw.boolValue = node.boolVal;
+            outValue = raw;
+            return true;
+
+        case ScraperOptionType::Int: {
+            std::int64_t parsed{0};
+            if (!node.readInt64(parsed)) {
+                return false;
+            }
+            raw.intValue = parsed;
+            (void)normalizeOptVal(def, raw, outValue);
+            return true;
+        }
+
+        case ScraperOptionType::MultiSelect: {
+            if (!node.isArray() || (node.arrayVal.size() > ScraperOptionDef::kMaxChoices)) {
+                return false;
+            }
+            raw.listValue.reserve(node.arrayVal.size());
+            for (const tfm::file::JsonValue& elem : node.arrayVal) {
+                if (!elem.isString()) {
+                    return false;
+                }
+                raw.listValue.push_back(elem.stringVal);
+            }
+            (void)normalizeOptVal(def, raw, outValue);
+            return true;
+        }
+
+        case ScraperOptionType::SectionLabel:
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+
+ScraperConfigStore::ScraperConfigStore(std::string configDir)
+    : configDir_{std::move(configDir)} {}
+
+bool ScraperConfigStore::configPathFor(std::string_view providerId, std::string& outPath) const {
+    const std::optional<ScraperId> valid{ScraperId::create(providerId)};
+    if (!valid.has_value() || configDir_.empty()) {
+        return false;
+    }
+    outPath = configDir_;
+    if (outPath.back() != '/' && outPath.back() != '\\') {
+        outPath.push_back('/');
+    }
+    outPath += valid->str();
+    outPath += ".json";
+    return true;
+}
+
+ScraperConfig ScraperConfigStore::defaultsFor(std::string_view providerId,
+                                              const std::vector<ScraperOptionDef>& schema) {
+    ScraperConfig cfg{};
+    cfg.providerId = std::string{providerId};
+    for (const ScraperOptionDef& def : schema) {
+        if (def.type == ScraperOptionType::SectionLabel) {
+            continue;
+        }
+        cfg.options[def.key] = def.defaultValue;
+    }
+    return cfg;
+}
+
+std::string ScraperConfigStore::toJson(const ScraperConfig& config,
+                                       const std::vector<ScraperOptionDef>& schema) {
+    return serialize(config, schema, false);
+}
+
+std::string ScraperConfigStore::toRedactedJson(const ScraperConfig& config,
+                                               const std::vector<ScraperOptionDef>& schema) {
+    return serialize(config, schema, true);
+}
+
+bool ScraperConfigStore::fromJson(std::string_view jsonText,
+                                  std::string_view expectedProviderId,
+                                  const std::vector<ScraperOptionDef>& schema,
+                                  ScraperConfig& outConfig) {
+    if (jsonText.empty() || (jsonText.size() > kMaxConfigBytes)) {
+        return false;
+    }
+    if (!ScraperId::create(expectedProviderId).has_value()) {
+        return false;
+    }
+
+    tfm::file::JsonValue root{};
+    if (tfm::file::JsonLite::parse(jsonText, root) != tfm::file::JsonError::Ok) {
+        return false;
+    }
+    if (!root.isObject()) {
+        return false;
+    }
+
+    std::uint32_t version{0U};
+    if (!root.readU32("version", version) || (version != kCurrentVersion)) {
+        return false;
+    }
+
+    std::string providerId{};
+    if (!root.readStr("providerId", providerId) || (providerId != expectedProviderId)) {
+        return false;
+    }
+
+    ScraperConfig parsed{defaultsFor(expectedProviderId, schema)};
+
+    if (!root.readStr("baseUrl", parsed.baseUrl) ||
+        (parsed.baseUrl.size() > ScraperOptionDef::kMaxTextBytes)) {
+        return false;
+    }
+
+    std::uint32_t timeoutMs{parsed.timeoutMs};
+    if (!root.readU32("timeoutMs", timeoutMs)) {
+        return false;
+    }
+    if (timeoutMs == 0U) {
+        return false;
+    }
+    parsed.timeoutMs = timeoutMs;
+
+    std::string apiKeyRaw{};
+    if (!root.readStr("apiKey", apiKeyRaw) ||
+        (apiKeyRaw.size() > ScraperOptionDef::kMaxTextBytes)) {
+        return false;
+    }
+    parsed.apiKey = ApiKey{std::move(apiKeyRaw)};
+
+    const tfm::file::JsonValue* optsNode{root.find("options")};
+    if (optsNode != nullptr) {
+        if (!optsNode->isObject()) {
+            return false;
+        }
+        for (const ScraperOptionDef& def : schema) {
+            if (def.type == ScraperOptionType::SectionLabel) {
+                continue;
+            }
+            const tfm::file::JsonValue* valNode{optsNode->find(def.key)};
+            if (valNode == nullptr) {
+                continue;
+            }
+            ScraperOptionValue normalized{};
+            if (!parseOptionNode(def, *valNode, normalized)) {
+                return false;
+            }
+            parsed.options[def.key] = std::move(normalized);
+        }
+    }
+
+    outConfig = std::move(parsed);
+    return true;
+}
+
+tfm::file::FileError ScraperConfigStore::load(const tfm::file::IFileSystem& fs,
+                                              std::string_view providerId,
+                                              const std::vector<ScraperOptionDef>& schema,
+                                              ScraperConfig& outConfig) const {
+    std::string path{};
+    if (!configPathFor(providerId, path)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    std::vector<std::uint8_t> raw{};
+    const tfm::file::FileError readErr{fs.readBytes(path, raw)};
+    if (readErr == tfm::file::FileError::NotFound) {
+        outConfig = defaultsFor(providerId, schema);
+        return tfm::file::FileError::Ok;
+    }
+    if (readErr != tfm::file::FileError::Ok) {
+        return readErr;
+    }
+    if (raw.size() > kMaxConfigBytes) {
+        return tfm::file::FileError::IoError;
+    }
+
+    std::string bytes{};
+    bytes.reserve(raw.size());
+    for (const std::uint8_t b : raw) {
+        bytes.push_back(static_cast<char>(b));
+    }
+
+    if (!fromJson(bytes, providerId, schema, outConfig)) {
+        return tfm::file::FileError::IoError;
+    }
+    return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
+                                              const std::vector<ScraperOptionDef>& schema,
+                                              const ScraperConfig& config) const {
+    std::string path{};
+    if (!configPathFor(config.providerId, path)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+
+    const tfm::file::FileError dirErr{fs.createDirs(configDir_)};
+    if (dirErr != tfm::file::FileError::Ok) {
+        return dirErr;
+    }
+
+    const std::string payload{toJson(config, schema)};
+    std::vector<std::uint8_t> raw{};
+    raw.reserve(payload.size());
+    for (const char ch : payload) {
+        raw.push_back(static_cast<std::uint8_t>(ch));
+    }
+    return fs.writeAtomic(path, raw);
+}
+
+tfm::file::FileError ScraperConfigStore::reset(tfm::file::IFileSystem& fs,
+                                               std::string_view providerId,
+                                               const std::vector<ScraperOptionDef>& schema) const {
+    const ScraperConfig defaults{defaultsFor(providerId, schema)};
+    return save(fs, schema, defaults);
+}
+
+} // namespace tfm::scraper

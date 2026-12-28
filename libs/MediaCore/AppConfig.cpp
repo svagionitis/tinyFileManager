@@ -57,7 +57,11 @@ std::string AppConfig::toJson(const AppConfig& config) {
     out.append(std::to_string(config.apiPort));
     out.append(",\n  \"apiKey\": \"");
     out.append(CatalogExporter::escapeJson(config.apiKey));
-    out.append("\"\n}\n");
+    out.append("\",\n  \"httpProxyUrl\": \"");
+    out.append(CatalogExporter::escapeJson(config.httpProxyUrl));
+    out.append("\",\n  \"httpTimeoutMs\": ");
+    out.append(std::to_string(config.httpTimeoutMs));
+    out.append("\n}\n");
     return out;
 }
 
@@ -93,8 +97,14 @@ bool AppConfig::fromJson(std::string_view jsonText, AppConfig& outConfig) {
         !root.readBool("apiEnabled", outConfig.apiEnabled) ||
         !root.readStr("apiHost", outConfig.apiHost) ||
         !root.readU32("apiPort", rawPort) ||
-        !root.readStr("apiKey", outConfig.apiKey)) {
+        !root.readStr("apiKey", outConfig.apiKey) ||
+        !root.readStr("httpProxyUrl", outConfig.httpProxyUrl) ||
+        !root.readU32("httpTimeoutMs", outConfig.httpTimeoutMs)) {
         return false;
+    }
+
+    if (outConfig.httpTimeoutMs == 0U) {
+        outConfig.httpTimeoutMs = 10000U;
     }
 
     outConfig.apiPort = ((rawPort > 0U) && (rawPort <= 65535U))

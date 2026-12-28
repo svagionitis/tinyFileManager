@@ -35,6 +35,9 @@ public:
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;
 
+    /// @copydoc IScraperProvider::configSchema
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override;
+
     /// @copydoc IScraperProvider::configure
     void configure(const ScraperConfig& config) override;
 
