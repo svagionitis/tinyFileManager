@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QDate>
 #include <QDialog>
 #include <QEvent>
@@ -765,6 +766,8 @@ void MainWindow::setupUi() {
     auto popupOwner{std::make_unique<TaskPopupDialog>(controller_, this)};
     taskPopup_ = popupOwner.release();
     connect(taskBar_, &TaskProgressBarWidget::clicked, this, &MainWindow::toggleTaskPopup);
+
+    restoreWindowLayout();
 }
 
 void MainWindow::setupToolbar() {
@@ -1764,6 +1767,79 @@ void MainWindow::updateRecoveryBanner(bool pending) {
         recoveryLabel_->setText(
             QStringLiteral("Interrupted batch rename detected (%1).").arg(path));
     }
+}
+
+void MainWindow::restoreWindowLayout() {
+    tfm::media::WindowLayout layout{controller_.windowLayout()};
+    layout.normalize();
+    lastInspectorWidth_ = layout.inspectorWidth;
+    resize(static_cast<int>(layout.width), static_cast<int>(layout.height));
+
+    const bool showTraffic{layout.trafficVisible};
+    const bool showInspector{layout.inspectorVisible || showTraffic};
+    if (trafficToggleAct_ != nullptr) {
+        const QSignalBlocker blocker{trafficToggleAct_};
+        trafficToggleAct_->setChecked(showTraffic);
+    }
+    if (inspectorTabs_ != nullptr) {
+        inspectorTabs_->setTabVisible(3, showTraffic);
+        if (showTraffic) {
+            inspectorTabs_->setCurrentIndex(3);
+        }
+    }
+    setInspectorVisible(showInspector);
+
+    if (mainSplitter_ != nullptr) {
+        if (showInspector) {
+            mainSplitter_->setSizes({static_cast<int>(layout.navWidth),
+                                     static_cast<int>(layout.centerWidth),
+                                     static_cast<int>(layout.inspectorWidth)});
+        } else {
+            mainSplitter_->setSizes({static_cast<int>(layout.navWidth),
+                                     static_cast<int>(layout.centerWidth) +
+                                         static_cast<int>(layout.inspectorWidth),
+                                     0});
+        }
+    }
+}
+
+void MainWindow::captureWindowLayout() {
+    tfm::media::WindowLayout layout{};
+    const int w{width()};
+    const int h{height()};
+    layout.width = (w > 0 && w <= 65535) ? static_cast<std::uint16_t>(w)
+                                         : tfm::media::WindowLayout::kDefaultWidth;
+    layout.height = (h > 0 && h <= 65535) ? static_cast<std::uint16_t>(h)
+                                          : tfm::media::WindowLayout::kDefaultHeight;
+    layout.trafficVisible = (trafficToggleAct_ != nullptr) && trafficToggleAct_->isChecked();
+    layout.inspectorVisible =
+        ((inspectorToggleAct_ != nullptr) && inspectorToggleAct_->isChecked()) ||
+        layout.trafficVisible;
+    layout.inspectorWidth = lastInspectorWidth_;
+
+    if (mainSplitter_ != nullptr) {
+        const QList<int> sizes{mainSplitter_->sizes()};
+        if (sizes.size() == 3) {
+            if (sizes[0] > 0 && sizes[0] <= 65535) {
+                layout.navWidth = static_cast<std::uint16_t>(sizes[0]);
+            }
+            if (sizes[1] > 0 && sizes[1] <= 65535) {
+                layout.centerWidth = static_cast<std::uint16_t>(sizes[1]);
+            }
+            if (layout.inspectorVisible && sizes[2] >= tfm::media::WindowLayout::kMinInspectorWidth &&
+                sizes[2] <= 65535) {
+                layout.inspectorWidth = static_cast<std::uint16_t>(sizes[2]);
+                lastInspectorWidth_ = layout.inspectorWidth;
+            }
+        }
+    }
+    layout.normalize();
+    controller_.saveWindowLayout(layout);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    captureWindowLayout();
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::changeEvent(QEvent* event) {

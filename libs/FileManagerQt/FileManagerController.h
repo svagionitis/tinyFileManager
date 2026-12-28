@@ -480,6 +480,14 @@ public:
     /// @brief Remove a saved TableColumnLayout so the table reverts to defaults.
     [[nodiscard]] bool resetTableLayout(const QString& key);
 
+    /// @brief Return persisted window geometry, splitter widths, and inspector toggles.
+    [[nodiscard]] const tfm::media::WindowLayout& windowLayout() const noexcept {
+        return uiPrefs_.window;
+    }
+
+    /// @brief Normalize and persist window layout into `ui_prefs.json`.
+    void saveWindowLayout(tfm::media::WindowLayout layout);
+
     /// @brief Return all saved filter preset names in stored order.
     [[nodiscard]] QStringList filterPresetNames() const;
 

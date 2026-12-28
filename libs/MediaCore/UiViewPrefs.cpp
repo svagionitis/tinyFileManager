@@ -384,6 +384,47 @@ std::string UiViewPrefs::formatCriteriaQuery(const MediaFilterCriteria& crit) {
     return out;
 }
 
+void WindowLayout::normalize() noexcept {
+    width = std::clamp(width, kMinWidth, kMaxWidth);
+    height = std::clamp(height, kMinHeight, kMaxHeight);
+    navWidth = std::clamp(navWidth, kMinNavWidth, kMaxNavWidth);
+    centerWidth = std::clamp(centerWidth, kMinCenterWidth, kMaxWidth);
+    inspectorWidth = std::clamp(inspectorWidth, kMinInspectorWidth, kMaxInspectorWidth);
+    if (trafficVisible) {
+        inspectorVisible = true;
+    }
+}
+
+namespace {
+
+void parseWindowObject(const tfm::file::JsonValue& obj, WindowLayout& out) {
+    if (!obj.isObject()) {
+        return;
+    }
+    auto readU16Field = [&obj](std::string_view key, std::uint16_t& dst) {
+        if (const auto* n{obj.find(key)}; n != nullptr) {
+            std::uint32_t v{0U};
+            if (n->readUint32(v)) {
+                dst = (v <= 65535U) ? static_cast<std::uint16_t>(v) : static_cast<std::uint16_t>(65535U);
+            }
+        }
+    };
+    readU16Field("width", out.width);
+    readU16Field("height", out.height);
+    readU16Field("navWidth", out.navWidth);
+    readU16Field("centerWidth", out.centerWidth);
+    readU16Field("inspectorWidth", out.inspectorWidth);
+    if (const auto* n{obj.find("inspectorVisible")}; n != nullptr && n->isBool()) {
+        out.inspectorVisible = n->boolVal;
+    }
+    if (const auto* n{obj.find("trafficVisible")}; n != nullptr && n->isBool()) {
+        out.trafficVisible = n->boolVal;
+    }
+    out.normalize();
+}
+
+} // namespace
+
 std::string UiViewPrefs::toJson(const UiViewPrefs& prefs) {
     std::string out{"{\n  \"version\": "};
     out.append(std::to_string(prefs.version));
@@ -419,7 +460,24 @@ std::string UiViewPrefs::toJson(const UiViewPrefs& prefs) {
         out.append(CatalogExporter::escapeJson(p.queryExpr));
         out.append("\"}");
     }
-    out.append("\n  ]\n}\n");
+    WindowLayout win{prefs.window};
+    win.normalize();
+    out.append("\n  ],\n  \"window\": {");
+    out.append("\n    \"width\": ");
+    out.append(std::to_string(win.width));
+    out.append(",\n    \"height\": ");
+    out.append(std::to_string(win.height));
+    out.append(",\n    \"navWidth\": ");
+    out.append(std::to_string(win.navWidth));
+    out.append(",\n    \"centerWidth\": ");
+    out.append(std::to_string(win.centerWidth));
+    out.append(",\n    \"inspectorWidth\": ");
+    out.append(std::to_string(win.inspectorWidth));
+    out.append(",\n    \"inspectorVisible\": ");
+    out.append(win.inspectorVisible ? "true" : "false");
+    out.append(",\n    \"trafficVisible\": ");
+    out.append(win.trafficVisible ? "true" : "false");
+    out.append("\n  }\n}\n");
     return out;
 }
 
@@ -462,6 +520,10 @@ bool UiViewPrefs::fromJson(std::string_view jsonText, UiViewPrefs& outPrefs) {
             static_cast<void>(parsed.upsertPreset(std::move(pr.name), std::move(pr.queryExpr)));
         }
     }
+    if (const auto* n{root.find("window")}; n != nullptr) {
+        parseWindowObject(*n, parsed.window);
+    }
+    parsed.window.normalize();
     outPrefs = std::move(parsed);
     return true;
 }

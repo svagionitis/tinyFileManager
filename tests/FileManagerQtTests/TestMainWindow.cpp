@@ -2425,4 +2425,49 @@ TEST(FileManagerQtTest, CatalogTablesFavorTitleAndAllowManualResize) {
     }
 }
 
+TEST(FileManagerQtTest, WindowLayoutPersistsAcrossRestartAndFallsBackOnCorruptJson) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/cfg"), tfm::file::FileError::Ok);
+
+    // Session 1: resize, open Traffic (and inspector), and close to persist ui_prefs.json.
+    {
+        FileManagerController ctrl{fs};
+        ctrl.setDataDir(QStringLiteral("/cfg"));
+        MainWindow win{ctrl};
+        win.resize(1280, 800);
+        auto* toggleTraffic{win.findChild<QAction*>(QStringLiteral("toggleTrafficAct"))};
+        ASSERT_NE(toggleTraffic, nullptr);
+        toggleTraffic->setChecked(true);
+        win.close();
+    }
+
+    // Session 2: fresh controller/window restores saved geometry and toggles.
+    {
+        FileManagerController ctrl{fs};
+        ctrl.setDataDir(QStringLiteral("/cfg"));
+        MainWindow win{ctrl};
+        EXPECT_EQ(win.width(), 1280);
+        EXPECT_EQ(win.height(), 800);
+        auto* tabs{win.findChild<QTabWidget*>(QStringLiteral("inspectorTabs"))};
+        ASSERT_NE(tabs, nullptr);
+        EXPECT_FALSE(tabs->isHidden());
+        EXPECT_TRUE(tabs->isTabVisible(3));
+        EXPECT_EQ(tabs->currentIndex(), 3);
+    }
+
+    // Session 3: corrupt ui_prefs.json falls back cleanly to safe defaults.
+    ASSERT_EQ(fs.writeAtomic("/cfg/ui_prefs.json", toBytes("{corrupt")), tfm::file::FileError::Ok);
+    {
+        FileManagerController ctrl{fs};
+        ctrl.setDataDir(QStringLiteral("/cfg"));
+        MainWindow win{ctrl};
+        EXPECT_EQ(win.width(), static_cast<int>(tfm::media::WindowLayout::kDefaultWidth));
+        EXPECT_EQ(win.height(), static_cast<int>(tfm::media::WindowLayout::kDefaultHeight));
+        auto* tabs{win.findChild<QTabWidget*>(QStringLiteral("inspectorTabs"))};
+        ASSERT_NE(tabs, nullptr);
+        EXPECT_TRUE(tabs->isHidden());
+        EXPECT_FALSE(tabs->isTabVisible(3));
+    }
+}
+
 } // namespace

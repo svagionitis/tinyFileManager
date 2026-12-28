@@ -2,6 +2,8 @@
 /// @brief Tier 3 Qt6 MainWindow communicating strictly through FileManagerController.
 #pragma once
 
+#include <cstdint>
+
 #include <memory>
 
 #include <QComboBox>
@@ -22,6 +24,7 @@
 #include <QWidget>
 
 class QAbstractItemModel;
+class QCloseEvent;
 class QTimer;
 class QToolBar;
 class QToolButton;
@@ -185,11 +188,14 @@ public:
 
 protected:
     void changeEvent(QEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
 
 private:
     void setupUi();
     void setupToolbar();
     void setupShortcuts();
+    void restoreWindowLayout();
+    void captureWindowLayout();
     void setInspectorVisible(bool visible);
     struct EmptyStateSlot final {
         QStackedWidget* stack{nullptr};
@@ -217,6 +223,7 @@ private:
     [[nodiscard]] int currentShowRow() const noexcept;
 
     bool applyingLayout_{false};
+    std::uint16_t lastInspectorWidth_{260U};
     tfm::qt::FileManagerController& controller_;
     QSortFilterProxyModel fileProxy_{this};
     tfm::qt::MediaFilterProxyModel movieProxy_{this};

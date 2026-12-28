@@ -44,6 +44,36 @@ struct SavedFilterPreset final {
     std::string queryExpr{};  ///< Canonical MediaFilter DSL string.
 };
 
+/// @struct WindowLayout
+/// @brief Persisted main window size, splitter pane widths, and inspector toggles.
+struct WindowLayout final {
+    static constexpr std::uint16_t kDefaultWidth{1100U};
+    static constexpr std::uint16_t kDefaultHeight{700U};
+    static constexpr std::uint16_t kMinWidth{800U};
+    static constexpr std::uint16_t kMaxWidth{7680U};
+    static constexpr std::uint16_t kMinHeight{600U};
+    static constexpr std::uint16_t kMaxHeight{4320U};
+    static constexpr std::uint16_t kDefaultNavWidth{170U};
+    static constexpr std::uint16_t kMinNavWidth{160U};
+    static constexpr std::uint16_t kMaxNavWidth{200U};
+    static constexpr std::uint16_t kDefaultCenterWidth{670U};
+    static constexpr std::uint16_t kMinCenterWidth{320U};
+    static constexpr std::uint16_t kDefaultInspectorWidth{260U};
+    static constexpr std::uint16_t kMinInspectorWidth{260U};
+    static constexpr std::uint16_t kMaxInspectorWidth{2000U};
+
+    std::uint16_t width{kDefaultWidth};
+    std::uint16_t height{kDefaultHeight};
+    std::uint16_t navWidth{kDefaultNavWidth};
+    std::uint16_t centerWidth{kDefaultCenterWidth};
+    std::uint16_t inspectorWidth{kDefaultInspectorWidth};
+    bool inspectorVisible{false};
+    bool trafficVisible{false};
+
+    /// @brief Clamp dimensions to safe bounds and enforce trafficVisible -> inspectorVisible.
+    void normalize() noexcept;
+};
+
 /// @struct UiViewPrefs
 /// @brief Persistent UI layout and filter preset preferences (`ui_prefs.json`).
 struct UiViewPrefs final {
@@ -55,6 +85,7 @@ struct UiViewPrefs final {
     std::uint32_t version{kCurrentVersion};
     std::vector<TableColumnLayout> tables{};
     std::vector<SavedFilterPreset> filterPresets{};
+    WindowLayout window{};
 
     /// @brief Find a saved TableColumnLayout by canonical key (case-insensitive ASCII).
     [[nodiscard]] const TableColumnLayout* findTable(std::string_view key) const noexcept;

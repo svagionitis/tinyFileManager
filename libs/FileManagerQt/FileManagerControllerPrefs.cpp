@@ -181,6 +181,14 @@ bool FileManagerController::resetTableLayout(const QString& key)
     return removed;
 }
 
+void FileManagerController::saveWindowLayout(tfm::media::WindowLayout layout)
+{
+    layout.normalize();
+    uiPrefs_.window = layout;
+    persistUiPrefs();
+    emit uiPrefsChanged();
+}
+
 QStringList FileManagerController::filterPresetNames() const
 {
     QStringList names { };

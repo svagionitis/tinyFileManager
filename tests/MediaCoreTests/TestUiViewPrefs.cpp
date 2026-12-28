@@ -215,4 +215,55 @@ TEST(UiViewPrefsTest, JsonSaveLoadRoundTripAndCorruptRejection) {
     EXPECT_FALSE(UiViewPrefs::fromJson(huge, bad));
 }
 
+TEST(UiViewPrefsTest, WindowLayoutRoundTripLegacyCompatibilityAndBounds) {
+    using tfm::media::WindowLayout;
+
+    // Legacy JSON without "window" loads safe defaults.
+    UiViewPrefs legacy{};
+    ASSERT_TRUE(UiViewPrefs::fromJson(R"({"version":1,"tables":[],"filterPresets":[]})", legacy));
+    EXPECT_EQ(legacy.window.width, WindowLayout::kDefaultWidth);
+    EXPECT_EQ(legacy.window.height, WindowLayout::kDefaultHeight);
+    EXPECT_EQ(legacy.window.navWidth, WindowLayout::kDefaultNavWidth);
+    EXPECT_EQ(legacy.window.centerWidth, WindowLayout::kDefaultCenterWidth);
+    EXPECT_EQ(legacy.window.inspectorWidth, WindowLayout::kDefaultInspectorWidth);
+    EXPECT_FALSE(legacy.window.inspectorVisible);
+    EXPECT_FALSE(legacy.window.trafficVisible);
+
+    // Round-trip via save/load with trafficVisible forcing inspectorVisible.
+    tfm::test::MockFileSystem fs{};
+    const std::string path{"/cfg/ui_prefs.json"};
+    UiViewPrefs prefs{};
+    prefs.window.width = 1280U;
+    prefs.window.height = 800U;
+    prefs.window.navWidth = 185U;
+    prefs.window.centerWidth = 800U;
+    prefs.window.inspectorWidth = 295U;
+    prefs.window.inspectorVisible = false;
+    prefs.window.trafficVisible = true;
+    ASSERT_EQ(UiViewPrefs::save(fs, path, prefs), tfm::file::FileError::Ok);
+
+    UiViewPrefs reloaded{};
+    ASSERT_EQ(UiViewPrefs::load(fs, path, reloaded), tfm::file::FileError::Ok);
+    EXPECT_EQ(reloaded.window.width, 1280U);
+    EXPECT_EQ(reloaded.window.height, 800U);
+    EXPECT_EQ(reloaded.window.navWidth, 185U);
+    EXPECT_EQ(reloaded.window.centerWidth, 800U);
+    EXPECT_EQ(reloaded.window.inspectorWidth, 295U);
+    EXPECT_TRUE(reloaded.window.trafficVisible);
+    EXPECT_TRUE(reloaded.window.inspectorVisible);
+
+    // Out-of-range and wrong-typed fields clamp or fall back safely.
+    UiViewPrefs clamped{};
+    ASSERT_TRUE(UiViewPrefs::fromJson(
+        R"({"version":1,"window":{"width":10,"height":99999,"navWidth":50,"centerWidth":50,"inspectorWidth":10,"inspectorVisible":"bad","trafficVisible":false}})",
+        clamped));
+    EXPECT_EQ(clamped.window.width, WindowLayout::kMinWidth);
+    EXPECT_EQ(clamped.window.height, WindowLayout::kMaxHeight);
+    EXPECT_EQ(clamped.window.navWidth, WindowLayout::kMinNavWidth);
+    EXPECT_EQ(clamped.window.centerWidth, WindowLayout::kMinCenterWidth);
+    EXPECT_EQ(clamped.window.inspectorWidth, WindowLayout::kMinInspectorWidth);
+    EXPECT_FALSE(clamped.window.inspectorVisible);
+    EXPECT_FALSE(clamped.window.trafficVisible);
+}
+
 } // namespace

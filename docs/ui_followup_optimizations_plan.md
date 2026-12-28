@@ -92,6 +92,7 @@ flowchart LR
 - **Verify:** `HeaderResizeModesAvoidResizeToContentsAndSampleBound` stays green and `Title` is the widest default column on all three views.
 
 ### 7. Persist Window Geometry, Splitter Sizes & Inspector Toggles
+- **Detailed plan:** [ui_followup_window_persistence_plan.md](ui_followup_window_persistence_plan.md)
 - **Problem:** Resizing the window, dragging `mainSplitter_`, or toggling `Show Inspector` / `Show Traffic Inspector` resets on restart.
 - **Change:** Save/restore window geometry, `mainSplitter_->saveState()`/`restoreState()`, and toggle states via existing app settings storage (`QSettings` or `UiViewPrefs`) using safe defaults when missing/corrupt.
 - **Verify:** Unit test round-trip save/restore and verify corrupt/empty blobs fall back cleanly to default layout (`{170, 670, 260}` with inspector hidden).
