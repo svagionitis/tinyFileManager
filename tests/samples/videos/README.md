@@ -40,6 +40,12 @@ The extra H.264+AAC+SRT, 10-bit HEVC+AAC 5.1+multi-sub, AAC 5.1 MP4, AC-3 5.1 AV
 | [sample_10s.webm](sample_10s.webm) | WebM | VP8 (`libvpx`, `yuv420p`) | Opus 48 kHz 2ch | — | 245,518 | WebM EBML container |
 | [sample_10s.h264](sample_10s.h264) | Raw H.264 | H.264 (`libx264`, Annex-B) | — | — | 34,521 | Raw elementary stream |
 | [sample_10s_hevc_movtext.mp4](sample_10s_hevc_movtext.mp4) | MP4 | HEVC (`libx265`, `yuv420p`) | AAC 48 kHz 2ch (`eng`) | `mov_text` (`eng`) | 142,535 | `+faststart`, HEVC + embedded `mov_text` |
+| [sample_10s_vp9.webm](sample_10s_vp9.webm) | WebM | VP9 (`libvpx-vp9`, `yuv420p`) | Opus 48 kHz 2ch | — | 190,277 | VP9 in WebM |
+| [sample_10s_mpeg2.vob](sample_10s_mpeg2.vob) | VOB / MPEG-PS | MPEG-2 (`mpeg2video`, `25 fps`) | AC-3 48 kHz 2ch | — | 626,688 | DVD-style `.vob` stream |
+| [sample_10s.ogg](sample_10s.ogg) | Ogg/Vorbis | — | Vorbis 48 kHz 2ch | — | 35,214 | Vorbis comments for `AudioTagReader` |
+| [sample_10s.wav](sample_10s.wav) | WAV | — | PCM `s16le` 11.025 kHz 1ch | — | 220,578 | Matches `BuiltinWavDecoder` / audio FP rate |
+| [sample_10s_alac.m4a](sample_10s_alac.m4a) | M4A | — | ALAC 48 kHz 2ch | — | 191,329 | Lossless ALAC in MP4 audio container |
+| [sample_10s_attached_pic.mp4](sample_10s_attached_pic.mp4) | MP4 | H.264 (`libx264`) + MJPEG `attached_pic` | AAC 48 kHz 2ch (`eng`) | — | 153,974 | `+faststart`, embedded 64x64 JPEG cover |
 
 ## Reproduction Commands
 
@@ -280,4 +286,50 @@ ffmpeg -y -hide_banner -loglevel error \
   -c:a aac -ar 48000 -ac 2 -metadata:s:a:0 language=eng \
   -c:s mov_text -metadata:s:s:0 language=eng \
   -movflags +faststart sample_10s_hevc_movtext.mp4
+
+# WebM: VP9 + Opus 2ch
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=10 \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v libvpx-vp9 -b:v 150k -pix_fmt yuv420p \
+  -c:a libopus -b:a 64k -ar 48000 -ac 2 sample_10s_vp9.webm
+
+# VOB / MPEG-PS: MPEG-2 + AC-3 2ch
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=25 \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:v mpeg2video -b:v 300k -pix_fmt yuv420p \
+  -c:a ac3 -b:a 128k -ar 48000 -ac 2 -f vob sample_10s_mpeg2.vob
+
+# Ogg/Vorbis: 48 kHz stereo with Vorbis comments
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:a libvorbis -ar 48000 -ac 2 -q:a 3 \
+  -metadata title="Sample Vorbis" -metadata artist="TFM" -metadata album="Fixtures" \
+  sample_10s.ogg
+
+# WAV: 11.025 kHz mono PCM s16le
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:a pcm_s16le -ar 11025 -ac 1 sample_10s.wav
+
+# M4A: ALAC 48 kHz stereo
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -t 10 -c:a alac -ar 48000 -ac 2 \
+  -metadata title="Sample ALAC" -metadata artist="TFM" -metadata album="Fixtures" \
+  sample_10s_alac.m4a
+
+# MP4 (faststart): H.264 + AAC 2ch + embedded 64x64 MJPEG attached_pic
+ffmpeg -y -hide_banner -loglevel error -f lavfi -i color=c=blue:s=64x64 -frames:v 1 _tmp_cover.jpg
+ffmpeg -y -hide_banner -loglevel error \
+  -f lavfi -i testsrc=duration=10:size=320x240:rate=10 \
+  -f lavfi -i sine=frequency=440:duration=10 \
+  -i _tmp_cover.jpg \
+  -map 0:v -map 1:a -map 2:v \
+  -t 10 -c:v:0 libx264 -pix_fmt yuv420p \
+  -c:a aac -ar 48000 -ac 2 -metadata:s:a:0 language=eng \
+  -c:v:1 copy -disposition:v:1 attached_pic \
+  -movflags +faststart sample_10s_attached_pic.mp4
+rm -f _tmp_cover.jpg
 ```
