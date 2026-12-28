@@ -4,6 +4,9 @@ set(CMAKE_AUTORCC ON)
 add_library(GuiQtCore STATIC
     MainWindow.h
     MainWindow.cpp
+    MainWindowPages.cpp
+    MainWindowTables.cpp
+    MainWindowDialogs.cpp
     TrafficInspectorWidget.h
     TrafficInspectorWidget.cpp
     VisualInspectorWidget.h

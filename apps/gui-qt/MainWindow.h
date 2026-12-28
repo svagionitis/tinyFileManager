@@ -45,6 +45,23 @@ class QToolButton;
 
 namespace tfm::gui {
 
+/// @enum WorkspacePage
+/// @brief Canonical indices for MainWindow::navRail_ and centerStack_.
+enum class WorkspacePage : int {
+    Files = 0,
+    Movies = 1,
+    TvShows = 2,
+    Music = 3,
+    Sync = 4,
+    Duplicates = 5,
+    StorageMap = 6
+};
+
+/// @brief Convert a WorkspacePage enum value to its integer stack index.
+[[nodiscard]] constexpr int pageIndex(WorkspacePage page) noexcept {
+    return static_cast<int>(page);
+}
+
 /// @class MainWindow
 /// @brief tinyMediaManager-inspired 3-pane desktop workspace (Rail, Table, Inspector).
 class MainWindow final : public QMainWindow {
@@ -192,6 +209,10 @@ protected:
 
 private:
     void setupUi();
+    void buildMoviesPage();
+    void buildTvShowsPage();
+    void buildDuplicatesPage();
+    void buildInspectorPane();
     void setupToolbar();
     void setupShortcuts();
     void restoreWindowLayout();
@@ -223,7 +244,7 @@ private:
     [[nodiscard]] int currentShowRow() const noexcept;
 
     bool applyingLayout_{false};
-    std::uint16_t lastInspectorWidth_{260U};
+    std::uint16_t lastInspectorWidth_{tfm::media::WindowLayout::kDefaultInspectorWidth};
     tfm::qt::FileManagerController& controller_;
     QSortFilterProxyModel fileProxy_{this};
     tfm::qt::MediaFilterProxyModel movieProxy_{this};

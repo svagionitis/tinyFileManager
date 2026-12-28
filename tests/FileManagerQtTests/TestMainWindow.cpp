@@ -2470,4 +2470,32 @@ TEST(FileManagerQtTest, WindowLayoutPersistsAcrossRestartAndFallsBackOnCorruptJs
     }
 }
 
+TEST(FileManagerQtTest, WorkspacePageEnumMatchesNavRailAndHandlesOutOfBounds) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    const tfm::gui::WorkspacePage pages[]{
+        tfm::gui::WorkspacePage::Files,
+        tfm::gui::WorkspacePage::Movies,
+        tfm::gui::WorkspacePage::TvShows,
+        tfm::gui::WorkspacePage::Music,
+        tfm::gui::WorkspacePage::Sync,
+        tfm::gui::WorkspacePage::Duplicates,
+        tfm::gui::WorkspacePage::StorageMap,
+    };
+    for (int i{0}; i < 7; ++i) {
+        EXPECT_EQ(tfm::gui::pageIndex(pages[i]), i);
+        win.selectPage(tfm::gui::pageIndex(pages[i]));
+        EXPECT_EQ(win.currentPage(), i);
+    }
+
+    // Out-of-bounds indices must be ignored safely without changing current page.
+    win.selectPage(tfm::gui::pageIndex(tfm::gui::WorkspacePage::Movies));
+    win.selectPage(-1);
+    EXPECT_EQ(win.currentPage(), tfm::gui::pageIndex(tfm::gui::WorkspacePage::Movies));
+    win.selectPage(99);
+    EXPECT_EQ(win.currentPage(), tfm::gui::pageIndex(tfm::gui::WorkspacePage::Movies));
+}
+
 } // namespace
