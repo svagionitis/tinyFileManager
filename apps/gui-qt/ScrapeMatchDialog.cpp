@@ -108,6 +108,7 @@ void ScrapeMatchDialog::setupUi() {
     candidateList_ = listOwner.release();
     candidateList_->setModel(controller_.scrapeCandidateModel());
     candidateList_->setSelectionMode(QAbstractItemView::SingleSelection);
+    candidateList_->setUniformItemSizes(true);
     enableSmoothScroll(candidateList_);
     midSplit->addWidget(candidateList_);
 

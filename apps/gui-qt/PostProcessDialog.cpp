@@ -32,6 +32,7 @@ PostProcessDialog::PostProcessDialog(tfm::qt::FileManagerController& controller,
     auto listOwner{std::make_unique<QListWidget>(this)};
     actionList_ = listOwner.release();
     actionList_->setMaximumHeight(110);
+    actionList_->setUniformItemSizes(true);
     enableSmoothScroll(actionList_);
     root->addWidget(actionList_);
 

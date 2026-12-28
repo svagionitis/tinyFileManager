@@ -1241,4 +1241,49 @@ TEST(FileManagerQtTest, UiMotionHandlesNullDisabledRapidToggleAndTabFade) {
     tfm::gui::setMotionEnabled(true);
 }
 
+TEST(FileManagerQtTest, UniformItemSizesEnabledOnListAndTreeViews) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    const auto mainLists{win.findChildren<QListWidget*>()};
+    EXPECT_GE(mainLists.size(), 1);
+    for (const QListWidget* list : mainLists) {
+        EXPECT_TRUE(list->uniformItemSizes());
+    }
+
+    const auto mainTrees{win.findChildren<QTreeView*>()};
+    EXPECT_GE(mainTrees.size(), 3);
+    for (const QTreeView* tree : mainTrees) {
+        EXPECT_TRUE(tree->uniformRowHeights());
+    }
+
+    tfm::gui::ScrapeMatchDialog scrapeDlg{ctrl, tfm::scraper::ScraperMediaKind::Movie, 0};
+    const auto scrapeLists{scrapeDlg.findChildren<QListView*>()};
+    EXPECT_GE(scrapeLists.size(), 1);
+    for (const QListView* list : scrapeLists) {
+        EXPECT_TRUE(list->uniformItemSizes());
+    }
+
+    tfm::gui::PostProcessDialog postDlg{ctrl, tfm::media::PostProcessScope::Movies, 0};
+    const auto postLists{postDlg.findChildren<QListWidget*>()};
+    EXPECT_GE(postLists.size(), 1);
+    for (const QListWidget* list : postLists) {
+        EXPECT_TRUE(list->uniformItemSizes());
+    }
+
+    tfm::gui::ArtworkChooserDialog artDlg{ctrl, QStringLiteral("."), QStringLiteral("media")};
+    const auto artLists{artDlg.findChildren<QListView*>()};
+    int artViewCount{0};
+    for (const QListView* list : artLists) {
+        // Skip internal QComboBox popup views (QComboBoxListView).
+        if (QString::fromLatin1(list->metaObject()->className()) != QStringLiteral("QListView")) {
+            continue;
+        }
+        ++artViewCount;
+        EXPECT_TRUE(list->uniformItemSizes());
+    }
+    EXPECT_GE(artViewCount, 1);
+}
+
 } // namespace

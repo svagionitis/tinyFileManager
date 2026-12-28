@@ -140,6 +140,7 @@ void MainWindow::setupUi() {
     // Left navigation rail.
     auto railOwner{std::make_unique<QListWidget>(mainSplitter_)};
     navRail_ = railOwner.release();
+    navRail_->setUniformItemSizes(true);
     enableSmoothScroll(navRail_);
     navRail_->setIconSize(QSize{18, 18});
     auto addNav = [this](IconId iconId, const QString& label) {

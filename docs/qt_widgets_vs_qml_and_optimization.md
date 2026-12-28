@@ -73,8 +73,8 @@ flowchart TD
 
 | # | Optimization | Target | Current Gap / Impact |
 | :- | :--- | :--- | :--- |
-| 1 | `setUniformRowHeights(true)` | All `QTreeView`s (`TvShowTreeModel`, `MovieSetTreeModel`, duplicates tree) | Currently unset; turns layout/scroll math from `O(N)` to `O(1)` |
-| 2 | `setUniformItemSizes(true)` | Any `QListView` poster/artwork grid | Avoids per-item size queries during scrolling |
+| 1 | `setUniformRowHeights(true)` | All `QTreeView`s (`TvShowTreeModel`, `MovieSetTreeModel`, duplicates tree) | Enabled on all 3 trees; turns layout/scroll math from `O(N)` to `O(1)`. See [qt_uniform_row_item_sizes_plan.md](qt_uniform_row_item_sizes_plan.md) |
+| 2 | `setUniformItemSizes(true)` | All `QListView`/`QListWidget` views (`artworkGrid_`, `navRail_`, `candidateList_`, `actionList_`) | Enabled on all 4 list views; avoids per-item size queries during scrolling. See [qt_uniform_row_item_sizes_plan.md](qt_uniform_row_item_sizes_plan.md) |
 | 3 | Avoid `setIndexWidget()` / `setCellWidget()` | All large tables and trees | Always paint via delegates (`BadgeDelegate` pattern) |
 | 4 | Avoid `QHeaderView::ResizeToContents` on large models | Movie/TV/music tables (5,000+ rows) | Use `Interactive` + sample-based initial sizing or `Fixed` for numeric/badge columns |
 | 5 | Backing `QPixmap` cache | [StorageMapWidget.cpp](../apps/gui-qt/StorageMapWidget.cpp) | Re-render treemap/sunburst only on resize or data change; blit cached pixmap on hover/tooltip |
