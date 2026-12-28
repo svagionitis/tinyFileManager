@@ -23,6 +23,13 @@ class ResponseCache;
 /// @return Percent-encoded ASCII query string.
 [[nodiscard]] std::string urlEncode(std::string_view raw);
 
+/// @brief Parse an HTTP Retry-After delta-seconds header into clamped milliseconds [1000, 300000].
+/// @param[in] headerVal Raw header value (whitespace trimmed).
+/// @param[in] fallbackMs Value returned on empty, negative, non-numeric, or overflow input.
+/// @return Cooldown duration in milliseconds.
+[[nodiscard]] std::uint32_t parseRetryAfterMs(std::string_view headerVal,
+                                              std::uint32_t fallbackMs = 10000U) noexcept;
+
 /// @brief Map an HTTP transport result and status code into a ScraperError.
 /// @param[in] transportOk True if IHttpClient::get() completed an HTTP exchange.
 /// @param[in] statusCode HTTP status code (0 on transport failure).

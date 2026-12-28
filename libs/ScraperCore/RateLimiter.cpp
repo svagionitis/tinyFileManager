@@ -83,6 +83,38 @@ void RateLimiter::notifyRateLimited(std::string_view providerId, std::uint32_t r
     }
     it->second.tokens = 0.0;
     it->second.blockedUntilMs = now + static_cast<std::int64_t>(retryAfterMs);
+    it->second.consecutiveFailures = 0U;
+}
+
+void RateLimiter::notifySuccess(std::string_view providerId) {
+    std::lock_guard<std::mutex> lock{mutex_};
+    const auto it{buckets_.find(providerId)};
+    if (it != buckets_.end()) {
+        it->second.consecutiveFailures = 0U;
+    }
+}
+
+void RateLimiter::notifyFailure(std::string_view providerId,
+                                std::uint32_t failureThreshold,
+                                std::uint32_t cooldownMs) {
+    std::lock_guard<std::mutex> lock{mutex_};
+    const std::int64_t now{nowMs()};
+    auto it{buckets_.find(providerId)};
+    if (it == buckets_.end()) {
+        Bucket b{};
+        b.lastRefillMs = now;
+        it = buckets_.emplace(std::string{providerId}, b).first;
+    }
+    const std::uint32_t threshold{(failureThreshold == 0U) ? 1U : failureThreshold};
+    Bucket& bucket{it->second};
+    if (bucket.consecutiveFailures < threshold) {
+        ++bucket.consecutiveFailures;
+    }
+    if (bucket.consecutiveFailures >= threshold) {
+        const std::int64_t until{now + static_cast<std::int64_t>(cooldownMs)};
+        bucket.blockedUntilMs = std::max(bucket.blockedUntilMs, until);
+        bucket.consecutiveFailures = 0U;
+    }
 }
 
 } // namespace tfm::scraper

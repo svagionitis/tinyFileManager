@@ -83,6 +83,37 @@ ScraperError mapHttpStatus(bool transportOk, std::uint16_t statusCode) noexcept 
     return ScraperError::NetworkError;
 }
 
+std::uint32_t parseRetryAfterMs(std::string_view headerVal,
+                                std::uint32_t fallbackMs) noexcept {
+    constexpr std::uint64_t kMinMs{1000U};
+    constexpr std::uint64_t kMaxMs{300000U};
+    constexpr std::uint64_t kMaxSec{300U};
+
+    const std::string_view trimmed{tfm::file::trimAscii(headerVal)};
+    if (trimmed.empty()) {
+        return fallbackMs;
+    }
+
+    std::uint64_t seconds{0U};
+    for (const char ch : trimmed) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return fallbackMs;
+        }
+        const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+        if (seconds <= kMaxSec) {
+            seconds = (seconds * 10U) + digit;
+        }
+    }
+    const std::uint64_t ms{(seconds > kMaxSec) ? kMaxMs : (seconds * 1000U)};
+    if (ms < kMinMs) {
+        return static_cast<std::uint32_t>(kMinMs);
+    }
+    if (ms > kMaxMs) {
+        return static_cast<std::uint32_t>(kMaxMs);
+    }
+    return static_cast<std::uint32_t>(ms);
+}
+
 ScraperError fetchCachedGet(IHttpClient& http,
                             std::string_view providerId,
                             const HttpRequest& req,
@@ -91,8 +122,14 @@ ScraperError fetchCachedGet(IHttpClient& http,
                             ResponseCache* cache,
                             std::string& outBody) {
     outBody.clear();
-    if (cache != nullptr && !cacheKey.empty() && cache->get(cacheKey, outBody)) {
-        return ScraperError::Ok;
+    if (cache != nullptr && !cacheKey.empty()) {
+        const CacheLookup hit{cache->lookup(cacheKey, outBody)};
+        if (hit == CacheLookup::Hit) {
+            return ScraperError::Ok;
+        }
+        if (hit == CacheLookup::NegativeHit) {
+            return ScraperError::NotFound;
+        }
     }
 
     if (limiter != nullptr && !limiter->tryAcquire(providerId)) {
@@ -103,13 +140,36 @@ ScraperError fetchCachedGet(IHttpClient& http,
     const bool transportOk{http.get(req, resp)};
     const ScraperError err{mapHttpStatus(transportOk, resp.statusCode)};
     if (err == ScraperError::RateLimited && limiter != nullptr) {
-        const std::uint32_t cooldownMs{(resp.retryAfterSec > 0U) ? (resp.retryAfterSec * 1000U) : 1000U};
+        constexpr std::uint32_t kMaxRetrySec{300U};
+        const std::uint32_t sec{(resp.retryAfterSec > kMaxRetrySec)
+                                    ? kMaxRetrySec
+                                    : resp.retryAfterSec};
+        const std::uint32_t cooldownMs{(sec > 0U) ? (sec * 1000U) : 1000U};
         limiter->notifyRateLimited(providerId, cooldownMs);
+        return err;
+    }
+    if (err == ScraperError::NotFound) {
+        if (cache != nullptr && !cacheKey.empty()) {
+            cache->putNegative(std::string{cacheKey});
+        }
+        if (limiter != nullptr) {
+            limiter->notifySuccess(providerId);
+        }
+        return err;
+    }
+    if (err == ScraperError::NetworkError) {
+        if (limiter != nullptr) {
+            limiter->notifyFailure(providerId);
+        }
+        return err;
     }
     if (err != ScraperError::Ok) {
         return err;
     }
 
+    if (limiter != nullptr) {
+        limiter->notifySuccess(providerId);
+    }
     outBody = resp.body;
     if (cache != nullptr && !cacheKey.empty()) {
         cache->put(std::string{cacheKey}, outBody);

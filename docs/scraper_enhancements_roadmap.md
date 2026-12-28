@@ -59,7 +59,9 @@ flowchart TD
 | **GUI per-field provider dropdowns** | [ScraperSettingsDialog.cpp](../apps/gui-qt/ScraperSettingsDialog.cpp) | Lets users edit `ScrapeSettings::fieldProviders` directly in the Common tab grid. |
 | **OS keychain drivers** | `ISecretStore` ([secret_store_keychain_plan.md](secret_store_keychain_plan.md)) | Adds `WinSecretStore` (Win32 `CredWriteW`/`CredReadW`) and opt-in `LibSecretStore` (`-DTFM_ENABLE_LIBSECRET=ON`). |
 
-### 2.2 Resiliency & Quota Efficiency
+### 2.2 Resiliency & Quota Efficiency (*Implemented*)
+
+> Detailed plan: [scraper_resiliency_plan.md](scraper_resiliency_plan.md)
 
 - **Circuit breaker + `Retry-After` backoff:** Temporarily trip a provider after consecutive `429`/`5xx` failures so batch scrapes skip unhealthy endpoints instead of stalling and burning quota.
 - **Persistent TTL + negative cache:** Back HTTP responses and short-TTL `404` misses with SQLite/disk storage so repeated CLI/TUI/GUI runs avoid re-querying unchanged or unmatchable files.

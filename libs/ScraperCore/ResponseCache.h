@@ -14,6 +14,14 @@
 
 namespace tfm::scraper {
 
+/// @enum CacheLookup
+/// @brief Tri-state result for ResponseCache::lookup().
+enum class CacheLookup : std::uint8_t {
+    Miss = 0U,   ///< Absent or expired.
+    Hit,         ///< Positive cached body returned.
+    NegativeHit  ///< Cached negative entry (e.g. HTTP 404).
+};
+
 /// @class ResponseCache
 /// @brief Thread-safe bounded LRU cache with TTL expiration and injectable clock.
 class ResponseCache final {
@@ -28,6 +36,9 @@ public:
                            std::int64_t ttlMs = 300000,
                            ClockFn clockFn = {});
 
+    /// @brief Look up a key distinguishing positive hits, negative hits, and misses.
+    [[nodiscard]] CacheLookup lookup(std::string_view key, std::string& outBody);
+
     /// @brief Look up a non-expired cached body by key.
     /// @param[in] key Sanitized cache key (must not contain raw API keys).
     /// @param[out] outBody Populated on cache hit.
@@ -38,6 +49,11 @@ public:
     /// @param[in] key Sanitized cache key.
     /// @param[in] body Response body to cache.
     void put(std::string key, std::string body);
+
+    /// @brief Insert or refresh a negative cache entry (e.g. HTTP 404) with short TTL.
+    /// @param[in] key Sanitized cache key.
+    /// @param[in] negTtlMs Time-to-live in milliseconds (clamped >= 0).
+    void putNegative(std::string key, std::int64_t negTtlMs = 60000);
 
     /// @brief Remove all entries from the cache.
     void clear();
@@ -50,6 +66,7 @@ private:
         std::string key{};
         std::string body{};
         std::int64_t expiresAtMs{0};
+        bool negative{false};
     };
 
     using EntryList = std::list<Entry>;

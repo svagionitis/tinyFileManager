@@ -44,12 +44,25 @@ public:
     /// @param[in] retryAfterMs Cooldown duration in milliseconds.
     void notifyRateLimited(std::string_view providerId, std::uint32_t retryAfterMs);
 
+    /// @brief Reset consecutive transport/5xx failure count after a healthy response.
+    /// @param[in] providerId Scraper slug.
+    void notifySuccess(std::string_view providerId);
+
+    /// @brief Record a transport/5xx failure and trip cooldown after failureThreshold hits.
+    /// @param[in] providerId Scraper slug.
+    /// @param[in] failureThreshold Consecutive failures required to open the circuit (>= 1).
+    /// @param[in] cooldownMs Circuit-open cooldown duration in milliseconds.
+    void notifyFailure(std::string_view providerId,
+                       std::uint32_t failureThreshold = 5U,
+                       std::uint32_t cooldownMs = 30000U);
+
 private:
     struct Bucket final {
         RateLimitConfig cfg{};
         double tokens{10.0};
         std::int64_t lastRefillMs{0};
         std::int64_t blockedUntilMs{0};
+        std::uint32_t consecutiveFailures{0U};
     };
 
     [[nodiscard]] std::int64_t nowMs() const;
