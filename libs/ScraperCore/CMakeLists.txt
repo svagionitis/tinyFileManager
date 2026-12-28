@@ -20,6 +20,7 @@ add_library(ScraperCore STATIC
     HdTrailersScraper.h
     HdTrailersScraper.cpp
     IHttpClient.h
+    ISecretStore.h
     ImdbScraper.h
     ImdbScraper.cpp
     IScraper.h

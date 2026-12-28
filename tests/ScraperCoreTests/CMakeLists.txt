@@ -1,6 +1,7 @@
 add_executable(TestScraperCore
     TestScraperValueObjects.cpp
     TestScraperConfig.cpp
+    TestSecretStore.cpp
     TestKodiRpcClient.cpp
     TestRateLimiterAndCache.cpp
     TestProviders.cpp

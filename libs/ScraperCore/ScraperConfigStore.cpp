@@ -337,6 +337,37 @@ tfm::file::FileError ScraperConfigStore::load(const tfm::file::IFileSystem& fs,
     if (!fromJson(bytes, providerId, schema, outConfig)) {
         return tfm::file::FileError::IoError;
     }
+
+    // Resolve keychain sentinels when an available ISecretStore is attached.
+    // Never leave the literal sentinel "__keychain__" as an active credential.
+    auto resolveSecret = [&](std::string_view key, std::string& val) {
+        if (val != kKeychainSentinel) {
+            return;
+        }
+        val.clear();
+        if ((secretStore_ != nullptr) && secretStore_->isAvailable()) {
+            std::string resolved{};
+            if (secretStore_->get(key, resolved) == SecretError::Ok) {
+                val = std::move(resolved);
+            }
+        }
+    };
+
+    const std::string keyPrefix{"scraper." + std::string{providerId} + "."};
+    if (outConfig.apiKey.raw() == kKeychainSentinel) {
+        std::string apiVal{outConfig.apiKey.raw()};
+        resolveSecret(keyPrefix + "apiKey", apiVal);
+        outConfig.apiKey = ApiKey{std::move(apiVal)};
+    }
+    for (const ScraperOptionDef& def : schema) {
+        if (def.type != ScraperOptionType::Secret) {
+            continue;
+        }
+        const auto it{outConfig.options.find(def.key)};
+        if (it != outConfig.options.end()) {
+            resolveSecret(keyPrefix + def.key, it->second.textValue);
+        }
+    }
     return tfm::file::FileError::Ok;
 }
 
@@ -348,12 +379,48 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
         return tfm::file::FileError::InvalidPath;
     }
 
+    ScraperConfig toPersist{config};
+    if ((secretStore_ != nullptr) && secretStore_->isAvailable()) {
+        const std::string keyPrefix{"scraper." + config.providerId + "."};
+        // Fail closed on keychain write errors: never downgrade to plaintext on disk.
+        auto offloadSecret = [&](std::string_view key, std::string& val) -> bool {
+            if (val.empty()) {
+                const SecretError er{secretStore_->erase(key)};
+                return (er == SecretError::Ok) || (er == SecretError::NotFound);
+            }
+            if (secretStore_->set(key, val) != SecretError::Ok) {
+                return false;
+            }
+            val = std::string{kKeychainSentinel};
+            return true;
+        };
+
+        std::string apiVal{toPersist.apiKey.raw()};
+        if (!offloadSecret(keyPrefix + "apiKey", apiVal)) {
+            return tfm::file::FileError::IoError;
+        }
+        toPersist.apiKey = ApiKey{std::move(apiVal)};
+
+        for (const ScraperOptionDef& def : schema) {
+            if (def.type != ScraperOptionType::Secret) {
+                continue;
+            }
+            const auto it{toPersist.options.find(def.key)};
+            if (it == toPersist.options.end()) {
+                continue;
+            }
+            if (!offloadSecret(keyPrefix + def.key, it->second.textValue)) {
+                return tfm::file::FileError::IoError;
+            }
+        }
+    }
+
     const tfm::file::FileError dirErr{fs.createDirs(configDir_)};
     if (dirErr != tfm::file::FileError::Ok) {
         return dirErr;
     }
 
-    const std::string payload{toJson(config, schema)};
+    const std::string payload{toJson(toPersist, schema)};
     std::vector<std::uint8_t> raw{};
     raw.reserve(payload.size());
     for (const char ch : payload) {
@@ -365,6 +432,15 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
 tfm::file::FileError ScraperConfigStore::reset(tfm::file::IFileSystem& fs,
                                                std::string_view providerId,
                                                const std::vector<ScraperOptionDef>& schema) const {
+    if ((secretStore_ != nullptr) && secretStore_->isAvailable()) {
+        const std::string keyPrefix{"scraper." + std::string{providerId} + "."};
+        static_cast<void>(secretStore_->erase(keyPrefix + "apiKey"));
+        for (const ScraperOptionDef& def : schema) {
+            if (def.type == ScraperOptionType::Secret) {
+                static_cast<void>(secretStore_->erase(keyPrefix + def.key));
+            }
+        }
+    }
     const ScraperConfig defaults{defaultsFor(providerId, schema)};
     return save(fs, schema, defaults);
 }

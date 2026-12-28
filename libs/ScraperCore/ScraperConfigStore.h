@@ -11,6 +11,7 @@
 
 #include "FileTypes.h"
 #include "IFileSystem.h"
+#include "ISecretStore.h"
 #include "ScraperConfigSchema.h"
 #include "ScraperTypes.h"
 
@@ -25,6 +26,9 @@ public:
 
     /// @brief Construct a store rooted at configDir (e.g. "data/scrapers").
     explicit ScraperConfigStore(std::string configDir);
+
+    /// @brief Attach an optional non-owning ISecretStore for offloading secrets.
+    void setSecretStore(ISecretStore* store) noexcept { secretStore_ = store; }
 
     /// @brief Compute validated file path for providerId (rejects traversal/invalid IDs).
     /// @param[in] providerId Candidate scraper slug.
@@ -73,6 +77,7 @@ public:
 
 private:
     std::string configDir_{};
+    ISecretStore* secretStore_{nullptr};
 };
 
 } // namespace tfm::scraper
