@@ -659,7 +659,7 @@ TEST(FileManagerQtTest, EntityEditDialogRoundTripValidationAndPersistence) {
     m.plot = "Paul Atreides journeys to Arrakis.";
     m.setName = "Dune Collection";
     m.year = tfm::media::ReleaseYear::create(2021U);
-    m.runtime = tfm::media::RuntimeMinutes::create(155U);
+    m.runtime = tfm::media::RuntimeSeconds::fromMinutes(155U);
     m.premiered = "2021-10-22";
     m.certification = "PG-13";
     m.edition = tfm::media::MediaEdition::Imax;

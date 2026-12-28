@@ -596,7 +596,7 @@ bool MediaFilter::matchesMovie(const Movie& movie,
         return false;
     }
     const std::uint16_t rt{movie.runtime.has_value()
-                               ? static_cast<std::uint16_t>(movie.runtime->value())
+                               ? movie.runtime->toMinutes()
                                : static_cast<std::uint16_t>(0U)};
     if (!matchRuntimeRange(rt, criteria.minRuntime, criteria.maxRuntime)) {
         return false;

@@ -436,7 +436,7 @@ bool CatalogSnapshotCodec::encode(const SourceCatalogSnapshot& snap,
             return false;
         }
         w.writeU16(m.year.has_value() ? m.year->value() : std::uint16_t{0U});
-        w.writeU16(m.runtime.has_value() ? m.runtime->value() : std::uint16_t{0U});
+        w.writeU32(m.runtime.has_value() ? m.runtime->value() : std::uint32_t{0U});
         w.writeU32(m.playCount);
         w.writeU8(m.watched ? 1U : 0U);
         if (!w.writeStrList(m.genres) || !w.writeStrList(m.tags) || !w.writeRatings(m.ratings)) {
@@ -613,11 +613,11 @@ bool CatalogSnapshotCodec::decode(const std::vector<std::uint8_t>& bytes,
         std::uint64_t mid{0U};
         std::uint64_t mSrc{0U};
         std::uint16_t yr{0U};
-        std::uint16_t rt{0U};
+        std::uint32_t rt{0U};
         std::uint8_t wt{0U};
         std::uint32_t mfCount{0U};
         if (!r.readU64(mid) || !r.readU64(mSrc) || !r.readStr(m.title) || !r.readStr(m.plot) ||
-            !r.readStr(m.setName) || !r.readU16(yr) || !r.readU16(rt) || !r.readU32(m.playCount) ||
+            !r.readStr(m.setName) || !r.readU16(yr) || !r.readU32(rt) || !r.readU32(m.playCount) ||
             !r.readU8(wt) || !r.readStrList(m.genres) || !r.readStrList(m.tags) ||
             !r.readRatings(m.ratings) || !r.readU32(mfCount) || mfCount > kMaxListItems) {
             return false;
@@ -628,7 +628,7 @@ bool CatalogSnapshotCodec::decode(const std::vector<std::uint8_t>& bytes,
             m.year = ReleaseYear::create(yr);
         }
         if (rt != 0U) {
-            m.runtime = RuntimeMinutes::create(rt);
+            m.runtime = RuntimeSeconds::create(rt);
         }
         m.watched = (wt != 0U);
         m.files.reserve(mfCount);

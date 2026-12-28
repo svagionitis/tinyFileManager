@@ -3,9 +3,11 @@
 #include "MediaValueObjects.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "AsciiUtils.h"
@@ -34,6 +36,73 @@ std::optional<RuntimeMinutes> RuntimeMinutes::create(std::uint16_t minutes) noex
         return std::nullopt;
     }
     return RuntimeMinutes{minutes};
+}
+
+std::optional<RuntimeSeconds> RuntimeSeconds::create(std::uint32_t seconds) noexcept {
+    if (seconds > kMaxSeconds) {
+        return std::nullopt;
+    }
+    return RuntimeSeconds{seconds};
+}
+
+std::optional<RuntimeSeconds> RuntimeSeconds::fromMinutes(std::uint16_t minutes) noexcept {
+    if (minutes > kMaxMinutes) {
+        return std::nullopt;
+    }
+    return RuntimeSeconds{static_cast<std::uint32_t>(minutes) * 60U};
+}
+
+std::size_t formatDurationHms(std::uint32_t seconds,
+                              char* outBuf,
+                              std::size_t bufSize) noexcept {
+    if ((outBuf == nullptr) || (bufSize < 9U)) {
+        return 0U;
+    }
+
+    const std::uint32_t hours{seconds / 3600U};
+    const std::uint32_t rem{seconds % 3600U};
+    const std::uint32_t mins{rem / 60U};
+    const std::uint32_t secs{rem % 60U};
+
+    // Format hours into a small stack buffer (max uint32 hours is 7 digits).
+    char hourDigits[10]{};
+    std::size_t hourLen{0U};
+    std::uint32_t tmp{hours};
+    do {
+        hourDigits[hourLen] = static_cast<char>('0' + (tmp % 10U));
+        tmp /= 10U;
+        ++hourLen;
+    } while (tmp > 0U);
+
+    const std::size_t paddedHours{(hourLen < 2U) ? 2U : hourLen};
+    const std::size_t totalLen{paddedHours + 6U};
+    if ((totalLen + 1U) > bufSize) {
+        return 0U;
+    }
+
+    std::size_t pos{0U};
+    if (hourLen < 2U) {
+        outBuf[pos] = '0';
+        ++pos;
+    }
+    for (std::size_t i{hourLen}; i > 0U; --i) {
+        outBuf[pos] = hourDigits[i - 1U];
+        ++pos;
+    }
+    outBuf[pos++] = ':';
+    outBuf[pos++] = static_cast<char>('0' + (mins / 10U));
+    outBuf[pos++] = static_cast<char>('0' + (mins % 10U));
+    outBuf[pos++] = ':';
+    outBuf[pos++] = static_cast<char>('0' + (secs / 10U));
+    outBuf[pos++] = static_cast<char>('0' + (secs % 10U));
+    outBuf[pos] = '\0';
+    return pos;
+}
+
+std::string formatHms(std::uint32_t seconds) {
+    char buf[24]{};
+    const std::size_t n{formatDurationHms(seconds, buf, sizeof(buf))};
+    return std::string{buf, n};
 }
 
 std::optional<TrackNumber> TrackNumber::create(std::uint16_t track) noexcept {

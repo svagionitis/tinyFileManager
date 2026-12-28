@@ -26,7 +26,7 @@ Root element: `<movie>`
 | `<year>` | `uint16` `[1888, 2150]` | No | Release year |
 | `<tagline>` | String | No | Short tagline |
 | `<plot>` | String | No | Full synopsis |
-| `<runtime>` | `uint16` minutes | No | Runtime in minutes |
+| `<runtime>` | `uint16` minutes | No | Runtime in minutes (converted to/from internal seconds at boundary) |
 | `<rating>` | Float `[0.0, 10.0]` | No | Legacy primary rating |
 | `<ratings><rating name="..." default="true"><value>...</value><votes>...</votes></rating></ratings>` | Nested | No | Multi-provider ratings (`imdb`, `tmdb`) |
 | `<uniqueid type="tmdb\|imdb\|tvdb" default="true">...</uniqueid>` | String + attrs | No | External provider identifiers |

@@ -78,7 +78,7 @@ TEST(MediaInfoFormatterTests, FormatsUnprobedAndRichMovieDetails) {
     Movie m{};
     m.title = "Blade Runner 2049";
     m.year = ReleaseYear::create(2017U);
-    m.runtime = RuntimeMinutes::create(164U);
+    m.runtime = RuntimeSeconds::fromMinutes(164U);
     m.watched = true;
     m.genres = {"Sci-Fi", "Drama"};
     m.tags = {"4K-HDR"};
@@ -315,7 +315,7 @@ TEST(MediaInfoFormatterTests, IndexerProbesSongsAndMoviesAndBackfillsDurations) 
 
     ASSERT_EQ(res.movies.size(), 1U);
     ASSERT_TRUE(res.movies[0].runtime.has_value());
-    EXPECT_EQ(res.movies[0].runtime->value(), 120U);
+    EXPECT_EQ(res.movies[0].runtime->value(), 7200U);
     EXPECT_EQ(res.movies[0].files[0].tech.width, 1920U);
 
     ASSERT_EQ(res.songs.size(), 1U);

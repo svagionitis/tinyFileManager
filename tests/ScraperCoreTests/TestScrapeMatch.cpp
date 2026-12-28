@@ -32,7 +32,7 @@ using tfm::media::Person;
 using tfm::media::RatingEntry;
 using tfm::media::RatingScore;
 using tfm::media::ReleaseYear;
-using tfm::media::RuntimeMinutes;
+using tfm::media::RuntimeSeconds;
 using tfm::media::Season;
 using tfm::media::Song;
 using tfm::media::TrackNumber;
@@ -217,7 +217,7 @@ TEST(TestScrapeMatch, MergeMovieOverwriteVsFillEmptyAndPreservesLocalState) {
     scraped.plot = "A hacker discovers reality is a simulation.";
     scraped.tagline = "Free your mind";
     scraped.year = ReleaseYear::create(1999U);
-    scraped.runtime = RuntimeMinutes::create(136U);
+    scraped.runtime = RuntimeSeconds::fromMinutes(136U);
     scraped.genres = {"Sci-Fi", "sci-fi", "Action", ""};
     scraped.directors = {"Lana Wachowski"};
     scraped.externalIds = {
@@ -238,7 +238,7 @@ TEST(TestScrapeMatch, MergeMovieOverwriteVsFillEmptyAndPreservesLocalState) {
     EXPECT_EQ(fillTarget.plot, scraped.plot);
     EXPECT_EQ(fillTarget.tagline, "Free your mind");
     ASSERT_TRUE(fillTarget.runtime.has_value());
-    EXPECT_EQ(fillTarget.runtime->value(), 136U);
+    EXPECT_EQ(fillTarget.runtime->value(), 8160U);
     EXPECT_EQ(fillTarget.genres.size(), 2U);      // ASCII case-insensitive dedup
     EXPECT_EQ(fillTarget.externalIds.size(), 2U); // ASCII case-insensitive dedup
     EXPECT_EQ(fillTarget.ratings.size(), 1U);     // ASCII case-insensitive dedup

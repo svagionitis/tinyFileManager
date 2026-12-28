@@ -160,7 +160,7 @@ TEST(CatalogStoreTests, SqliteCatalogStoreUpgradesSchemaV2ToV3Idempotently) {
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, root_path TEXT NOT NULL, kind INTEGER NOT NULL);"
         "CREATE TABLE movies ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, title TEXT NOT NULL,"
-        "  original_title TEXT, plot TEXT, year INTEGER, runtime INTEGER, watched INTEGER NOT NULL DEFAULT 0);"
+        "  original_title TEXT, plot TEXT, year INTEGER, runtime_sec INTEGER NOT NULL DEFAULT 0, watched INTEGER NOT NULL DEFAULT 0);"
         "CREATE VIRTUAL TABLE movies_fts USING fts5(title, plot, content='movies', content_rowid='id');"
         "CREATE TABLE tv_shows ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, title TEXT NOT NULL, plot TEXT, status TEXT);"
@@ -176,7 +176,7 @@ TEST(CatalogStoreTests, SqliteCatalogStoreUpgradesSchemaV2ToV3Idempotently) {
         "  title TEXT NOT NULL, artist_name TEXT, album_title TEXT, track_num INTEGER, disc_num INTEGER, year INTEGER, duration_sec INTEGER);"
         "CREATE VIRTUAL TABLE songs_fts USING fts5(title, artist_name, album_title, content='songs', content_rowid='id');"
         "INSERT INTO data_sources(id, name, root_path, kind) VALUES (1, 'Movies', '/movies', 1);"
-        "INSERT INTO movies(id, source_id, title, plot, year, runtime, watched) VALUES (1, 1, 'Inception', 'Dreams', 2010, 148, 0);"
+        "INSERT INTO movies(id, source_id, title, plot, year, runtime_sec, watched) VALUES (1, 1, 'Inception', 'Dreams', 2010, 8880, 0);"
         "INSERT INTO schema_migrations(version) VALUES (1), (2);"};
     ASSERT_EQ(sqlite3_exec(rawDb, v2Ddl, nullptr, nullptr, nullptr), SQLITE_OK);
     sqlite3_close(rawDb);
@@ -189,6 +189,8 @@ TEST(CatalogStoreTests, SqliteCatalogStoreUpgradesSchemaV2ToV3Idempotently) {
         tfm::media::Movie preserved{};
         ASSERT_EQ(store.findMovie(tfm::media::MediaId{1U}, preserved), tfm::media::CatalogError::Ok);
         EXPECT_EQ(preserved.title, "Inception");
+        ASSERT_TRUE(preserved.runtime.has_value());
+        EXPECT_EQ(preserved.runtime->value(), 8880U);
 
         verifyFpCacheContract(store);
     }

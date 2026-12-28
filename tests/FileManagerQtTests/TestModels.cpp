@@ -25,7 +25,7 @@ TEST(TestFileManagerQt, ModelsAndArtworkCacheEnforceContractsAndLruEviction) {
     tfm::media::Movie m{};
     m.title = "The Matrix";
     m.year = tfm::media::ReleaseYear::create(1999U);
-    m.runtime = tfm::media::RuntimeMinutes::create(136U);
+    m.runtime = tfm::media::RuntimeSeconds::fromMinutes(136U);
     m.watched = true;
     tfm::media::MediaFile mf{};
     mf.kind = tfm::file::MediaFileKind::Video;

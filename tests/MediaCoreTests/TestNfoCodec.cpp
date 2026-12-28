@@ -21,7 +21,7 @@ TEST(NfoCodecTests, MovieNfoRoundTripWithEscaping) {
     src.title = "Tom & Jerry: <Escape>";
     src.originalTitle = "Tom & Jerry";
     src.year = tfm::media::ReleaseYear::create(1999U);
-    src.runtime = tfm::media::RuntimeMinutes::create(136U);
+    src.runtime = tfm::media::RuntimeSeconds::fromMinutes(136U);
     src.plot = "A \"classic\" battle & chase.";
     src.setName = "Classic Collection";
     src.genres = {"Action", "Sci-Fi"};
@@ -43,7 +43,7 @@ TEST(NfoCodecTests, MovieNfoRoundTripWithEscaping) {
     ASSERT_TRUE(dst.year.has_value());
     EXPECT_EQ(dst.year->value(), 1999U);
     ASSERT_TRUE(dst.runtime.has_value());
-    EXPECT_EQ(dst.runtime->value(), 136U);
+    EXPECT_EQ(dst.runtime->value(), 8160U);
     EXPECT_EQ(dst.setName, "Classic Collection");
     EXPECT_EQ(dst.genres.size(), 2U);
     EXPECT_EQ(dst.externalIds.size(), 2U);

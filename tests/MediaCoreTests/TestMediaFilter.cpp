@@ -356,7 +356,7 @@ TEST(TestMediaFilter, SupportsSongNegationNumericRangesPeopleAndLanguageZeroHeap
                           3840U, 2160U, "hvc1", HdrFormat::Hdr10)};
     movie.genres = {"Sci-Fi", "Neo-Noir"};
     movie.tags = {"Classic"};
-    movie.runtime = tfm::media::RuntimeMinutes::create(117U);
+    movie.runtime = tfm::media::RuntimeSeconds::fromMinutes(117U);
     movie.ratings.push_back({"imdb", 800000U, tfm::media::RatingScore::create(8.1F), true});
     movie.cast.push_back({"Harrison Ford", "Deckard", ""});
     movie.directors = {"Ridley Scott"};

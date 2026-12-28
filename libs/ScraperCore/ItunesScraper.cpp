@@ -156,7 +156,7 @@ ScraperError ItunesScraper::fetchMovie(const tfm::media::ExternalId& extId,
     if (ms > 0) {
         const std::uint64_t mins{static_cast<std::uint64_t>(ms) / 60000ULL};
         if (mins > 0U && mins <= 0xFFFFU) {
-            outMovie.runtime = tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(mins));
+            outMovie.runtime = tfm::media::RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(mins));
         }
     }
     const std::string_view genre{item.getString("primaryGenreName")};

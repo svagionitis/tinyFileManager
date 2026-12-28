@@ -384,7 +384,7 @@ void TuiApp::loadMovies(const std::vector<tfm::media::Movie>& movies) {
         }
         std::string detail{m.watched ? "Watched" : "Unwatched"};
         if (m.runtime.has_value()) {
-            detail.append(" | " + std::to_string(m.runtime->value()) + " min");
+            detail.append(" | " + tfm::media::formatHms(m.runtime->value()));
         }
         std::string badges{};
         std::vector<std::string> techLines{};

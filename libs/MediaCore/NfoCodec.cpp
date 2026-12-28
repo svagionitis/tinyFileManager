@@ -141,7 +141,7 @@ XmlError NfoCodec::parseMovieNfo(std::string_view xml, Movie& outMovie) {
         } else if (child.tag == "runtime") {
             std::uint32_t rt{0U};
             if (parseU32(child.text, rt) && rt <= 0xFFFFU) {
-                outMovie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(rt));
+                outMovie.runtime = RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(rt));
             }
         } else if (child.tag == "rating") {
             float val{0.0F};
@@ -335,7 +335,7 @@ std::string NfoCodec::writeMovieNfo(const Movie& movie, const NfoWriteOpts& opts
     addTextIfNotEmpty(root, "tagline", movie.tagline);
     addTextIfNotEmpty(root, "plot", movie.plot);
     if (movie.runtime.has_value()) {
-        root.children.push_back(makeTextNode("runtime", std::to_string(movie.runtime->value())));
+        root.children.push_back(makeTextNode("runtime", std::to_string(movie.runtime->toMinutes())));
     }
 
     writeRatingsBlock(root, movie.ratings, opts.dialect);

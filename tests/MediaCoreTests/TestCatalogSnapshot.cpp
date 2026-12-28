@@ -37,7 +37,7 @@ using tfm::media::Movie;
 using tfm::media::RatingEntry;
 using tfm::media::RatingScore;
 using tfm::media::ReleaseYear;
-using tfm::media::RuntimeMinutes;
+using tfm::media::RuntimeSeconds;
 using tfm::media::Season;
 using tfm::media::Song;
 using tfm::media::SourceCatalogSnapshot;
@@ -66,7 +66,7 @@ TEST(TestCatalogSnapshot, RoundTripsFilesMoviesShowsAndSongsWithTechInfo) {
     m.plot = "Desert planet";
     m.setName = "Dune Collection";
     m.year = ReleaseYear::create(2021U);
-    m.runtime = RuntimeMinutes::create(155U);
+    m.runtime = RuntimeSeconds::fromMinutes(155U);
     m.watched = true;
     m.playCount = 3U;
     m.genres = {"Sci-Fi", "Drama"};

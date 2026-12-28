@@ -334,7 +334,7 @@ std::string MediaInfoFormatter::formatMovieDetails(const Movie& movie) {
     }
     lines.push_back("Movie: " + heading);
     if (movie.runtime.has_value()) {
-        lines.push_back("Runtime: " + std::to_string(movie.runtime->value()) + " min");
+        lines.push_back("Runtime: " + formatHms(movie.runtime->value()));
     }
     lines.push_back(std::string{"Watched: "} + (movie.watched ? "Yes" : "No"));
     if (!movie.genres.empty()) {

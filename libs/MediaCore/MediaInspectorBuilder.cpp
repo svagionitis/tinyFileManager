@@ -278,8 +278,7 @@ InspectorViewData MediaInspectorBuilder::fromMovie(const Movie& movie,
         if (!out.subheading.empty()) {
             out.subheading.append(" | ");
         }
-        out.subheading.append(std::to_string(movie.runtime->value()));
-        out.subheading.append(" min");
+        out.subheading.append(formatHms(movie.runtime->value()));
     }
 
     out.detailsText = MediaInfoFormatter::formatMovieDetails(movie);

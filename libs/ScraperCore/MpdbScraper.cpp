@@ -134,7 +134,7 @@ ScraperError MpdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
     outMovie.year = parseYearPrefix(root.getString("release_date"));
     const std::int64_t rt{root.getInt64("runtime", 0)};
     if (rt > 0 && rt <= 0xFFFF) {
-        outMovie.runtime = tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(rt));
+        outMovie.runtime = tfm::media::RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(rt));
     }
 
     outMovie.externalIds.push_back({extId.id, tfm::media::ExternalProvider::Mpdb, true});

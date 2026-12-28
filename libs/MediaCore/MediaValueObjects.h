@@ -2,6 +2,7 @@
 /// @brief Strongly-typed value objects and enums for MediaCore domain entities.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <optional>
@@ -218,6 +219,53 @@ private:
 
     std::uint16_t minutes_{0U};
 };
+
+/// @class RuntimeSeconds
+/// @brief Strongly-typed media runtime in seconds bounded within [0, 3600000] (1000 hours).
+class RuntimeSeconds final {
+public:
+    static constexpr std::uint32_t kMaxSeconds{3600000U};
+    static constexpr std::uint16_t kMaxMinutes{60000U};
+
+    /// @brief Construct a RuntimeSeconds if within [0, 3600000].
+    /// @param[in] seconds Candidate runtime in seconds.
+    /// @return Populated RuntimeSeconds on success; std::nullopt if out of range.
+    [[nodiscard]] static std::optional<RuntimeSeconds> create(std::uint32_t seconds) noexcept;
+
+    /// @brief Construct a RuntimeSeconds from integer minutes (minutes * 60).
+    /// @param[in] minutes Candidate runtime in minutes.
+    /// @return Populated RuntimeSeconds on success; std::nullopt if > 60000.
+    [[nodiscard]] static std::optional<RuntimeSeconds> fromMinutes(std::uint16_t minutes) noexcept;
+
+    /// @brief Return validated runtime in seconds.
+    /// @return Seconds count.
+    [[nodiscard]] constexpr std::uint32_t value() const noexcept { return seconds_; }
+
+    /// @brief Convert to nearest rounded integer minutes for external NFO/filter boundaries.
+    /// @return Rounded minutes count.
+    [[nodiscard]] constexpr std::uint16_t toMinutes() const noexcept {
+        return static_cast<std::uint16_t>((seconds_ + 30U) / 60U);
+    }
+
+private:
+    explicit constexpr RuntimeSeconds(std::uint32_t seconds) noexcept : seconds_{seconds} {}
+
+    std::uint32_t seconds_{0U};
+};
+
+/// @brief Format duration in seconds as "hh:mm:ss" into caller buffer without heap allocation.
+/// @param[in] seconds Total duration in seconds.
+/// @param[out] outBuf Destination character buffer (null-terminated on success).
+/// @param[in] bufSize Capacity of outBuf in bytes.
+/// @return Number of characters written (excluding NUL), or 0 if outBuf is null or too small.
+[[nodiscard]] std::size_t formatDurationHms(std::uint32_t seconds,
+                                            char* outBuf,
+                                            std::size_t bufSize) noexcept;
+
+/// @brief Format duration in seconds as an "hh:mm:ss" string.
+/// @param[in] seconds Total duration in seconds.
+/// @return Formatted "hh:mm:ss" string (hours expand beyond 2 digits when >= 100h).
+[[nodiscard]] std::string formatHms(std::uint32_t seconds);
 
 /// @class TrackNumber
 /// @brief Strongly-typed positive song track number bounded within [1, 9999].

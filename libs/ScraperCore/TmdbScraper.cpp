@@ -183,7 +183,7 @@ ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 
     const std::int64_t runtimeVal{root.getInt64("runtime", 0)};
     if (runtimeVal > 0 && runtimeVal <= 0xFFFF) {
-        outMovie.runtime = tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(runtimeVal));
+        outMovie.runtime = tfm::media::RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(runtimeVal));
     }
 
     const auto score{tfm::media::RatingScore::create(static_cast<float>(root.getNumber("vote_average", 0.0)))};

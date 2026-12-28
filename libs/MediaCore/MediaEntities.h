@@ -129,7 +129,7 @@ struct Movie final {
     std::string plot{};                         ///< Full plot synopsis.
     std::string setName{};                      ///< Movie set name (from NFO <set><name>).
     std::optional<ReleaseYear> year{};          ///< Validated release year.
-    std::optional<RuntimeMinutes> runtime{};    ///< Validated runtime in minutes.
+    std::optional<RuntimeSeconds> runtime{};    ///< Validated runtime in seconds.
     std::vector<RatingEntry> ratings{};         ///< Multi-provider ratings.
     std::vector<ExternalId> externalIds{};      ///< TMDb, IMDb, Trakt IDs.
     std::vector<std::string> genres{};          ///< Genre labels.

@@ -114,7 +114,7 @@ CatalogError SqliteCatalogStore::applyMigrations() {
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, root_path TEXT NOT NULL, kind INTEGER NOT NULL);"
         "CREATE TABLE IF NOT EXISTS movies ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, title TEXT NOT NULL,"
-        "  original_title TEXT, plot TEXT, year INTEGER, runtime INTEGER, watched INTEGER NOT NULL DEFAULT 0);"
+        "  original_title TEXT, plot TEXT, year INTEGER, runtime_sec INTEGER NOT NULL DEFAULT 0, watched INTEGER NOT NULL DEFAULT 0);"
         "CREATE VIRTUAL TABLE IF NOT EXISTS movies_fts USING fts5(title, plot, content='movies', content_rowid='id');"
         "CREATE TABLE IF NOT EXISTS tv_shows ("
         "  id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, title TEXT NOT NULL, plot TEXT, status TEXT);"

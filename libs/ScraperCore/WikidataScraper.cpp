@@ -460,7 +460,7 @@ ScraperError WikidataScraper::fetchMovie(const tfm::media::ExternalId& extId,
         const std::uint32_t durSec{extractDurationSec(*claims)};
         const std::uint32_t durMin{durSec / 60U};
         if (durMin > 0U && durMin <= 65535U) {
-            outMovie.runtime = tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(durMin));
+            outMovie.runtime = tfm::media::RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(durMin));
         }
 
         parseExternalIds(*claims, qid, outMovie.externalIds);

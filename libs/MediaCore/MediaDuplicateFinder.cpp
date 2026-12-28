@@ -387,7 +387,7 @@ std::vector<MediaDupCandidate> MediaDuplicateFinder::fromMovies(
             cand.tech = file.tech;
             if (cand.tech.durationMs == 0U && movie.runtime.has_value()) {
                 cand.tech.durationMs =
-                    static_cast<std::uint64_t>(movie.runtime->value()) * 60000ULL;
+                    static_cast<std::uint64_t>(movie.runtime->value()) * 1000ULL;
             }
             out.push_back(std::move(cand));
             break;

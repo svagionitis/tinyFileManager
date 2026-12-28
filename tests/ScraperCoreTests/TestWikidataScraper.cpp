@@ -110,7 +110,7 @@ TEST(WikidataScraperTests, SearchesAndFetchesMovieWithCrossIdsAndBatchedLabels) 
     ASSERT_TRUE(movie.year.has_value());
     EXPECT_EQ(movie.year->value(), 1999U);
     ASSERT_TRUE(movie.runtime.has_value());
-    EXPECT_EQ(movie.runtime->value(), 136U);
+    EXPECT_EQ(movie.runtime->value(), 8160U);
     ASSERT_EQ(movie.directors.size(), 1U);
     EXPECT_EQ(movie.directors[0U], "Lana Wachowski");
     ASSERT_EQ(movie.genres.size(), 1U);

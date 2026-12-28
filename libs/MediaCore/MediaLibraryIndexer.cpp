@@ -165,9 +165,12 @@ void backfillMovieRuntimes(std::vector<Movie>& movies) {
         }
         for (const MediaFile& mf : movie.files) {
             if (mf.kind == tfm::file::MediaFileKind::Video && mf.tech.durationMs > 0U) {
-                const std::uint64_t mins{(mf.tech.durationMs + 30000U) / 60000U};
-                if (mins > 0U && mins <= 10000U) {
-                    movie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(mins));
+                std::uint64_t secs{(mf.tech.durationMs + 500U) / 1000U};
+                if (secs == 0U) {
+                    secs = 1U;
+                }
+                if (secs <= RuntimeSeconds::kMaxSeconds) {
+                    movie.runtime = RuntimeSeconds::create(static_cast<std::uint32_t>(secs));
                 }
                 break;
             }

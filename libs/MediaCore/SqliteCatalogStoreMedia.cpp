@@ -30,9 +30,9 @@ CatalogError SqliteCatalogStore::upsertMovie(Movie& movie) {
     sqlite3_stmt* raw{nullptr};
     const char* const sql{
         movie.id.isValid()
-            ? "INSERT OR REPLACE INTO movies(id, source_id, title, original_title, plot, year, runtime, watched, set_id) "
+            ? "INSERT OR REPLACE INTO movies(id, source_id, title, original_title, plot, year, runtime_sec, watched, set_id) "
               "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);"
-            : "INSERT INTO movies(source_id, title, original_title, plot, year, runtime, watched, set_id) "
+            : "INSERT INTO movies(source_id, title, original_title, plot, year, runtime_sec, watched, set_id) "
               "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);"};
     if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
         return CatalogError::IoError;
@@ -71,7 +71,7 @@ CatalogError SqliteCatalogStore::findMovie(MediaId id, Movie& outMovie) const {
     }
     sqlite3_stmt* raw{nullptr};
     const char* const sql{
-        "SELECT id, source_id, title, original_title, plot, year, runtime, watched, set_id "
+        "SELECT id, source_id, title, original_title, plot, year, runtime_sec, watched, set_id "
         "FROM movies WHERE id = ?1;"};
     if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
         return CatalogError::IoError;
@@ -91,9 +91,9 @@ CatalogError SqliteCatalogStore::findMovie(MediaId id, Movie& outMovie) const {
     if (yr > 0 && yr <= 0xFFFF) {
         outMovie.year = ReleaseYear::create(static_cast<std::uint16_t>(yr));
     }
-    const int rt{sqlite3_column_int(stmt.get(), 6)};
-    if (rt > 0 && rt <= 0xFFFF) {
-        outMovie.runtime = RuntimeMinutes::create(static_cast<std::uint16_t>(rt));
+    const sqlite3_int64 rt{sqlite3_column_int64(stmt.get(), 6)};
+    if (rt > 0 && static_cast<std::uint64_t>(rt) <= RuntimeSeconds::kMaxSeconds) {
+        outMovie.runtime = RuntimeSeconds::create(static_cast<std::uint32_t>(rt));
     }
     outMovie.watched = (sqlite3_column_int(stmt.get(), 7) != 0);
     if (sqlite3_column_type(stmt.get(), 8) != SQLITE_NULL) {

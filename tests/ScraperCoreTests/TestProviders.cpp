@@ -90,7 +90,7 @@ TEST(ScraperProvidersTests, TmdbOmdbTvdbAndFanartParseFixtures) {
                               tfm::scraper::LanguageCode::english(), movie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(movie.title, "The Matrix");
-    EXPECT_EQ(movie.runtime->value(), 136U);
+    EXPECT_EQ(movie.runtime->value(), 8160U);
 
     tfm::scraper::OmdbScraper omdb{http};
     omdb.configure(cfg);

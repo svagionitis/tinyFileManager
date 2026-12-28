@@ -453,7 +453,7 @@ std::vector<ExportRow> CatalogExporter::fromMovies(const std::vector<Movie>& mov
         r.rating = pickRatingText(m.ratings);
         r.watched = m.watched ? "Yes" : "No";
         if (m.runtime.has_value()) {
-            r.duration = std::to_string(m.runtime->value()) + " min";
+            r.duration = formatHms(m.runtime->value());
         }
         for (const MediaFile& f : m.files) {
             r.sizeBytes += f.size.value();

@@ -151,7 +151,7 @@ CatalogError SqliteCatalogStore::replaceSourceScan(const SourceCatalogSnapshot& 
     if (!snap.movies.empty()) {
         sqlite3_stmt* raw{nullptr};
         const char* const mSql{
-            "INSERT INTO movies(source_id, title, original_title, plot, year, runtime, watched) "
+            "INSERT INTO movies(source_id, title, original_title, plot, year, runtime_sec, watched) "
             "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);"};
         if (sqlite3_prepare_v2(db_, mSql, -1, &raw, nullptr) != SQLITE_OK) {
             rollback();

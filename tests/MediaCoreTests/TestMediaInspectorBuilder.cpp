@@ -29,7 +29,7 @@ TEST(MediaInspectorBuilderTests, BuildsMovieSnapshotWithArtworkLinksAndActors) {
     tfm::media::Movie movie{};
     movie.title = "The Matrix";
     movie.year = tfm::media::ReleaseYear::create(1999U);
-    movie.runtime = tfm::media::RuntimeMinutes::create(136U);
+    movie.runtime = tfm::media::RuntimeSeconds::fromMinutes(136U);
     movie.certification = "R";
     movie.externalIds.push_back({"tt0133093", tfm::media::ExternalProvider::Imdb, true});
     movie.externalIds.push_back({"603", tfm::media::ExternalProvider::Tmdb, false});
@@ -47,7 +47,7 @@ TEST(MediaInspectorBuilderTests, BuildsMovieSnapshotWithArtworkLinksAndActors) {
         tfm::media::MediaInspectorBuilder::fromMovie(movie, "/lib", &fs)};
 
     EXPECT_EQ(data.heading, "The Matrix");
-    EXPECT_EQ(data.subheading, "1999 | R | 136 min");
+    EXPECT_EQ(data.subheading, "1999 | R | 02:16:00");
     EXPECT_EQ(data.posterPath, "/lib/The Matrix (1999)/poster.jpg");
     EXPECT_EQ(data.fanartPath, "/lib/The Matrix (1999)/fanart.jpg");
     EXPECT_EQ(data.primaryMediaPath, "/lib/The Matrix (1999)/matrix.mkv");

@@ -84,10 +84,13 @@ QVariant MovieTableModel::data(const QModelIndex& index, int role) const {
             return movie->year.has_value()
                 ? QVariant{static_cast<int>(movie->year->value())}
                 : QVariant{QStringLiteral("-")};
-        case kColRuntime:
-            return movie->runtime.has_value()
-                ? QVariant{static_cast<int>(movie->runtime->value())}
-                : QVariant{QStringLiteral("-")};
+        case kColRuntime: {
+            if (!movie->runtime.has_value()) {
+                return QVariant{QStringLiteral("-")};
+            }
+            const std::string hms{tfm::media::formatHms(movie->runtime->value())};
+            return QString::fromUtf8(hms.c_str(), static_cast<qsizetype>(hms.size()));
+        }
         case kColWatched:
             return movie->watched ? QStringLiteral("Yes") : QStringLiteral("No");
         case kColBadges: {
@@ -114,7 +117,7 @@ QVariant MovieTableModel::headerData(int section, Qt::Orientation orientation, i
         case kColYear:
             return QStringLiteral("Year");
         case kColRuntime:
-            return QStringLiteral("Runtime (m)");
+            return QStringLiteral("Runtime (hh:mm:ss)");
         case kColWatched:
             return QStringLiteral("Watched");
         case kColBadges:

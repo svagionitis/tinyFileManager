@@ -269,7 +269,7 @@ void EntityEditDialog::setupUi(const QString& windowTitle, const QString& header
     yearSpin_ = std::make_unique<QSpinBox>(detailPage).release();
     yearSpin_->setRange(0, 2100);
     runtimeSpin_ = std::make_unique<QSpinBox>(detailPage).release();
-    runtimeSpin_->setRange(0, 10000);
+    runtimeSpin_->setRange(0, static_cast<int>(tfm::media::RuntimeSeconds::kMaxSeconds));
     dateEdit_ = std::make_unique<QLineEdit>(detailPage).release();
     dateEdit_->setPlaceholderText(QStringLiteral("YYYY-MM-DD"));
     certEdit_ = std::make_unique<QLineEdit>(detailPage).release();
@@ -320,7 +320,7 @@ void EntityEditDialog::setupUi(const QString& windowTitle, const QString& header
         form->addRow(QStringLiteral("Year (0=unset):"), yearSpin_);
     }
     if (kind_ == EntityEditKind::Movie) {
-        form->addRow(QStringLiteral("Runtime (min):"), runtimeSpin_);
+        form->addRow(QStringLiteral("Runtime (sec):"), runtimeSpin_);
     }
     form->addRow(kind_ == EntityEditKind::Episode ? QStringLiteral("Aired:") : QStringLiteral("Premiered:"),
                  dateEdit_);
@@ -725,7 +725,7 @@ tfm::media::Movie EntityEditDialog::buildMovie() const {
                  ? tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(yearSpin_->value()))
                  : std::nullopt;
     m.runtime = (runtimeSpin_->value() > 0)
-                    ? tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(runtimeSpin_->value()))
+                    ? tfm::media::RuntimeSeconds::create(static_cast<std::uint32_t>(runtimeSpin_->value()))
                     : std::nullopt;
     m.premiered = toStd(dateEdit_->text());
     m.certification = toStd(certEdit_->text());

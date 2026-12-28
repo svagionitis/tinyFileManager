@@ -484,8 +484,8 @@ std::vector<FieldDiffRow> MetadataMerge::diffMovie(const tfm::media::Movie& curr
                                current.year.has_value() ? std::to_string(current.year->value()) : std::string{},
                                scraped.year.has_value() ? std::to_string(scraped.year->value()) : std::string{}));
     rows.push_back(makeDiffRow("runtime", "Runtime",
-                               current.runtime.has_value() ? (std::to_string(current.runtime->value()) + " min") : std::string{},
-                               scraped.runtime.has_value() ? (std::to_string(scraped.runtime->value()) + " min") : std::string{}));
+                               current.runtime.has_value() ? tfm::media::formatHms(current.runtime->value()) : std::string{},
+                               scraped.runtime.has_value() ? tfm::media::formatHms(scraped.runtime->value()) : std::string{}));
     rows.push_back(makeDiffRow("tagline", "Tagline", clipSummary(current.tagline), clipSummary(scraped.tagline)));
     rows.push_back(makeDiffRow("plot", "Plot", clipSummary(current.plot), clipSummary(scraped.plot)));
     rows.push_back(makeDiffRow("setName", "Collection", clipSummary(current.setName), clipSummary(scraped.setName)));

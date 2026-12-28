@@ -151,7 +151,7 @@ ScraperError TraktScraper::fetchMovie(const tfm::media::ExternalId& extId,
     }
     const std::int64_t rt{root.getInt64("runtime", 0)};
     if (rt > 0 && rt <= 0xFFFF) {
-        outMovie.runtime = tfm::media::RuntimeMinutes::create(static_cast<std::uint16_t>(rt));
+        outMovie.runtime = tfm::media::RuntimeSeconds::fromMinutes(static_cast<std::uint16_t>(rt));
     }
     extractTraktIds(root.find("ids"), outMovie.externalIds);
 
