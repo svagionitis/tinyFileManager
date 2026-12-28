@@ -2075,16 +2075,22 @@ TEST(FileManagerQtTest, FileTableColumnProportionsFavorPathAndAvoidResizeToConte
     ASSERT_NE(header, nullptr);
 
     EXPECT_FALSE(header->stretchLastSection());
-    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColPath), QHeaderView::Stretch);
+    EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColPath),
+              QHeaderView::Interactive);
     EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColKind),
               QHeaderView::Interactive);
     EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColSize),
               QHeaderView::Interactive);
     EXPECT_EQ(header->sectionResizeMode(tfm::qt::FileTableModel::kColModified),
               QHeaderView::Interactive);
+    EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColPath), 480);
     EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColKind), 72);
     EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColSize), 88);
     EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColModified), 140);
+
+    // Path must remain manually resizable by the user.
+    fileView->setColumnWidth(tfm::qt::FileTableModel::kColPath, 250);
+    EXPECT_EQ(fileView->columnWidth(tfm::qt::FileTableModel::kColPath), 250);
 }
 
 TEST(FileManagerQtTest, FilePageEmptyStateSwitchesBetweenNoSourcesFilterMissAndRows) {

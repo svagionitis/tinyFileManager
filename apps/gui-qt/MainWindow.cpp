@@ -236,12 +236,14 @@ void MainWindow::setupUi() {
 
     QHeaderView* fileHeader{fileView_->horizontalHeader()};
     fileHeader->setStretchLastSection(false);
+    // Use Interactive on all columns so users can resize Path manually (Stretch locks it).
     // Avoid ResizeToContents per project table-performance invariant.
-    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColPath, QHeaderView::Stretch);
+    fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColPath, QHeaderView::Interactive);
     fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColKind, QHeaderView::Interactive);
     fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColSize, QHeaderView::Interactive);
     fileHeader->setSectionResizeMode(tfm::qt::FileTableModel::kColModified,
                                      QHeaderView::Interactive);
+    fileView_->setColumnWidth(tfm::qt::FileTableModel::kColPath, 480);
     fileView_->setColumnWidth(tfm::qt::FileTableModel::kColKind, 72);
     fileView_->setColumnWidth(tfm::qt::FileTableModel::kColSize, 88);
     fileView_->setColumnWidth(tfm::qt::FileTableModel::kColModified, 140);
