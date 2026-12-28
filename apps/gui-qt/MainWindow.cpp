@@ -702,8 +702,8 @@ void MainWindow::setupUi() {
     setWindowIcon(loadIcon(IconId::AppGui));
     QToolBar* toolbar{addToolBar(QStringLiteral("Library"))};
     toolbar->setIconSize(QSize{16, 16});
-    QAction* sourcesAct{toolbar->addAction(loadIcon(IconId::Folder), QStringLiteral("Data Sources..."))};
-    QAction* scanAllAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Scan All Sources"))};
+    QAction* sourcesAct{toolbar->addAction(loadIcon(IconId::Database), QStringLiteral("Data Sources..."))};
+    QAction* scanAllAct{toolbar->addAction(loadIcon(IconId::ScanRefresh), QStringLiteral("Scan All Sources"))};
     QAction* settingsAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Scan Settings..."))};
     QAction* artworkAct{toolbar->addAction(loadIcon(IconId::Image), QStringLiteral("Artwork && Trailers..."))};
     QAction* scrapeMatchAct{toolbar->addAction(loadIcon(IconId::Search), QStringLiteral("Scrape && Match..."))};
@@ -711,17 +711,17 @@ void MainWindow::setupUi() {
     QAction* renameAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Rename Preview..."))};
     QAction* nfoAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("NFO Tools..."))};
     QAction* diagAct{toolbar->addAction(loadIcon(IconId::Wrench), QStringLiteral("Diagnostics..."))};
-    QAction* traktAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Trakt Sync..."))};
-    QAction* postAct{toolbar->addAction(loadIcon(IconId::Code), QStringLiteral("Post-Process..."))};
-    QAction* kodiAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Kodi..."))};
-    QAction* serverAct{toolbar->addAction(loadIcon(IconId::Sync), QStringLiteral("Server..."))};
-    QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Sliders), QStringLiteral("Sync Filters..."))};
-    QAction* editAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Edit..."))};
-    QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::Rename), QStringLiteral("Bulk Edit..."))};
+    QAction* traktAct{toolbar->addAction(loadIcon(IconId::CloudSync), QStringLiteral("Trakt Sync..."))};
+    QAction* postAct{toolbar->addAction(loadIcon(IconId::Terminal), QStringLiteral("Post-Process..."))};
+    QAction* kodiAct{toolbar->addAction(loadIcon(IconId::Cast), QStringLiteral("Kodi..."))};
+    QAction* serverAct{toolbar->addAction(loadIcon(IconId::Server), QStringLiteral("Server..."))};
+    QAction* syncFilterAct{toolbar->addAction(loadIcon(IconId::Filter), QStringLiteral("Sync Filters..."))};
+    QAction* editAct{toolbar->addAction(loadIcon(IconId::Edit), QStringLiteral("Edit..."))};
+    QAction* bulkEditAct{toolbar->addAction(loadIcon(IconId::BulkEdit), QStringLiteral("Bulk Edit..."))};
     QAction* exportAct{toolbar->addAction(loadIcon(IconId::Export), QStringLiteral("Export Catalog..."))};
-    QAction* reprobeAct{toolbar->addAction(loadIcon(IconId::Film), QStringLiteral("Re-probe Media"))};
-    QAction* aspectAct{toolbar->addAction(loadIcon(IconId::Film), QStringLiteral("Detect Aspect"))};
-    QAction* stillAct{toolbar->addAction(loadIcon(IconId::Image), QStringLiteral("Grab Still"))};
+    QAction* reprobeAct{toolbar->addAction(loadIcon(IconId::Probe), QStringLiteral("Re-probe Media"))};
+    QAction* aspectAct{toolbar->addAction(loadIcon(IconId::AspectRatio), QStringLiteral("Detect Aspect"))};
+    QAction* stillAct{toolbar->addAction(loadIcon(IconId::Camera), QStringLiteral("Grab Still"))};
     connect(sourcesAct, &QAction::triggered, this, &MainWindow::openDataSourcesDialog);
     connect(scanAllAct, &QAction::triggered, &controller_,
             &tfm::qt::FileManagerController::scanAllSources);

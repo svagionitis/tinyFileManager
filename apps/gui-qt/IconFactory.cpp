@@ -196,6 +196,30 @@ QString iconResourcePath(IconId id) {
             return QStringLiteral(":/icons/placeholder-fanart.svg");
         case IconId::PlaceholderActor:
             return QStringLiteral(":/icons/placeholder-actor.svg");
+        case IconId::Database:
+            return QStringLiteral(":/icons/database.svg");
+        case IconId::ScanRefresh:
+            return QStringLiteral(":/icons/scan-refresh.svg");
+        case IconId::CloudSync:
+            return QStringLiteral(":/icons/cloud-sync.svg");
+        case IconId::Terminal:
+            return QStringLiteral(":/icons/terminal.svg");
+        case IconId::Cast:
+            return QStringLiteral(":/icons/cast.svg");
+        case IconId::Server:
+            return QStringLiteral(":/icons/server.svg");
+        case IconId::Filter:
+            return QStringLiteral(":/icons/filter.svg");
+        case IconId::Edit:
+            return QStringLiteral(":/icons/edit.svg");
+        case IconId::BulkEdit:
+            return QStringLiteral(":/icons/bulk-edit.svg");
+        case IconId::Probe:
+            return QStringLiteral(":/icons/probe.svg");
+        case IconId::AspectRatio:
+            return QStringLiteral(":/icons/aspect-ratio.svg");
+        case IconId::Camera:
+            return QStringLiteral(":/icons/camera.svg");
     }
     return QStringLiteral(":/icons/tfm-gui.svg");
 }

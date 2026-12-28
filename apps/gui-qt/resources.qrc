@@ -25,5 +25,17 @@
         <file alias="placeholder-poster.svg">resources/icons/placeholder-poster.svg</file>
         <file alias="placeholder-fanart.svg">resources/icons/placeholder-fanart.svg</file>
         <file alias="placeholder-actor.svg">resources/icons/placeholder-actor.svg</file>
+        <file alias="database.svg">resources/icons/database.svg</file>
+        <file alias="scan-refresh.svg">resources/icons/scan-refresh.svg</file>
+        <file alias="cloud-sync.svg">resources/icons/cloud-sync.svg</file>
+        <file alias="terminal.svg">resources/icons/terminal.svg</file>
+        <file alias="cast.svg">resources/icons/cast.svg</file>
+        <file alias="server.svg">resources/icons/server.svg</file>
+        <file alias="filter.svg">resources/icons/filter.svg</file>
+        <file alias="edit.svg">resources/icons/edit.svg</file>
+        <file alias="bulk-edit.svg">resources/icons/bulk-edit.svg</file>
+        <file alias="probe.svg">resources/icons/probe.svg</file>
+        <file alias="aspect-ratio.svg">resources/icons/aspect-ratio.svg</file>
+        <file alias="camera.svg">resources/icons/camera.svg</file>
     </qresource>
 </RCC>

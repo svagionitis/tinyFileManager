@@ -260,7 +260,19 @@ TEST(FileManagerQtTest, IconFactoryLoadsAllEmbeddedSvgsAndWindowIcon) {
         tfm::gui::IconId::Alert,
         tfm::gui::IconId::PlaceholderPoster,
         tfm::gui::IconId::PlaceholderFanart,
-        tfm::gui::IconId::PlaceholderActor
+        tfm::gui::IconId::PlaceholderActor,
+        tfm::gui::IconId::Database,
+        tfm::gui::IconId::ScanRefresh,
+        tfm::gui::IconId::CloudSync,
+        tfm::gui::IconId::Terminal,
+        tfm::gui::IconId::Cast,
+        tfm::gui::IconId::Server,
+        tfm::gui::IconId::Filter,
+        tfm::gui::IconId::Edit,
+        tfm::gui::IconId::BulkEdit,
+        tfm::gui::IconId::Probe,
+        tfm::gui::IconId::AspectRatio,
+        tfm::gui::IconId::Camera
     };
     for (const tfm::gui::IconId id : kAllIds) {
         EXPECT_FALSE(tfm::gui::iconResourcePath(id).isEmpty());

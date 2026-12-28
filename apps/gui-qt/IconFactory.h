@@ -36,7 +36,19 @@ enum class IconId : std::uint8_t {
     Alert,
     PlaceholderPoster,
     PlaceholderFanart,
-    PlaceholderActor
+    PlaceholderActor,
+    Database,
+    ScanRefresh,
+    CloudSync,
+    Terminal,
+    Cast,
+    Server,
+    Filter,
+    Edit,
+    BulkEdit,
+    Probe,
+    AspectRatio,
+    Camera
 };
 
 /// @enum IconTone

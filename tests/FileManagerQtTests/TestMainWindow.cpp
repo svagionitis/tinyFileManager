@@ -1,14 +1,17 @@
 /// @file TestMainWindow.cpp
 /// @brief MainWindow, dialog, context-menu, and UI integration tests.
 #include <QAbstractItemView>
+#include <QAction>
 #include <QCoreApplication>
 #include <QFile>
 #include <QIODevice>
 #include <QImage>
 #include <QLabel>
+#include <QListWidget>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
+#include <QSet>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include <QStyle>
@@ -16,6 +19,7 @@
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QThreadPool>
+#include <QToolBar>
 #include <QWidget>
 
 #include "BadgeDelegate.h"
@@ -1195,6 +1199,147 @@ TEST(FileManagerQtTest, IconFactoryCachesBySizeDprAndColorAndBoundsEntries) {
         static_cast<void>(tfm::gui::loadIconPixmap(tfm::gui::IconId::Tv, sz, 1.0, QColor{0xE2, 0xE8, 0xF0}));
     }
     EXPECT_LE(tfm::gui::iconCacheSize(), tfm::gui::kMaxIconCacheEntries);
+    tfm::gui::clearIconCache();
+    EXPECT_EQ(tfm::gui::iconCacheSize(), 0U);
+}
+
+TEST(FileManagerQtTest, ToolbarAndNavRailIconsAreAllDistinctAndNonNull) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    MainWindow win{ctrl};
+
+    QToolBar* toolbar{win.findChild<QToolBar*>()};
+    ASSERT_NE(toolbar, nullptr);
+    QListWidget* navRail{win.findChild<QListWidget*>()};
+    ASSERT_NE(navRail, nullptr);
+
+    QList<QAction*> toolbarActions{};
+    for (QAction* act : toolbar->actions()) {
+        if (act != nullptr && !act->isSeparator()) {
+            toolbarActions.push_back(act);
+        }
+    }
+    EXPECT_EQ(toolbarActions.size(), 20);
+    EXPECT_EQ(navRail->count(), 7);
+
+    auto renderRgbaBytes = [](const QIcon& icon) -> QByteArray {
+        const QPixmap pm{icon.pixmap(QSize{20, 20})};
+        if (pm.isNull()) {
+            return QByteArray{};
+        }
+        const QImage img{pm.toImage().convertToFormat(QImage::Format_RGBA8888)};
+        return QByteArray{reinterpret_cast<const char*>(img.constBits()),
+                          static_cast<qsizetype>(img.sizeInBytes())};
+    };
+
+    auto hasVisiblePixel = [](const QByteArray& rgba) -> bool {
+        for (qsizetype i{3}; i < rgba.size(); i += 4) {
+            if (static_cast<std::uint8_t>(rgba.at(i)) > 0U) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    QSet<QByteArray> seenImages{};
+    std::vector<QString> labels{};
+
+    for (int i{0}; i < navRail->count(); ++i) {
+        const QListWidgetItem* item{navRail->item(i)};
+        ASSERT_NE(item, nullptr);
+        EXPECT_FALSE(item->icon().isNull()) << "Nav rail item null icon: " << item->text().toStdString();
+        const QByteArray bytes{renderRgbaBytes(item->icon())};
+        EXPECT_FALSE(bytes.isEmpty()) << "Nav rail item empty pixmap: " << item->text().toStdString();
+        EXPECT_TRUE(hasVisiblePixel(bytes)) << "Nav rail item blank SVG: " << item->text().toStdString();
+        EXPECT_FALSE(seenImages.contains(bytes))
+            << "Duplicate icon detected on nav rail item: " << item->text().toStdString();
+        seenImages.insert(bytes);
+        labels.push_back(item->text());
+    }
+
+    for (const QAction* act : toolbarActions) {
+        EXPECT_FALSE(act->icon().isNull()) << "Toolbar action null icon: " << act->text().toStdString();
+        const QByteArray bytes{renderRgbaBytes(act->icon())};
+        EXPECT_FALSE(bytes.isEmpty()) << "Toolbar action empty pixmap: " << act->text().toStdString();
+        EXPECT_TRUE(hasVisiblePixel(bytes)) << "Toolbar action blank SVG: " << act->text().toStdString();
+        EXPECT_FALSE(seenImages.contains(bytes))
+            << "Duplicate icon detected on toolbar action: " << act->text().toStdString();
+        seenImages.insert(bytes);
+        labels.push_back(act->text());
+    }
+
+    EXPECT_EQ(seenImages.size(), static_cast<qsizetype>(labels.size()));
+    EXPECT_EQ(seenImages.size(), 27);
+}
+
+TEST(FileManagerQtTest, NewIconSvgsResourcePathsThemeTintsAndEdgeCases) {
+    tfm::gui::clearIconCache();
+
+    const tfm::gui::IconId kNewIds[]{
+        tfm::gui::IconId::Database,
+        tfm::gui::IconId::ScanRefresh,
+        tfm::gui::IconId::CloudSync,
+        tfm::gui::IconId::Terminal,
+        tfm::gui::IconId::Cast,
+        tfm::gui::IconId::Server,
+        tfm::gui::IconId::Filter,
+        tfm::gui::IconId::Edit,
+        tfm::gui::IconId::BulkEdit,
+        tfm::gui::IconId::Probe,
+        tfm::gui::IconId::AspectRatio,
+        tfm::gui::IconId::Camera
+    };
+
+    QSet<QString> seenPaths{};
+    for (const tfm::gui::IconId id : kNewIds) {
+        const QString path{tfm::gui::iconResourcePath(id)};
+        EXPECT_TRUE(path.startsWith(QStringLiteral(":/icons/")));
+        EXPECT_TRUE(path.endsWith(QStringLiteral(".svg")));
+        EXPECT_FALSE(seenPaths.contains(path)) << "Duplicate resource path: " << path.toStdString();
+        seenPaths.insert(path);
+
+        // Edge sizes and fractional DPRs render non-null and exact physical dimensions.
+        for (const int sz : {1, 16, 20, 64}) {
+            const QPixmap pm1{tfm::gui::loadIconPixmap(id, sz, 1.0, QColor{0xE2, 0xE8, 0xF0})};
+            EXPECT_FALSE(pm1.isNull()) << path.toStdString() << " failed at px=" << sz;
+            EXPECT_EQ(pm1.width(), sz);
+            EXPECT_EQ(pm1.height(), sz);
+        }
+        const QPixmap pm15{tfm::gui::loadIconPixmap(id, 16, 1.5, QColor{0xE2, 0xE8, 0xF0})};
+        EXPECT_FALSE(pm15.isNull());
+        EXPECT_EQ(pm15.width(), 24);
+        EXPECT_DOUBLE_EQ(pm15.devicePixelRatio(), 1.5);
+
+        // Monochrome tinting must change pixels between Normal, Active, and Muted tones.
+        const QImage imgDarkNorm{
+            tfm::gui::loadIconForDpr(id, 20, 1.0, true, tfm::gui::IconTone::Normal)
+                .pixmap(QSize{20, 20})
+                .toImage()
+                .convertToFormat(QImage::Format_RGBA8888)};
+        const QImage imgDarkAct{
+            tfm::gui::loadIconForDpr(id, 20, 1.0, true, tfm::gui::IconTone::Active)
+                .pixmap(QSize{20, 20})
+                .toImage()
+                .convertToFormat(QImage::Format_RGBA8888)};
+        const QImage imgLightNorm{
+            tfm::gui::loadIconForDpr(id, 20, 1.0, false, tfm::gui::IconTone::Normal)
+                .pixmap(QSize{20, 20})
+                .toImage()
+                .convertToFormat(QImage::Format_RGBA8888)};
+        const QImage imgMuted{
+            tfm::gui::loadIconForDpr(id, 20, 1.0, true, tfm::gui::IconTone::Muted)
+                .pixmap(QSize{20, 20})
+                .toImage()
+                .convertToFormat(QImage::Format_RGBA8888)};
+        EXPECT_NE(imgDarkNorm, imgDarkAct) << "Active tint did not alter " << path.toStdString();
+        EXPECT_NE(imgDarkNorm, imgLightNorm) << "Light theme tint did not alter " << path.toStdString();
+        EXPECT_NE(imgDarkNorm, imgMuted) << "Muted tint did not alter " << path.toStdString();
+    }
+
+    // Out-of-range enum value falls back safely to default app icon path.
+    const auto invalidId{static_cast<tfm::gui::IconId>(255U)};
+    EXPECT_EQ(tfm::gui::iconResourcePath(invalidId), QStringLiteral(":/icons/tfm-gui.svg"));
+
     tfm::gui::clearIconCache();
     EXPECT_EQ(tfm::gui::iconCacheSize(), 0U);
 }
