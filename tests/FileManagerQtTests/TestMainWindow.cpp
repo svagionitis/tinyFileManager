@@ -2129,4 +2129,44 @@ TEST(FileManagerQtTest, FilePageEmptyStateSwitchesBetweenNoSourcesFilterMissAndR
     EXPECT_EQ(btn->text(), QStringLiteral("Add Data Source..."));
 }
 
+TEST(FileManagerQtTest, TaskProgressBarHidesWhenIdleAndHandlesTransitions) {
+    tfm::gui::TaskProgressBarWidget barWidget{};
+    auto* bar{barWidget.findChild<QProgressBar*>(QStringLiteral("taskProgressBar"))};
+    ASSERT_NE(bar, nullptr);
+
+    // Startup idle hides the progress bar while keeping the label visible.
+    EXPECT_EQ(barWidget.labelText(), QStringLiteral("Jobs: Idle"));
+    EXPECT_TRUE(bar->isHidden());
+
+    // Determinate active job shows bar with updated value and range.
+    barWidget.updateStatus(1, 40, QStringLiteral("Hashing"));
+    EXPECT_FALSE(bar->isHidden());
+    EXPECT_EQ(bar->minimum(), 0);
+    EXPECT_EQ(bar->maximum(), 100);
+    EXPECT_EQ(bar->value(), 40);
+
+    // Indeterminate active job keeps bar visible with busy range (0, 0).
+    barWidget.updateStatus(2, -1, QStringLiteral("Probing"));
+    EXPECT_FALSE(bar->isHidden());
+    EXPECT_EQ(bar->minimum(), 0);
+    EXPECT_EQ(bar->maximum(), 0);
+
+    // Zero and negative remaining counts return to idle and hide bar.
+    barWidget.updateStatus(0, 100, QStringLiteral("Done"));
+    EXPECT_TRUE(bar->isHidden());
+    EXPECT_EQ(bar->value(), 0);
+    EXPECT_EQ(barWidget.labelText(), QStringLiteral("Jobs: Idle"));
+
+    barWidget.updateStatus(-3, 50, QStringLiteral("Negative"));
+    EXPECT_TRUE(bar->isHidden());
+    EXPECT_EQ(bar->value(), 0);
+    EXPECT_EQ(barWidget.labelText(), QStringLiteral("Jobs: Idle"));
+
+    // Long headline truncation keeps bar visible and inserts ellipsis.
+    const QString longHeadline{QString(80, QLatin1Char{'a'})};
+    barWidget.updateStatus(1, 75, longHeadline);
+    EXPECT_FALSE(bar->isHidden());
+    EXPECT_NE(barWidget.labelText().indexOf(QStringLiteral("...")), -1);
+}
+
 } // namespace

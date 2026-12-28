@@ -123,6 +123,7 @@ sequenceDiagram
 
 ### Step 4 — Clickable Bottom Progress Bar, Job Popup & Data Sources Dialog (`apps/gui-qt`)
 - **`TaskProgressBarWidget.{h,cpp}`**:
+  - Updated by [ui_step6_idle_progress_plan.md](ui_step6_idle_progress_plan.md) to hide the `QProgressBar` when `remainingCount <= 0` (`Jobs: Idle`).
   - Compact clickable `QWidget` placed as a permanent widget in `MainWindow::statusBar()`.
   - Displays: active job headline, `"N remaining"` count badge, determinate/indeterminate `QProgressBar`, and a quick stop icon.
   - Emits `clicked()` on mouse press (`mousePressEvent`) to toggle `TaskPopupDialog`.

@@ -23,11 +23,13 @@ TaskProgressBarWidget::TaskProgressBarWidget(QWidget* parent) : QWidget{parent} 
 
     auto barOwner{std::make_unique<QProgressBar>(this)};
     bar_ = barOwner.release();
+    bar_->setObjectName(QStringLiteral("taskProgressBar"));
     bar_->setFixedWidth(140);
     bar_->setFixedHeight(14);
     bar_->setRange(0, 100);
     bar_->setValue(0);
     bar_->setTextVisible(true);
+    bar_->setVisible(false);
     layout->addWidget(bar_);
 }
 
@@ -39,8 +41,10 @@ void TaskProgressBarWidget::updateStatus(int remainingCount,
         setToolTip(QStringLiteral("Click to view active & remaining background jobs"));
         bar_->setRange(0, 100);
         bar_->setValue(0);
+        bar_->setVisible(false);
         return;
     }
+    bar_->setVisible(true);
 
     QString displayHeadline{headline};
     constexpr qsizetype kMaxHeadlineChars{64};

@@ -119,6 +119,7 @@ flowchart LR
 - **Verify:** Empty startup shows the prompt instead of a blank dark rectangle; adding/scanning sources switches automatically to the table view with `Path` receiving the majority of horizontal space.
 
 ### Step 6: Hide Idle Progress Bar in Status Bar
+- **Detailed plan:** [ui_step6_idle_progress_plan.md](ui_step6_idle_progress_plan.md)
 - **Files:** [TaskProgressBarWidget.cpp](../apps/gui-qt/TaskProgressBarWidget.cpp)
 - **Changes:**
   - In constructor, call `bar_->setVisible(false)`.
