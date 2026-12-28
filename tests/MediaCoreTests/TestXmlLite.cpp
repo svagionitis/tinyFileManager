@@ -305,7 +305,7 @@ TEST(XmlLiteTest, CommentCdataAndPiEdgeCases) {
     ASSERT_EQ(XmlLite::parse("<!----><!-- a<b>c --><!-- -- --><a/>", root), XmlError::Ok);
     EXPECT_EQ(root.tag, "a");
 
-    ASSERT_EQ(XmlLite::parse("<??><?pi a?b>c?><a><![CDATA[]]><![CDATA[x]y]]><![CDATA[z]]></a>",
+    ASSERT_EQ(XmlLite::parse("<?" "?><?pi a?b>c?><a><![CDATA[]]><![CDATA[x]y]]><![CDATA[z]]></a>",
                              root),
               XmlError::Ok);
     EXPECT_EQ(root.text, "x]yz");
