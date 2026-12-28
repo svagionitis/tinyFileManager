@@ -97,7 +97,8 @@ ScraperError SubSourceScraper::searchByQuery(const SubtitleQuery& query,
 
     HttpResponse sResp{};
     const std::string sPayload{"{\"query\":\"" + escapeJson(query.title) + "\"}"};
-    const ScraperError sErr{mapHttpStatus(http_.post(sReq, sPayload, sResp), sResp.statusCode)};
+    const bool sOk{http_.post(sReq, sPayload, sResp)};
+    const ScraperError sErr{mapHttpStatus(sOk, sResp.statusCode)};
     if (sErr != ScraperError::Ok) {
         return sErr;
     }
@@ -127,7 +128,8 @@ ScraperError SubSourceScraper::searchByQuery(const SubtitleQuery& query,
 
     HttpResponse gResp{};
     const std::string gPayload{"{\"movieName\":\"" + escapeJson(linkName) + "\"}"};
-    const ScraperError gErr{mapHttpStatus(http_.post(gReq, gPayload, gResp), gResp.statusCode)};
+    const bool gOk{http_.post(gReq, gPayload, gResp)};
+    const ScraperError gErr{mapHttpStatus(gOk, gResp.statusCode)};
     if (gErr != ScraperError::Ok) {
         return gErr;
     }
