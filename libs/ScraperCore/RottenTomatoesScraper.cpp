@@ -85,7 +85,7 @@ ScraperError RottenTomatoesScraper::search(const ScraperQuery& query,
 }
 
 ScraperError RottenTomatoesScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                               LanguageCode,
+                                               const ScrapeOptions&,
                                                tfm::media::Movie& outMovie) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;
@@ -136,7 +136,7 @@ ScraperError RottenTomatoesScraper::fetchMovie(const tfm::media::ExternalId& ext
 }
 
 ScraperError RottenTomatoesScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                                LanguageCode,
+                                                const ScrapeOptions&,
                                                 tfm::media::TvShow& outShow) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;

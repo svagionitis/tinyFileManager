@@ -185,7 +185,7 @@ ScraperError ScrapeMatchSession::fetchMovie(const SearchResult& candidate,
     if (!metaProv) {
         return ScraperError::InvalidConfig;
     }
-    return metaProv->fetchMovie(candidate.externalId, lang, outMovie);
+    return metaProv->fetchMovie(candidate.externalId, ScrapeOptions::withLanguage(lang), outMovie);
 }
 
 ScraperError ScrapeMatchSession::fetchTvShow(const SearchResult& candidate,
@@ -203,7 +203,7 @@ ScraperError ScrapeMatchSession::fetchTvShow(const SearchResult& candidate,
     if (!metaProv) {
         return ScraperError::InvalidConfig;
     }
-    return metaProv->fetchTvShow(candidate.externalId, lang, outShow);
+    return metaProv->fetchTvShow(candidate.externalId, ScrapeOptions::withLanguage(lang), outShow);
 }
 
 ScraperError ScrapeMatchSession::fetchSong(const SearchResult& candidate,
@@ -221,7 +221,7 @@ ScraperError ScrapeMatchSession::fetchSong(const SearchResult& candidate,
     if (!musicProv) {
         return ScraperError::InvalidConfig;
     }
-    return musicProv->fetchSong(candidate.externalId, lang, outSong);
+    return musicProv->fetchSong(candidate.externalId, ScrapeOptions::withLanguage(lang), outSong);
 }
 
 } // namespace tfm::scraper

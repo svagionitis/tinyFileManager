@@ -47,18 +47,18 @@ public:
 
     /// @copydoc IMetadataScraper::fetchMovie
     [[nodiscard]] ScraperError fetchMovie(const tfm::media::ExternalId& extId,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           tfm::media::Movie& outMovie) override;
 
     /// @copydoc IMetadataScraper::fetchTvShow
     [[nodiscard]] ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
-                                           LanguageCode lang,
+                                           const ScrapeOptions& opts,
                                            tfm::media::TvShow& outShow) override;
 
     /// @copydoc IArtworkScraper::fetchArtwork
     [[nodiscard]] ScraperError fetchArtwork(const tfm::media::ExternalId& extId,
                                             ScraperMediaKind kind,
-                                            LanguageCode lang,
+                                            const ScrapeOptions& opts,
                                             std::vector<tfm::media::ArtworkRef>& outArtwork) override;
 
 private:

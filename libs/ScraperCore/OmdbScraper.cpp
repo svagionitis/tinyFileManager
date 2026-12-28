@@ -127,7 +127,7 @@ ScraperError OmdbScraper::search(const ScraperQuery& query,
 }
 
 ScraperError OmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                     LanguageCode,
+                                     const ScrapeOptions&,
                                      tfm::media::Movie& outMovie) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -184,10 +184,11 @@ ScraperError OmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError OmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
-    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
         return err;
     }

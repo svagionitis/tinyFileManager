@@ -70,7 +70,7 @@ ScraperError SubSourceScraper::searchSubtitles(const ScraperQuery& query,
     sq.title = query.title;
     sq.year = query.year;
     sq.externalId = query.externalId;
-    sq.languages = {query.language};
+    sq.languages = {query.options.language};
     return searchByQuery(sq, outSubs);
 }
 

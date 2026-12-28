@@ -89,6 +89,7 @@ public:
         c.metadata = true;
         return c;
     }
+    [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> configSchema() const override { return {}; }
     void configure(const tfm::scraper::ScraperConfig&) override {}
 
     [[nodiscard]] tfm::scraper::ScraperError search(
@@ -108,7 +109,7 @@ public:
 
     [[nodiscard]] tfm::scraper::ScraperError fetchMovie(
         const tfm::media::ExternalId&,
-        tfm::scraper::LanguageCode,
+        const tfm::scraper::ScrapeOptions&,
         tfm::media::Movie& outMovie) override {
         outMovie.title = "Inception";
         outMovie.plot = "A thief steals corporate secrets through dream-sharing.";
@@ -122,7 +123,7 @@ public:
 
     [[nodiscard]] tfm::scraper::ScraperError fetchTvShow(
         const tfm::media::ExternalId&,
-        tfm::scraper::LanguageCode,
+        const tfm::scraper::ScrapeOptions&,
         tfm::media::TvShow&) override {
         return tfm::scraper::ScraperError::NotFound;
     }

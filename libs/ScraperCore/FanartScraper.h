@@ -44,14 +44,14 @@ public:
     /// @copydoc IArtworkScraper::fetchArtwork
     [[nodiscard]] ScraperError fetchArtwork(const tfm::media::ExternalId& extId,
                                             ScraperMediaKind kind,
-                                            LanguageCode lang,
+                                            const ScrapeOptions& opts,
                                             std::vector<tfm::media::ArtworkRef>& outArtwork) override;
 
     /// @copydoc IArtworkScraper::fetchArtworkCandidates
     [[nodiscard]] ScraperError fetchArtworkCandidates(
         const tfm::media::ExternalId& extId,
         ScraperMediaKind kind,
-        LanguageCode lang,
+        const ScrapeOptions& opts,
         std::vector<ArtworkCandidate>& outCandidates) override;
 
 private:

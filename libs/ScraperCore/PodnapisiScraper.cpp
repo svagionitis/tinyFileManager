@@ -108,7 +108,7 @@ ScraperError PodnapisiScraper::searchSubtitles(const ScraperQuery& query,
     SubtitleQuery sq{};
     sq.title = query.title;
     sq.year = query.year;
-    sq.languages = {query.language};
+    sq.languages = {query.options.language};
     return searchByQuery(sq, outSubs);
 }
 

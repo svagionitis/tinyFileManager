@@ -184,7 +184,7 @@ void FileManagerController::searchScrapeMatches(const QString& providerSlug,
     const std::optional<tfm::scraper::LanguageCode> langOpt {
         tfm::scraper::LanguageCode::create(language.trimmed().toUtf8().toStdString())
     };
-    query.language = langOpt.value_or(tfm::scraper::LanguageCode::english());
+    query.options.language = langOpt.value_or(tfm::scraper::LanguageCode::english());
 
     const std::string slugUtf8 { providerSlug.trimmed().toUtf8().toStdString() };
     tfm::scraper::ScraperRegistry* reg { scraperRegistry_ };

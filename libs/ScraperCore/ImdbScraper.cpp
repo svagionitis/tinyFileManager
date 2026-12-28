@@ -135,7 +135,7 @@ ScraperError ImdbScraper::search(const ScraperQuery& query,
 }
 
 ScraperError ImdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                     LanguageCode,
+                                     const ScrapeOptions&,
                                      tfm::media::Movie& outMovie) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;
@@ -203,10 +203,11 @@ ScraperError ImdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError ImdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
-    const ScraperError err{fetchMovie(extId, lang, tmp)};
+    const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
         return err;
     }

@@ -36,11 +36,14 @@ public:
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;
 
     /// @copydoc IScraperProvider::configure
+    /// @copydoc IScraperProvider::configSchema
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
+
     void configure(const ScraperConfig& config) override;
 
     /// @copydoc ITrailerScraper::fetchTrailers
     [[nodiscard]] ScraperError fetchTrailers(const tfm::media::ExternalId& extId,
-                                             LanguageCode lang,
+                                             const ScrapeOptions& opts,
                                              std::vector<TrailerResult>& outTrailers) override;
 
     /// @brief Normalize a movie title into a lowercase hyphenated HD-Trailers URL slug.

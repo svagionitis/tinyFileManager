@@ -76,14 +76,14 @@ TEST(MusicScrapersTests, ParsesWikipediaMusicBrainzDiscogsLastFmAndAudioDb) {
     EXPECT_TRUE(wiki.capabilities().music);
     tfm::media::Artist wikiArtist{};
     ASSERT_EQ(wiki.fetchArtist({"Daft Punk", tfm::media::ExternalProvider::Custom, false},
-                               tfm::scraper::LanguageCode::english(), wikiArtist),
+                               tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), wikiArtist),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(wikiArtist.name, "Daft Punk");
     EXPECT_FALSE(wikiArtist.biography.empty());
 
     tfm::media::Song wikiSong{};
     ASSERT_EQ(wiki.fetchSong({"One More Time", tfm::media::ExternalProvider::Custom, false},
-                             tfm::scraper::LanguageCode::english(), wikiSong),
+                             tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), wikiSong),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(wikiSong.title, "One More Time");
     ASSERT_TRUE(wikiSong.year.has_value());
@@ -92,7 +92,7 @@ TEST(MusicScrapersTests, ParsesWikipediaMusicBrainzDiscogsLastFmAndAudioDb) {
     tfm::scraper::MusicBrainzScraper mb{http};
     tfm::media::Album mbAlbum{};
     ASSERT_EQ(mb.fetchAlbum({"mb-disc-1", tfm::media::ExternalProvider::MusicBrainz, true},
-                            tfm::scraper::LanguageCode::english(), mbAlbum),
+                            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), mbAlbum),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(mbAlbum.title, "Discovery");
     ASSERT_EQ(mbAlbum.songs.size(), 2U);
@@ -101,7 +101,7 @@ TEST(MusicScrapersTests, ParsesWikipediaMusicBrainzDiscogsLastFmAndAudioDb) {
 
     tfm::media::Song mbSong{};
     ASSERT_EQ(mb.fetchSong({"mb-rec-1", tfm::media::ExternalProvider::MusicBrainz, true},
-                           tfm::scraper::LanguageCode::english(), mbSong),
+                           tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), mbSong),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(mbSong.artistName, "Daft Punk");
     EXPECT_EQ(mbSong.albumTitle, "Discovery");
@@ -109,7 +109,7 @@ TEST(MusicScrapersTests, ParsesWikipediaMusicBrainzDiscogsLastFmAndAudioDb) {
     tfm::scraper::DiscogsScraper discogs{http};
     tfm::media::Album dcAlbum{};
     ASSERT_EQ(discogs.fetchAlbum({"249504", tfm::media::ExternalProvider::Discogs, true},
-                                 tfm::scraper::LanguageCode::english(), dcAlbum),
+                                 tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), dcAlbum),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(dcAlbum.genres.size(), 1U);
 
@@ -119,14 +119,14 @@ TEST(MusicScrapersTests, ParsesWikipediaMusicBrainzDiscogsLastFmAndAudioDb) {
     lfm.configure(lfmCfg);
     tfm::media::Artist lfmArtist{};
     ASSERT_EQ(lfm.fetchArtist({"mb-daft", tfm::media::ExternalProvider::MusicBrainz, true},
-                              tfm::scraper::LanguageCode::english(), lfmArtist),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), lfmArtist),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(lfmArtist.genres.size(), 1U);
 
     tfm::scraper::TheAudioDbScraper tadb{http};
     tfm::media::Album tadbAlbum{};
     ASSERT_EQ(tadb.fetchAlbum({"2115888", tfm::media::ExternalProvider::Custom, false},
-                              tfm::scraper::LanguageCode::english(), tadbAlbum),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), tadbAlbum),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(tadbAlbum.artwork.size(), 2U);
 }

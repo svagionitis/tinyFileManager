@@ -376,7 +376,7 @@ ScraperError WikidataScraper::search(const ScraperQuery& query,
 
     const std::string base{wikidataBaseUrl(config_)};
     const std::string enc{urlEncode(query.title)};
-    const std::string langStr{query.language.view()};
+    const std::string langStr{query.options.language.view()};
 
     HttpRequest req{};
     req.url = base + "/w/api.php?action=wbsearchentities&search=" + enc +
@@ -421,8 +421,9 @@ ScraperError WikidataScraper::search(const ScraperQuery& query,
 }
 
 ScraperError WikidataScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                         LanguageCode lang,
+                                         const ScrapeOptions& opts,
                                          tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     const std::string qid{normalizeQid(extId.id)};
     if (qid.empty()) {
         return ScraperError::NotFound;
@@ -505,8 +506,9 @@ ScraperError WikidataScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError WikidataScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     const std::string qid{normalizeQid(extId.id)};
     if (qid.empty()) {
         return ScraperError::NotFound;
@@ -570,10 +572,11 @@ ScraperError WikidataScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError WikidataScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           tfm::media::Artist& outArtist) {
+    const LanguageCode lang{opts.language};
     tfm::media::TvShow tmp{};
-    const ScraperError err{fetchTvShow(extId, lang, tmp)};
+    const ScraperError err{fetchTvShow(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
         return err;
     }
@@ -587,8 +590,9 @@ ScraperError WikidataScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError WikidataScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                         LanguageCode lang,
+                                         const ScrapeOptions& opts,
                                          tfm::media::Album& outAlbum) {
+    const LanguageCode lang{opts.language};
     const std::string qid{normalizeQid(extId.id)};
     if (qid.empty()) {
         return ScraperError::NotFound;
@@ -652,8 +656,9 @@ ScraperError WikidataScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError WikidataScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::Song& outSong) {
+    const LanguageCode lang{opts.language};
     const std::string qid{normalizeQid(extId.id)};
     if (qid.empty()) {
         return ScraperError::NotFound;

@@ -23,6 +23,8 @@
 
 namespace {
 
+using tfm::scraper::ScrapeOptions;
+
 class StubHttpClient final : public tfm::scraper::IHttpClient {
 public:
     void stub(std::string urlSubstr, std::uint16_t status, std::string body, bool ok = true) {
@@ -196,7 +198,7 @@ TEST(TestArtworkDownloader, FetchesTmdbFanartAudioDbCandidatesTrailersAndAggrega
     // TMDb trailers: Featurette filtered out, official 1080p YouTube ranked first.
     std::vector<TrailerResult> trailers{};
     ASSERT_EQ(tmdb.fetchTrailers(ExternalId{"603", ExternalProvider::Tmdb, true},
-                                 LanguageCode::english(), trailers),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), trailers),
               ScraperError::Ok);
     ASSERT_EQ(trailers.size(), 2U);
     ArtworkDownloader::rankTrailers(trailers, LanguageCode::english());
@@ -323,7 +325,7 @@ TEST(TestArtworkDownloader, HdTrailersAggregationAndYtDlpSafetyGuards) {
     tfm::scraper::HdTrailersScraper hd{http};
     std::vector<TrailerResult> hdList{};
     ASSERT_EQ(hd.fetchTrailers(ExternalId{"Dune", ExternalProvider::Custom, true},
-                               LanguageCode::english(), hdList),
+                               ScrapeOptions::withLanguage(LanguageCode::english()), hdList),
               ScraperError::Ok);
     ASSERT_EQ(hdList.size(), 2U);
     EXPECT_EQ(hdList[0].quality, "1080p");
@@ -482,7 +484,7 @@ TEST(TestArtworkDownloader, ExtendedArtworkCategoriesSlugsAliasesTemplatesAndFan
     std::vector<ArtworkCandidate> mCands{};
     ASSERT_EQ(fanart.fetchArtworkCandidates(
                   ExternalId{"438631", ExternalProvider::Tmdb, true},
-                  ScraperMediaKind::Movie, LanguageCode::english(), mCands),
+                  ScraperMediaKind::Movie, ScrapeOptions::withLanguage(LanguageCode::english()), mCands),
               ScraperError::Ok);
     ASSERT_EQ(mCands.size(), 2U);
     EXPECT_EQ(mCands[0U].kind, ArtworkKind::ClearArt);
@@ -491,7 +493,7 @@ TEST(TestArtworkDownloader, ExtendedArtworkCategoriesSlugsAliasesTemplatesAndFan
     std::vector<ArtworkCandidate> tvCands{};
     ASSERT_EQ(fanart.fetchArtworkCandidates(
                   ExternalId{"83867", ExternalProvider::Tvdb, true},
-                  ScraperMediaKind::TvShow, LanguageCode::english(), tvCands),
+                  ScraperMediaKind::TvShow, ScrapeOptions::withLanguage(LanguageCode::english()), tvCands),
               ScraperError::Ok);
     ASSERT_EQ(tvCands.size(), 6U);
     EXPECT_EQ(tvCands[0U].kind, ArtworkKind::ClearArt);

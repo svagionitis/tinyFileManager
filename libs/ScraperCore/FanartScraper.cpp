@@ -143,7 +143,7 @@ void FanartScraper::configure(const ScraperConfig& config) {
 
 ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                          ScraperMediaKind kind,
-                                         LanguageCode,
+                                         const ScrapeOptions&,
                                          std::vector<tfm::media::ArtworkRef>& outArtwork) {
     outArtwork.clear();
     if (config_.apiKey.empty()) {
@@ -208,7 +208,7 @@ ScraperError FanartScraper::fetchArtwork(const tfm::media::ExternalId& extId,
 
 ScraperError FanartScraper::fetchArtworkCandidates(const tfm::media::ExternalId& extId,
                                                    ScraperMediaKind kind,
-                                                   LanguageCode,
+                                                   const ScrapeOptions&,
                                                    std::vector<ArtworkCandidate>& outCandidates) {
     outCandidates.clear();
     if (config_.apiKey.empty()) {

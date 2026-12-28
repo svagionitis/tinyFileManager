@@ -136,8 +136,9 @@ std::string HdTrailersScraper::toMovieSlug(std::string_view title) {
 }
 
 ScraperError HdTrailersScraper::fetchTrailers(const tfm::media::ExternalId& extId,
-                                              LanguageCode lang,
+                                              const ScrapeOptions& opts,
                                               std::vector<TrailerResult>& outTrailers) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     outTrailers.clear();
     const std::string slug{toMovieSlug(extId.id)};

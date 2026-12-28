@@ -69,12 +69,13 @@ public:
         c.trailers = true;
         return c;
     }
+    [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> configSchema() const override { return {}; }
     void configure(const tfm::scraper::ScraperConfig&) override {}
 
     [[nodiscard]] tfm::scraper::ScraperError fetchArtwork(
         const tfm::media::ExternalId&,
         tfm::scraper::ScraperMediaKind,
-        tfm::scraper::LanguageCode,
+        const tfm::scraper::ScrapeOptions&,
         std::vector<tfm::media::ArtworkRef>& outArtwork) override {
         outArtwork.push_back(tfm::media::ArtworkRef{
             "https://img.example/poster.jpg", tfm::media::ArtworkKind::Poster});
@@ -83,7 +84,7 @@ public:
 
     [[nodiscard]] tfm::scraper::ScraperError fetchTrailers(
         const tfm::media::ExternalId&,
-        tfm::scraper::LanguageCode,
+        const tfm::scraper::ScrapeOptions&,
         std::vector<tfm::scraper::TrailerResult>& outTrailers) override {
         tfm::scraper::TrailerResult tr{};
         tr.name = "Official Trailer";
@@ -110,6 +111,7 @@ public:
         c.subtitles = true;
         return c;
     }
+    [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> configSchema() const override { return {}; }
     void configure(const tfm::scraper::ScraperConfig&) override {}
 
     [[nodiscard]] tfm::scraper::ScraperError searchSubtitles(

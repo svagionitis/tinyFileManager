@@ -177,7 +177,7 @@ ScraperError OpenSubtitlesScraper::searchSubtitles(const ScraperQuery& query,
     subQuery.title = query.title;
     subQuery.year = query.year;
     subQuery.externalId = query.externalId;
-    subQuery.languages = {query.language};
+    subQuery.languages = {query.options.language};
     subQuery.searchMode = SubtitleSearchMode::NameOnly;
     return searchByQuery(subQuery, outSubs);
 }

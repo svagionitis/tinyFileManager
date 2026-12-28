@@ -109,14 +109,14 @@ ScraperError NextEpisodeScraper::search(const ScraperQuery& query,
 }
 
 ScraperError NextEpisodeScraper::fetchMovie(const tfm::media::ExternalId&,
-                                            LanguageCode,
+                                            const ScrapeOptions&,
                                             tfm::media::Movie&) {
     // next-episode.net covers TV series only.
     return ScraperError::NotFound;
 }
 
 ScraperError NextEpisodeScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                             LanguageCode,
+                                             const ScrapeOptions&,
                                              tfm::media::TvShow& outShow) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;

@@ -519,7 +519,7 @@ TEST(ScraperProviderOptionsTest, FanartClientKeyAndLegacyLogoOption) {
 
     const tfm::media::ExternalId id{"603", tfm::media::ExternalProvider::Tmdb, true};
     std::vector<tfm::media::ArtworkRef> art{};
-    ASSERT_EQ(fanart.fetchArtwork(id, ScraperMediaKind::Movie, LanguageCode::english(), art),
+    ASSERT_EQ(fanart.fetchArtwork(id, ScraperMediaKind::Movie, ScrapeOptions::withLanguage(LanguageCode::english()), art),
               ScraperError::Ok);
     ASSERT_EQ(http.urls.size(), 1U);
     EXPECT_EQ(http.urls[0U].find("client_key="), std::string::npos);
@@ -528,7 +528,7 @@ TEST(ScraperProviderOptionsTest, FanartClientKeyAndLegacyLogoOption) {
     cfg.options["clientKey"] = ScraperOptionValue::makeSecret("ck+val");
     cfg.options["fetchOldClearLogo"] = ScraperOptionValue::makeBool(true);
     fanart.configure(cfg);
-    ASSERT_EQ(fanart.fetchArtwork(id, ScraperMediaKind::Movie, LanguageCode::english(), art),
+    ASSERT_EQ(fanart.fetchArtwork(id, ScraperMediaKind::Movie, ScrapeOptions::withLanguage(LanguageCode::english()), art),
               ScraperError::Ok);
     ASSERT_EQ(http.urls.size(), 2U);
     EXPECT_NE(http.urls[1U].find("&client_key=ck%2Bval"), std::string::npos);
@@ -631,7 +631,7 @@ TEST(ScraperProviderOptionsTest, AniDbFiltersByTagWeightAndCapsCount) {
 
     tfm::media::Movie movie{};
     ASSERT_EQ(anidb.fetchMovie({"1", tfm::media::ExternalProvider::AniDb, true},
-                               LanguageCode::english(), movie),
+                               ScrapeOptions::withLanguage(LanguageCode::english()), movie),
               ScraperError::Ok);
     ASSERT_EQ(movie.genres.size(), 2U);
     EXPECT_EQ(movie.genres[0U], "cyberpunk");
@@ -641,7 +641,7 @@ TEST(ScraperProviderOptionsTest, AniDbFiltersByTagWeightAndCapsCount) {
     cfg.options["numberOfTags"] = ScraperOptionValue::makeInt(0);
     anidb.configure(cfg);
     ASSERT_EQ(anidb.fetchMovie({"1", tfm::media::ExternalProvider::AniDb, true},
-                               LanguageCode::english(), movie),
+                               ScrapeOptions::withLanguage(LanguageCode::english()), movie),
               ScraperError::Ok);
     EXPECT_TRUE(movie.genres.empty());
 }
@@ -776,6 +776,61 @@ TEST(ScraperFieldMaskTest, RespectsMaskAndOverwriteModes) {
     EXPECT_EQ(target.title, "Scraped Title");
     EXPECT_TRUE(target.tagline.empty());
     EXPECT_GE(overwriteReport.fieldsUpdated, 1U);
+}
+
+TEST(ScraperOptionsTest, DefaultsWithLanguageAndSubtitleQueryPropagation) {
+    const ScrapeOptions def{};
+    EXPECT_EQ(def.language.view(), "en");
+    EXPECT_EQ(def.certificationCountry, "US");
+    EXPECT_TRUE(def.releaseDateCountry.empty());
+    EXPECT_EQ(def.fieldMask, 0x7FFFFFFFULL);
+
+    const auto deLang{LanguageCode::create("de")};
+    ASSERT_TRUE(deLang.has_value());
+    const ScrapeOptions deOpts{ScrapeOptions::withLanguage(*deLang)};
+    EXPECT_EQ(deOpts.language.view(), "de");
+    EXPECT_EQ(deOpts.certificationCountry, "US");
+
+    // Verify ISubtitleScraper::searchByQuery forwards query.languages[0] into ScraperQuery::options.language.
+    class CapturingSubProvider final : public ISubtitleScraper {
+    public:
+        CapturingSubProvider() : id_{*ScraperId::create("capsub")} {}
+        [[nodiscard]] const ScraperId& id() const noexcept override { return id_; }
+        [[nodiscard]] std::string_view displayName() const noexcept override { return "CapSub"; }
+        [[nodiscard]] ScraperCaps capabilities() const noexcept override {
+            ScraperCaps c{};
+            c.subtitles = true;
+            return c;
+        }
+        [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
+        void configure(const ScraperConfig&) override {}
+        [[nodiscard]] ScraperError searchSubtitles(const ScraperQuery& q,
+                                                   std::vector<SubtitleResult>&) override {
+            capturedLang = std::string{q.options.language.view()};
+            return ScraperError::Ok;
+        }
+        [[nodiscard]] ScraperError downloadSubtitle(const SubtitleResult&,
+                                                    std::string&,
+                                                    SubtitleQuotaInfo*) override {
+            return ScraperError::NotSupported;
+        }
+        std::string capturedLang{};
+    private:
+        ScraperId id_;
+    };
+
+    CapturingSubProvider sub{};
+    SubtitleQuery sq{};
+    sq.title = "Inception";
+    sq.languages = {*deLang};
+    std::vector<SubtitleResult> out{};
+    EXPECT_EQ(sub.searchByQuery(sq, out), ScraperError::Ok);
+    EXPECT_EQ(sub.capturedLang, "de");
+
+    // Empty languages list keeps default english in ScraperQuery::options.language.
+    sq.languages.clear();
+    EXPECT_EQ(sub.searchByQuery(sq, out), ScraperError::Ok);
+    EXPECT_EQ(sub.capturedLang, "en");
 }
 
 } // namespace

@@ -57,7 +57,7 @@ ScraperError GestdownScraper::searchSubtitles(const ScraperQuery& query,
     SubtitleQuery sq{};
     sq.title = query.title;
     sq.externalId = query.externalId;
-    sq.languages = {query.language};
+    sq.languages = {query.options.language};
     return searchByQuery(sq, outSubs);
 }
 

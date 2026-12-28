@@ -59,7 +59,6 @@ struct ScraperConfig final {
     std::string providerId{};                                         ///< Matches IScraperProvider::id().
     ApiKey apiKey{};                                                  ///< Provider API key / client ID.
     std::string baseUrl{};                                            ///< Optional custom base URL override.
-    LanguageCode language{LanguageCode::english()};                   ///< Preferred metadata language.
     std::uint32_t timeoutMs{10000U};                                  ///< HTTP timeout in milliseconds.
     std::map<std::string, ScraperOptionValue, std::less<>> options{}; ///< Provider-specific typed options.
 
@@ -114,6 +113,13 @@ struct ScrapeOptions final {
     std::string certificationCountry{"US"};            ///< ISO 3166-1 alpha-2 cert country.
     std::string releaseDateCountry{};                  ///< Optional release-date country override.
     std::uint64_t fieldMask{0x7FFFFFFFULL};            ///< Explicit field enable bitmask.
+
+    /// @brief Construct default ScrapeOptions with the given language.
+    [[nodiscard]] static ScrapeOptions withLanguage(LanguageCode lang) {
+        ScrapeOptions opts{};
+        opts.language = lang;
+        return opts;
+    }
 };
 
 /// @struct ScraperQuery
@@ -122,7 +128,7 @@ struct ScraperQuery final {
     std::string title{};                                   ///< Media title to search.
     std::optional<tfm::media::ReleaseYear> year{};         ///< Optional release year filter.
     std::optional<tfm::media::ExternalId> externalId{};    ///< Optional known external ID.
-    LanguageCode language{LanguageCode::english()};        ///< Preferred language.
+    ScrapeOptions options{};                               ///< Runtime per-request scrape options.
     ScraperMediaKind mediaKind{ScraperMediaKind::Movie};   ///< Target media kind.
 };
 

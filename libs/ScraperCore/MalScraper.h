@@ -36,6 +36,9 @@ public:
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;
 
     /// @copydoc IScraperProvider::configure
+    /// @copydoc IScraperProvider::configSchema
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
+
     void configure(const ScraperConfig& config) override;
 
     /// @copydoc IMetadataScraper::search
@@ -44,12 +47,12 @@ public:
 
     /// @copydoc IMetadataScraper::fetchMovie
     [[nodiscard]] ScraperError fetchMovie(const tfm::media::ExternalId& extId,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           tfm::media::Movie& outMovie) override;
 
     /// @copydoc IMetadataScraper::fetchTvShow
     [[nodiscard]] ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
-                                           LanguageCode lang,
+                                           const ScrapeOptions& opts,
                                            tfm::media::TvShow& outShow) override;
 
 private:

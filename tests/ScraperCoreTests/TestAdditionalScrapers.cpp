@@ -55,6 +55,7 @@ using tfm::scraper::OfdbScraper;
 using tfm::scraper::RateLimitConfig;
 using tfm::scraper::RateLimiter;
 using tfm::scraper::ResponseCache;
+using tfm::scraper::ScrapeOptions;
 using tfm::scraper::ScraperConfig;
 using tfm::scraper::ScraperError;
 using tfm::scraper::ScraperMediaKind;
@@ -147,7 +148,7 @@ TEST(TestAdditionalScrapers, OfdbScraperSearchFetchAndFaults) {
     EXPECT_EQ(results[0].externalId.id, "154");
 
     Movie mov{};
-    ASSERT_EQ(scraper.fetchMovie(results[0].externalId, LanguageCode::english(), mov),
+    ASSERT_EQ(scraper.fetchMovie(results[0].externalId, ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::Ok);
     EXPECT_EQ(mov.title, "Matrix");
     EXPECT_EQ(mov.genres.size(), 2U);
@@ -159,10 +160,10 @@ TEST(TestAdditionalScrapers, OfdbScraperSearchFetchAndFaults) {
 
     // DTD rejected as ParseError; TV show returns NotFound.
     Movie bad{};
-    EXPECT_EQ(scraper.fetchMovie({"evil", ExternalProvider::Ofdb, true}, LanguageCode::english(), bad),
+    EXPECT_EQ(scraper.fetchMovie({"evil", ExternalProvider::Ofdb, true}, ScrapeOptions::withLanguage(LanguageCode::english()), bad),
               ScraperError::ParseError);
     TvShow sh{};
-    EXPECT_EQ(scraper.fetchTvShow({"154", ExternalProvider::Ofdb, true}, LanguageCode::english(), sh),
+    EXPECT_EQ(scraper.fetchTvShow({"154", ExternalProvider::Ofdb, true}, ScrapeOptions::withLanguage(LanguageCode::english()), sh),
               ScraperError::NotFound);
 }
 
@@ -194,7 +195,7 @@ TEST(TestAdditionalScrapers, AniDbScraperSearchFetchBanAndCache) {
     ASSERT_EQ(results.size(), 1U);
 
     TvShow show{};
-    ASSERT_EQ(scraper.fetchTvShow({"23", ExternalProvider::AniDb, true}, LanguageCode::english(), show),
+    ASSERT_EQ(scraper.fetchTvShow({"23", ExternalProvider::AniDb, true}, ScrapeOptions::withLanguage(LanguageCode::english()), show),
               ScraperError::Ok);
     EXPECT_EQ(show.title, "Cowboy Bebop");
     ASSERT_EQ(show.ratings.size(), 1U);
@@ -203,12 +204,12 @@ TEST(TestAdditionalScrapers, AniDbScraperSearchFetchBanAndCache) {
 
     // Second fetch hits ResponseCache (zero extra HTTP calls).
     Movie mov{};
-    ASSERT_EQ(scraper.fetchMovie({"23", ExternalProvider::AniDb, true}, LanguageCode::english(), mov),
+    ASSERT_EQ(scraper.fetchMovie({"23", ExternalProvider::AniDb, true}, ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::Ok);
     EXPECT_EQ(http.getCalls, callsAfterFirst);
 
     // AniDB XML <error code="500"> maps to RateLimited.
-    EXPECT_EQ(scraper.fetchTvShow({"999", ExternalProvider::AniDb, true}, LanguageCode::english(), show),
+    EXPECT_EQ(scraper.fetchTvShow({"999", ExternalProvider::AniDb, true}, ScrapeOptions::withLanguage(LanguageCode::english()), show),
               ScraperError::RateLimited);
 }
 
@@ -242,7 +243,7 @@ TEST(TestAdditionalScrapers, MalScraperOfficialAndKeylessJikanModes) {
     cfg.apiKey = ApiKey{"mal-client-id"};
     scraper.configure(cfg);
     TvShow show{};
-    ASSERT_EQ(scraper.fetchTvShow({"16498", ExternalProvider::Mal, true}, LanguageCode::english(), show),
+    ASSERT_EQ(scraper.fetchTvShow({"16498", ExternalProvider::Mal, true}, ScrapeOptions::withLanguage(LanguageCode::english()), show),
               ScraperError::Ok);
     EXPECT_EQ(show.title, "Attack on Titan");
     EXPECT_EQ(show.status, "finished_airing");
@@ -270,7 +271,7 @@ TEST(TestAdditionalScrapers, MdbListScraperNormalizesMultiSourceRatings) {
     MdbListScraper scraper{http};
     Movie mov{};
     EXPECT_EQ(scraper.fetchMovie({"tt1160419", ExternalProvider::Imdb, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::InvalidConfig);
 
     ScraperConfig cfg{};
@@ -284,7 +285,7 @@ TEST(TestAdditionalScrapers, MdbListScraperNormalizesMultiSourceRatings) {
     ASSERT_EQ(results.size(), 1U);
 
     ASSERT_EQ(scraper.fetchMovie({"tt1160419", ExternalProvider::Imdb, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::Ok);
     EXPECT_EQ(mov.title, "Dune");
     ASSERT_EQ(mov.ratings.size(), 4U);
@@ -295,10 +296,10 @@ TEST(TestAdditionalScrapers, MdbListScraperNormalizesMultiSourceRatings) {
     EXPECT_EQ(mov.externalIds.size(), 3U);
 
     EXPECT_EQ(scraper.fetchMovie({"unauth", ExternalProvider::Imdb, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::Unauthorized);
     EXPECT_EQ(scraper.fetchMovie({"limit", ExternalProvider::Imdb, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::RateLimited);
 }
 
@@ -327,7 +328,7 @@ TEST(TestAdditionalScrapers, MpdbScraperMovieAndArtworkFetch) {
 
     std::vector<ArtworkRef> art{};
     ASSERT_EQ(scraper.fetchArtwork({"77", ExternalProvider::Mpdb, true},
-                                   ScraperMediaKind::Movie, LanguageCode::english(), art),
+                                   ScraperMediaKind::Movie, ScrapeOptions::withLanguage(LanguageCode::english()), art),
               ScraperError::Ok);
     EXPECT_EQ(art.size(), 2U);
 }
@@ -359,7 +360,7 @@ TEST(TestAdditionalScrapers, TvMazeScraperKeylessSearchCastAndImdbLookup) {
 
     TvShow show{};
     ASSERT_EQ(scraper.fetchTvShow({"82", ExternalProvider::TvMaze, true},
-                                  LanguageCode::english(), show),
+                                  ScrapeOptions::withLanguage(LanguageCode::english()), show),
               ScraperError::Ok);
     EXPECT_EQ(show.plot, "Seven Kingdoms.");
     ASSERT_EQ(show.cast.size(), 1U);
@@ -368,7 +369,7 @@ TEST(TestAdditionalScrapers, TvMazeScraperKeylessSearchCastAndImdbLookup) {
 
     TvShow byImdb{};
     ASSERT_EQ(scraper.fetchTvShow({"tt0944947", ExternalProvider::Imdb, true},
-                                  LanguageCode::english(), byImdb),
+                                  ScrapeOptions::withLanguage(LanguageCode::english()), byImdb),
               ScraperError::Ok);
     EXPECT_EQ(byImdb.title, "Game of Thrones");
 }
@@ -400,7 +401,7 @@ TEST(TestAdditionalScrapers, AniListScraperKeylessGraphQlAndFaults) {
 
     Movie mov{};
     ASSERT_EQ(scraper.fetchMovie({"21519", ExternalProvider::AniList, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::Ok);
     EXPECT_EQ(mov.title, "Your Name.");
     ASSERT_EQ(mov.ratings.size(), 1U);
@@ -409,10 +410,10 @@ TEST(TestAdditionalScrapers, AniListScraperKeylessGraphQlAndFaults) {
     EXPECT_EQ(mov.artwork.size(), 2U);
 
     EXPECT_EQ(scraper.fetchMovie({"500", ExternalProvider::AniList, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::NetworkError);
     EXPECT_EQ(scraper.fetchMovie({"777", ExternalProvider::AniList, true},
-                                 LanguageCode::english(), mov),
+                                 ScrapeOptions::withLanguage(LanguageCode::english()), mov),
               ScraperError::ParseError);
 }
 
@@ -435,7 +436,7 @@ TEST(TestAdditionalScrapers, ItunesAndDeezerKeylessMultiDomainAndMusic) {
     ItunesScraper itunes{http};
     Album itAlbum{};
     ASSERT_EQ(itunes.fetchAlbum({"1001", ExternalProvider::Itunes, true},
-                                LanguageCode::english(), itAlbum),
+                                ScrapeOptions::withLanguage(LanguageCode::english()), itAlbum),
               ScraperError::Ok);
     EXPECT_EQ(itAlbum.title, "Random Access Memories");
     ASSERT_EQ(itAlbum.artwork.size(), 1U);
@@ -446,7 +447,7 @@ TEST(TestAdditionalScrapers, ItunesAndDeezerKeylessMultiDomainAndMusic) {
     DeezerScraper deezer{http};
     Album dzAlbum{};
     ASSERT_EQ(deezer.fetchAlbum({"302127", ExternalProvider::Deezer, true},
-                                LanguageCode::english(), dzAlbum),
+                                ScrapeOptions::withLanguage(LanguageCode::english()), dzAlbum),
               ScraperError::Ok);
     EXPECT_EQ(dzAlbum.title, "Discovery");
     EXPECT_EQ(dzAlbum.artistName, "Daft Punk");
@@ -457,7 +458,7 @@ TEST(TestAdditionalScrapers, ItunesAndDeezerKeylessMultiDomainAndMusic) {
     // Unregistered track returns HTTP 404 -> NotFound.
     Song missing{};
     EXPECT_EQ(deezer.fetchSong({"999999", ExternalProvider::Deezer, true},
-                               LanguageCode::english(), missing),
+                               ScrapeOptions::withLanguage(LanguageCode::english()), missing),
               ScraperError::NotFound);
 
     // Verify ScraperRegistry::registerBuiltins() registers all 32 built-in providers.

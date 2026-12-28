@@ -103,7 +103,7 @@ TEST(WikidataScraperTests, SearchesAndFetchesMovieWithCrossIdsAndBatchedLabels) 
     EXPECT_EQ(results[0U].year->value(), 1999U);
 
     tfm::media::Movie movie{};
-    ASSERT_EQ(wd.fetchMovie(results[0U].externalId, tfm::scraper::LanguageCode::english(), movie),
+    ASSERT_EQ(wd.fetchMovie(results[0U].externalId, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), movie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(movie.title, "The Matrix");
     EXPECT_EQ(movie.originalTitle, "The Matrix");
@@ -123,7 +123,7 @@ TEST(WikidataScraperTests, SearchesAndFetchesMovieWithCrossIdsAndBatchedLabels) 
     // Invalid Q-ID must be rejected before making any HTTP call.
     tfm::media::Movie bad{};
     EXPECT_EQ(wd.fetchMovie({"../bad", tfm::media::ExternalProvider::Custom, false},
-                            tfm::scraper::LanguageCode::english(), bad),
+                            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), bad),
               tfm::scraper::ScraperError::NotFound);
 }
 
@@ -158,7 +158,7 @@ TEST(WikidataScraperTests, FetchesTvShowAndMusicEntitiesAndHandlesRateLimit) {
 
     tfm::media::TvShow show{};
     ASSERT_EQ(wd.fetchTvShow({"Q1079", tfm::media::ExternalProvider::Custom, false},
-                             tfm::scraper::LanguageCode::english(), show),
+                             tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), show),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(show.title, "Breaking Bad");
     ASSERT_TRUE(show.year.has_value());
@@ -167,7 +167,7 @@ TEST(WikidataScraperTests, FetchesTvShowAndMusicEntitiesAndHandlesRateLimit) {
 
     tfm::media::Album album{};
     ASSERT_EQ(wd.fetchAlbum({"wikidata:Q190377", tfm::media::ExternalProvider::Custom, false},
-                            tfm::scraper::LanguageCode::english(), album),
+                            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), album),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(album.title, "The Wall");
     EXPECT_EQ(album.artistName, "Pink Floyd");

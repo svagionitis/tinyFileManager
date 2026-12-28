@@ -269,8 +269,9 @@ ScraperError AniListScraper::search(const ScraperQuery& query,
 }
 
 ScraperError AniListScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -306,8 +307,9 @@ ScraperError AniListScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError AniListScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                         LanguageCode lang,
+                                         const ScrapeOptions& opts,
                                          tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -345,12 +347,13 @@ ScraperError AniListScraper::fetchTvShow(const tfm::media::ExternalId& extId,
 
 ScraperError AniListScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                           ScraperMediaKind kind,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           std::vector<tfm::media::ArtworkRef>& outArtwork) {
+    const LanguageCode lang{opts.language};
     (void)kind;
     outArtwork.clear();
     tfm::media::Movie m{};
-    const ScraperError err{fetchMovie(extId, lang, m)};
+    const ScraperError err{fetchMovie(extId, opts, m)};
     if (err != ScraperError::Ok) {
         return err;
     }

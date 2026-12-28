@@ -181,8 +181,9 @@ ScraperError MdbListScraper::search(const ScraperQuery& query,
 }
 
 ScraperError MdbListScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (config_.apiKey.empty() || extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -240,8 +241,9 @@ ScraperError MdbListScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError MdbListScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                         LanguageCode lang,
+                                         const ScrapeOptions& opts,
                                          tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (config_.apiKey.empty() || extId.id.empty()) {
         return ScraperError::InvalidConfig;

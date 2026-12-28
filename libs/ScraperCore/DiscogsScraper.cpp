@@ -94,7 +94,7 @@ ScraperError DiscogsScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError DiscogsScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                         LanguageCode,
+                                         const ScrapeOptions&,
                                          tfm::media::Artist& outArtist) {
     const std::string base{config_.baseUrl.empty() ? std::string{kDefaultDiscogsBase} : config_.baseUrl};
     const HttpRequest req{makeDiscogsReq(config_, base + "/artists/" + urlEncode(extId.id))};
@@ -119,7 +119,7 @@ ScraperError DiscogsScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError DiscogsScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                        LanguageCode,
+                                        const ScrapeOptions&,
                                         tfm::media::Album& outAlbum) {
     const std::string base{config_.baseUrl.empty() ? std::string{kDefaultDiscogsBase} : config_.baseUrl};
     const HttpRequest req{makeDiscogsReq(config_, base + "/releases/" + urlEncode(extId.id))};
@@ -165,7 +165,7 @@ ScraperError DiscogsScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError DiscogsScraper::fetchSong(const tfm::media::ExternalId&,
-                                       LanguageCode,
+                                       const ScrapeOptions&,
                                        tfm::media::Song&) {
     return ScraperError::NotFound;
 }

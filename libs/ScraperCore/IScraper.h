@@ -32,9 +32,7 @@ public:
     [[nodiscard]] virtual ScraperCaps capabilities() const noexcept = 0;
 
     /// @brief Return declarative schema describing provider-specific configurable options.
-    [[nodiscard]] virtual std::vector<ScraperOptionDef> configSchema() const {
-        return {};
-    }
+    [[nodiscard]] virtual std::vector<ScraperOptionDef> configSchema() const = 0;
 
     /// @brief Apply runtime configuration (API key, base URL, language, provider options).
     /// @param[in] config Provider configuration.
@@ -54,48 +52,48 @@ public:
 
     /// @brief Fetch detailed movie metadata by external ID.
     /// @param[in] extId External provider ID.
-    /// @param[in] lang Preferred language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outMovie Populated movie entity on ScraperError::Ok.
     /// @return ScraperError::Ok on success.
     [[nodiscard]] virtual ScraperError fetchMovie(const tfm::media::ExternalId& extId,
-                                                  LanguageCode lang,
+                                                  const ScrapeOptions& opts,
                                                   tfm::media::Movie& outMovie) = 0;
 
     /// @brief Fetch detailed TV show metadata by external ID.
     /// @param[in] extId External provider ID.
-    /// @param[in] lang Preferred language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outShow Populated TV show entity on ScraperError::Ok.
     /// @return ScraperError::Ok on success.
     [[nodiscard]] virtual ScraperError fetchTvShow(const tfm::media::ExternalId& extId,
-                                                   LanguageCode lang,
+                                                   const ScrapeOptions& opts,
                                                    tfm::media::TvShow& outShow) = 0;
 
     /// @brief Fetch remote alternate episode orderings (DVD, Absolute, Streaming, Digital).
     /// @param[in] extId External provider ID for the TV show.
-    /// @param[in] lang Preferred metadata language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outGroups Populated episode groups on ScraperError::Ok.
     /// @return ScraperError::Ok on success; ScraperError::NotSupported by default.
     [[nodiscard]] virtual ScraperError fetchEpisodeGroups(
         const tfm::media::ExternalId& extId,
-        LanguageCode lang,
+        const ScrapeOptions& opts,
         std::vector<tfm::media::EpisodeGroup>& outGroups) {
         (void)extId;
-        (void)lang;
+        (void)opts;
         outGroups.clear();
         return ScraperError::NotSupported;
     }
 
     /// @brief Fetch collection (MovieSet) metadata, artwork, and member movie list.
     /// @param[in] extId External provider ID for the collection.
-    /// @param[in] lang Preferred metadata language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outResult Populated MovieSetResult on ScraperError::Ok.
     /// @return ScraperError::Ok on success; ScraperError::NotSupported by default.
     [[nodiscard]] virtual ScraperError fetchMovieSet(
         const tfm::media::ExternalId& extId,
-        LanguageCode lang,
+        const ScrapeOptions& opts,
         MovieSetResult& outResult) {
         (void)extId;
-        (void)lang;
+        (void)opts;
         outResult = MovieSetResult{};
         return ScraperError::NotSupported;
     }
@@ -114,17 +112,17 @@ public:
 
     /// @brief Fetch detailed Artist metadata by external ID.
     [[nodiscard]] virtual ScraperError fetchArtist(const tfm::media::ExternalId& extId,
-                                                   LanguageCode lang,
+                                                   const ScrapeOptions& opts,
                                                    tfm::media::Artist& outArtist) = 0;
 
     /// @brief Fetch detailed Album metadata (including tracklist) by external ID.
     [[nodiscard]] virtual ScraperError fetchAlbum(const tfm::media::ExternalId& extId,
-                                                  LanguageCode lang,
+                                                  const ScrapeOptions& opts,
                                                   tfm::media::Album& outAlbum) = 0;
 
     /// @brief Fetch detailed Song metadata by external ID.
     [[nodiscard]] virtual ScraperError fetchSong(const tfm::media::ExternalId& extId,
-                                                 LanguageCode lang,
+                                                 const ScrapeOptions& opts,
                                                  tfm::media::Song& outSong) = 0;
 };
 
@@ -135,28 +133,28 @@ public:
     /// @brief Fetch artwork references for a movie or TV show.
     /// @param[in] extId External provider ID.
     /// @param[in] kind Movie or TvShow.
-    /// @param[in] lang Preferred language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outArtwork Populated artwork list on ScraperError::Ok.
     /// @return ScraperError::Ok on success.
     [[nodiscard]] virtual ScraperError fetchArtwork(const tfm::media::ExternalId& extId,
                                                     ScraperMediaKind kind,
-                                                    LanguageCode lang,
+                                                    const ScrapeOptions& opts,
                                                     std::vector<tfm::media::ArtworkRef>& outArtwork) = 0;
 
     /// @brief Fetch rich artwork candidates with dimensions, language, likes, and preview URLs.
     /// @param[in] extId External provider ID.
     /// @param[in] kind Target media kind (Movie, TvShow, Artist, Album).
-    /// @param[in] lang Preferred language.
+    /// @param[in] opts Runtime scrape options (language, cert/release country, field mask).
     /// @param[out] outCandidates Populated candidate list on ScraperError::Ok.
     /// @return ScraperError::Ok on success.
     [[nodiscard]] virtual ScraperError fetchArtworkCandidates(
         const tfm::media::ExternalId& extId,
         ScraperMediaKind kind,
-        LanguageCode lang,
+        const ScrapeOptions& opts,
         std::vector<ArtworkCandidate>& outCandidates) {
         outCandidates.clear();
         std::vector<tfm::media::ArtworkRef> refs{};
-        const ScraperError err{fetchArtwork(extId, kind, lang, refs)};
+        const ScraperError err{fetchArtwork(extId, kind, opts, refs)};
         if (err != ScraperError::Ok) {
             return err;
         }
@@ -189,7 +187,7 @@ public:
         legacy.year = query.year;
         legacy.externalId = query.externalId;
         if (!query.languages.empty()) {
-            legacy.language = query.languages[0U];
+            legacy.options.language = query.languages[0U];
         }
         return searchSubtitles(legacy, outSubs);
     }
@@ -211,17 +209,17 @@ class ITrailerScraper : public virtual IScraperProvider {
 public:
     /// @brief Fetch trailers for a movie or TV show.
     [[nodiscard]] virtual ScraperError fetchTrailers(const tfm::media::ExternalId& extId,
-                                                     LanguageCode lang,
+                                                     const ScrapeOptions& opts,
                                                      std::vector<TrailerResult>& outTrailers) = 0;
 
     /// @brief Fetch trailers for a specific media kind (Movie or TvShow).
     [[nodiscard]] virtual ScraperError fetchTrailersForKind(
         const tfm::media::ExternalId& extId,
         ScraperMediaKind kind,
-        LanguageCode lang,
+        const ScrapeOptions& opts,
         std::vector<TrailerResult>& outTrailers) {
         (void)kind;
-        return fetchTrailers(extId, lang, outTrailers);
+        return fetchTrailers(extId, opts, outTrailers);
     }
 };
 

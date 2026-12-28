@@ -105,8 +105,9 @@ ScraperError DeezerScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError DeezerScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::Artist& outArtist) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -146,8 +147,9 @@ ScraperError DeezerScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        tfm::media::Album& outAlbum) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -230,8 +232,9 @@ ScraperError DeezerScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError DeezerScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::Song& outSong) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;

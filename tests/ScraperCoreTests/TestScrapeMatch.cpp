@@ -47,11 +47,13 @@ using tfm::scraper::MetadataMerge;
 using tfm::scraper::OverwriteMode;
 using tfm::scraper::ScrapeFieldMask;
 using tfm::scraper::ScrapeMatchSession;
+using tfm::scraper::ScrapeOptions;
 using tfm::scraper::ScraperCaps;
 using tfm::scraper::ScraperConfig;
 using tfm::scraper::ScraperError;
 using tfm::scraper::ScraperId;
 using tfm::scraper::ScraperMediaKind;
+using tfm::scraper::ScraperOptionDef;
 using tfm::scraper::ScraperQuery;
 using tfm::scraper::ScraperRegistry;
 using tfm::scraper::SearchResult;
@@ -69,6 +71,7 @@ public:
         c.metadata = true;
         return c;
     }
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
     void configure(const ScraperConfig&) override {}
 
     [[nodiscard]] ScraperError search(const ScraperQuery&,
@@ -81,7 +84,7 @@ public:
     }
 
     [[nodiscard]] ScraperError fetchMovie(const ExternalId&,
-                                          LanguageCode,
+                                          const ScrapeOptions&,
                                           Movie& outMovie) override {
         if (error_ != ScraperError::Ok) {
             return error_;
@@ -91,7 +94,7 @@ public:
     }
 
     [[nodiscard]] ScraperError fetchTvShow(const ExternalId&,
-                                           LanguageCode,
+                                           const ScrapeOptions&,
                                            TvShow& outShow) override {
         if (error_ != ScraperError::Ok) {
             return error_;
@@ -121,6 +124,7 @@ public:
         c.music = true;
         return c;
     }
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
     void configure(const ScraperConfig&) override {}
 
     [[nodiscard]] ScraperError searchMusic(const ScraperQuery&,
@@ -129,17 +133,17 @@ public:
         return ScraperError::Ok;
     }
     [[nodiscard]] ScraperError fetchArtist(const ExternalId&,
-                                           LanguageCode,
+                                           const ScrapeOptions&,
                                            tfm::media::Artist&) override {
         return ScraperError::NotFound;
     }
     [[nodiscard]] ScraperError fetchAlbum(const ExternalId&,
-                                          LanguageCode,
+                                          const ScrapeOptions&,
                                           tfm::media::Album&) override {
         return ScraperError::NotFound;
     }
     [[nodiscard]] ScraperError fetchSong(const ExternalId&,
-                                         LanguageCode,
+                                         const ScrapeOptions&,
                                          Song& outSong) override {
         outSong = song;
         return ScraperError::Ok;

@@ -260,8 +260,9 @@ ScraperError AniDbScraper::search(const ScraperQuery& query,
 }
 
 ScraperError AniDbScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (config_.apiKey.empty() || extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -306,8 +307,9 @@ ScraperError AniDbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError AniDbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (config_.apiKey.empty() || extId.id.empty()) {
         return ScraperError::InvalidConfig;

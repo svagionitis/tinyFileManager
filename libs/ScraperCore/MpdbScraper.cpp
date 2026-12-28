@@ -116,8 +116,9 @@ ScraperError MpdbScraper::search(const ScraperQuery& query,
 }
 
 ScraperError MpdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                     LanguageCode lang,
+                                     const ScrapeOptions& opts,
                                      tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (config_.apiKey.empty() || extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -218,8 +219,9 @@ ScraperError MpdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError MpdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)extId;
     (void)lang;
     outShow = tfm::media::TvShow{};
@@ -228,14 +230,15 @@ ScraperError MpdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
 
 ScraperError MpdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                        ScraperMediaKind kind,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        std::vector<tfm::media::ArtworkRef>& outArtwork) {
+    const LanguageCode lang{opts.language};
     outArtwork.clear();
     if (kind != ScraperMediaKind::Movie) {
         return ScraperError::NotFound;
     }
     tfm::media::Movie m{};
-    const ScraperError err{fetchMovie(extId, lang, m)};
+    const ScraperError err{fetchMovie(extId, opts, m)};
     if (err != ScraperError::Ok) {
         return err;
     }

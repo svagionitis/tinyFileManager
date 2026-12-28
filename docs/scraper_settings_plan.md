@@ -1,6 +1,6 @@
 # Scraper Settings Architecture & Implementation Plan
 
-> Related docs: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md) | [module_json_configs_plan.md](module_json_configs_plan.md) | [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [additional_metadata_scrapers_plan.md](additional_metadata_scrapers_plan.md) | [meta_scraper_tv_shows_plan.md](meta_scraper_tv_shows_plan.md) | [subtitle_providers_plan.md](subtitle_providers_plan.md)
+> Related docs: [module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md) | [scraper_interface_options_plan.md](scraper_interface_options_plan.md) | [module_json_configs_plan.md](module_json_configs_plan.md) | [tinymediamanager_gap_analysis.md](tinymediamanager_gap_analysis.md) | [additional_metadata_scrapers_plan.md](additional_metadata_scrapers_plan.md) | [meta_scraper_tv_shows_plan.md](meta_scraper_tv_shows_plan.md) | [subtitle_providers_plan.md](subtitle_providers_plan.md)
 
 Clean-slate design and implementation plan for **tinyMediaManager-style 3-layer scraping settings** across Tier 1 (`libs/ScraperCore`, `libs/MediaCore`), Tier 2 (`libs/FileManagerQt`), and Tier 3 (`apps/cli`, `apps/tui`, `apps/gui-qt`).
 
@@ -409,7 +409,7 @@ Mapped directly to all 32 providers registered in [ScraperRegistry.cpp](../libs/
 Compared against tinyMediaManager (`MediaProviderConfig`, `MediaSearchAndScrapeOptions`, **Settings -> Movies/TV Shows -> Scraper**, and the Universal Scraper):
 
 1. ~~**Duplicate top-level fields in [ModuleConfigs.h](../libs/MediaCore/ModuleConfigs.h):**~~ *Done* — replaced flat fields on `MoviesConfig`, `TvShowsConfig`, and `MusicConfig` with unified `ScrapeSettings scrape{...}` (`"scrape"` JSON object) and expanded unit/edge-case tests ([module_configs_scrape_settings_plan.md](module_configs_scrape_settings_plan.md)).
-2. **`IScraperProvider::configSchema()` & `ScrapeOptions` refactor:** `configSchema()` still defaults to `{}` rather than `= 0`, and `IMetadataScraper` / `IArtworkScraper` / `ITrailerScraper` / `IMusicScraper` + `MetadataMerge` still accept bare `LanguageCode` in places instead of unified `ScrapeOptions`.
+2. ~~**`IScraperProvider::configSchema()` & `ScrapeOptions` refactor:**~~ *Done* — `configSchema()` is now pure virtual `= 0` across all 32 providers and test fakes; `ScraperConfig::language` removed; `ScraperQuery::language` replaced with `ScrapeOptions options{}`; all 11 SPI `fetch*()` methods accept `const ScrapeOptions& opts` ([scraper_interface_options_plan.md](scraper_interface_options_plan.md)).
 3. **GUI Common tab parity:** confirm [ScraperSettingsDialog.cpp](../apps/gui-qt/ScraperSettingsDialog.cpp) exposes `certificationCountry`, `releaseDateCountry`, `minMatchScore`, `overwritePolicy`, the `ScrapeField` checkbox grid, `ratingSources`, and artwork/subtitle languages.
 4. **Universal / per-field multi-provider routing:** tMM's Universal Scraper allows assigning a specific provider per metadata field (e.g., TMDb for plot, IMDb for ratings); current codebase supports fallback/merge only.
 5. **TUI parity:** read-only provider config summary and quick `overwritePolicy` / `language` toggles from Section 5 remain open.

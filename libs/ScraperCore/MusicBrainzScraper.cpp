@@ -108,7 +108,7 @@ ScraperError MusicBrainzScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError MusicBrainzScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                             LanguageCode,
+                                             const ScrapeOptions&,
                                              tfm::media::Artist& outArtist) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;
@@ -146,7 +146,7 @@ ScraperError MusicBrainzScraper::fetchArtist(const tfm::media::ExternalId& extId
 }
 
 ScraperError MusicBrainzScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                            LanguageCode,
+                                            const ScrapeOptions&,
                                             tfm::media::Album& outAlbum) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;
@@ -212,7 +212,7 @@ ScraperError MusicBrainzScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError MusicBrainzScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                           LanguageCode,
+                                           const ScrapeOptions&,
                                            tfm::media::Song& outSong) {
     if (extId.id.empty()) {
         return ScraperError::NotFound;

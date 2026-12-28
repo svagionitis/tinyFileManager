@@ -89,7 +89,7 @@ ScraperError TheAudioDbScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError TheAudioDbScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                            LanguageCode,
+                                            const ScrapeOptions&,
                                             tfm::media::Artist& outArtist) {
     HttpRequest req{};
     req.url = buildAudioDbPrefix(config_) + "/artist.php?i=" + urlEncode(extId.id);
@@ -129,7 +129,7 @@ ScraperError TheAudioDbScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError TheAudioDbScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                           LanguageCode,
+                                           const ScrapeOptions&,
                                            tfm::media::Album& outAlbum) {
     HttpRequest req{};
     req.url = buildAudioDbPrefix(config_) + "/album.php?m=" + urlEncode(extId.id);
@@ -167,7 +167,7 @@ ScraperError TheAudioDbScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError TheAudioDbScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                          LanguageCode,
+                                          const ScrapeOptions&,
                                           tfm::media::Song& outSong) {
     HttpRequest req{};
     req.url = buildAudioDbPrefix(config_) + "/track.php?h=" + urlEncode(extId.id);
@@ -199,19 +199,20 @@ ScraperError TheAudioDbScraper::fetchSong(const tfm::media::ExternalId& extId,
 
 ScraperError TheAudioDbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                              ScraperMediaKind kind,
-                                             LanguageCode lang,
+                                             const ScrapeOptions& opts,
                                              std::vector<tfm::media::ArtworkRef>& outArtwork) {
+    const LanguageCode lang{opts.language};
     outArtwork.clear();
     if (kind == ScraperMediaKind::Album) {
         tfm::media::Album al{};
-        const ScraperError err{fetchAlbum(extId, lang, al)};
+        const ScraperError err{fetchAlbum(extId, opts, al)};
         if (err == ScraperError::Ok) {
             outArtwork = std::move(al.artwork);
         }
         return err;
     }
     tfm::media::Artist ar{};
-    const ScraperError err{fetchArtist(extId, lang, ar)};
+    const ScraperError err{fetchArtist(extId, opts, ar)};
     if (err == ScraperError::Ok) {
         outArtwork = std::move(ar.artwork);
     }
@@ -221,11 +222,12 @@ ScraperError TheAudioDbScraper::fetchArtwork(const tfm::media::ExternalId& extId
 ScraperError TheAudioDbScraper::fetchArtworkCandidates(
     const tfm::media::ExternalId& extId,
     ScraperMediaKind kind,
-    LanguageCode lang,
+    const ScrapeOptions& opts,
     std::vector<ArtworkCandidate>& outCandidates) {
+    const LanguageCode lang{opts.language};
     outCandidates.clear();
     std::vector<tfm::media::ArtworkRef> refs{};
-    const ScraperError err{fetchArtwork(extId, kind, lang, refs)};
+    const ScraperError err{fetchArtwork(extId, kind, opts, refs)};
     if (err != ScraperError::Ok) {
         return err;
     }

@@ -36,6 +36,9 @@ public:
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;
 
     /// @copydoc IScraperProvider::configure
+    /// @copydoc IScraperProvider::configSchema
+    [[nodiscard]] std::vector<ScraperOptionDef> configSchema() const override { return {}; }
+
     void configure(const ScraperConfig& config) override;
 
     /// @copydoc IMusicScraper::searchMusic
@@ -44,17 +47,17 @@ public:
 
     /// @copydoc IMusicScraper::fetchArtist
     [[nodiscard]] ScraperError fetchArtist(const tfm::media::ExternalId& extId,
-                                           LanguageCode lang,
+                                           const ScrapeOptions& opts,
                                            tfm::media::Artist& outArtist) override;
 
     /// @copydoc IMusicScraper::fetchAlbum
     [[nodiscard]] ScraperError fetchAlbum(const tfm::media::ExternalId& extId,
-                                          LanguageCode lang,
+                                          const ScrapeOptions& opts,
                                           tfm::media::Album& outAlbum) override;
 
     /// @copydoc IMusicScraper::fetchSong
     [[nodiscard]] ScraperError fetchSong(const tfm::media::ExternalId& extId,
-                                         LanguageCode lang,
+                                         const ScrapeOptions& opts,
                                          tfm::media::Song& outSong) override;
 
 private:

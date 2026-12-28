@@ -87,7 +87,7 @@ ScraperError LastFmScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError LastFmScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                        LanguageCode,
+                                        const ScrapeOptions&,
                                         tfm::media::Artist& outArtist) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -135,7 +135,7 @@ ScraperError LastFmScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError LastFmScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                       LanguageCode,
+                                       const ScrapeOptions&,
                                        tfm::media::Album& outAlbum) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -173,7 +173,7 @@ ScraperError LastFmScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError LastFmScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                      LanguageCode,
+                                      const ScrapeOptions&,
                                       tfm::media::Song& outSong) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;

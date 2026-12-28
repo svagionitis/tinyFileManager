@@ -151,18 +151,19 @@ TEST(MetaScraperTests, FetchesAndMergesTvShowWithEpisodesRatingsAndPartialFailur
         tfm::scraper::ScraperCaps capabilities() const noexcept override {
             return tfm::scraper::ScraperCaps{};
         }
+        [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> configSchema() const override { return {}; }
         void configure(const tfm::scraper::ScraperConfig&) override {}
         tfm::scraper::ScraperError search(const tfm::scraper::ScraperQuery&,
                                           std::vector<tfm::scraper::SearchResult>&) override {
             return tfm::scraper::ScraperError::NotFound;
         }
         tfm::scraper::ScraperError fetchMovie(const tfm::media::ExternalId&,
-                                              tfm::scraper::LanguageCode,
+                                              const tfm::scraper::ScrapeOptions&,
                                               tfm::media::Movie&) override {
             return tfm::scraper::ScraperError::NotFound;
         }
         tfm::scraper::ScraperError fetchTvShow(const tfm::media::ExternalId&,
-                                               tfm::scraper::LanguageCode,
+                                               const tfm::scraper::ScrapeOptions&,
                                                tfm::media::TvShow& outShow) override {
             ++calls;
             if (err_ != tfm::scraper::ScraperError::Ok) {

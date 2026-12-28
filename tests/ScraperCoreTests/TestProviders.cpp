@@ -87,7 +87,7 @@ TEST(ScraperProvidersTests, TmdbOmdbTvdbAndFanartParseFixtures) {
 
     tfm::media::Movie movie{};
     ASSERT_EQ(tmdb.fetchMovie({"603", tfm::media::ExternalProvider::Tmdb, true},
-                              tfm::scraper::LanguageCode::english(), movie),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), movie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(movie.title, "The Matrix");
     EXPECT_EQ(movie.runtime->value(), 8160U);
@@ -96,7 +96,7 @@ TEST(ScraperProvidersTests, TmdbOmdbTvdbAndFanartParseFixtures) {
     omdb.configure(cfg);
     tfm::media::Movie omdbMovie{};
     ASSERT_EQ(omdb.fetchMovie({"tt0133093", tfm::media::ExternalProvider::Imdb, true},
-                              tfm::scraper::LanguageCode::english(), omdbMovie),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), omdbMovie),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(omdbMovie.ratings.size(), 1U);
     EXPECT_NEAR(omdbMovie.ratings[0].score->value(), 8.7F, 0.05F);
@@ -106,7 +106,7 @@ TEST(ScraperProvidersTests, TmdbOmdbTvdbAndFanartParseFixtures) {
     tvdb.configure(cfg);
     tfm::media::TvShow show{};
     ASSERT_EQ(tvdb.fetchTvShow({"81189", tfm::media::ExternalProvider::Tvdb, true},
-                               tfm::scraper::LanguageCode::english(), show),
+                               tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), show),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(show.title, "Breaking Bad");
     EXPECT_EQ(show.status, "Ended");
@@ -116,7 +116,7 @@ TEST(ScraperProvidersTests, TmdbOmdbTvdbAndFanartParseFixtures) {
     std::vector<tfm::media::ArtworkRef> arts{};
     ASSERT_EQ(fanart.fetchArtwork({"603", tfm::media::ExternalProvider::Tmdb, true},
                                   tfm::scraper::ScraperMediaKind::Movie,
-                                  tfm::scraper::LanguageCode::english(), arts),
+                                  tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), arts),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(arts.size(), 2U);
 }
@@ -137,7 +137,7 @@ TEST(ScraperProvidersTests, ImdbRottenTomatoesTraktAndNextEpisodeParseFixtures) 
     tfm::scraper::ImdbScraper imdb{http};
     tfm::media::Movie imdbMovie{};
     ASSERT_EQ(imdb.fetchMovie({"tt0133093", tfm::media::ExternalProvider::Imdb, true},
-                              tfm::scraper::LanguageCode::english(), imdbMovie),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), imdbMovie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(imdbMovie.title, "The Matrix");
     ASSERT_EQ(imdbMovie.ratings.size(), 1U);
@@ -148,7 +148,7 @@ TEST(ScraperProvidersTests, ImdbRottenTomatoesTraktAndNextEpisodeParseFixtures) 
     tfm::scraper::RottenTomatoesScraper rt{http};
     tfm::media::Movie rtMovie{};
     ASSERT_EQ(rt.fetchMovie({"the_matrix", tfm::media::ExternalProvider::Custom, false},
-                            tfm::scraper::LanguageCode::english(), rtMovie),
+                            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), rtMovie),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(rtMovie.ratings.size(), 1U);
     EXPECT_EQ(rtMovie.ratings[0].source, "rottentomatoes");
@@ -160,7 +160,7 @@ TEST(ScraperProvidersTests, ImdbRottenTomatoesTraktAndNextEpisodeParseFixtures) 
     trakt.configure(traktCfg);
     tfm::media::Movie traktMovie{};
     ASSERT_EQ(trakt.fetchMovie({"the-matrix-1999", tfm::media::ExternalProvider::Trakt, true},
-                               tfm::scraper::LanguageCode::english(), traktMovie),
+                               tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), traktMovie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(traktMovie.title, "The Matrix");
     EXPECT_EQ(traktMovie.externalIds.size(), 3U);
@@ -168,7 +168,7 @@ TEST(ScraperProvidersTests, ImdbRottenTomatoesTraktAndNextEpisodeParseFixtures) 
     tfm::scraper::NextEpisodeScraper nextEp{http};
     tfm::media::TvShow show{};
     ASSERT_EQ(nextEp.fetchTvShow({"severance", tfm::media::ExternalProvider::Custom, false},
-                                 tfm::scraper::LanguageCode::english(), show),
+                                 tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), show),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(show.title, "Severance");
     EXPECT_EQ(show.status, "Continuing");
@@ -178,7 +178,7 @@ TEST(ScraperProvidersTests, ImdbRottenTomatoesTraktAndNextEpisodeParseFixtures) 
     tfm::scraper::WikipediaScraper wiki{http};
     tfm::media::Movie wikiMovie{};
     ASSERT_EQ(wiki.fetchMovie({"The Matrix", tfm::media::ExternalProvider::Custom, false},
-                              tfm::scraper::LanguageCode::english(), wikiMovie),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), wikiMovie),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(wikiMovie.title, "The Matrix");
     ASSERT_TRUE(wikiMovie.year.has_value());
@@ -199,13 +199,13 @@ TEST(ScraperProvidersTests, FaultInjectionMapsHttpAndParseErrorsDeterministicall
 
     tfm::media::Movie m{};
     EXPECT_EQ(tmdb.fetchMovie({"netfail", tfm::media::ExternalProvider::Tmdb, true},
-                              tfm::scraper::LanguageCode::english(), m),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), m),
               tfm::scraper::ScraperError::NetworkError);
     EXPECT_EQ(tmdb.fetchMovie({"ratelimit", tfm::media::ExternalProvider::Tmdb, true},
-                              tfm::scraper::LanguageCode::english(), m),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), m),
               tfm::scraper::ScraperError::RateLimited);
     EXPECT_EQ(tmdb.fetchMovie({"badjson", tfm::media::ExternalProvider::Tmdb, true},
-                              tfm::scraper::LanguageCode::english(), m),
+                              tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), m),
               tfm::scraper::ScraperError::ParseError);
 }
 
@@ -299,7 +299,7 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
     std::vector<tfm::media::EpisodeGroup> groups{};
     const tfm::media::ExternalId id{"100", tfm::media::ExternalProvider::Tmdb, true};
 
-    EXPECT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Unauthorized);
 
     tfm::scraper::ScraperConfig cfg{};
@@ -307,13 +307,13 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
     tmdb.configure(cfg);
 
     EXPECT_EQ(tmdb.fetchEpisodeGroups({"", tfm::media::ExternalProvider::Tmdb, true},
-                                      tfm::scraper::LanguageCode::english(), groups),
+                                      tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::NotFound);
 
     // Default SPI implementation returns NotSupported for scrapers that do not override it.
     tfm::scraper::OmdbScraper omdb{http};
     omdb.configure(cfg);
-    EXPECT_EQ(omdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(omdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::NotSupported);
 
     // List + detail round-trip with type mapping and out-of-range filtering.
@@ -338,7 +338,7 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
     http.add("/tv/episode_group/g5", 200U,
              R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":4,"order":2}]}]})");
 
-    ASSERT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(tmdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(groups.size(), 5U);
     EXPECT_EQ(groups[0].order, tfm::media::EpisodeOrder::Aired);
@@ -357,7 +357,7 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
     badHttp.add("/tv/100/episode_groups", 200U, "{bad");
     tfm::scraper::TmdbScraper badTmdb{badHttp};
     badTmdb.configure(cfg);
-    EXPECT_EQ(badTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(badTmdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::ParseError);
 
     // HTTP 429 propagates RateLimited.
@@ -365,7 +365,7 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
     rlHttp.add("/tv/100/episode_groups", 429U, "");
     tfm::scraper::TmdbScraper rlTmdb{rlHttp};
     rlTmdb.configure(cfg);
-    EXPECT_EQ(rlTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(rlTmdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::RateLimited);
 
     // Cap detail calls at 16.
@@ -383,7 +383,7 @@ TEST(ScraperProvidersTests, TmdbEpisodeGroupsEdgeCasesAndBounds) {
                 R"({"groups":[{"order":1,"episodes":[{"season_number":1,"episode_number":1,"order":0}]}]})");
     tfm::scraper::TmdbScraper capTmdb{capHttp};
     capTmdb.configure(cfg);
-    ASSERT_EQ(capTmdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(capTmdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(capHttp.detailCalls, 16U);
     EXPECT_EQ(groups.size(), 16U);
@@ -425,7 +425,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
     std::vector<tfm::media::EpisodeGroup> groups{};
     const tfm::media::ExternalId id{"81189", tfm::media::ExternalProvider::Tvdb, true};
 
-    EXPECT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Unauthorized);
 
     tfm::scraper::ScraperConfig cfg{};
@@ -433,7 +433,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
     tvdb.configure(cfg);
 
     EXPECT_EQ(tvdb.fetchEpisodeGroups({"", tfm::media::ExternalProvider::Tvdb, true},
-                                      tfm::scraper::LanguageCode::english(), groups),
+                                      tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::NotFound);
 
     http.add("/episodes/default", 200U,
@@ -445,7 +445,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
     http.add("/episodes/alternate", 200U,
              R"({"data":{"episodes":[]}})");
 
-    ASSERT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(tvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(groups.size(), 2U);
     EXPECT_EQ(groups[0].order, tfm::media::EpisodeOrder::Dvd);
@@ -466,7 +466,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
     loopHttp.add("/episodes/", 200U, R"({"data":{"episodes":[]}})");
     tfm::scraper::TvdbScraper loopTvdb{loopHttp};
     loopTvdb.configure(cfg);
-    ASSERT_EQ(loopTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(loopTvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(loopHttp.defaultPages, 20U);
 
@@ -475,7 +475,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupsJoinPaginationAndErrors) {
     badHttp.add("/episodes/default", 200U, "{invalid");
     tfm::scraper::TvdbScraper badTvdb{badHttp};
     badTvdb.configure(cfg);
-    EXPECT_EQ(badTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    EXPECT_EQ(badTvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::ParseError);
 }
 
@@ -485,7 +485,7 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
     tfm::scraper::MovieSetResult res{};
     const tfm::media::ExternalId id{"2344", tfm::media::ExternalProvider::Tmdb, true};
 
-    EXPECT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+    EXPECT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::Unauthorized);
 
     tfm::scraper::ScraperConfig cfg{};
@@ -493,12 +493,12 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
     tmdb.configure(cfg);
 
     EXPECT_EQ(tmdb.fetchMovieSet({"", tfm::media::ExternalProvider::Tmdb, true},
-                                 tfm::scraper::LanguageCode::english(), res),
+                                 tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::NotFound);
 
     tfm::scraper::OmdbScraper omdb{http};
     omdb.configure(cfg);
-    EXPECT_EQ(omdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+    EXPECT_EQ(omdb.fetchMovieSet(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::NotSupported);
 
     http.add("/collection/2344?", 200U,
@@ -506,7 +506,7 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
              R"({"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15","overview":"Neo returns.","poster_path":"/p2.jpg"},)"
              R"({"id":603,"title":"The Matrix","release_date":"1999-03-31","overview":"Wake up."},)"
              R"({"id":0,"title":"Invalid"},{"id":999}]})");
-    ASSERT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::LanguageCode::english(), res),
+    ASSERT_EQ(tmdb.fetchMovieSet(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::Ok);
     EXPECT_EQ(res.set.name, "The Matrix Collection");
     EXPECT_EQ(res.set.overview, "Trilogy.");
@@ -527,13 +527,13 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
     tfm::scraper::TmdbScraper errTmdb{errHttp};
     errTmdb.configure(cfg);
     EXPECT_EQ(errTmdb.fetchMovieSet({"1", tfm::media::ExternalProvider::Tmdb, true},
-                                    tfm::scraper::LanguageCode::english(), res),
+                                    tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::ParseError);
     EXPECT_EQ(errTmdb.fetchMovieSet({"2", tfm::media::ExternalProvider::Tmdb, true},
-                                    tfm::scraper::LanguageCode::english(), res),
+                                    tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::RateLimited);
     EXPECT_EQ(errTmdb.fetchMovieSet({"3", tfm::media::ExternalProvider::Tmdb, true},
-                                    tfm::scraper::LanguageCode::english(), res),
+                                    tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::NetworkError);
 
     // Cap parts[] at 128 entries and handle missing optional fields cleanly.
@@ -550,7 +550,7 @@ TEST(ScraperProvidersTests, TmdbFetchMovieSetEdgeCasesAndCap) {
     tfm::scraper::TmdbScraper capTmdb{capHttp};
     capTmdb.configure(cfg);
     ASSERT_EQ(capTmdb.fetchMovieSet({"99", tfm::media::ExternalProvider::Tmdb, true},
-                                    tfm::scraper::LanguageCode::english(), res),
+                                    tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), res),
               tfm::scraper::ScraperError::Ok);
     EXPECT_TRUE(res.set.artwork.empty());
     EXPECT_EQ(res.movies.size(), 128U);
@@ -572,7 +572,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupPaginationSetsTruncatedFlag) {
     tfm::scraper::TvdbScraper truncTvdb{truncHttp};
     truncTvdb.configure(cfg);
     std::vector<tfm::media::EpisodeGroup> groups{};
-    ASSERT_EQ(truncTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(truncTvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(groups.size(), 1U);
     EXPECT_TRUE(groups[0].truncated);
@@ -587,7 +587,7 @@ TEST(ScraperProvidersTests, TvdbEpisodeGroupPaginationSetsTruncatedFlag) {
     okHttp.add("/series/1234/episodes/alternate", 404U, "");
     tfm::scraper::TvdbScraper okTvdb{okHttp};
     okTvdb.configure(cfg);
-    ASSERT_EQ(okTvdb.fetchEpisodeGroups(id, tfm::scraper::LanguageCode::english(), groups),
+    ASSERT_EQ(okTvdb.fetchEpisodeGroups(id, tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()), groups),
               tfm::scraper::ScraperError::Ok);
     ASSERT_EQ(groups.size(), 1U);
     EXPECT_FALSE(groups[0].truncated);

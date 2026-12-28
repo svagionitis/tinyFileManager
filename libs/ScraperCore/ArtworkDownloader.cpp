@@ -488,7 +488,8 @@ ScraperError ArtworkDownloader::aggregateArtwork(
             continue;
         }
         std::vector<ArtworkCandidate> batch{};
-        const ScraperError err{prov->fetchArtworkCandidates(extId, kind, lang, batch)};
+        const ScraperError err{
+            prov->fetchArtworkCandidates(extId, kind, ScrapeOptions::withLanguage(lang), batch)};
         if (err != ScraperError::Ok) {
             lastErr = err;
             continue;
@@ -676,7 +677,8 @@ ScraperError ArtworkDownloader::aggregateTrailers(
             continue;
         }
         std::vector<TrailerResult> batch{};
-        const ScraperError err{prov->fetchTrailersForKind(extId, kind, lang, batch)};
+        const ScraperError err{
+            prov->fetchTrailersForKind(extId, kind, ScrapeOptions::withLanguage(lang), batch)};
         if (err != ScraperError::Ok) {
             lastErr = err;
             continue;

@@ -147,7 +147,10 @@ bool FileManagerController::fetchEpisodeGroups(
     }
 
     const tfm::scraper::ScraperError err{
-        scraper->fetchEpisodeGroups(*chosenId, tfm::scraper::LanguageCode::english(), outGroups)};
+        scraper->fetchEpisodeGroups(
+            *chosenId,
+            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()),
+            outGroups)};
     if (err != tfm::scraper::ScraperError::Ok) {
         outError = QStringLiteral("Remote episode group fetch failed (error %1)")
                        .arg(static_cast<int>(err));
@@ -220,7 +223,10 @@ bool FileManagerController::fetchMovieSet(const QString& tmdbCollectionId,
     }
     const tfm::media::ExternalId extId{idStd, tfm::media::ExternalProvider::Tmdb, true};
     const tfm::scraper::ScraperError err{
-        scraper->fetchMovieSet(extId, tfm::scraper::LanguageCode::english(), outResult)};
+        scraper->fetchMovieSet(
+            extId,
+            tfm::scraper::ScrapeOptions::withLanguage(tfm::scraper::LanguageCode::english()),
+            outResult)};
     if (err != tfm::scraper::ScraperError::Ok) {
         outError = QStringLiteral("TMDb collection fetch failed (error %1)")
                        .arg(static_cast<int>(err));

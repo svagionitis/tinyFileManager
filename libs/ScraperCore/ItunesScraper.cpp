@@ -112,8 +112,9 @@ ScraperError ItunesScraper::search(const ScraperQuery& query,
 }
 
 ScraperError ItunesScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -176,8 +177,9 @@ ScraperError ItunesScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError ItunesScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -297,8 +299,9 @@ ScraperError ItunesScraper::searchMusic(const ScraperQuery& query,
 }
 
 ScraperError ItunesScraper::fetchArtist(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::Artist& outArtist) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -344,8 +347,9 @@ ScraperError ItunesScraper::fetchArtist(const tfm::media::ExternalId& extId,
 }
 
 ScraperError ItunesScraper::fetchAlbum(const tfm::media::ExternalId& extId,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        tfm::media::Album& outAlbum) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;
@@ -422,8 +426,9 @@ ScraperError ItunesScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 }
 
 ScraperError ItunesScraper::fetchSong(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::Song& outSong) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;

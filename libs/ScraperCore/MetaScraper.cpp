@@ -211,7 +211,8 @@ ScraperError MetaScraper::fetchMovie(
         if (!metaScraper) {
             return ScraperError::NotFound;
         }
-        const ScraperError err{metaScraper->fetchMovie(idIt->second, lang, out)};
+        const ScraperError err{
+            metaScraper->fetchMovie(idIt->second, ScrapeOptions::withLanguage(lang), out)};
         if (err == ScraperError::Ok) {
             fetchedCache[slug] = out;
         }
@@ -257,7 +258,8 @@ ScraperError MetaScraper::fetchMovie(
         }
         std::vector<tfm::media::ArtworkRef> arts{};
         const ScraperError err{
-            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::Movie, lang, arts)};
+            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::Movie,
+                                     ScrapeOptions::withLanguage(lang), arts)};
         if (err == ScraperError::Ok) {
             anySuccess = true;
             mergeArtwork(outMovie, arts, seenUrls);
@@ -288,7 +290,8 @@ ScraperError MetaScraper::fetchAlbum(
             continue;
         }
         tfm::media::Album partial{};
-        const ScraperError err{musicScraper->fetchAlbum(idIt->second, lang, partial)};
+        const ScraperError err{
+            musicScraper->fetchAlbum(idIt->second, ScrapeOptions::withLanguage(lang), partial)};
         if (err != ScraperError::Ok) {
             lastError = err;
             continue;
@@ -340,7 +343,8 @@ ScraperError MetaScraper::fetchArtist(
             continue;
         }
         tfm::media::Artist partial{};
-        const ScraperError err{musicScraper->fetchArtist(idIt->second, lang, partial)};
+        const ScraperError err{
+            musicScraper->fetchArtist(idIt->second, ScrapeOptions::withLanguage(lang), partial)};
         if (err != ScraperError::Ok) {
             lastError = err;
             continue;
@@ -385,7 +389,8 @@ ScraperError MetaScraper::fetchSong(
             continue;
         }
         tfm::media::Song partial{};
-        const ScraperError err{musicScraper->fetchSong(idIt->second, lang, partial)};
+        const ScraperError err{
+            musicScraper->fetchSong(idIt->second, ScrapeOptions::withLanguage(lang), partial)};
         if (err != ScraperError::Ok) {
             lastError = err;
             continue;
@@ -434,7 +439,8 @@ ScraperError MetaScraper::fetchTvShow(
         if (!metaScraper) {
             return ScraperError::NotFound;
         }
-        const ScraperError err{metaScraper->fetchTvShow(idIt->second, lang, out)};
+        const ScraperError err{
+            metaScraper->fetchTvShow(idIt->second, ScrapeOptions::withLanguage(lang), out)};
         if (err == ScraperError::Ok) {
             fetchedCache[slug] = out;
         }
@@ -483,7 +489,8 @@ ScraperError MetaScraper::fetchTvShow(
         }
         std::vector<tfm::media::ArtworkRef> arts{};
         const ScraperError err{
-            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::TvShow, lang, arts)};
+            artScraper->fetchArtwork(idIt->second, ScraperMediaKind::TvShow,
+                                     ScrapeOptions::withLanguage(lang), arts)};
         if (err == ScraperError::Ok) {
             anySuccess = true;
             for (const tfm::media::ArtworkRef& art : arts) {

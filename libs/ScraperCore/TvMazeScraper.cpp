@@ -200,8 +200,9 @@ ScraperError TvMazeScraper::search(const ScraperQuery& query,
 }
 
 ScraperError TvMazeScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     (void)extId;
     (void)lang;
     outMovie = tfm::media::Movie{};
@@ -209,8 +210,9 @@ ScraperError TvMazeScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError TvMazeScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     (void)lang;
     if (extId.id.empty()) {
         return ScraperError::InvalidConfig;

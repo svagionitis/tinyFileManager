@@ -118,7 +118,7 @@ ScraperError TmdbScraper::search(const ScraperQuery& query,
 
     const std::string kindSeg{(query.mediaKind == ScraperMediaKind::TvShow) ? "tv" : "movie"};
     const std::string encodedTitle{urlEncode(query.title)};
-    const std::string langStr{query.language.view()};
+    const std::string langStr{query.options.language.view()};
 
     std::string url{buildBaseUrl(config_) + "/search/" + kindSeg + "?query=" + encodedTitle +
                     "&language=" + langStr + "&api_key=" + std::string{config_.apiKey.raw()}};
@@ -182,8 +182,9 @@ ScraperError TmdbScraper::search(const ScraperQuery& query,
 }
 
 ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                     LanguageCode lang,
+                                     const ScrapeOptions& opts,
                                      tfm::media::Movie& outMovie) {
+    const LanguageCode lang{opts.language};
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
     }
@@ -262,8 +263,9 @@ ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError TmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                      LanguageCode lang,
+                                      const ScrapeOptions& opts,
                                       tfm::media::TvShow& outShow) {
+    const LanguageCode lang{opts.language};
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
     }
@@ -310,8 +312,9 @@ ScraperError TmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
 
 ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                        ScraperMediaKind kind,
-                                       LanguageCode lang,
+                                       const ScrapeOptions& opts,
                                        std::vector<tfm::media::ArtworkRef>& outArtwork) {
+    const LanguageCode lang{opts.language};
     outArtwork.clear();
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -367,8 +370,9 @@ ScraperError TmdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
 
 ScraperError TmdbScraper::fetchArtworkCandidates(const tfm::media::ExternalId& extId,
                                                  ScraperMediaKind kind,
-                                                 LanguageCode lang,
+                                                 const ScrapeOptions& opts,
                                                  std::vector<ArtworkCandidate>& outCandidates) {
+    const LanguageCode lang{opts.language};
     outCandidates.clear();
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -426,15 +430,17 @@ ScraperError TmdbScraper::fetchArtworkCandidates(const tfm::media::ExternalId& e
 }
 
 ScraperError TmdbScraper::fetchTrailers(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         std::vector<TrailerResult>& outTrailers) {
-    return fetchTrailersForKind(extId, ScraperMediaKind::Movie, lang, outTrailers);
+    const LanguageCode lang{opts.language};
+    return fetchTrailersForKind(extId, ScraperMediaKind::Movie, opts, outTrailers);
 }
 
 ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& extId,
                                                ScraperMediaKind kind,
-                                               LanguageCode lang,
+                                               const ScrapeOptions& opts,
                                                std::vector<TrailerResult>& outTrailers) {
+    const LanguageCode lang{opts.language};
     outTrailers.clear();
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -502,8 +508,9 @@ ScraperError TmdbScraper::fetchTrailersForKind(const tfm::media::ExternalId& ext
 
 ScraperError TmdbScraper::fetchEpisodeGroups(
     const tfm::media::ExternalId& extId,
-    LanguageCode lang,
+    const ScrapeOptions& opts,
     std::vector<tfm::media::EpisodeGroup>& outGroups) {
+    const LanguageCode lang{opts.language};
     outGroups.clear();
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -618,8 +625,9 @@ ScraperError TmdbScraper::fetchEpisodeGroups(
 }
 
 ScraperError TmdbScraper::fetchMovieSet(const tfm::media::ExternalId& extId,
-                                        LanguageCode lang,
+                                        const ScrapeOptions& opts,
                                         MovieSetResult& outResult) {
+    const LanguageCode lang{opts.language};
     outResult = MovieSetResult{};
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;

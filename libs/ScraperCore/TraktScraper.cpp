@@ -129,7 +129,7 @@ ScraperError TraktScraper::search(const ScraperQuery& query,
 }
 
 ScraperError TraktScraper::fetchMovie(const tfm::media::ExternalId& extId,
-                                      LanguageCode,
+                                      const ScrapeOptions&,
                                       tfm::media::Movie& outMovie) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
@@ -178,7 +178,7 @@ ScraperError TraktScraper::fetchMovie(const tfm::media::ExternalId& extId,
 }
 
 ScraperError TraktScraper::fetchTvShow(const tfm::media::ExternalId& extId,
-                                       LanguageCode,
+                                       const ScrapeOptions&,
                                        tfm::media::TvShow& outShow) {
     if (config_.apiKey.empty()) {
         return ScraperError::Unauthorized;
