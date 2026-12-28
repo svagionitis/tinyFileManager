@@ -181,6 +181,28 @@ ScraperError TmdbScraper::search(const ScraperQuery& query,
     return ScraperError::Ok;
 }
 
+namespace {
+
+[[nodiscard]] std::string sanitizeIsoCountry(std::string_view raw) {
+    if (raw.size() != 2U) {
+        return {};
+    }
+    std::string out{};
+    out.reserve(2U);
+    for (const char ch : raw) {
+        if ((ch >= 'A' && ch <= 'Z')) {
+            out.push_back(ch);
+        } else if (ch >= 'a' && ch <= 'z') {
+            out.push_back(static_cast<char>(ch - ('a' - 'A')));
+        } else {
+            return {};
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
                                      const ScrapeOptions& opts,
                                      tfm::media::Movie& outMovie) {
@@ -193,12 +215,15 @@ ScraperError TmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
     }
 
     const std::string langStr{lang.view()};
+    const std::string region{sanitizeIsoCountry(opts.releaseDateCountry)};
     HttpRequest req{};
     req.url = buildBaseUrl(config_) + "/movie/" + urlEncode(extId.id) +
-              "?language=" + langStr + "&api_key=" + std::string{config_.apiKey.raw()};
+              "?language=" + langStr +
+              (region.empty() ? std::string{} : ("&region=" + region)) +
+              "&api_key=" + std::string{config_.apiKey.raw()};
     req.timeoutMs = config_.timeoutMs;
 
-    const std::string cacheKey{"tmdb:movie:" + langStr + ":" + extId.id};
+    const std::string cacheKey{"tmdb:movie:" + langStr + ":" + region + ":" + extId.id};
     std::string body{};
     const ScraperError err{fetchCachedGet(http_, id_.view(), req, cacheKey, limiter_, cache_, body)};
     if (err != ScraperError::Ok) {

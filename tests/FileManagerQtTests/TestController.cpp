@@ -1150,4 +1150,28 @@ TEST(TestFileManagerQt, SubtitleModelDialogAndAtomicSidecarSave) {
                                     QStringLiteral("")));
 }
 
+TEST(TestFileManagerQt, BuildMetaPolicyAndScrapeOptsMapScrapeSettings) {
+    tfm::media::ScrapeSettings s{tfm::media::ScrapeSettings::defaultMovies()};
+    s.preferredScraper = "tmdb";
+    s.fallbackScrapers = {"tmdb", "imdb", "", "omdb"};
+    s.artworkScrapers = {"fanart", "tmdb"};
+    s.fieldProviders["ratings"] = {"imdb", "omdb"};
+    s.fieldProviders["plot"] = {"tmdb"};
+    s.language = "de";
+    s.certificationCountry = "DE";
+    s.releaseDateCountry = "GR";
+
+    const tfm::scraper::MetaPolicy pol{tfm::qt::FileManagerController::buildMetaPolicy(s)};
+    EXPECT_EQ(pol.coreOrder, (std::vector<std::string>{"tmdb", "imdb", "omdb"}));
+    EXPECT_EQ(pol.artworkOrder, (std::vector<std::string>{"fanart", "tmdb"}));
+    EXPECT_EQ(pol.ratingOrder, (std::vector<std::string>{"imdb", "omdb"}));
+    ASSERT_EQ(pol.fieldOrder.count("plot"), 1U);
+    EXPECT_EQ(pol.fieldOrder.at("plot"), (std::vector<std::string>{"tmdb"}));
+
+    const tfm::scraper::ScrapeOptions opts{tfm::qt::FileManagerController::buildScrapeOpts(s)};
+    EXPECT_EQ(opts.language.view(), "de");
+    EXPECT_EQ(opts.certificationCountry, "DE");
+    EXPECT_EQ(opts.releaseDateCountry, "GR");
+}
+
 } // namespace

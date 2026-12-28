@@ -248,11 +248,25 @@ QWidget* ScraperSettingsDialog::buildCommonTab() {
     auto* grid{new QGridLayout{}};
     constexpr int kCols{3};
     int idx{0};
+    const QStringList allProviders{controller_.allScraperIds()};
     for (const FieldEntry& entry : kScrapeFields) {
-        auto* chk{new QCheckBox{tr(entry.label), fieldsGroup}};
+        auto* cell{new QWidget{fieldsGroup}};
+        auto* cellLayout{new QHBoxLayout{cell}};
+        cellLayout->setContentsMargins(0, 0, 0, 0);
+        auto* chk{new QCheckBox{tr(entry.label), cell}};
         chk->setObjectName(QStringLiteral("field_%1").arg(QLatin1String(entry.key)));
+        auto* provCombo{new QComboBox{cell}};
+        provCombo->setObjectName(
+            QStringLiteral("field_provider_%1").arg(QLatin1String(entry.key)));
+        provCombo->addItem(tr("(Default)"), QString{});
+        for (const QString& slug : allProviders) {
+            provCombo->addItem(slug, slug);
+        }
+        cellLayout->addWidget(chk);
+        cellLayout->addWidget(provCombo);
         fieldChecks_[entry.key] = chk;
-        grid->addWidget(chk, idx / kCols, idx % kCols);
+        fieldProviderCombos_[entry.key] = provCombo;
+        grid->addWidget(cell, idx / kCols, idx % kCols);
         ++idx;
     }
     fieldsOuter->addLayout(grid);
@@ -339,6 +353,15 @@ void ScraperSettingsDialog::loadCommon(int moduleIdx) {
             chk->setChecked(enabled.count(key) > 0U);
         }
     }
+    for (const auto& [key, combo] : fieldProviderCombos_) {
+        const auto it{s.fieldProviders.find(key)};
+        if ((it != s.fieldProviders.end()) && !it->second.empty()) {
+            const int pIdx{combo->findData(QString::fromStdString(it->second.front()))};
+            combo->setCurrentIndex((pIdx >= 0) ? pIdx : 0);
+        } else {
+            combo->setCurrentIndex(0);
+        }
+    }
 }
 
 void ScraperSettingsDialog::saveCommon() {
@@ -376,6 +399,12 @@ void ScraperSettingsDialog::saveCommon() {
     // Empty vector denotes all fields enabled (matches ScrapeSettings default semantics).
     if (checked.size() != fieldChecks_.size()) {
         s.enabledFields = std::move(checked);
+    }
+    for (const auto& [key, combo] : fieldProviderCombos_) {
+        const QString slug{combo->currentData().toString().trimmed()};
+        if (!slug.isEmpty()) {
+            s.fieldProviders[key] = {slug.toStdString()};
+        }
     }
 
     const int idx{moduleCombo_->currentIndex()};

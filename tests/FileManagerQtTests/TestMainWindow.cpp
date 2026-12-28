@@ -2514,6 +2514,9 @@ TEST(FileManagerQtTest, WorkspacePageEnumMatchesNavRailAndHandlesOutOfBounds) {
 TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCases) {
     MockFileSystem fs{};
     FileManagerController ctrl{fs};
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<tfm::qt_test::QtMockMetaScraper>()));
+    ctrl.setScraperRegistry(&reg);
 
     tfm::media::MoviesConfig mc{ctrl.moviesConfig()};
     mc.renamerFolderPattern = "${title} [${year}]";
@@ -2579,6 +2582,11 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCa
     artLangsEdit->setText(QStringLiteral("de, en"));
     subLangsEdit->setText(QStringLiteral("el, en"));
     taglineChk->setChecked(false);
+    auto* certProvCombo{dlg.findChild<QComboBox*>(QStringLiteral("field_provider_certification"))};
+    ASSERT_NE(certProvCombo, nullptr);
+    const int provIdx{certProvCombo->findData(QStringLiteral("tmdb"))};
+    ASSERT_GE(provIdx, 0);
+    certProvCombo->setCurrentIndex(provIdx);
     saveBtn->click();
 
     const tfm::media::MoviesConfig saved{ctrl.moviesConfig()};
@@ -2593,6 +2601,8 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCa
     EXPECT_EQ(saved.scrape.subtitleLanguages, (std::vector<std::string>{"el", "en"}));
     EXPECT_FALSE(saved.scrape.enabledFields.empty());
     EXPECT_EQ(saved.scrape.enabledFields.size(), 28U);
+    ASSERT_EQ(saved.scrape.fieldProviders.count("certification"), 1U);
+    EXPECT_EQ(saved.scrape.fieldProviders.at("certification"), (std::vector<std::string>{"tmdb"}));
 
     // Reset to Defaults restores Movies defaults and updates UI controls.
     resetBtn->click();
@@ -2602,8 +2612,10 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCa
     EXPECT_EQ(ctrl.moviesConfig().scrape.overwritePolicy,
               tfm::media::ScrapeOverwritePolicy::KeepExisting);
     EXPECT_TRUE(ctrl.moviesConfig().scrape.enabledFields.empty());
+    EXPECT_TRUE(ctrl.moviesConfig().scrape.fieldProviders.empty());
     EXPECT_EQ(certEdit->text(), QStringLiteral("US"));
     EXPECT_TRUE(taglineChk->isChecked());
+    EXPECT_EQ(certProvCombo->currentIndex(), 0);
 }
 
 } // namespace

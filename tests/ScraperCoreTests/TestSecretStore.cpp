@@ -13,6 +13,7 @@
 #include "FileTypes.h"
 #include "ISecretStore.h"
 #include "MockFileSystem.h"
+#include "OsSecretStore.h"
 #include "ScraperConfigSchema.h"
 #include "ScraperConfigStore.h"
 #include "ScraperTypes.h"
@@ -192,6 +193,18 @@ TEST(SecretStoreTest, FailsClosedOnWriteErrorAndNeverLeaksSentinelOnMissingKey) 
     ScraperConfig loadedNoStore{};
     ASSERT_EQ(store.load(fs, "tvdb", schema, loadedNoStore), FileError::Ok);
     EXPECT_TRUE(loadedNoStore.apiKey.raw().empty());
+}
+
+TEST(SecretStoreTest, OsSecretStoreFactoryReturnsNonNullAndValidatesKeys) {
+    const auto osStore{tfm::scraper::createOsSecretStore()};
+    ASSERT_NE(osStore, nullptr);
+    std::string out{};
+    const SecretError getErr{osStore->get("../invalid", out)};
+    EXPECT_TRUE((getErr == SecretError::InvalidKey) || (getErr == SecretError::Unavailable));
+    const SecretError setErr{osStore->set("bad/key", "secret")};
+    EXPECT_TRUE((setErr == SecretError::InvalidKey) || (setErr == SecretError::Unavailable));
+    const SecretError delErr{osStore->erase("")};
+    EXPECT_TRUE((delErr == SecretError::InvalidKey) || (delErr == SecretError::Unavailable));
 }
 
 } // namespace

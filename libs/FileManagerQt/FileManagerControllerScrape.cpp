@@ -100,6 +100,40 @@ std::vector<tfm::scraper::ScraperOptionDef> FileManagerController::scraperConfig
     return provider->configSchema();
 }
 
+tfm::scraper::MetaPolicy FileManagerController::buildMetaPolicy(
+    const tfm::media::ScrapeSettings& settings)
+{
+    tfm::scraper::MetaPolicy pol { };
+    if (!settings.preferredScraper.empty()) {
+        pol.coreOrder.push_back(settings.preferredScraper);
+    }
+    for (const std::string& fb : settings.fallbackScrapers) {
+        if (!fb.empty() && fb != settings.preferredScraper) {
+            pol.coreOrder.push_back(fb);
+        }
+    }
+    pol.artworkOrder = settings.artworkScrapers;
+    pol.fieldOrder = settings.fieldProviders;
+    const auto rateIt { settings.fieldProviders.find("ratings") };
+    if ((rateIt != settings.fieldProviders.end()) && !rateIt->second.empty()) {
+        pol.ratingOrder = rateIt->second;
+    } else {
+        pol.ratingOrder = pol.coreOrder;
+    }
+    return pol;
+}
+
+tfm::scraper::ScrapeOptions FileManagerController::buildScrapeOpts(
+    const tfm::media::ScrapeSettings& settings)
+{
+    tfm::scraper::ScrapeOptions opts { };
+    const auto langOpt { tfm::scraper::LanguageCode::create(settings.language) };
+    opts.language = langOpt.value_or(tfm::scraper::LanguageCode::english());
+    opts.certificationCountry = settings.certificationCountry;
+    opts.releaseDateCountry = settings.releaseDateCountry;
+    return opts;
+}
+
 bool FileManagerController::loadScraperConfig(const QString& providerId,
     tfm::scraper::ScraperConfig& outCfg) const
 {

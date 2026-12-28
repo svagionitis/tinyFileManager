@@ -21,6 +21,8 @@ add_library(ScraperCore STATIC
     HdTrailersScraper.cpp
     IHttpClient.h
     ISecretStore.h
+    OsSecretStore.h
+    OsSecretStore.cpp
     ImdbScraper.h
     ImdbScraper.cpp
     IScraper.h
@@ -114,6 +116,10 @@ target_link_libraries(ScraperCore PUBLIC
     FileCore
     Threads::Threads
 )
+
+if(WIN32)
+    target_link_libraries(ScraperCore PRIVATE advapi32)
+endif()
 
 apply_compiler_flags(ScraperCore)
 enforce_zero_qt(ScraperCore)

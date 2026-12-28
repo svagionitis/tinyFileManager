@@ -39,6 +39,7 @@
 #include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
 #include "MediaServerRefresh.h"
+#include "MetaScraper.h"
 #include "MissingEpisodeDetector.h"
 #include "MissingSetMovieDetector.h"
 #include "MediaInspectorBuilder.h"
@@ -426,6 +427,14 @@ public:
 
     /// @brief Update and persist `music.json`.
     void updateMusicConfig(const tfm::media::MusicConfig& cfg);
+
+    /// @brief Convert module ScrapeSettings into a MetaPolicy for MetaScraper.
+    [[nodiscard]] static tfm::scraper::MetaPolicy buildMetaPolicy(
+        const tfm::media::ScrapeSettings& settings);
+
+    /// @brief Convert module ScrapeSettings into runtime ScrapeOptions.
+    [[nodiscard]] static tfm::scraper::ScrapeOptions buildScrapeOpts(
+        const tfm::media::ScrapeSettings& settings);
 
     /// @brief Populate MediaFilesModel and Details text for the selected Movie row.
     /// @param[in] row Zero-based row in MovieTableModel.

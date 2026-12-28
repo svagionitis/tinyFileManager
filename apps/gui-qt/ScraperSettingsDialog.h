@@ -75,6 +75,7 @@ private:
     QLineEdit* subLangsEdit_{nullptr};
     QCheckBox* autoSubChk_{nullptr};
     std::map<std::string, QCheckBox*> fieldChecks_{};
+    std::map<std::string, QComboBox*> fieldProviderCombos_{};
 
     // Providers tab widgets.
     QListWidget* providerList_{nullptr};

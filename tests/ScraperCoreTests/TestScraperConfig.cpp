@@ -833,5 +833,41 @@ TEST(ScraperOptionsTest, DefaultsWithLanguageAndSubtitleQueryPropagation) {
     EXPECT_EQ(sub.capturedLang, "en");
 }
 
+TEST(ScraperOptionsTest, TmdbFetchMovieAppliesValidatedRegionAndDistinctCacheKeys) {
+    RecordingHttpClient http{};
+    http.responseBody = R"({"id":603,"title":"The Matrix","release_date":"1999-03-31"})";
+    RateLimiter limiter{};
+    ResponseCache cache{};
+    TmdbScraper tmdb{http, &limiter, &cache};
+
+    ScraperConfig cfg{ScraperConfigStore::defaultsFor("tmdb", tmdb.configSchema())};
+    cfg.apiKey = ApiKey{"test-key"};
+    tmdb.configure(cfg);
+
+    const tfm::media::ExternalId id{"603", tfm::media::ExternalProvider::Tmdb, true};
+    tfm::media::Movie mov{};
+
+    ScrapeOptions deOpts{};
+    deOpts.releaseDateCountry = "de";
+    ASSERT_EQ(tmdb.fetchMovie(id, deOpts, mov), ScraperError::Ok);
+    ASSERT_EQ(http.requests.size(), 1U);
+    EXPECT_NE(http.requests[0U].url.find("&region=DE"), std::string::npos);
+
+    // Distinct region ("US") must miss the "DE" cache entry and send region=US.
+    ScrapeOptions usOpts{};
+    usOpts.releaseDateCountry = "US";
+    ASSERT_EQ(tmdb.fetchMovie(id, usOpts, mov), ScraperError::Ok);
+    ASSERT_EQ(http.requests.size(), 2U);
+    EXPECT_NE(http.requests[1U].url.find("&region=US"), std::string::npos);
+
+    // Invalid region code is ignored cleanly (no query injection).
+    ScrapeOptions badOpts{};
+    badOpts.releaseDateCountry = "US&evil=1";
+    ASSERT_EQ(tmdb.fetchMovie(id, badOpts, mov), ScraperError::Ok);
+    ASSERT_EQ(http.requests.size(), 3U);
+    EXPECT_EQ(http.requests[2U].url.find("region="), std::string::npos);
+    EXPECT_EQ(http.requests[2U].url.find("evil="), std::string::npos);
+}
+
 } // namespace
 } // namespace tfm::scraper
