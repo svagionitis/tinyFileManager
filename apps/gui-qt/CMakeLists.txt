@@ -22,6 +22,8 @@ add_library(GuiQtCore STATIC
     SubtitleSearchDialog.cpp
     BadgeDelegate.h
     BadgeDelegate.cpp
+    EditorDelegates.h
+    EditorDelegates.cpp
     ArtworkChooserDialog.h
     ArtworkChooserDialog.cpp
     FacetFilterBar.h

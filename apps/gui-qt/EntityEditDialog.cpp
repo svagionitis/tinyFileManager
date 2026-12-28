@@ -24,6 +24,7 @@
 
 #include "ArtworkDownloader.h"
 #include "DisplayFormat.h"
+#include "EditorDelegates.h"
 #include "MediaValueObjects.h"
 
 namespace tfm::gui {
@@ -59,64 +60,62 @@ namespace {
     return out;
 }
 
-void populateArtKindCombo(QComboBox* combo, tfm::media::ArtworkKind selected) {
-    const struct Entry {
-        const char* label;
-        tfm::media::ArtworkKind kind;
-    } kEntries[]{
-        {"Poster", tfm::media::ArtworkKind::Poster},
-        {"Fanart", tfm::media::ArtworkKind::Fanart},
-        {"Banner", tfm::media::ArtworkKind::Banner},
-        {"ClearLogo", tfm::media::ArtworkKind::ClearLogo},
-        {"Thumb", tfm::media::ArtworkKind::Thumb},
-        {"DiscArt", tfm::media::ArtworkKind::DiscArt},
-        {"ClearArt", tfm::media::ArtworkKind::ClearArt},
-        {"KeyArt", tfm::media::ArtworkKind::KeyArt},
-        {"CharacterArt", tfm::media::ArtworkKind::CharacterArt},
-        {"ExtraFanart", tfm::media::ArtworkKind::ExtraFanart},
-        {"ExtraThumbs", tfm::media::ArtworkKind::ExtraThumbs},
-        {"SeasonPoster", tfm::media::ArtworkKind::SeasonPoster},
-        {"SeasonFanart", tfm::media::ArtworkKind::SeasonFanart},
-        {"SeasonBanner", tfm::media::ArtworkKind::SeasonBanner},
-        {"SeasonThumb", tfm::media::ArtworkKind::SeasonThumb},
+[[nodiscard]] std::vector<ComboChoice> artKindChoices() {
+    return {
+        {QStringLiteral("Poster"), static_cast<int>(tfm::media::ArtworkKind::Poster)},
+        {QStringLiteral("Fanart"), static_cast<int>(tfm::media::ArtworkKind::Fanart)},
+        {QStringLiteral("Banner"), static_cast<int>(tfm::media::ArtworkKind::Banner)},
+        {QStringLiteral("ClearLogo"), static_cast<int>(tfm::media::ArtworkKind::ClearLogo)},
+        {QStringLiteral("Thumb"), static_cast<int>(tfm::media::ArtworkKind::Thumb)},
+        {QStringLiteral("DiscArt"), static_cast<int>(tfm::media::ArtworkKind::DiscArt)},
+        {QStringLiteral("ClearArt"), static_cast<int>(tfm::media::ArtworkKind::ClearArt)},
+        {QStringLiteral("KeyArt"), static_cast<int>(tfm::media::ArtworkKind::KeyArt)},
+        {QStringLiteral("CharacterArt"), static_cast<int>(tfm::media::ArtworkKind::CharacterArt)},
+        {QStringLiteral("ExtraFanart"), static_cast<int>(tfm::media::ArtworkKind::ExtraFanart)},
+        {QStringLiteral("ExtraThumbs"), static_cast<int>(tfm::media::ArtworkKind::ExtraThumbs)},
+        {QStringLiteral("SeasonPoster"), static_cast<int>(tfm::media::ArtworkKind::SeasonPoster)},
+        {QStringLiteral("SeasonFanart"), static_cast<int>(tfm::media::ArtworkKind::SeasonFanart)},
+        {QStringLiteral("SeasonBanner"), static_cast<int>(tfm::media::ArtworkKind::SeasonBanner)},
+        {QStringLiteral("SeasonThumb"), static_cast<int>(tfm::media::ArtworkKind::SeasonThumb)},
     };
-    int curIdx{0};
-    for (int i{0}; i < static_cast<int>(sizeof(kEntries) / sizeof(kEntries[0])); ++i) {
-        combo->addItem(QString::fromLatin1(kEntries[i].label), static_cast<int>(kEntries[i].kind));
-        if (kEntries[i].kind == selected) {
-            curIdx = i;
-        }
-    }
-    combo->setCurrentIndex(curIdx);
 }
 
-void populateProviderCombo(QComboBox* combo, tfm::media::ExternalProvider selected) {
-    const struct Entry {
-        const char* label;
-        tfm::media::ExternalProvider prov;
-    } kEntries[]{
-        {"TMDb", tfm::media::ExternalProvider::Tmdb},
-        {"IMDb", tfm::media::ExternalProvider::Imdb},
-        {"TVDb", tfm::media::ExternalProvider::Tvdb},
-        {"Trakt", tfm::media::ExternalProvider::Trakt},
-        {"OFDb", tfm::media::ExternalProvider::Ofdb},
-        {"AniDB", tfm::media::ExternalProvider::AniDb},
-        {"MAL", tfm::media::ExternalProvider::Mal},
-        {"MdbList", tfm::media::ExternalProvider::MdbList},
-        {"MPDB", tfm::media::ExternalProvider::Mpdb},
-        {"TVMaze", tfm::media::ExternalProvider::TvMaze},
-        {"AniList", tfm::media::ExternalProvider::AniList},
-        {"iTunes", tfm::media::ExternalProvider::Itunes},
-        {"Custom", tfm::media::ExternalProvider::Custom},
-    };
-    int curIdx{0};
-    for (int i{0}; i < static_cast<int>(sizeof(kEntries) / sizeof(kEntries[0])); ++i) {
-        combo->addItem(QString::fromLatin1(kEntries[i].label), static_cast<int>(kEntries[i].prov));
-        if (kEntries[i].prov == selected) {
-            curIdx = i;
+[[nodiscard]] QString artKindLabel(tfm::media::ArtworkKind kind) {
+    const int target{static_cast<int>(kind)};
+    for (const ComboChoice& c : artKindChoices()) {
+        if (c.value.toInt() == target) {
+            return c.label;
         }
     }
-    combo->setCurrentIndex(curIdx);
+    return QStringLiteral("Poster");
+}
+
+[[nodiscard]] std::vector<ComboChoice> providerChoices() {
+    return {
+        {QStringLiteral("TMDb"), static_cast<int>(tfm::media::ExternalProvider::Tmdb)},
+        {QStringLiteral("IMDb"), static_cast<int>(tfm::media::ExternalProvider::Imdb)},
+        {QStringLiteral("TVDb"), static_cast<int>(tfm::media::ExternalProvider::Tvdb)},
+        {QStringLiteral("Trakt"), static_cast<int>(tfm::media::ExternalProvider::Trakt)},
+        {QStringLiteral("OFDb"), static_cast<int>(tfm::media::ExternalProvider::Ofdb)},
+        {QStringLiteral("AniDB"), static_cast<int>(tfm::media::ExternalProvider::AniDb)},
+        {QStringLiteral("MAL"), static_cast<int>(tfm::media::ExternalProvider::Mal)},
+        {QStringLiteral("MdbList"), static_cast<int>(tfm::media::ExternalProvider::MdbList)},
+        {QStringLiteral("MPDB"), static_cast<int>(tfm::media::ExternalProvider::Mpdb)},
+        {QStringLiteral("TVMaze"), static_cast<int>(tfm::media::ExternalProvider::TvMaze)},
+        {QStringLiteral("AniList"), static_cast<int>(tfm::media::ExternalProvider::AniList)},
+        {QStringLiteral("iTunes"), static_cast<int>(tfm::media::ExternalProvider::Itunes)},
+        {QStringLiteral("Custom"), static_cast<int>(tfm::media::ExternalProvider::Custom)},
+    };
+}
+
+[[nodiscard]] QString providerLabel(tfm::media::ExternalProvider provider) {
+    const int target{static_cast<int>(provider)};
+    for (const ComboChoice& c : providerChoices()) {
+        if (c.value.toInt() == target) {
+            return c.label;
+        }
+    }
+    return QStringLiteral("Custom");
 }
 
 [[nodiscard]] bool isValidTrailerOrEmpty(const QString& url) {
@@ -400,6 +399,8 @@ void EntityEditDialog::setupUi(const QString& windowTitle, const QString& header
     artworkTable_ = std::make_unique<QTableWidget>(0, 2, artPage).release();
     artworkTable_->setHorizontalHeaderLabels({QStringLiteral("Kind"), QStringLiteral("URL / Path")});
     artworkTable_->horizontalHeader()->setStretchLastSection(true);
+    auto artDel{std::make_unique<ComboBoxDelegate>(artKindChoices(), artworkTable_)};
+    artworkTable_->setItemDelegateForColumn(0, artDel.release());
     artLayout->addWidget(artworkTable_, 1);
     auto artBtns{std::make_unique<QHBoxLayout>().release()};
     QPushButton* addArtBtn{std::make_unique<QPushButton>(QStringLiteral("Add"), artPage).release()};
@@ -462,6 +463,8 @@ void EntityEditDialog::setupUi(const QString& windowTitle, const QString& header
     extIdTable_->setHorizontalHeaderLabels(
         {QStringLiteral("Provider"), QStringLiteral("ID"), QStringLiteral("Primary")});
     extIdTable_->horizontalHeader()->setStretchLastSection(true);
+    auto provDel{std::make_unique<ComboBoxDelegate>(providerChoices(), extIdTable_)};
+    extIdTable_->setItemDelegateForColumn(0, provDel.release());
     tagLayout->addWidget(extIdTable_, 1);
     auto idBtns{std::make_unique<QHBoxLayout>().release()};
     QPushButton* addIdBtn{std::make_unique<QPushButton>(QStringLiteral("Add ID"), tagPage).release()};
@@ -605,9 +608,10 @@ void EntityEditDialog::removeCastRow(int row) {
 void EntityEditDialog::addArtworkRow(tfm::media::ArtworkKind kind, const QString& urlOrPath) {
     const int r{artworkTable_->rowCount()};
     artworkTable_->insertRow(r);
-    auto combo{std::make_unique<QComboBox>(artworkTable_).release()};
-    populateArtKindCombo(combo, kind);
-    artworkTable_->setCellWidget(r, 0, combo);
+    auto kindItemOwner{std::make_unique<QTableWidgetItem>(artKindLabel(kind))};
+    QTableWidgetItem* kindItem{kindItemOwner.release()};
+    kindItem->setData(Qt::UserRole, static_cast<int>(kind));
+    artworkTable_->setItem(r, 0, kindItem);
     artworkTable_->setItem(r, 1, std::make_unique<QTableWidgetItem>(urlOrPath).release());
 }
 
@@ -620,9 +624,10 @@ void EntityEditDialog::removeArtworkRow(int row) {
 void EntityEditDialog::addExtIdRow(tfm::media::ExternalProvider provider, const QString& id, bool isPrimary) {
     const int r{extIdTable_->rowCount()};
     extIdTable_->insertRow(r);
-    auto combo{std::make_unique<QComboBox>(extIdTable_).release()};
-    populateProviderCombo(combo, provider);
-    extIdTable_->setCellWidget(r, 0, combo);
+    auto provItemOwner{std::make_unique<QTableWidgetItem>(providerLabel(provider))};
+    QTableWidgetItem* provItem{provItemOwner.release()};
+    provItem->setData(Qt::UserRole, static_cast<int>(provider));
+    extIdTable_->setItem(r, 0, provItem);
     extIdTable_->setItem(r, 1, std::make_unique<QTableWidgetItem>(id).release());
     auto chk{std::make_unique<QTableWidgetItem>().release()};
     chk->setFlags(chk->flags() | Qt::ItemIsUserCheckable);
@@ -761,9 +766,9 @@ tfm::media::Movie EntityEditDialog::buildMovie() const {
         if (url.empty()) {
             continue;
         }
-        const auto* combo{qobject_cast<const QComboBox*>(artworkTable_->cellWidget(r, 0))};
-        const auto kind{(combo != nullptr)
-                            ? static_cast<tfm::media::ArtworkKind>(combo->currentData().toInt())
+        const QTableWidgetItem* kindItem{artworkTable_->item(r, 0)};
+        const auto kind{(kindItem != nullptr)
+                            ? static_cast<tfm::media::ArtworkKind>(kindItem->data(Qt::UserRole).toInt())
                             : tfm::media::ArtworkKind::Poster};
         m.artwork.push_back(tfm::media::ArtworkRef{url, kind});
     }
@@ -774,9 +779,9 @@ tfm::media::Movie EntityEditDialog::buildMovie() const {
         if (id.empty()) {
             continue;
         }
-        const auto* combo{qobject_cast<const QComboBox*>(extIdTable_->cellWidget(r, 0))};
-        const auto prov{(combo != nullptr)
-                            ? static_cast<tfm::media::ExternalProvider>(combo->currentData().toInt())
+        const QTableWidgetItem* provItem{extIdTable_->item(r, 0)};
+        const auto prov{(provItem != nullptr)
+                            ? static_cast<tfm::media::ExternalProvider>(provItem->data(Qt::UserRole).toInt())
                             : tfm::media::ExternalProvider::Custom};
         const bool isPri{(extIdTable_->item(r, 2) != nullptr) &&
                          (extIdTable_->item(r, 2)->checkState() == Qt::Checked)};
@@ -836,9 +841,9 @@ tfm::media::TvShow EntityEditDialog::buildTvShow() const {
         if (url.empty()) {
             continue;
         }
-        const auto* combo{qobject_cast<const QComboBox*>(artworkTable_->cellWidget(r, 0))};
-        const auto kind{(combo != nullptr)
-                            ? static_cast<tfm::media::ArtworkKind>(combo->currentData().toInt())
+        const QTableWidgetItem* kindItem{artworkTable_->item(r, 0)};
+        const auto kind{(kindItem != nullptr)
+                            ? static_cast<tfm::media::ArtworkKind>(kindItem->data(Qt::UserRole).toInt())
                             : tfm::media::ArtworkKind::Poster};
         s.artwork.push_back(tfm::media::ArtworkRef{url, kind});
     }
@@ -849,9 +854,9 @@ tfm::media::TvShow EntityEditDialog::buildTvShow() const {
         if (id.empty()) {
             continue;
         }
-        const auto* combo{qobject_cast<const QComboBox*>(extIdTable_->cellWidget(r, 0))};
-        const auto prov{(combo != nullptr)
-                            ? static_cast<tfm::media::ExternalProvider>(combo->currentData().toInt())
+        const QTableWidgetItem* provItem{extIdTable_->item(r, 0)};
+        const auto prov{(provItem != nullptr)
+                            ? static_cast<tfm::media::ExternalProvider>(provItem->data(Qt::UserRole).toInt())
                             : tfm::media::ExternalProvider::Custom};
         const bool isPri{(extIdTable_->item(r, 2) != nullptr) &&
                          (extIdTable_->item(r, 2)->checkState() == Qt::Checked)};
@@ -892,9 +897,9 @@ tfm::media::Episode EntityEditDialog::buildEpisode() const {
         if (id.empty()) {
             continue;
         }
-        const auto* combo{qobject_cast<const QComboBox*>(extIdTable_->cellWidget(r, 0))};
-        const auto prov{(combo != nullptr)
-                            ? static_cast<tfm::media::ExternalProvider>(combo->currentData().toInt())
+        const QTableWidgetItem* provItem{extIdTable_->item(r, 0)};
+        const auto prov{(provItem != nullptr)
+                            ? static_cast<tfm::media::ExternalProvider>(provItem->data(Qt::UserRole).toInt())
                             : tfm::media::ExternalProvider::Custom};
         const bool isPri{(extIdTable_->item(r, 2) != nullptr) &&
                          (extIdTable_->item(r, 2)->checkState() == Qt::Checked)};

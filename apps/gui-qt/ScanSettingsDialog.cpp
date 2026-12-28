@@ -19,6 +19,7 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include "EditorDelegates.h"
 #include "FileTypes.h"
 
 namespace tfm::gui {
@@ -112,6 +113,11 @@ void ScanSettingsDialog::setupUi() {
         {QStringLiteral("Device Root"), QStringLiteral("Detected Type"), QStringLiteral("Parallel Ops")});
     deviceTable_->horizontalHeader()->setStretchLastSection(true);
     deviceTable_->setMaximumHeight(110);
+    auto opsDelegate{std::make_unique<SpinBoxDelegate>(
+        static_cast<int>(tfm::file::ScanSettings::kMinParallelOps),
+        static_cast<int>(tfm::file::ScanSettings::kMaxParallelOps),
+        deviceTable_)};
+    deviceTable_->setItemDelegateForColumn(2, opsDelegate.release());
     perfForm->addRow(QStringLiteral("Per-Device Overrides:"), deviceTable_);
     tab1Layout->addWidget(perfGroup);
 
@@ -352,9 +358,12 @@ void ScanSettingsDialog::populateDeviceTable(const tfm::file::ScanSettings& sett
         kindItem->setFlags(kindItem->flags() & ~Qt::ItemIsEditable);
         deviceTable_->setItem(row, 1, kindItem);
 
-        QSpinBox* spin{makeOpsSpin(deviceTable_)};
-        spin->setValue(static_cast<int>(settings.resolveOpsForDevice(dev)));
-        deviceTable_->setCellWidget(row, 2, spin);
+        const int opsVal{static_cast<int>(settings.resolveOpsForDevice(dev))};
+        auto opsItemOwner{std::make_unique<QTableWidgetItem>()};
+        QTableWidgetItem* opsItem{opsItemOwner.release()};
+        opsItem->setData(Qt::EditRole, opsVal);
+        opsItem->setData(Qt::DisplayRole, QString::number(opsVal));
+        deviceTable_->setItem(row, 2, opsItem);
     }
 }
 
@@ -456,10 +465,14 @@ tfm::file::ScanSettings ScanSettingsDialog::currentSettings() const {
 
     for (int row{0}; row < deviceTable_->rowCount(); ++row) {
         const QTableWidgetItem* idItem{deviceTable_->item(row, 0)};
-        const auto* spin{qobject_cast<const QSpinBox*>(deviceTable_->cellWidget(row, 2))};
-        if (idItem != nullptr && spin != nullptr) {
+        const QTableWidgetItem* opsItem{deviceTable_->item(row, 2)};
+        if (idItem != nullptr && opsItem != nullptr) {
             const std::string devId{idItem->text().toUtf8().constData()};
-            (void)out.setDeviceOverride(devId, static_cast<std::uint32_t>(spin->value()));
+            bool ok{false};
+            const int opsVal{opsItem->data(Qt::EditRole).toInt(&ok)};
+            if (ok && (opsVal >= static_cast<int>(tfm::file::ScanSettings::kMinParallelOps))) {
+                (void)out.setDeviceOverride(devId, static_cast<std::uint32_t>(opsVal));
+            }
         }
     }
     return out;

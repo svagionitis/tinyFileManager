@@ -13,6 +13,7 @@
 #include <QWidget>
 
 #include "BadgeDelegate.h"
+#include "EditorDelegates.h"
 #include "IconFactory.h"
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
@@ -1284,6 +1285,96 @@ TEST(FileManagerQtTest, UniformItemSizesEnabledOnListAndTreeViews) {
         EXPECT_TRUE(list->uniformItemSizes());
     }
     EXPECT_GE(artViewCount, 1);
+}
+
+TEST(FileManagerQtTest, EditorDelegatesReplaceCellWidgetsAndRoundTrip) {
+    QStandardItemModel model{2, 2};
+    QWidget host{};
+    QStyleOptionViewItem opt{};
+    opt.rect = QRect{0, 0, 120, 26};
+
+    // SpinBoxDelegate: bounds clamping, invalid input, geometry, and null guards.
+    tfm::gui::SpinBoxDelegate spinDel{1, 16};
+    spinDel.setEditorData(nullptr, model.index(0, 0));
+    spinDel.setModelData(nullptr, &model, model.index(0, 0));
+    spinDel.updateEditorGeometry(nullptr, opt, model.index(0, 0));
+
+    std::unique_ptr<QWidget> spinWidget{spinDel.createEditor(&host, opt, model.index(0, 0))};
+    auto* spin{qobject_cast<QSpinBox*>(spinWidget.get())};
+    ASSERT_NE(spin, nullptr);
+    spinDel.updateEditorGeometry(spin, opt, model.index(0, 0));
+    EXPECT_EQ(spin->geometry(), opt.rect);
+
+    model.setData(model.index(0, 0), 99, Qt::EditRole);
+    spinDel.setEditorData(spin, model.index(0, 0));
+    EXPECT_EQ(spin->value(), 16);
+
+    model.setData(model.index(0, 0), -5, Qt::EditRole);
+    spinDel.setEditorData(spin, model.index(0, 0));
+    EXPECT_EQ(spin->value(), 1);
+
+    model.setData(model.index(0, 0), QStringLiteral("invalid"), Qt::EditRole);
+    spinDel.setEditorData(spin, model.index(0, 0));
+    EXPECT_EQ(spin->value(), 1);
+
+    spin->setValue(7);
+    spinDel.setModelData(spin, &model, model.index(0, 0));
+    EXPECT_EQ(model.data(model.index(0, 0), Qt::EditRole).toInt(), 7);
+    EXPECT_EQ(model.data(model.index(0, 0), Qt::DisplayRole).toString(), QStringLiteral("7"));
+
+    // ComboBoxDelegate: match UserRole, unknown fallback, commit, and null guards.
+    tfm::gui::ComboBoxDelegate comboDel{
+        {{QStringLiteral("Poster"), 10}, {QStringLiteral("Fanart"), 20}}};
+    comboDel.setEditorData(nullptr, model.index(0, 1));
+    comboDel.setModelData(nullptr, &model, model.index(0, 1));
+    comboDel.updateEditorGeometry(nullptr, opt, model.index(0, 1));
+
+    std::unique_ptr<QWidget> comboWidget{comboDel.createEditor(&host, opt, model.index(0, 1))};
+    auto* combo{qobject_cast<QComboBox*>(comboWidget.get())};
+    ASSERT_NE(combo, nullptr);
+    comboDel.updateEditorGeometry(combo, opt, model.index(0, 1));
+    EXPECT_EQ(combo->geometry(), opt.rect);
+
+    model.setData(model.index(0, 1), 20, Qt::UserRole);
+    comboDel.setEditorData(combo, model.index(0, 1));
+    EXPECT_EQ(combo->currentIndex(), 1);
+
+    model.setData(model.index(0, 1), 999, Qt::UserRole);
+    comboDel.setEditorData(combo, model.index(0, 1));
+    EXPECT_EQ(combo->currentIndex(), 0);
+
+    combo->setCurrentIndex(1);
+    comboDel.setModelData(combo, &model, model.index(0, 1));
+    EXPECT_EQ(model.data(model.index(0, 1), Qt::DisplayRole).toString(), QStringLiteral("Fanart"));
+    EXPECT_EQ(model.data(model.index(0, 1), Qt::UserRole).toInt(), 20);
+
+    // Inverted bounds on SpinBoxDelegate normalize safely.
+    tfm::gui::SpinBoxDelegate invertedDel{12, 4};
+    std::unique_ptr<QWidget> invWidget{invertedDel.createEditor(&host, opt, model.index(0, 0))};
+    auto* invSpin{qobject_cast<QSpinBox*>(invWidget.get())};
+    ASSERT_NE(invSpin, nullptr);
+    EXPECT_EQ(invSpin->minimum(), 4);
+    EXPECT_EQ(invSpin->maximum(), 12);
+
+    // EntityEditDialog tables must use delegates, never persistent cellWidget()s.
+    tfm::media::Movie movie{};
+    movie.title = "Test Movie";
+    movie.artwork.push_back(tfm::media::ArtworkRef{"poster.jpg", tfm::media::ArtworkKind::Fanart});
+    movie.externalIds.push_back(
+        tfm::media::ExternalId{"tt1234567", tfm::media::ExternalProvider::Imdb, true});
+    tfm::gui::EntityEditDialog editDlg{movie};
+    for (const QTableWidget* table : editDlg.findChildren<QTableWidget*>()) {
+        for (int r{0}; r < table->rowCount(); ++r) {
+            for (int c{0}; c < table->columnCount(); ++c) {
+                EXPECT_EQ(table->cellWidget(r, c), nullptr);
+            }
+        }
+    }
+    const tfm::media::Movie built{editDlg.buildMovie()};
+    ASSERT_EQ(built.artwork.size(), 1U);
+    EXPECT_EQ(built.artwork[0U].kind, tfm::media::ArtworkKind::Fanart);
+    ASSERT_EQ(built.externalIds.size(), 1U);
+    EXPECT_EQ(built.externalIds[0U].provider, tfm::media::ExternalProvider::Imdb);
 }
 
 } // namespace
