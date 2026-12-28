@@ -12,6 +12,7 @@
 #include "MediaEntities.h"
 #include "MediaScanSettings.h"
 #include "MetadataMerge.h"
+#include "ModuleConfigs.h"
 #include "NfoCodec.h"
 #include "ScanSettings.h"
 #include "UtfSymbols.h"
@@ -83,6 +84,7 @@ enum class TuiPendingAction : std::uint8_t {
     CleanTempFiles,
     ApplyFilter,
     SaveSettings,
+    ShowScrapers,
     ListMovieSets,
     ToggleApiServer
 };
@@ -133,6 +135,10 @@ struct TuiState final {
     tfm::file::ScanSettings scanSettings { };
     tfm::media::MediaScanSettings mediaScanSettings { };
     tfm::media::NfoDialect nfoDialect { tfm::media::NfoDialect::Kodi };
+    tfm::media::ScrapeOverwritePolicy overwritePolicy {
+        tfm::media::ScrapeOverwritePolicy::KeepExisting
+    };
+    std::string scrapeLanguage { "en" };
     TuiScrapeStage scrapeStage { TuiScrapeStage::Search };
     std::string scrapeQuery { };
     std::string scrapeProvider { "all" };

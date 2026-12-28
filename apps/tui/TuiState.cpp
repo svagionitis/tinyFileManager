@@ -504,11 +504,39 @@ void handleModalKey(TuiState& state, const KeyEvent& ev) {
                 state.statusText = state.mediaScanSettings.probeMediaOnScan
                                        ? "Probe on scan: ON"
                                        : "Probe on scan: OFF";
-            } else {
+            } else if (state.modalIdx == 6U) {
                 const std::uint8_t next{static_cast<std::uint8_t>(
                     (static_cast<std::uint8_t>(state.nfoDialect) + 1U) % 5U)};
                 state.nfoDialect = static_cast<tfm::media::NfoDialect>(next);
                 state.statusText = "NFO dialect updated";
+            } else if (state.modalIdx == 7U) {
+                const std::uint8_t next{static_cast<std::uint8_t>(
+                    (static_cast<std::uint8_t>(state.overwritePolicy) + 1U) % 3U)};
+                state.overwritePolicy = static_cast<tfm::media::ScrapeOverwritePolicy>(next);
+                const char* slug{"keep_existing"};
+                if (state.overwritePolicy ==
+                    tfm::media::ScrapeOverwritePolicy::OverwriteSelected) {
+                    slug = "overwrite_selected";
+                } else if (state.overwritePolicy ==
+                           tfm::media::ScrapeOverwritePolicy::ForceOverwrite) {
+                    slug = "force_overwrite";
+                }
+                state.statusText = std::string{"Overwrite policy: "} + slug;
+            } else if (state.modalIdx == 8U) {
+                static constexpr const char* kLangs[]{"en", "de", "fr", "es", "it", "ja", "el"};
+                std::size_t nextIdx{0U};
+                for (std::size_t i{0U}; i < 7U; ++i) {
+                    if (state.scrapeLanguage == kLangs[i]) {
+                        nextIdx = (i + 1U) % 7U;
+                        break;
+                    }
+                }
+                state.scrapeLanguage = kLangs[nextIdx];
+                state.statusText = "Scrape language: " + state.scrapeLanguage;
+            } else {
+                state.pendingAction = TuiPendingAction::ShowScrapers;
+                state.modal = TuiModalKind::None;
+                return;
             }
             state.pendingAction = TuiPendingAction::SaveSettings;
         }
@@ -736,6 +764,12 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
     } else if (low == 'c') {
         state.modal = TuiModalKind::ScanSettings;
         state.modalIdx = 0U;
+        const char* owSlug{"keep_existing"};
+        if (state.overwritePolicy == tfm::media::ScrapeOverwritePolicy::OverwriteSelected) {
+            owSlug = "overwrite_selected";
+        } else if (state.overwritePolicy == tfm::media::ScrapeOverwritePolicy::ForceOverwrite) {
+            owSlug = "force_overwrite";
+        }
         state.modalLines = {
             "Compare: File Time and Size",
             "Compare: File Size Only",
@@ -744,7 +778,10 @@ void TuiController::handleKey(TuiState& state, const KeyEvent& ev) {
             "Threads: Fixed",
             std::string{"Probe Media on Scan: "} +
                 (state.mediaScanSettings.probeMediaOnScan ? "ON" : "OFF"),
-            "Cycle NFO Dialect (Kodi17/Kodi16/Jellyfin/Plex/MediaPortal)"};
+            "Cycle NFO Dialect (Kodi17/Kodi16/Jellyfin/Plex/MediaPortal)",
+            std::string{"Cycle Overwrite Policy: "} + owSlug,
+            "Cycle Scrape Language: " + state.scrapeLanguage,
+            "Provider Config Summary (read-only)"};
     }
 }
 

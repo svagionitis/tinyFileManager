@@ -156,8 +156,11 @@ public:
     /// @brief Apply faceted MediaFilter query expression when state.filterText has facet tokens.
     static void applyFacetFilter(TuiState& state, TuiActionContext& ctx);
 
-    /// @brief Persist updated ScanSettings, MediaScanSettings, and NfoDialect to workspace.
+    /// @brief Persist updated ScanSettings, MediaScanSettings, NfoDialect, and ScrapeSettings.
     static void saveSettings(TuiState& state, TuiActionContext& ctx);
+
+    /// @brief Populate a read-only modal summarizing configured scraper providers (secrets redacted).
+    static void showScraperCfg(TuiState& state, TuiActionContext& ctx);
 };
 
 } // namespace tfm::tui

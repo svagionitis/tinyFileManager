@@ -90,6 +90,8 @@ TuiApp::TuiApp(ITerminal& terminal, TuiState initialState, tfm::media::LibraryWo
         state_.sourceLines = formatSourceLines(workspace_->sources());
         state_.scanSettings = workspace_->scanSettings();
         state_.mediaScanSettings = workspace_->mediaScanSettings();
+        state_.overwritePolicy = workspace_->moduleConfigs().movies.scrape.overwritePolicy;
+        state_.scrapeLanguage = workspace_->moduleConfigs().movies.scrape.language;
         refreshAllTabs();
         if (!workspace_->pendingRenameJournalPath().empty()) {
             state_.pendingRenameJournal = true;
@@ -189,6 +191,7 @@ void TuiApp::executePendingAction() {
         (action == TuiPendingAction::CleanTempFiles) ||
         (action == TuiPendingAction::ApplyFilter) ||
         (action == TuiPendingAction::SaveSettings) ||
+        (action == TuiPendingAction::ShowScrapers) ||
         (action == TuiPendingAction::ListMovieSets) ||
         (action == TuiPendingAction::ToggleApiServer)) {
         executeParityAction(action);
@@ -790,6 +793,8 @@ void TuiApp::executeParityAction(TuiPendingAction action) {
         TuiActions::applyFacetFilter(state_, actionCtx_);
     } else if (action == TuiPendingAction::SaveSettings) {
         TuiActions::saveSettings(state_, actionCtx_);
+    } else if (action == TuiPendingAction::ShowScrapers) {
+        TuiActions::showScraperCfg(state_, actionCtx_);
     } else if (action == TuiPendingAction::ListMovieSets) {
         TuiActions::listMovieSets(state_, actionCtx_);
     } else if (action == TuiPendingAction::ToggleApiServer) {

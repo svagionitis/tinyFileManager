@@ -514,4 +514,80 @@ TEST(TestTuiParity, HotkeysMAndSDispatchWithoutCollidingWithLowercase) {
     EXPECT_FALSE(okApp.state().apiServerActive);
 }
 
+TEST(TestTuiParity, ScraperSettingsCyclesPolicyLanguageAndRedactsProviderSummary) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/tui_cfg/data/scrapers"), tfm::file::FileError::Ok);
+    const std::string_view cfgJson{
+        R"({"version":1,"providerId":"tmdb","apiKey":"TOP_SECRET_KEY","baseUrl":"https://custom.api","timeoutMs":10000,"options":{}})"};
+    std::vector<std::uint8_t> cfgBytes{};
+    cfgBytes.reserve(cfgJson.size());
+    for (const char ch : cfgJson) {
+        cfgBytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
+    ASSERT_EQ(fs.writeAtomic("/tui_cfg/data/scrapers/tmdb.json", cfgBytes),
+              tfm::file::FileError::Ok);
+
+    tfm::media::LibraryWorkspace ws{fs, "/tui_cfg"};
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<ParityMockArtTrailerProvider>()));
+
+    tfm::tui::TuiState st{};
+    st.scrapeLanguage = "zz"; // unknown language resets to "en"
+
+    tfm::tui::TuiActionContext ctx{};
+    ctx.fs = &fs;
+    ctx.workspace = &ws;
+    ctx.registry = &reg;
+
+    // Row 7 cycles overwritePolicy: KeepExisting -> OverwriteSelected -> ForceOverwrite -> KeepExisting.
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    ASSERT_EQ(st.modal, tfm::tui::TuiModalKind::ScanSettings);
+    ASSERT_EQ(st.modalLines.size(), 10U);
+    st.modalIdx = 7U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.overwritePolicy, tfm::media::ScrapeOverwritePolicy::OverwriteSelected);
+    tfm::tui::TuiActions::saveSettings(st, ctx);
+    EXPECT_EQ(ws.moduleConfigs().movies.scrape.overwritePolicy,
+              tfm::media::ScrapeOverwritePolicy::OverwriteSelected);
+
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    st.modalIdx = 7U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.overwritePolicy, tfm::media::ScrapeOverwritePolicy::ForceOverwrite);
+
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    st.modalIdx = 7U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.overwritePolicy, tfm::media::ScrapeOverwritePolicy::KeepExisting);
+
+    // Row 8 cycles scrapeLanguage ("zz" -> "en" -> "de") and persists.
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    st.modalIdx = 8U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.scrapeLanguage, "en");
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    st.modalIdx = 8U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.scrapeLanguage, "de");
+    tfm::tui::TuiActions::saveSettings(st, ctx);
+    EXPECT_EQ(ws.moduleConfigs().movies.scrape.language, "de");
+
+    // Row 9 triggers ShowScrapers and never leaks raw apiKey.
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Char, 'c'});
+    st.modalIdx = 9U;
+    tfm::tui::TuiController::handleKey(st, KeyEvent{KeyKind::Enter, '\0'});
+    EXPECT_EQ(st.pendingAction, tfm::tui::TuiPendingAction::ShowScrapers);
+    tfm::tui::TuiActions::showScraperCfg(st, ctx);
+    EXPECT_EQ(st.modal, tfm::tui::TuiModalKind::Doctor);
+    ASSERT_EQ(st.modalLines.size(), 1U);
+    EXPECT_EQ(st.modalLines[0].find("TOP_SECRET_KEY"), std::string::npos);
+    EXPECT_NE(st.modalLines[0].find("apiKey=<SET>"), std::string::npos);
+    EXPECT_NE(st.modalLines[0].find("https://custom.api"), std::string::npos);
+
+    // Missing registry fails gracefully without crashing.
+    tfm::tui::TuiActionContext emptyCtx{};
+    tfm::tui::TuiActions::showScraperCfg(st, emptyCtx);
+    EXPECT_NE(st.statusText.find("unavailable"), std::string::npos);
+}
+
 } // namespace

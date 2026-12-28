@@ -37,6 +37,7 @@
 #include "NfoCodec.h"
 #include "NfoNamingPolicy.h"
 #include "RenameJournal.h"
+#include "ScraperConfigStore.h"
 #include "TempFileCleaner.h"
 #include "TraktAuth.h"
 #include "TraktSyncClient.h"
@@ -856,7 +857,49 @@ void TuiActions::saveSettings(TuiState& state, TuiActionContext& ctx) {
     ctx.workspace->setMediaScanSettings(state.mediaScanSettings);
     tfm::media::MoviesConfig mc{ctx.workspace->moduleConfigs().movies};
     mc.nfoFormat = std::string{tfm::media::NfoCodec::dialectSlug(state.nfoDialect)};
+    mc.scrape.overwritePolicy = state.overwritePolicy;
+    mc.scrape.language = state.scrapeLanguage;
     ctx.workspace->setMoviesConfig(mc);
+}
+
+void TuiActions::showScraperCfg(TuiState& state, TuiActionContext& ctx) {
+    state.modalLines.clear();
+    if (ctx.registry == nullptr) {
+        state.statusText = "Provider summary unavailable: no scraper registry";
+        return;
+    }
+    const auto providers{ctx.registry->listAll()};
+    const std::string cfgDir{
+        (ctx.workspace != nullptr && !ctx.workspace->dataDir().empty())
+            ? (ctx.workspace->dataDir() + "/scrapers")
+            : std::string{}};
+    tfm::scraper::ScraperConfigStore store{cfgDir};
+
+    state.modalLines.reserve(providers.size());
+    for (const auto& p : providers) {
+        if (!p) {
+            continue;
+        }
+        const std::string slug{p->id().view()};
+        const auto schema{p->configSchema()};
+        std::string line{slug + "  opts=" + std::to_string(schema.size())};
+        if ((ctx.fs != nullptr) && !cfgDir.empty()) {
+            tfm::scraper::ScraperConfig cfg{};
+            if (store.load(*ctx.fs, slug, schema, cfg) == tfm::file::FileError::Ok) {
+                line.append(cfg.apiKey.raw().empty() ? "  apiKey=<EMPTY>" : "  apiKey=<SET>");
+                if (!cfg.baseUrl.empty()) {
+                    line.append("  url=" + cfg.baseUrl);
+                }
+            } else {
+                line.append("  apiKey=<EMPTY>");
+            }
+        }
+        state.modalLines.push_back(std::move(line));
+    }
+    state.modal = TuiModalKind::Doctor;
+    state.modalIdx = 0U;
+    state.statusText = "Providers: " + std::to_string(state.modalLines.size()) +
+                       " (read-only, secrets redacted)";
 }
 
 void TuiActions::runPostProcess(TuiState& state,
