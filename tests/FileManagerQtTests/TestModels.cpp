@@ -324,6 +324,49 @@ TEST(FileManagerQtTest, VisualInspectorWidgetDisplaysArtworkLinksCastAndLauncher
     EXPECT_FALSE(widget.openFolderButton()->isEnabled());
 }
 
+TEST(FileManagerQtTest, VisualInspectorWidgetHandlesPixelSizedAppFontWithoutWarning) {
+    struct FontGuard {
+        QFont original{QApplication::font()};
+        ~FontGuard() { QApplication::setFont(original); }
+    } fontGuard{};
+
+    static int sPointSizeWarnings{0};
+    sPointSizeWarnings = 0;
+    const QtMessageHandler prevHandler{qInstallMessageHandler(
+        [](QtMsgType, const QMessageLogContext&, const QString& msg) {
+            if (msg.contains(QStringLiteral("QFont::setPointSize"))) {
+                ++sPointSizeWarnings;
+            }
+        })};
+    struct HandlerGuard {
+        QtMessageHandler prev{nullptr};
+        ~HandlerGuard() { qInstallMessageHandler(prev); }
+    } handlerGuard{prevHandler};
+
+    QFont pixelFont{QApplication::font()};
+    pixelFont.setPixelSize(12);
+    QApplication::setFont(pixelFont);
+
+    tfm::gui::VisualInspectorWidget widget{};
+    tfm::media::InspectorViewData data{};
+    data.heading = "Inception";
+    data.castCards.push_back({"Leonardo DiCaprio", "Cobb", ""});
+    widget.setInspectorData(data);
+
+    EXPECT_EQ(sPointSizeWarnings, 0);
+    const QList<QLabel*> labels{widget.findChildren<QLabel*>()};
+    bool foundCastLabel{false};
+    for (const QLabel* label : labels) {
+        ASSERT_NE(label, nullptr);
+        if (label->text() == QStringLiteral("Leonardo DiCaprio")) {
+            foundCastLabel = true;
+            EXPECT_EQ(label->font().pixelSize(), 11);
+            EXPECT_EQ(label->font().pointSize(), -1);
+        }
+    }
+    EXPECT_TRUE(foundCastLabel);
+}
+
 
 TEST(FileManagerQtTest, I18nManagerValidatesLocaleTagsFallsBackAndRetranslates) {
     // Valid locale tags.

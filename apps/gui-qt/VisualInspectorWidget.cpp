@@ -28,6 +28,16 @@ namespace tfm::gui {
 
 namespace {
 
+[[nodiscard]] QFont adjustFontSize(const QFont& base, int delta, int minSize) {
+    QFont adjusted{base};
+    if (adjusted.pixelSize() > 0) {
+        adjusted.setPixelSize(std::max(minSize, adjusted.pixelSize() + delta));
+    } else if (adjusted.pointSize() > 0) {
+        adjusted.setPointSize(std::max(minSize, adjusted.pointSize() + delta));
+    }
+    return adjusted;
+}
+
 [[nodiscard]] QString toQStr(const std::string& text) {
     return QString::fromUtf8(text.c_str(), static_cast<qsizetype>(text.size()));
 }
@@ -94,9 +104,8 @@ VisualInspectorWidget::VisualInspectorWidget(QWidget* parent)
     auto headOwner{std::make_unique<QLabel>(this)};
     headingLabel_ = headOwner.release();
     headingLabel_->setWordWrap(true);
-    QFont headFont{headingLabel_->font()};
+    QFont headFont{adjustFontSize(headingLabel_->font(), 1, 1)};
     headFont.setBold(true);
-    headFont.setPointSize(headFont.pointSize() + 1);
     headingLabel_->setFont(headFont);
     metaCol->addWidget(headingLabel_);
 
@@ -218,9 +227,7 @@ void VisualInspectorWidget::rebuildCastStrip(const std::vector<tfm::media::CastC
         auto nameOwner{std::make_unique<QLabel>(toQStr(member.name), card)};
         QLabel* nameLbl{nameOwner.release()};
         nameLbl->setAlignment(Qt::AlignCenter);
-        QFont nf{nameLbl->font()};
-        nf.setPointSize(std::max(7, nf.pointSize() - 1));
-        nameLbl->setFont(nf);
+        nameLbl->setFont(adjustFontSize(nameLbl->font(), -1, 7));
         col->addWidget(nameLbl);
 
         castLayout_->addWidget(card);
