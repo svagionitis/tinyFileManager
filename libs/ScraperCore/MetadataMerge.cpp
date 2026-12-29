@@ -643,4 +643,110 @@ std::vector<FieldDiffRow> MetadataMerge::diffSong(const tfm::media::Song& curren
     return rows;
 }
 
+namespace {
+
+void appendJsonEscapedStr(std::string& out, std::string_view raw) {
+    out.push_back('"');
+    for (const char ch : raw) {
+        const auto byte{static_cast<std::uint8_t>(static_cast<unsigned char>(ch))};
+        switch (ch) {
+            case '"':  out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (byte < 0x20U) {
+                    static constexpr char kHex[] = "0123456789abcdef";
+                    out += "\\u00";
+                    out.push_back(kHex[(byte >> 4U) & 0x0FU]);
+                    out.push_back(kHex[byte & 0x0FU]);
+                } else {
+                    out.push_back(ch);
+                }
+                break;
+        }
+    }
+    out.push_back('"');
+}
+
+} // namespace
+
+std::vector<FieldDiffProvRow> MetadataMerge::diffMovieProv(
+    const tfm::media::Movie& current,
+    const tfm::media::Movie& scraped,
+    const tfm::media::FieldProvenanceMap& prov,
+    std::string_view nextProvider) {
+    const std::vector<FieldDiffRow> base{diffMovie(current, scraped)};
+    std::vector<FieldDiffProvRow> out{};
+    out.reserve(base.size());
+    for (const FieldDiffRow& row : base) {
+        FieldDiffProvRow item{};
+        item.diff = row;
+        item.nextProvider = std::string{nextProvider};
+        const auto it{prov.find(row.fieldKey)};
+        if (it != prov.end()) {
+            item.lockedManual = it->second.isManualEdit;
+            item.currentProvider = it->second.isManualEdit ? std::string{"manual"}
+                                                           : it->second.providerId;
+        }
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
+std::string MetadataMerge::formatDiffText(const std::vector<FieldDiffProvRow>& rows) {
+    std::string out{};
+    for (const FieldDiffProvRow& row : rows) {
+        if (!row.diff.differs) {
+            continue;
+        }
+        out.append(row.lockedManual ? "[LOCKED] " : "[CHANGE] ");
+        out.append(row.diff.fieldKey);
+        if (!row.currentProvider.empty()) {
+            out.append(" (");
+            out.append(row.currentProvider);
+            out.append(" -> ");
+            out.append(row.nextProvider);
+            out.append(")");
+        }
+        out.append(": \"");
+        out.append(row.diff.currentSummary);
+        out.append("\" => \"");
+        out.append(row.diff.scrapedSummary);
+        out.append("\"\n");
+    }
+    return out;
+}
+
+std::string MetadataMerge::formatDiffJson(const std::vector<FieldDiffProvRow>& rows) {
+    std::string out{"["};
+    bool first{true};
+    for (const FieldDiffProvRow& row : rows) {
+        if (!first) {
+            out.push_back(',');
+        }
+        first = false;
+        out += "{\"field\":";
+        appendJsonEscapedStr(out, row.diff.fieldKey);
+        out += ",\"current\":";
+        appendJsonEscapedStr(out, row.diff.currentSummary);
+        out += ",\"scraped\":";
+        appendJsonEscapedStr(out, row.diff.scrapedSummary);
+        out += ",\"differs\":";
+        out += row.diff.differs ? "true" : "false";
+        out += ",\"currentProvider\":";
+        appendJsonEscapedStr(out, row.currentProvider);
+        out += ",\"nextProvider\":";
+        appendJsonEscapedStr(out, row.nextProvider);
+        out += ",\"lockedManual\":";
+        out += row.lockedManual ? "true" : "false";
+        out.push_back('}');
+    }
+    out.push_back(']');
+    return out;
+}
+
 } // namespace tfm::scraper

@@ -73,6 +73,7 @@
 #include "ScraperValueObjects.h"
 #include "TempFileCleaner.h"
 #include "AspectRatioDetector.h"
+#include "BatchRetryQueue.h"
 #include "CompositeMediaProbe.h"
 #include "StillFrameGrabber.h"
 #include "SubtitleDownloader.h"
@@ -724,6 +725,33 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             return CliExitCode::RuntimeError;
         }
         out_ << "Unpinned \"" << req.scraperTitle << "\"\n";
+        return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "retry") {
+        const std::string queuePath{
+            (req.dataDir.empty() ? std::string{"data"} : req.dataDir) + "/batch_retry.json"};
+        tfm::scraper::BatchRetryQueue queue{};
+        (void)queue.load(fs_, queuePath);
+        if (req.scraperKey == "prune") {
+            const std::size_t pruned{queue.pruneExhausted()};
+            if (!queue.save(fs_, queuePath)) {
+                err_ << "Error: Failed to save retry queue\n";
+                return CliExitCode::RuntimeError;
+            }
+            if (req.jsonOutput) {
+                out_ << "{\"pruned\":" << pruned << ",\"remaining\":" << queue.size() << "}\n";
+            } else {
+                out_ << "Pruned " << pruned << " exhausted item(s); remaining: "
+                     << queue.size() << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        if (req.jsonOutput) {
+            out_ << "{\"count\":" << queue.size() << "}\n";
+        } else {
+            out_ << "Pending retry items: " << queue.size() << "\n";
+        }
         return CliExitCode::Ok;
     }
 

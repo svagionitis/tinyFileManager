@@ -5,6 +5,8 @@ add_library(ScraperCore STATIC
     AniListScraper.cpp
     ArtworkDownloader.h
     ArtworkDownloader.cpp
+    BatchRetryQueue.h
+    BatchRetryQueue.cpp
     ActorThumbCache.h
     ActorThumbCache.cpp
     BsPlayerScraper.h
@@ -111,6 +113,8 @@ add_library(ScraperCore STATIC
     WikipediaScraper.cpp
     YifySubtitlesScraper.h
     YifySubtitlesScraper.cpp
+    ZipInflate.h
+    ZipInflate.cpp
 )
 
 target_include_directories(ScraperCore PUBLIC

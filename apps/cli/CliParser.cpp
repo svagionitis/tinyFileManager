@@ -1782,6 +1782,14 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             if (res.request.scraperAction == "list" || res.request.scraperAction == "pins") {
                 break;
             }
+            if (res.request.scraperAction == "retry") {
+                if (positionals.size() < 2U ||
+                    (positionals[1U] != "list" && positionals[1U] != "prune")) {
+                    return usageErr("`scraper retry` requires `list` or `prune`");
+                }
+                res.request.scraperKey = positionals[1U];
+                break;
+            }
             if (res.request.scraperAction == "doctor") {
                 if (positionals.size() >= 2U) {
                     res.request.scraperProviderId = positionals[1U];
@@ -1825,7 +1833,7 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.scraperKey = positionals[2U];
                 res.request.scraperValue = positionals[3U];
             } else {
-                return usageErr("Invalid scraper action (expected list|show|set|reset|doctor|pin|unpin|reject|pins): " +
+                return usageErr("Invalid scraper action (expected list|show|set|reset|doctor|pin|unpin|reject|pins|retry): " +
                                 res.request.scraperAction);
             }
             break;

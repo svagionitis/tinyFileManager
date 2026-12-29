@@ -24,6 +24,7 @@
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
 #include "SubtitleEncoding.h"
+#include "ZipInflate.h"
 
 namespace tfm::scraper {
 
@@ -651,6 +652,7 @@ bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes, std::
             break;
         }
         ++entries;
+        const std::uint16_t flags{readLe16(rawBytes.data() + off + 6U)};
         const std::uint16_t method{readLe16(rawBytes.data() + off + 8U)};
         const std::uint32_t compSize{readLe32(rawBytes.data() + off + 18U)};
         const std::uint16_t nameLen{readLe16(rawBytes.data() + off + 26U)};
@@ -664,14 +666,40 @@ bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes, std::
         if (!isSafeZipName(name)) {
             return false;
         }
-        if ((method == 0U) && hasSubExt(name) && (compSize > 0U) &&
-            (compSize <= kMaxPayloadBytes)) {
-            const std::string_view content{rawBytes.substr(hdrEnd, compSize)};
-            if (content.find('\0') != std::string_view::npos) {
-                return false;
+        const bool isEncrypted{(flags & 0x0001U) != 0U};
+        if (isEncrypted) {
+            return false;
+        }
+        if (hasSubExt(name) && (compSize > 0U) && (compSize <= kMaxPayloadBytes)) {
+            if (method == 0U) {
+                const std::string_view content{rawBytes.substr(hdrEnd, compSize)};
+                if (content.find('\0') != std::string_view::npos) {
+                    return false;
+                }
+                outText.assign(content.data(), content.size());
+                return true;
             }
-            outText.assign(content.data(), content.size());
-            return true;
+            if (method == 8U) {
+                std::vector<std::uint8_t> inflated{};
+                const InflateError infErr{inflateDeflate(
+                    reinterpret_cast<const std::uint8_t*>(rawBytes.data() + hdrEnd),
+                    static_cast<std::size_t>(compSize),
+                    kMaxPayloadBytes,
+                    inflated)};
+                if (infErr != InflateError::Ok || inflated.empty()) {
+                    return false;
+                }
+                outText.clear();
+                outText.reserve(inflated.size());
+                for (const std::uint8_t b : inflated) {
+                    if (b == 0U) {
+                        outText.clear();
+                        return false;
+                    }
+                    outText.push_back(static_cast<char>(static_cast<unsigned char>(b)));
+                }
+                return true;
+            }
         }
         off = hdrEnd + static_cast<std::size_t>(compSize);
     }

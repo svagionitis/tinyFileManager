@@ -438,6 +438,12 @@ CliExitCode CliApp::runSubs(const CliRequest& req) {
         } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "cp1252") ||
                    tfm::file::equalsIgnoreCase(req.subsEncoding, "windows-1252")) {
             encHint = tfm::scraper::SubtitleEncoding::Windows1252;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "cp1251") ||
+                   tfm::file::equalsIgnoreCase(req.subsEncoding, "windows-1251")) {
+            encHint = tfm::scraper::SubtitleEncoding::Windows1251;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "cp1250") ||
+                   tfm::file::equalsIgnoreCase(req.subsEncoding, "windows-1250")) {
+            encHint = tfm::scraper::SubtitleEncoding::Windows1250;
         } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "latin1") ||
                    tfm::file::equalsIgnoreCase(req.subsEncoding, "iso-8859-1")) {
             encHint = tfm::scraper::SubtitleEncoding::Iso88591;

@@ -109,7 +109,9 @@ flowchart TD
 - **Smart ranking & FPS context (`SubtitleMatchContext`, `ArtworkQualityPolicy`):** Feed container FPS from `IMediaProbe` into `SubtitleMatchContext::videoFps` and expose minimum resolution / aspect-ratio filters in subtitle and artwork pickers.
 - **Stale-field provenance refresh (`computeStaleMask()`):** Wire age-based targeted re-scrapes into batch/GUI refresh flows so fields older than a configurable threshold update without overwriting manual edits.
 
-### 2.7 Net-New Scraper Capabilities
+### 2.7 Net-New Scraper Capabilities (*Implemented*)
+
+> Detailed plan: [scraper_net_new_capabilities_plan.md](scraper_net_new_capabilities_plan.md)
 
 - **Additional subtitle encodings:** Extend `SubtitleEncoding` beyond UTF-8, UTF-16 LE/BE, Windows-1253, Windows-1252, and ISO-8859-1 with Cyrillic (`Windows-1251`), Central European (`Windows-1250`), and optional statistical detection for CJK/Arabic.
 - **Deflate-compressed ZIP subtitle extraction:** Extend `SubtitleDownloader::extractSubtitlePayload()` beyond plain text and stored (uncompressed) PKZIP entries to safely inflate deflate-compressed `.zip` subtitle archives with strict output-size caps (zip-bomb guard).
@@ -126,4 +128,4 @@ flowchart TD
 4. **Diagnostics & provenance** (*Implemented* — `tfm-cli scraper doctor`, field provenance tracking).
 5. **Matching & media quality** (*Implemented* — encoding normalization, smart ranking, alias/ID pin cache).
 6. **Tier 2/3 wiring** (*Implemented* — `MatchPinStore` CLI/TUI/GUI, `EncodingPolicy::NormalizeToUtf8`, `IMediaProbe` FPS, artwork filters, `computeStaleMask()`).
-7. **Net-New capabilities** (CP1251/CP1250/CJK encodings, deflate ZIP extraction, scrape diff preview, batch retry queue).
+7. **Net-New capabilities** (*Implemented* — CP1251/CP1250 encodings, deflate ZIP extraction, scrape diff preview, batch retry queue).

@@ -36,6 +36,46 @@ constexpr std::array<std::uint16_t, 128U> kCp1253{{
     0x03C8U, 0x03C9U, 0x03CAU, 0x03CBU, 0x03CCU, 0x03CDU, 0x03CEU, 0x0000U
 }};
 
+// Windows-1251 (Cyrillic) mapping for bytes 0x80..0xFF. 0x0000 marks undefined slots.
+constexpr std::array<std::uint16_t, 128U> kCp1251{{
+    0x0402U, 0x0403U, 0x201AU, 0x0453U, 0x201EU, 0x2026U, 0x2020U, 0x2021U,
+    0x20ACU, 0x2030U, 0x0409U, 0x2039U, 0x040AU, 0x040CU, 0x040BU, 0x040FU,
+    0x0452U, 0x2018U, 0x2019U, 0x201CU, 0x201DU, 0x2022U, 0x2013U, 0x2014U,
+    0x0000U, 0x2122U, 0x0459U, 0x203AU, 0x045AU, 0x045CU, 0x045BU, 0x045FU,
+    0x00A0U, 0x040EU, 0x045EU, 0x0408U, 0x00A4U, 0x0490U, 0x00A6U, 0x00A7U,
+    0x0401U, 0x00A9U, 0x0404U, 0x00ABU, 0x00ACU, 0x00ADU, 0x00AEU, 0x0407U,
+    0x00B0U, 0x00B1U, 0x0406U, 0x0456U, 0x0491U, 0x00B5U, 0x00B6U, 0x00B7U,
+    0x0451U, 0x2116U, 0x0454U, 0x00BBU, 0x0458U, 0x0405U, 0x0455U, 0x0457U,
+    0x0410U, 0x0411U, 0x0412U, 0x0413U, 0x0414U, 0x0415U, 0x0416U, 0x0417U,
+    0x0418U, 0x0419U, 0x041AU, 0x041BU, 0x041CU, 0x041DU, 0x041EU, 0x041FU,
+    0x0420U, 0x0421U, 0x0422U, 0x0423U, 0x0424U, 0x0425U, 0x0426U, 0x0427U,
+    0x0428U, 0x0429U, 0x042AU, 0x042BU, 0x042CU, 0x042DU, 0x042EU, 0x042FU,
+    0x0430U, 0x0431U, 0x0432U, 0x0433U, 0x0434U, 0x0435U, 0x0436U, 0x0437U,
+    0x0438U, 0x0439U, 0x043AU, 0x043BU, 0x043CU, 0x043DU, 0x043EU, 0x043FU,
+    0x0440U, 0x0441U, 0x0442U, 0x0443U, 0x0444U, 0x0445U, 0x0446U, 0x0447U,
+    0x0448U, 0x0449U, 0x044AU, 0x044BU, 0x044CU, 0x044DU, 0x044EU, 0x044FU
+}};
+
+// Windows-1250 (Central European) mapping for bytes 0x80..0xFF. 0x0000 marks undefined slots.
+constexpr std::array<std::uint16_t, 128U> kCp1250{{
+    0x20ACU, 0x0000U, 0x201AU, 0x0000U, 0x201EU, 0x2026U, 0x2020U, 0x2021U,
+    0x0000U, 0x2030U, 0x0160U, 0x2039U, 0x015AU, 0x0164U, 0x017DU, 0x0179U,
+    0x0000U, 0x2018U, 0x2019U, 0x201CU, 0x201DU, 0x2022U, 0x2013U, 0x2014U,
+    0x0000U, 0x2122U, 0x0161U, 0x203AU, 0x015BU, 0x0165U, 0x017EU, 0x017AU,
+    0x00A0U, 0x02C7U, 0x02D8U, 0x0141U, 0x00A4U, 0x0104U, 0x00A6U, 0x00A7U,
+    0x00A8U, 0x00A9U, 0x015EU, 0x00ABU, 0x00ACU, 0x00ADU, 0x00AEU, 0x017BU,
+    0x00B0U, 0x00B1U, 0x02DBU, 0x0142U, 0x00B4U, 0x00B5U, 0x00B6U, 0x00B7U,
+    0x00B8U, 0x0105U, 0x015FU, 0x00BBU, 0x013DU, 0x02DDU, 0x013EU, 0x017CU,
+    0x0154U, 0x00C1U, 0x00C2U, 0x0102U, 0x00C4U, 0x0139U, 0x0106U, 0x00C7U,
+    0x010CU, 0x00C9U, 0x0118U, 0x00CBU, 0x011AU, 0x00CDU, 0x00CEU, 0x010EU,
+    0x0110U, 0x0143U, 0x0147U, 0x00D3U, 0x00D4U, 0x0150U, 0x00D6U, 0x00D7U,
+    0x0158U, 0x016EU, 0x00DAU, 0x0170U, 0x00DCU, 0x00DDU, 0x0162U, 0x00DFU,
+    0x0155U, 0x00E1U, 0x00E2U, 0x0103U, 0x00E4U, 0x013AU, 0x0107U, 0x00E7U,
+    0x010DU, 0x00E9U, 0x0119U, 0x00EBU, 0x011BU, 0x00EDU, 0x00EEU, 0x010FU,
+    0x0111U, 0x0144U, 0x0148U, 0x00F3U, 0x00F4U, 0x0151U, 0x00F6U, 0x00F7U,
+    0x0159U, 0x016FU, 0x00FAU, 0x0171U, 0x00FCU, 0x00FDU, 0x0163U, 0x02D9U
+}};
+
 // Windows-1252 (Western) mapping for bytes 0x80..0x9F. 0xA0..0xFF match Unicode directly.
 constexpr std::array<std::uint16_t, 32U> kCp1252Extra{{
     0x20ACU, 0x0000U, 0x201AU, 0x0192U, 0x201EU, 0x2026U, 0x2020U, 0x2021U,
@@ -172,6 +212,12 @@ void appendUtf8(std::string& out, std::uint32_t cp) {
         if (enc == SubtitleEncoding::Windows1253) {
             const std::uint16_t mapped{kCp1253[b - 0x80U]};
             cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
+        } else if (enc == SubtitleEncoding::Windows1251) {
+            const std::uint16_t mapped{kCp1251[b - 0x80U]};
+            cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
+        } else if (enc == SubtitleEncoding::Windows1250) {
+            const std::uint16_t mapped{kCp1250[b - 0x80U]};
+            cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
         } else if (enc == SubtitleEncoding::Windows1252 && b < 0xA0U) {
             const std::uint16_t mapped{kCp1252Extra[b - 0x80U]};
             cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
@@ -276,6 +322,39 @@ SubtitleEncoding defaultFallbackForLang(LanguageCode lang) noexcept {
         tfm::file::equalsIgnoreCase(code, "ell") ||
         tfm::file::equalsIgnoreCase(code, "gre")) {
         return SubtitleEncoding::Windows1253;
+    }
+    if (tfm::file::equalsIgnoreCase(code, "ru") ||
+        tfm::file::equalsIgnoreCase(code, "rus") ||
+        tfm::file::equalsIgnoreCase(code, "uk") ||
+        tfm::file::equalsIgnoreCase(code, "ukr") ||
+        tfm::file::equalsIgnoreCase(code, "bg") ||
+        tfm::file::equalsIgnoreCase(code, "bul") ||
+        tfm::file::equalsIgnoreCase(code, "be") ||
+        tfm::file::equalsIgnoreCase(code, "bel") ||
+        tfm::file::equalsIgnoreCase(code, "mk") ||
+        tfm::file::equalsIgnoreCase(code, "mkd") ||
+        tfm::file::equalsIgnoreCase(code, "sr") ||
+        tfm::file::equalsIgnoreCase(code, "srp")) {
+        return SubtitleEncoding::Windows1251;
+    }
+    if (tfm::file::equalsIgnoreCase(code, "pl") ||
+        tfm::file::equalsIgnoreCase(code, "pol") ||
+        tfm::file::equalsIgnoreCase(code, "cs") ||
+        tfm::file::equalsIgnoreCase(code, "ces") ||
+        tfm::file::equalsIgnoreCase(code, "cze") ||
+        tfm::file::equalsIgnoreCase(code, "sk") ||
+        tfm::file::equalsIgnoreCase(code, "slk") ||
+        tfm::file::equalsIgnoreCase(code, "slo") ||
+        tfm::file::equalsIgnoreCase(code, "hu") ||
+        tfm::file::equalsIgnoreCase(code, "hun") ||
+        tfm::file::equalsIgnoreCase(code, "ro") ||
+        tfm::file::equalsIgnoreCase(code, "ron") ||
+        tfm::file::equalsIgnoreCase(code, "rum") ||
+        tfm::file::equalsIgnoreCase(code, "hr") ||
+        tfm::file::equalsIgnoreCase(code, "hrv") ||
+        tfm::file::equalsIgnoreCase(code, "sl") ||
+        tfm::file::equalsIgnoreCase(code, "slv")) {
+        return SubtitleEncoding::Windows1250;
     }
     return SubtitleEncoding::Windows1252;
 }

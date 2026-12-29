@@ -467,6 +467,52 @@ int FileManagerController::refreshStaleMovieFields(int movieRow,
     return static_cast<int>(rep.fieldsUpdated);
 }
 
+std::vector<tfm::scraper::FieldDiffProvRow> FileManagerController::diffMovieWithProv(
+    int movieRow,
+    const tfm::media::Movie& scraped,
+    const tfm::media::FieldProvenanceMap& provMap,
+    std::string_view nextProvider) const
+{
+    const auto movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return { };
+    }
+    return tfm::scraper::MetadataMerge::diffMovieProv(
+        movies[static_cast<std::size_t>(movieRow)], scraped, provMap, nextProvider);
+}
+
+bool FileManagerController::loadRetryQueue(const QString& filePath)
+{
+    retryQueuePath_ = filePath.toUtf8().toStdString();
+    if (retryQueuePath_.empty()) {
+        return false;
+    }
+    return retryQueue_.load(fs_, retryQueuePath_);
+}
+
+bool FileManagerController::enqueueRetryItem(std::string_view itemKey,
+    tfm::scraper::ScraperMediaKind kind,
+    std::string_view providerId,
+    tfm::scraper::ScraperError err,
+    std::int64_t nowMs,
+    std::int64_t retryAfterMs)
+{
+    const bool ok { retryQueue_.enqueue(itemKey, kind, providerId, err, nowMs, retryAfterMs) };
+    if (ok && !retryQueuePath_.empty()) {
+        (void)retryQueue_.save(fs_, retryQueuePath_);
+    }
+    return ok;
+}
+
+std::size_t FileManagerController::pruneRetryQueue(std::uint32_t maxAttempts)
+{
+    const std::size_t pruned { retryQueue_.pruneExhausted(maxAttempts) };
+    if (!retryQueuePath_.empty()) {
+        (void)retryQueue_.save(fs_, retryQueuePath_);
+    }
+    return pruned;
+}
+
 void FileManagerController::fetchScrapePoster(const QString& posterUrl)
 {
     if (posterUrl.isEmpty() || httpClient_ == nullptr) {

@@ -22,6 +22,7 @@
 #include "ActorThumbCache.h"
 #include "ArtworkCache.h"
 #include "ArtworkChooserModel.h"
+#include "BatchRetryQueue.h"
 #include "ArtworkDownloader.h"
 #include "BulkMetadataEditor.h"
 #include "CatalogExporter.h"
@@ -218,6 +219,31 @@ public:
                                               std::int64_t nowMs,
                                               std::int64_t maxAgeDays,
                                               std::string_view providerId);
+
+    /// @brief Build a read-only Movie diff annotated with FieldProvenanceMap origins.
+    [[nodiscard]] std::vector<tfm::scraper::FieldDiffProvRow> diffMovieWithProv(
+        int movieRow,
+        const tfm::media::Movie& scraped,
+        const tfm::media::FieldProvenanceMap& provMap,
+        std::string_view nextProvider) const;
+
+    /// @brief Bind and load batch_retry.json from filePath.
+    [[nodiscard]] bool loadRetryQueue(const QString& filePath);
+
+    /// @brief Enqueue a failed batch scrape item and persist if path is bound.
+    [[nodiscard]] bool enqueueRetryItem(std::string_view itemKey,
+                                        tfm::scraper::ScraperMediaKind kind,
+                                        std::string_view providerId,
+                                        tfm::scraper::ScraperError err,
+                                        std::int64_t nowMs,
+                                        std::int64_t retryAfterMs = 0);
+
+    /// @brief Prune exhausted retry entries and persist if path is bound.
+    std::size_t pruneRetryQueue(
+        std::uint32_t maxAttempts = tfm::scraper::BatchRetryQueue::kDefaultMaxAttempts);
+
+    /// @brief Number of items currently in the retry queue.
+    [[nodiscard]] std::size_t retryQueueSize() const noexcept { return retryQueue_.size(); }
 
     /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
     /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.
@@ -1079,6 +1105,8 @@ private:
     std::vector<tfm::scraper::ProviderDiag> lastDoctorResults_{};
     tfm::scraper::MatchPinStore matchPinStore_{};
     std::string matchPinsPath_{};
+    tfm::scraper::BatchRetryQueue retryQueue_{};
+    std::string retryQueuePath_{};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

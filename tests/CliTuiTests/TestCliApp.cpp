@@ -1066,4 +1066,24 @@ TEST(TestCliApp, ScraperPinUnpinRejectAndPinsJson) {
     EXPECT_NE(out.str().find("Unpinned"), std::string::npos);
 }
 
+TEST(TestCliApp, ScraperRetryListAndPruneJson) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/data"), tfm::file::FileError::Ok);
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    ASSERT_EQ(app.run({"scraper", "retry", "list", "--json", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":0"), std::string::npos);
+
+    EXPECT_EQ(app.run({"scraper", "retry", "bogus", "--data-dir", "/data"}),
+              CliExitCode::UsageError);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "retry", "prune", "--json", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"pruned\":0"), std::string::npos);
+}
+
 } // namespace

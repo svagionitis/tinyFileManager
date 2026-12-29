@@ -21,6 +21,8 @@ enum class SubtitleEncoding : std::uint8_t {
     Utf16Be,     ///< UTF-16 big-endian.
     Windows1253, ///< Greek legacy codepage (CP1253).
     Windows1252, ///< Western European legacy codepage (CP1252).
+    Windows1251, ///< Cyrillic legacy codepage (CP1251).
+    Windows1250, ///< Central European legacy codepage (CP1250).
     Iso88591     ///< Latin-1 byte-to-codepoint identity mapping.
 };
 

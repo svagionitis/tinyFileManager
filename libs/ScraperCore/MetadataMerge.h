@@ -165,6 +165,15 @@ struct FieldDiffRow final {
     bool scrapedEmpty{true};      ///< True when scraped candidate field is empty/unset.
 };
 
+/// @struct FieldDiffProvRow
+/// @brief Side-by-side field diff row annotated with provider provenance and manual lock state.
+struct FieldDiffProvRow final {
+    FieldDiffRow diff{};          ///< Underlying field diff comparison.
+    std::string currentProvider{}; ///< Prior provider slug (or "manual" when locked).
+    std::string nextProvider{};    ///< Incoming candidate provider slug.
+    bool lockedManual{false};      ///< True when FieldOrigin::isManualEdit is set.
+};
+
 /// @class MetadataMerge
 /// @brief Deterministic, zero-Qt selective metadata merger and diff builder.
 class MetadataMerge final {
@@ -230,6 +239,19 @@ public:
     /// @brief Build a side-by-side field diff table between current and scraped Song.
     [[nodiscard]] static std::vector<FieldDiffRow> diffSong(const tfm::media::Song& current,
                                                             const tfm::media::Song& scraped);
+
+    /// @brief Build a read-only Movie diff annotated with FieldProvenanceMap origins.
+    [[nodiscard]] static std::vector<FieldDiffProvRow> diffMovieProv(
+        const tfm::media::Movie& current,
+        const tfm::media::Movie& scraped,
+        const tfm::media::FieldProvenanceMap& prov,
+        std::string_view nextProvider);
+
+    /// @brief Format provenance-annotated diff rows as compact human-readable text.
+    [[nodiscard]] static std::string formatDiffText(const std::vector<FieldDiffProvRow>& rows);
+
+    /// @brief Format provenance-annotated diff rows as escaped JSON array.
+    [[nodiscard]] static std::string formatDiffJson(const std::vector<FieldDiffProvRow>& rows);
 };
 
 } // namespace tfm::scraper
