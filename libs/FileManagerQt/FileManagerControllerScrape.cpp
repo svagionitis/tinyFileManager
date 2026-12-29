@@ -513,6 +513,47 @@ std::size_t FileManagerController::pruneRetryQueue(std::uint32_t maxAttempts)
     return pruned;
 }
 
+bool FileManagerController::attachHttpCache(const QString& dbPath)
+{
+    const std::string path { dbPath.toUtf8().toStdString() };
+    tfm::scraper::SqliteResponseCacheStore::Config cfg {};
+    cfg.dbPath = path;
+    auto store { std::make_shared<tfm::scraper::SqliteResponseCacheStore>(cfg) };
+    if (!store->open()) {
+        return false;
+    }
+    httpCacheStore_ = store;
+    responseCache_.attachStore(store);
+    return true;
+}
+
+std::size_t FileManagerController::pruneHttpCache()
+{
+    if (!httpCacheStore_) {
+        return 0U;
+    }
+    const std::int64_t nowMs { static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count()) };
+    return httpCacheStore_->pruneExpired(nowMs);
+}
+
+void FileManagerController::clearHttpCache()
+{
+    responseCache_.clear();
+}
+
+std::size_t FileManagerController::httpCacheEntryCount() const
+{
+    return httpCacheStore_ ? httpCacheStore_->entryCount() : 0U;
+}
+
+std::size_t FileManagerController::httpCacheTotalBytes() const
+{
+    return httpCacheStore_ ? httpCacheStore_->totalBytes() : 0U;
+}
+
 void FileManagerController::fetchScrapePoster(const QString& posterUrl)
 {
     if (posterUrl.isEmpty() || httpClient_ == nullptr) {

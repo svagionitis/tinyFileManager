@@ -8,9 +8,12 @@
 #include <functional>
 #include <list>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+
+#include "IResponseCacheStore.h"
 
 namespace tfm::scraper {
 
@@ -58,8 +61,12 @@ public:
     /// @brief Remove all entries from the cache.
     void clear();
 
-    /// @brief Return current number of stored entries.
+    /// @brief Return current number of stored L1 entries.
     [[nodiscard]] std::size_t size() const;
+
+    /// @brief Attach an optional L2 persistence store (switches default clock to UTC wall time).
+    /// @param[in] store Shared persistence store, or nullptr to detach.
+    void attachStore(std::shared_ptr<IResponseCacheStore> store);
 
 private:
     struct Entry final {
@@ -71,12 +78,16 @@ private:
 
     using EntryList = std::list<Entry>;
 
+    void insertLocked(std::string key, std::string body, std::int64_t expiresAtMs, bool negative);
+
     std::size_t maxEntries_{256U};
     std::int64_t ttlMs_{300000};
     ClockFn clockFn_{};
+    bool hasCustomClock_{false};
     mutable std::mutex mutex_{};
     EntryList lru_{};
     std::map<std::string, EntryList::iterator, std::less<>> index_{};
+    std::shared_ptr<IResponseCacheStore> store_{};
 };
 
 } // namespace tfm::scraper

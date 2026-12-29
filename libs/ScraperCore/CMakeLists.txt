@@ -26,6 +26,7 @@ add_library(ScraperCore STATIC
     HttpClientUtils.h
     HttpClientUtils.cpp
     IHttpClient.h
+    IResponseCacheStore.h
     ISecretStore.h
     NullHttpClient.h
     OsSecretStore.h
@@ -73,6 +74,8 @@ add_library(ScraperCore STATIC
     RateLimiter.cpp
     ResponseCache.h
     ResponseCache.cpp
+    SqliteResponseCacheStore.h
+    SqliteResponseCacheStore.cpp
     RottenTomatoesScraper.h
     RottenTomatoesScraper.cpp
     ScrapeMatchSession.h
@@ -130,6 +133,10 @@ target_link_libraries(ScraperCore PUBLIC
     MediaCore
     FileCore
     Threads::Threads
+)
+
+target_link_libraries(ScraperCore PRIVATE
+    tfm_sqlite3
 )
 
 if(TFM_HAS_CURL)

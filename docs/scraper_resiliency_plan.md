@@ -136,5 +136,5 @@ flowchart TD
 
 ## 5. Out of Scope
 
-- Disk/SQLite persistent HTTP response cache (follow-up building directly on `ResponseCache::Entry`).
+- Disk/SQLite persistent HTTP response cache — tracked in [persistent_response_cache_plan.md](persistent_response_cache_plan.md).
 - Security hardening (`baseUrl` SSRF guard, secret zeroize, POSIX `0600` — Section 2.3).

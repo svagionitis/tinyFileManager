@@ -29,6 +29,7 @@
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
 #include "NullHttpClient.h"
+#include "SqliteResponseCacheStore.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaFilter.h"
 #include "CancelToken.h"
@@ -743,6 +744,52 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             out_ << "{\"count\":" << queue.size() << "}\n";
         } else {
             out_ << "Pending retry items: " << queue.size() << "\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "cache") {
+        const std::string dbPath{
+            (req.dataDir.empty() ? std::string{"data"} : req.dataDir) + "/http_cache.sqlite"};
+        tfm::scraper::SqliteResponseCacheStore::Config cfg{};
+        cfg.dbPath = dbPath;
+        tfm::scraper::SqliteResponseCacheStore cacheStore{cfg};
+        if (!cacheStore.open()) {
+            err_ << "Error: Failed to open HTTP cache: " << dbPath << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        const std::int64_t nowMs{static_cast<std::int64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count())};
+        if (req.scraperKey == "prune") {
+            const std::size_t pruned{cacheStore.pruneExpired(nowMs)};
+            const std::size_t remaining{cacheStore.entryCount()};
+            const std::size_t bytes{cacheStore.totalBytes()};
+            if (req.jsonOutput) {
+                out_ << "{\"pruned\":" << pruned << ",\"remaining\":" << remaining
+                     << ",\"bytes\":" << bytes << "}\n";
+            } else {
+                out_ << "Pruned " << pruned << " expired cache entry(ies); remaining=" << remaining
+                     << " bytes=" << bytes << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        if (req.scraperKey == "clear") {
+            cacheStore.clear();
+            if (req.jsonOutput) {
+                out_ << "{\"cleared\":true,\"remaining\":0,\"bytes\":0}\n";
+            } else {
+                out_ << "Cleared HTTP response cache\n";
+            }
+            return CliExitCode::Ok;
+        }
+        const std::size_t entries{cacheStore.entryCount()};
+        const std::size_t bytes{cacheStore.totalBytes()};
+        if (req.jsonOutput) {
+            out_ << "{\"entries\":" << entries << ",\"bytes\":" << bytes << "}\n";
+        } else {
+            out_ << "HTTP cache entries: " << entries << " (" << bytes << " bytes)\n";
         }
         return CliExitCode::Ok;
     }

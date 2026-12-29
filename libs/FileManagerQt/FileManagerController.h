@@ -23,6 +23,8 @@
 #include "ArtworkCache.h"
 #include "ArtworkChooserModel.h"
 #include "BatchRetryQueue.h"
+#include "ResponseCache.h"
+#include "SqliteResponseCacheStore.h"
 #include "ArtworkDownloader.h"
 #include "BulkMetadataEditor.h"
 #include "CatalogExporter.h"
@@ -244,6 +246,24 @@ public:
 
     /// @brief Number of items currently in the retry queue.
     [[nodiscard]] std::size_t retryQueueSize() const noexcept { return retryQueue_.size(); }
+
+    /// @brief Open and attach a SQLite persistent L2 store to the shared ResponseCache.
+    [[nodiscard]] bool attachHttpCache(const QString& dbPath);
+
+    /// @brief Prune expired entries from the attached persistent HTTP cache.
+    std::size_t pruneHttpCache();
+
+    /// @brief Clear all entries from both L1 and attached persistent HTTP cache.
+    void clearHttpCache();
+
+    /// @brief Number of persisted entries in the attached HTTP cache (0 if detached).
+    [[nodiscard]] std::size_t httpCacheEntryCount() const;
+
+    /// @brief Total persisted payload bytes in the attached HTTP cache (0 if detached).
+    [[nodiscard]] std::size_t httpCacheTotalBytes() const;
+
+    /// @brief Access the shared ResponseCache instance.
+    [[nodiscard]] tfm::scraper::ResponseCache* responseCache() noexcept { return &responseCache_; }
 
     /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
     /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.
@@ -1107,6 +1127,8 @@ private:
     std::string matchPinsPath_{};
     tfm::scraper::BatchRetryQueue retryQueue_{};
     std::string retryQueuePath_{};
+    tfm::scraper::ResponseCache responseCache_{};
+    std::shared_ptr<tfm::scraper::SqliteResponseCacheStore> httpCacheStore_{};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

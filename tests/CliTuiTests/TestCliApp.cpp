@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -31,6 +33,7 @@
 #include "CliApp.h"
 #include "CliTypes.h"
 #include "MockFileSystem.h"
+#include "SqliteResponseCacheStore.h"
 
 namespace {
 
@@ -1084,6 +1087,93 @@ TEST(TestCliApp, ScraperRetryListAndPruneJson) {
     ASSERT_EQ(app.run({"scraper", "retry", "prune", "--json", "--data-dir", "/data"}),
               CliExitCode::Ok);
     EXPECT_NE(out.str().find("\"pruned\":0"), std::string::npos);
+}
+
+TEST(TestCliApp, ScraperCacheStatusPruneClearAndEdgeCases) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Missing and invalid subcommands return UsageError.
+    EXPECT_EQ(app.run({"scraper", "cache"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "cache", "bogus"}), CliExitCode::UsageError);
+
+    // Path traversal rejected.
+    EXPECT_EQ(app.run({"scraper", "cache", "status", "--data-dir", "../escape"}),
+              CliExitCode::RuntimeError);
+    EXPECT_FALSE(err.str().empty());
+    err.str("");
+
+    // Real temporary data directory.
+    const auto nowTick{std::chrono::steady_clock::now().time_since_epoch().count()};
+    const std::filesystem::path tmpDir{
+        std::filesystem::temp_directory_path() /
+        ("tfm_cli_cache_test_" + std::to_string(nowTick))};
+    std::filesystem::create_directories(tmpDir);
+    const std::string dataDir{tmpDir.string()};
+    const std::string dbPath{(tmpDir / "http_cache.sqlite").string()};
+
+    // Fresh cache reports 0 entries and 0 bytes.
+    ASSERT_EQ(app.run({"scraper", "cache", "status", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"entries\":0"), std::string::npos);
+    EXPECT_NE(out.str().find("\"bytes\":0"), std::string::npos);
+
+    // Seed 1 expired + 1 live entry.
+    const std::int64_t nowWallMs{static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count())};
+    {
+        tfm::scraper::SqliteResponseCacheStore::Config cfg{};
+        cfg.dbPath = dbPath;
+        tfm::scraper::SqliteResponseCacheStore store{cfg};
+        ASSERT_TRUE(store.open());
+        ASSERT_TRUE(store.save("expired", "old!", nowWallMs - 1000, false, nowWallMs - 2000));
+        ASSERT_TRUE(store.save("live", "fresh1", nowWallMs + 60000, false, nowWallMs));
+    }
+
+    // Status JSON shows both entries (10 bytes total).
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "cache", "status", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"entries\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"bytes\":10"), std::string::npos);
+
+    // Text status works.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "cache", "status", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("HTTP cache entries: 2"), std::string::npos);
+
+    // Prune JSON removes expired entry only.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "cache", "prune", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"pruned\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"remaining\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"bytes\":6"), std::string::npos);
+
+    // Clear JSON empties remaining entry.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "cache", "clear", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"cleared\":true"), std::string::npos);
+    EXPECT_NE(out.str().find("\"remaining\":0"), std::string::npos);
+
+    // Corrupt DB fails cleanly with RuntimeError.
+    {
+        std::ofstream ofs{dbPath, std::ios::binary | std::ios::trunc};
+        ofs << "CORRUPT_HEADER_BYTES_12345678901234567890";
+    }
+    err.str("");
+    EXPECT_EQ(app.run({"scraper", "cache", "status", "--data-dir", dataDir}),
+              CliExitCode::RuntimeError);
+    EXPECT_FALSE(err.str().empty());
+
+    std::error_code ec{};
+    std::filesystem::remove_all(tmpDir, ec);
 }
 
 } // namespace

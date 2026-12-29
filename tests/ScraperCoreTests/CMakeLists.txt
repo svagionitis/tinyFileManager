@@ -7,6 +7,7 @@ add_executable(TestScraperCore
     TestSecretStore.cpp
     TestKodiRpcClient.cpp
     TestRateLimiterAndCache.cpp
+    TestPersistentResponseCache.cpp
     TestProviders.cpp
     TestMetaScraper.cpp
     TestMediaServerRefresh.cpp
