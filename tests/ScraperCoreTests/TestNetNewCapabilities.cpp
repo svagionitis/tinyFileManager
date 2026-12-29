@@ -25,6 +25,15 @@
 namespace tfm::scraper {
 namespace {
 
+[[nodiscard]] std::string bytesToStr(const std::vector<std::uint8_t>& bytes) {
+    std::string out{};
+    out.reserve(bytes.size());
+    for (const std::uint8_t b : bytes) {
+        out.push_back(static_cast<char>(b));
+    }
+    return out;
+}
+
 void pushLe16(std::string& out, std::uint16_t v) {
     out.push_back(static_cast<char>(static_cast<unsigned char>(v & 0xFFU)));
     out.push_back(static_cast<char>(static_cast<unsigned char>((v >> 8U) & 0xFFU)));
@@ -101,7 +110,7 @@ TEST(NetNewCapabilitiesTest, InflateStoredBlockAndRejectsBadNlenAndReserved) {
     const std::uint8_t stored[] = {0x01U, 0x05U, 0x00U, 0xFAU, 0xFFU, 'H', 'e', 'l', 'l', 'o'};
     std::vector<std::uint8_t> out{};
     ASSERT_EQ(inflateDeflate(stored, sizeof(stored), 64U, out), InflateError::Ok);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), "Hello");
+    EXPECT_EQ(bytesToStr(out), "Hello");
 
     // Bad ~NLEN.
     const std::uint8_t badNlen[] = {0x01U, 0x05U, 0x00U, 0x00U, 0x00U, 'H', 'e', 'l', 'l', 'o'};
@@ -123,7 +132,7 @@ TEST(NetNewCapabilitiesTest, InflateFixedHuffmanAndExtractsDeflateZipEntry) {
     const std::uint8_t fixedHello[] = {0xF3U, 0x48U, 0xCDU, 0xC9U, 0xC9U, 0x07U, 0x00U};
     std::vector<std::uint8_t> out{};
     ASSERT_EQ(inflateDeflate(fixedHello, sizeof(fixedHello), 64U, out), InflateError::Ok);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), "Hello");
+    EXPECT_EQ(bytesToStr(out), "Hello");
 
     // Wrap inside PKZIP deflate (method 8) entry.
     const std::string deflateBody(reinterpret_cast<const char*>(fixedHello), sizeof(fixedHello));
@@ -143,7 +152,7 @@ TEST(NetNewCapabilitiesTest, InflateFixedHuffmanBackReferenceAndOutputCap) {
     std::vector<std::uint8_t> out{};
     ASSERT_EQ(inflateDeflate(repA, sizeof(repA), 32U, out), InflateError::Ok);
     EXPECT_EQ(out.size(), 16U);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), std::string(16U, 'a'));
+    EXPECT_EQ(bytesToStr(out), std::string(16U, 'a'));
 
     // Exceed maxOutBytes -> OutputTooLarge.
     EXPECT_EQ(inflateDeflate(repA, sizeof(repA), 10U, out), InflateError::OutputTooLarge);
@@ -249,7 +258,11 @@ TEST(NetNewCapabilitiesTest, BatchRetryQueueRejectsCorruptJsonWithoutClobbering)
                           ScraperError::NetworkError, 100LL));
 
     const std::string badVer{R"({"version": 99, "items": []})"};
-    std::vector<std::uint8_t> bytes(badVer.begin(), badVer.end());
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(badVer.size());
+    for (const char ch : badVer) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
     ASSERT_EQ(fs.writeAtomic("/data/bad_retry.json", bytes), tfm::file::FileError::Ok);
     EXPECT_FALSE(q.load(fs, "/data/bad_retry.json"));
     EXPECT_EQ(q.size(), 1U);

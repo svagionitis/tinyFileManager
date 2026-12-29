@@ -205,7 +205,11 @@ TEST(SubtitleEncodingTest, SaveSidecarNormalizesGreekPayloadWhenRequested) {
 
     std::vector<std::uint8_t> bytes{};
     ASSERT_EQ(fs.readBytes(saved, bytes), tfm::file::FileError::Ok);
-    std::string content(bytes.begin(), bytes.end());
+    std::string content{};
+    content.reserve(bytes.size());
+    for (const std::uint8_t b : bytes) {
+        content.push_back(static_cast<char>(b));
+    }
     EXPECT_EQ(content, "\xCE\x93\xCE\xB5\xCE\xB9\xCE\xB1\n");
 }
 
@@ -391,7 +395,11 @@ TEST(MatchPinStoreTest, RejectsCorruptAndOversizedJsonWithoutClobbering) {
 
     // Wrong schema version.
     const std::string badVer{R"({"version": 99, "entries": {}})"};
-    std::vector<std::uint8_t> bytes(badVer.begin(), badVer.end());
+    std::vector<std::uint8_t> bytes{};
+    bytes.reserve(badVer.size());
+    for (const char ch : badVer) {
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(ch)));
+    }
     ASSERT_EQ(fs.writeAtomic("/data/bad.json", bytes), tfm::file::FileError::Ok);
     EXPECT_FALSE(store.load(fs, "/data/bad.json"));
     EXPECT_EQ(store.size(), 1U);

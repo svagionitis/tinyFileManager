@@ -60,6 +60,15 @@ void pushLe32(std::string& out, std::uint32_t v) {
     pushLe16(out, static_cast<std::uint16_t>((v >> 16U) & 0xFFFFU));
 }
 
+[[nodiscard]] std::string bytesToStr(const std::vector<std::uint8_t>& bytes) {
+    std::string out{};
+    out.reserve(bytes.size());
+    for (const std::uint8_t b : bytes) {
+        out.push_back(static_cast<char>(b));
+    }
+    return out;
+}
+
 std::string makeDeflateZip(std::string_view name, const std::uint8_t* body, std::size_t len) {
     std::string z{};
     z.append("PK\x03\x04", 4U);
@@ -134,7 +143,7 @@ TEST(ZipInflateTest, StoredBlockMultiBlockExactBoundsAndErrors) {
 
     // Exact boundary succeeds; 1 byte less fails with OutputTooLarge.
     ASSERT_EQ(inflateDeflate(multi, sizeof(multi), 3U, out), InflateError::Ok);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), "Hi!");
+    EXPECT_EQ(bytesToStr(out), "Hi!");
     EXPECT_EQ(inflateDeflate(multi, sizeof(multi), 2U, out), InflateError::OutputTooLarge);
     EXPECT_TRUE(out.empty());
 
@@ -173,7 +182,7 @@ TEST(ZipInflateTest, MixedStoredAndFixedHuffmanMultiBlock) {
 
     std::vector<std::uint8_t> out{};
     ASSERT_EQ(inflateDeflate(bw.bytes.data(), bw.bytes.size(), 64U, out), InflateError::Ok);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), "ABCD");
+    EXPECT_EQ(bytesToStr(out), "ABCD");
 }
 
 TEST(ZipInflateTest, FixedHuffmanEdgeCasesLiteralCapInvalidDistAndReservedSyms) {
@@ -249,7 +258,7 @@ TEST(ZipInflateTest, DynamicHuffmanSrtRoundTripBoundariesAndAllPrefixes) {
     ASSERT_EQ(inflateDeflate(kDynamicSrtDeflate.data(), kDynamicSrtDeflate.size(),
                              kExpectedSrt.size(), out),
               InflateError::Ok);
-    EXPECT_EQ((std::string{out.begin(), out.end()}), kExpectedSrt);
+    EXPECT_EQ(bytesToStr(out), kExpectedSrt);
 
     // 1 byte below exact decompressed size triggers OutputTooLarge.
     EXPECT_EQ(inflateDeflate(kDynamicSrtDeflate.data(), kDynamicSrtDeflate.size(),
