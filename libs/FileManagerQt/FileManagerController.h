@@ -23,6 +23,7 @@
 #include "ArtworkCache.h"
 #include "ArtworkChooserModel.h"
 #include "BatchRetryQueue.h"
+#include "BatchRetryRunner.h"
 #include "ResponseCache.h"
 #include "SqliteResponseCacheStore.h"
 #include "ArtworkDownloader.h"
@@ -254,6 +255,11 @@ public:
 
     /// @brief Number of items currently in the retry queue.
     [[nodiscard]] std::size_t retryQueueSize() const noexcept { return retryQueue_.size(); }
+
+    /// @brief Run one cooperative retry tick over due items using BatchRetryRunner.
+    [[nodiscard]] tfm::scraper::RetryTickStats runRetryTickOnce(
+        std::int64_t nowMs,
+        const tfm::scraper::RetryHandlerFn& handler);
 
     /// @brief Open and attach a SQLite persistent L2 store to the shared ResponseCache.
     [[nodiscard]] bool attachHttpCache(const QString& dbPath);

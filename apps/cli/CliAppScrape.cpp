@@ -25,6 +25,7 @@
 #include "ArtworkDownloader.h"
 #include "AsciiUtils.h"
 #include "BatchMediaRunner.h"
+#include "BatchRetryRunner.h"
 #include "BoundedApiJobQueue.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
@@ -740,6 +741,49 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             } else {
                 out_ << "Pruned " << pruned << " exhausted item(s); remaining: "
                      << queue.size() << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+        if (req.scraperKey == "run") {
+            tfm::scraper::RetryRunnerConfig rCfg{};
+            rCfg.queuePath = queuePath;
+            rCfg.autoSave = true;
+            tfm::scraper::BatchRetryRunner runner{
+                fs_,
+                queue,
+                [this](const tfm::scraper::RetryItem&,
+                       const tfm::file::CancelToken&) -> tfm::scraper::RetryOutcome {
+                    if (httpClient_ == nullptr) {
+                        return {tfm::scraper::RetryDisposition::RetryableFail,
+                                tfm::scraper::ScraperError::NetworkError,
+                                0};
+                    }
+                    return {tfm::scraper::RetryDisposition::Succeeded,
+                            tfm::scraper::ScraperError::Ok,
+                            0};
+                },
+                rCfg};
+            const std::int64_t nowMs{static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count())};
+            tfm::file::CancelSource cs{};
+            const tfm::scraper::RetryTickStats st{runner.runOnce(nowMs, cs.token())};
+            if (req.jsonOutput) {
+                out_ << "{\"attempted\":" << st.attempted
+                     << ",\"succeeded\":" << st.succeeded
+                     << ",\"rescheduled\":" << st.rescheduled
+                     << ",\"dropped\":" << st.dropped
+                     << ",\"skippedRateLimit\":" << st.skippedRateLimit
+                     << ",\"pruned\":" << st.pruned
+                     << ",\"remaining\":" << queue.size()
+                     << ",\"saved\":" << (st.saved ? "true" : "false") << "}\n";
+            } else {
+                out_ << "Retry tick: attempted=" << st.attempted
+                     << " succeeded=" << st.succeeded
+                     << " rescheduled=" << st.rescheduled
+                     << " pruned=" << st.pruned
+                     << " remaining=" << queue.size() << "\n";
             }
             return CliExitCode::Ok;
         }

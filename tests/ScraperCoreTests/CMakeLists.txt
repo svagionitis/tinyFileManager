@@ -18,6 +18,7 @@ add_executable(TestScraperCore
     TestArtworkDownloader.cpp
     TestMatchingQuality.cpp
     TestNetNewCapabilities.cpp
+    TestBatchRetryRunner.cpp
     TestZipInflate.cpp
     TestAdditionalScrapers.cpp
     TestScrapeMatch.cpp

@@ -7,6 +7,8 @@ add_library(ScraperCore STATIC
     ArtworkDownloader.cpp
     BatchRetryQueue.h
     BatchRetryQueue.cpp
+    BatchRetryRunner.h
+    BatchRetryRunner.cpp
     ActorThumbCache.h
     ActorThumbCache.cpp
     BsPlayerScraper.h

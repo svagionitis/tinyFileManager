@@ -29,6 +29,7 @@
 
 #include <gtest/gtest.h>
 
+#include "BatchRetryQueue.h"
 #include "CancelToken.h"
 #include "CliApp.h"
 #include "CliTypes.h"
@@ -1087,6 +1088,48 @@ TEST(TestCliApp, ScraperRetryListAndPruneJson) {
     ASSERT_EQ(app.run({"scraper", "retry", "prune", "--json", "--data-dir", "/data"}),
               CliExitCode::Ok);
     EXPECT_NE(out.str().find("\"pruned\":0"), std::string::npos);
+
+    // Empty retry run does not write queue.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "retry", "run", "--json", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"attempted\":0"), std::string::npos);
+    EXPECT_NE(out.str().find("\"saved\":false"), std::string::npos);
+
+    // Seed one due item + one future item.
+    const std::int64_t nowMs{static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count())};
+    tfm::scraper::BatchRetryQueue seed{};
+    ASSERT_TRUE(seed.enqueue("movie:/due.mkv",
+                             tfm::scraper::ScraperMediaKind::Movie,
+                             "tmdb",
+                             tfm::scraper::ScraperError::NetworkError,
+                             nowMs - 5000,
+                             100));
+    ASSERT_TRUE(seed.enqueue("movie:/future.mkv",
+                             tfm::scraper::ScraperMediaKind::Movie,
+                             "tmdb",
+                             tfm::scraper::ScraperError::NetworkError,
+                             nowMs,
+                             600000));
+    ASSERT_TRUE(seed.save(fs, "/data/batch_retry.json"));
+
+    // Without httpClient, due item is rescheduled and saved; future item untouched.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "retry", "run", "--json", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"attempted\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"rescheduled\":1"), std::string::npos);
+    EXPECT_NE(out.str().find("\"remaining\":2"), std::string::npos);
+    EXPECT_NE(out.str().find("\"saved\":true"), std::string::npos);
+
+    // Text output works cleanly.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "retry", "run", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Retry tick: attempted=0"), std::string::npos);
 }
 
 TEST(TestCliApp, ScraperCacheStatusPruneClearAndEdgeCases) {

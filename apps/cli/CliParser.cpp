@@ -1784,8 +1784,9 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             }
             if (res.request.scraperAction == "retry") {
                 if (positionals.size() < 2U ||
-                    (positionals[1U] != "list" && positionals[1U] != "prune")) {
-                    return usageErr("`scraper retry` requires `list` or `prune`");
+                    (positionals[1U] != "list" && positionals[1U] != "prune" &&
+                     positionals[1U] != "run")) {
+                    return usageErr("`scraper retry` requires `list`, `prune`, or `run`");
                 }
                 res.request.scraperKey = positionals[1U];
                 break;

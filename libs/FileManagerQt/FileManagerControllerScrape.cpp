@@ -564,6 +564,18 @@ std::size_t FileManagerController::pruneRetryQueue(std::uint32_t maxAttempts)
     return pruned;
 }
 
+tfm::scraper::RetryTickStats FileManagerController::runRetryTickOnce(
+    std::int64_t nowMs,
+    const tfm::scraper::RetryHandlerFn& handler)
+{
+    tfm::scraper::RetryRunnerConfig cfg {};
+    cfg.queuePath = retryQueuePath_;
+    cfg.autoSave = true;
+    tfm::scraper::BatchRetryRunner runner { fs_, retryQueue_, handler, cfg };
+    tfm::file::CancelSource cs {};
+    return runner.runOnce(nowMs, cs.token());
+}
+
 bool FileManagerController::attachHttpCache(const QString& dbPath)
 {
     const std::string path { dbPath.toUtf8().toStdString() };
