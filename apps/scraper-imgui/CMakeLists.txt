@@ -8,6 +8,8 @@ add_library(ScraperUiCore STATIC
     ScraperUiWorker.cpp
     HttpLogBuffer.h
     HttpLogBuffer.cpp
+    CapTabsModel.h
+    CapTabsModel.cpp
 )
 
 target_include_directories(ScraperUiCore PUBLIC
@@ -65,6 +67,8 @@ if(TFM_HAS_IMGUI)
         SchemaWidgets.cpp
         DoctorView.h
         DoctorView.cpp
+        CapTabsView.h
+        CapTabsView.cpp
     )
 
     target_link_libraries(tfm-scraper-gui PRIVATE

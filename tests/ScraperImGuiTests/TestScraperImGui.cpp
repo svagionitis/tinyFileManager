@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "CapTabsModel.h"
 #include "HttpClientConfig.h"
 #include "HttpLogBuffer.h"
 #include "NullHttpClient.h"
@@ -383,6 +384,127 @@ TEST(HttpLogBufferTest, WorkerCarriesDiagAndCachePruneClearWork) {
 
     store->close();
     std::filesystem::remove(tempDb, ec);
+}
+
+TEST(CapTabsModelTest, ValidatesScraperAndSubtitleQueries) {
+    MetaQueryInput mq{};
+    mq.title = "  The Matrix  ";
+    mq.year = "1999";
+    mq.externalId = "603";
+    mq.language = "el";
+    mq.certCountry = "GR";
+    tfm::scraper::ScraperQuery sq{};
+    std::string err{};
+    ASSERT_TRUE(buildScraperQuery(mq, sq, err));
+    EXPECT_EQ(sq.title, "The Matrix");
+    ASSERT_TRUE(sq.year.has_value());
+    EXPECT_EQ(sq.year->value(), 1999U);
+    ASSERT_TRUE(sq.externalId.has_value());
+    EXPECT_EQ(sq.options.language.view(), "el");
+    EXPECT_EQ(sq.options.certificationCountry, "GR");
+
+    MetaQueryInput emptyMq{};
+    EXPECT_FALSE(buildScraperQuery(emptyMq, sq, err));
+
+    MetaQueryInput badYearMq{};
+    badYearMq.title = "X";
+    badYearMq.year = "99";
+    EXPECT_FALSE(buildScraperQuery(badYearMq, sq, err));
+    badYearMq.year = "abcd";
+    EXPECT_FALSE(buildScraperQuery(badYearMq, sq, err));
+
+    MetaQueryInput badLangMq{};
+    badLangMq.title = "X";
+    badLangMq.language = "greek";
+    EXPECT_FALSE(buildScraperQuery(badLangMq, sq, err));
+
+    SubQueryInput si{};
+    si.title = "Show";
+    si.season = 1;
+    si.episode = 2;
+    si.languages = " en , el , ";
+    tfm::scraper::SubtitleQuery subQ{};
+    ASSERT_TRUE(buildSubtitleQuery(si, subQ, err));
+    ASSERT_EQ(subQ.languages.size(), 2U);
+    EXPECT_EQ(subQ.languages[0].view(), "en");
+    EXPECT_EQ(subQ.languages[1].view(), "el");
+    EXPECT_EQ(subQ.seasonNumber, 1U);
+    EXPECT_EQ(subQ.episodeNumber, 2U);
+
+    si.languages = "  ";
+    ASSERT_TRUE(buildSubtitleQuery(si, subQ, err));
+    ASSERT_EQ(subQ.languages.size(), 1U);
+    EXPECT_EQ(subQ.languages[0].view(), "en");
+
+    si.languages = "invalid";
+    EXPECT_FALSE(buildSubtitleQuery(si, subQ, err));
+    si.languages = "en";
+    si.season = -1;
+    EXPECT_FALSE(buildSubtitleQuery(si, subQ, err));
+    si.season = 70000;
+    EXPECT_FALSE(buildSubtitleQuery(si, subQ, err));
+}
+
+TEST(CapTabsModelTest, FiltersArtworkValidatesStrmPathsAndStalePayloads) {
+    tfm::scraper::ArtworkCandidate p1{};
+    p1.kind = tfm::media::ArtworkKind::Poster;
+    p1.language = "en";
+    p1.width = 1000U;
+    p1.height = 1500U;
+    p1.likes = 5U;
+
+    tfm::scraper::ArtworkCandidate p2{};
+    p2.kind = tfm::media::ArtworkKind::Poster;
+    p2.language = "";
+    p2.width = 1000U;
+    p2.height = 1500U;
+    p2.likes = 2U;
+
+    tfm::scraper::ArtworkCandidate f1{};
+    f1.kind = tfm::media::ArtworkKind::Fanart;
+    f1.language = "en";
+    f1.width = 640U;
+    f1.height = 360U;
+
+    const std::vector<tfm::scraper::ArtworkCandidate> all{p1, p2, f1};
+    ArtworkFilter filt{};
+    filt.filterByKind = true;
+    filt.kind = tfm::media::ArtworkKind::Poster;
+    filt.preferTextless = true;
+    const auto posters{filterArtwork(all, filt)};
+    ASSERT_EQ(posters.size(), 2U);
+    EXPECT_TRUE(posters[0].language.empty());
+    EXPECT_EQ(posters[1].language, "en");
+
+    filt.textlessOnly = true;
+    EXPECT_EQ(filterArtwork(all, filt).size(), 1U);
+
+    filt.textlessOnly = false;
+    filt.filterByKind = false;
+    filt.language = "EN";
+    filt.minWidth = 800U;
+    EXPECT_EQ(filterArtwork(all, filt).size(), 1U);
+
+    EXPECT_EQ(formatStrmContent("https://example.org/t.mp4"), "https://example.org/t.mp4\n");
+    EXPECT_EQ(formatStrmContent("HTTP://example.org/t.mp4"), "HTTP://example.org/t.mp4\n");
+    EXPECT_TRUE(formatStrmContent("").empty());
+    EXPECT_TRUE(formatStrmContent("file:///etc/passwd").empty());
+    EXPECT_TRUE(formatStrmContent("javascript:alert(1)").empty());
+    EXPECT_TRUE(formatStrmContent("https://example.org/a\nb").empty());
+
+    EXPECT_TRUE(isSafeOutputDir("/tmp/out"));
+    EXPECT_TRUE(isSafeOutputDir("C:\\media\\movies"));
+    EXPECT_FALSE(isSafeOutputDir(""));
+    EXPECT_FALSE(isSafeOutputDir("/tmp/../etc"));
+    EXPECT_FALSE(isSafeOutputDir("a\\..\\b"));
+    EXPECT_FALSE(isSafeOutputDir(std::string{"a\0b", 3U}));
+
+    CapTaskPayload payload{};
+    payload.providerId = "tmdb";
+    EXPECT_TRUE(matchesActiveProv(payload, "tmdb"));
+    EXPECT_FALSE(matchesActiveProv(payload, "tvdb"));
+    payload.providerId.clear();
+    EXPECT_FALSE(matchesActiveProv(payload, "tmdb"));
 }
 
 } // namespace

@@ -106,6 +106,8 @@ flowchart TD
 
 ### 3.3 Capability-Driven Tabs (Priority 3)
 
+> Detailed plan: [imgui_capability_tabs_plan.md](imgui_capability_tabs_plan.md)
+
 Only render each tab when `activeProv->capabilities()` supports it (all network calls dispatched via `ScraperUiWorker` — zero UI blocking):
 
 - **`Metadata` (`caps.metadata`):** Title, Year, External ID, Language, Cert/Release Country inputs; **Search**, **Fetch Movie**, **Fetch TV Show**, **Episode Groups**, **Movie Set** actions; ranked results table; **Pin** / **Reject** buttons (`MatchPinStore`); detail/JSON preview pane.

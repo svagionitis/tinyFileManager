@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 
+#include "CapTabsModel.h"
 #include "ScraperDoctor.h"
 
 namespace tfm::scraperui {
@@ -43,6 +44,7 @@ struct WorkerTaskResult final {
     bool canceled{false};
     std::string summary{};
     std::optional<tfm::scraper::ProviderDiag> diag{}; ///< Optional probe result for Doctor table.
+    std::optional<CapTaskPayload> capResult{};        ///< Optional capability-tab async payload.
 };
 
 /// @brief Maximum redacted log entries retained in the UI ring buffer.
