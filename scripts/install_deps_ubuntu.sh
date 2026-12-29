@@ -26,7 +26,7 @@ Usage: $0 [options]
   --gstreamer           Install gstreamer1.0 tools, plugins, and dev headers via apt
   --whisper             Build & install whisper.cpp (${WHISPER_TAG}) into --prefix
   --qt                  Install Qt6 base dev packages via apt
-  --sdl2                Install libsdl2-dev via apt (for tfm-scraper-gui)
+  --sdl2                Install libsdl2-dev and libstb-dev via apt (for tfm-scraper-gui)
   --curl                Install libcurl4-openssl-dev and curl via apt
   --model <tier>        Download GGML Whisper model (tiny|base|small) to ${MODEL_DIR}
   --prefix <dir>        Install prefix for source builds (default: ${PREFIX})
@@ -75,7 +75,7 @@ if [[ "${DO_QT}" -eq 1 ]]; then
     APT_PKGS+=(qt6-base-dev)
 fi
 if [[ "${DO_SDL2}" -eq 1 ]]; then
-    APT_PKGS+=(libsdl2-dev)
+    APT_PKGS+=(libsdl2-dev libstb-dev)
 fi
 if [[ "${DO_CURL}" -eq 1 ]]; then
     APT_PKGS+=(libcurl4-openssl-dev curl)
