@@ -6,19 +6,26 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
+#include "HttpClientConfig.h"
+#include "HttpLogBuffer.h"
 #include "NullHttpClient.h"
+#include "ResponseCache.h"
 #include "SchemaFormModel.h"
+#include "ScraperDoctor.h"
 #include "ScraperRegistry.h"
 #include "ScraperUiArgs.h"
 #include "ScraperUiTypes.h"
 #include "ScraperUiWorker.h"
 #include "ScraperUtils.h"
+#include "SqliteResponseCacheStore.h"
 #include "ZeroHeapGuard.h"
 
 namespace {
@@ -226,6 +233,156 @@ TEST(ScraperUiWorkerTest, HandlesSubmitCancelExceptionsCapAndStop) {
                       return {0U, true, false, "after_stop"};
                   }),
               0U);
+}
+
+TEST(HttpLogBufferTest, FormatsRedactedEventsAndSanitizesControls) {
+    tfm::scraper::HttpLogEvent okEv{};
+    okEv.method = "GET";
+    okEv.host = "api.themoviedb.org";
+    okEv.statusCode = 200U;
+    okEv.elapsedMs = 142U;
+    okEv.bodyBytes = 1234U;
+    EXPECT_EQ(formatHttpLog(okEv), "GET api.themoviedb.org -> 200 (142 ms, 1234 B)");
+
+    tfm::scraper::HttpLogEvent failEv{};
+    failEv.method = "POST";
+    failEv.host = "api.trakt.tv";
+    failEv.statusCode = 0U;
+    failEv.elapsedMs = 10002U;
+    failEv.error = "timeout";
+    EXPECT_EQ(formatHttpLog(failEv), "POST api.trakt.tv -> 0 (timeout, 10002 ms)");
+
+    tfm::scraper::HttpLogEvent emptyEv{};
+    EXPECT_EQ(formatHttpLog(emptyEv), "HTTP unknown -> 0 (error, 0 ms)");
+
+    tfm::scraper::HttpLogEvent ctrlEv{};
+    ctrlEv.method = "GET\r\n";
+    ctrlEv.host = "evil\x7Fhost";
+    ctrlEv.statusCode = 403U;
+    EXPECT_EQ(formatHttpLog(ctrlEv), "GET?? evil?host -> 403 (0 ms, 0 B)");
+
+    const std::string longHost(200U, 'a');
+    tfm::scraper::HttpLogEvent longEv{};
+    longEv.method = "GET";
+    longEv.host = longHost;
+    longEv.statusCode = 200U;
+    const std::string formatted{formatHttpLog(longEv)};
+    EXPECT_NE(formatted.find("... -> 200"), std::string::npos);
+}
+
+TEST(HttpLogBufferTest, FormatsByteSizesWithFixedPointUnits) {
+    EXPECT_EQ(formatByteSize(0U), "0 B");
+    EXPECT_EQ(formatByteSize(512U), "512 B");
+    EXPECT_EQ(formatByteSize(1023U), "1023 B");
+    EXPECT_EQ(formatByteSize(1024U), "1.0 KiB");
+    EXPECT_EQ(formatByteSize(1536U), "1.5 KiB");
+    EXPECT_EQ(formatByteSize(1048576U), "1.0 MiB");
+    EXPECT_EQ(formatByteSize(1572864U), "1.5 MiB");
+}
+
+TEST(HttpLogBufferTest, EnforcesCapacityEvictionDrainClearAndConcurrency) {
+    HttpLogBuffer zeroCap{0U};
+    EXPECT_EQ(zeroCap.capacity(), 1U);
+    zeroCap.push("a");
+    zeroCap.push("b");
+    std::vector<std::string> out{};
+    zeroCap.drain(out);
+    ASSERT_EQ(out.size(), 1U);
+    EXPECT_EQ(out[0], "b");
+
+    HttpLogBuffer buf{3U};
+    buf.push("1");
+    buf.push("2");
+    buf.push("3");
+    buf.push("4");
+    EXPECT_EQ(buf.size(), 3U);
+    buf.drain(out);
+    ASSERT_EQ(out.size(), 3U);
+    EXPECT_EQ(out[0], "2");
+    EXPECT_EQ(out[2], "4");
+    EXPECT_EQ(buf.size(), 0U);
+
+    buf.push("x");
+    buf.clear();
+    EXPECT_EQ(buf.size(), 0U);
+
+    HttpLogBuffer mtBuf{kMaxUiLogLines};
+    std::vector<std::thread> threads{};
+    for (int t{0}; t < 4; ++t) {
+        threads.emplace_back([&mtBuf]() {
+            tfm::scraper::HttpLogEvent ev{};
+            ev.method = "GET";
+            ev.host = "example.org";
+            ev.statusCode = 200U;
+            for (int i{0}; i < 100; ++i) {
+                mtBuf.pushEvent(ev);
+            }
+        });
+    }
+    for (auto& th : threads) {
+        th.join();
+    }
+    EXPECT_EQ(mtBuf.size(), kMaxUiLogLines);
+}
+
+TEST(HttpLogBufferTest, WorkerCarriesDiagAndCachePruneClearWork) {
+    ScraperUiWorker worker{};
+    const std::uint64_t id{worker.submit(
+        [](std::uint64_t, const tfm::file::CancelToken&) -> WorkerTaskResult {
+            tfm::scraper::ProviderDiag d{};
+            d.providerId = "tmdb";
+            d.status = tfm::scraper::ProviderHealth::Ok;
+            d.httpStatus = 200U;
+            d.latencyMs = 42U;
+            WorkerTaskResult r{};
+            r.ok = true;
+            r.summary = "tmdb: ok";
+            r.diag = d;
+            return r;
+        })};
+    ASSERT_GT(id, 0U);
+    std::vector<WorkerTaskResult> results{};
+    for (int i{0}; i < 50 && results.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+        worker.drainResults(results);
+    }
+    ASSERT_EQ(results.size(), 1U);
+    ASSERT_TRUE(results[0].diag.has_value());
+    EXPECT_EQ(results[0].diag->providerId, "tmdb");
+    EXPECT_EQ(results[0].diag->httpStatus, 200U);
+    worker.stop();
+
+    const std::filesystem::path tempDb{
+        std::filesystem::temp_directory_path() / "tfm_scraper_ui_cache_test.sqlite"};
+    std::error_code ec{};
+    std::filesystem::remove(tempDb, ec);
+
+    tfm::scraper::SqliteResponseCacheStore::Config cfg{};
+    cfg.dbPath = tempDb.string();
+    auto store{std::make_shared<tfm::scraper::SqliteResponseCacheStore>(cfg)};
+    ASSERT_TRUE(store->open());
+
+    const std::int64_t nowMs{std::chrono::duration_cast<std::chrono::milliseconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count()};
+    ASSERT_TRUE(store->save("expired", "old", nowMs - 1000, false, nowMs - 5000));
+    ASSERT_TRUE(store->save("fresh", "new", nowMs + 60000, false, nowMs));
+    EXPECT_EQ(store->entryCount(), 2U);
+    EXPECT_GT(store->totalBytes(), 0U);
+
+    EXPECT_EQ(store->pruneExpired(nowMs), 1U);
+    EXPECT_EQ(store->entryCount(), 1U);
+
+    tfm::scraper::ResponseCache cache{};
+    cache.attachStore(store);
+    cache.put("l1_key", "l1_val");
+    cache.clear();
+    EXPECT_EQ(cache.size(), 0U);
+    EXPECT_EQ(store->entryCount(), 0U);
+    EXPECT_EQ(store->totalBytes(), 0U);
+
+    store->close();
+    std::filesystem::remove(tempDb, ec);
 }
 
 } // namespace

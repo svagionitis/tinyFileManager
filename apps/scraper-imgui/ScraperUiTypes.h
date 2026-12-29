@@ -5,7 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <optional>
 #include <string>
+
+#include "ScraperDoctor.h"
 
 namespace tfm::scraperui {
 
@@ -39,6 +42,7 @@ struct WorkerTaskResult final {
     bool ok{false};
     bool canceled{false};
     std::string summary{};
+    std::optional<tfm::scraper::ProviderDiag> diag{}; ///< Optional probe result for Doctor table.
 };
 
 /// @brief Maximum redacted log entries retained in the UI ring buffer.

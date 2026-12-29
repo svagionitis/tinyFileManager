@@ -4,11 +4,13 @@
 #include <cstdint>
 
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <SDL.h>
@@ -17,7 +19,9 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl.h>
 
+#include "DoctorView.h"
 #include "HttpClientConfig.h"
+#include "HttpLogBuffer.h"
 #include "LocalFileSystem.h"
 #include "NullHttpClient.h"
 #include "PlatformPaths.h"
@@ -53,6 +57,11 @@ void pushLogLine(std::vector<std::string>& logs, std::string line) {
     logs.push_back(std::move(line));
 }
 
+std::int64_t nowUtcMs() noexcept {
+    const auto now{std::chrono::system_clock::now().time_since_epoch()};
+    return std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
+}
+
 void printHelp() {
     std::cout << "Usage: tfm-scraper-gui [--provider <slug>] [--single-provider] "
                  "[--data-dir <dir>] [--offline] [--help]\n";
@@ -84,11 +93,20 @@ int main(int argc, char* argv[]) {
     tfm::scraper::ScraperConfigStore cfgStore{cfgDir};
     tfm::file::LocalFileSystem fs{};
 
+    auto httpLog{std::make_shared<tfm::scraperui::HttpLogBuffer>()};
+    std::weak_ptr<tfm::scraperui::HttpLogBuffer> weakHttpLog{httpLog};
+
     std::unique_ptr<tfm::scraper::IHttpClient> http{};
     if (uiArgs.offline) {
         http = std::make_unique<tfm::scraper::NullHttpClient>();
     } else {
-        http = tfm::scraper::makeHttpClient(tfm::scraper::HttpClientConfig{});
+        tfm::scraper::HttpClientConfig httpCfg{};
+        httpCfg.onLog = [weakHttpLog](const tfm::scraper::HttpLogEvent& ev) {
+            if (auto locked{weakHttpLog.lock()}) {
+                locked->pushEvent(ev);
+            }
+        };
+        http = tfm::scraper::makeHttpClient(httpCfg);
         if (!http) {
             http = std::make_unique<tfm::scraper::NullHttpClient>();
         }
@@ -177,8 +195,32 @@ int main(int argc, char* argv[]) {
     ImGui_ImplOpenGL3_Init("#version 130");
 
     tfm::scraperui::ScraperUiWorker worker{};
+    tfm::scraperui::DoctorState doctorState{};
     std::vector<tfm::scraperui::WorkerTaskResult> completed{};
+    std::vector<std::string> drainedHttpLogs{};
+    bool scrollLogsToBottom{false};
     bool running{true};
+
+    auto submitProbe{[&](const std::shared_ptr<tfm::scraper::IScraperProvider>& targetProv,
+                         tfm::scraper::ScraperConfig snapCfg) {
+        const bool isOnline{!uiArgs.offline};
+        (void)worker.submit(
+            [targetProv, snapCfg = std::move(snapCfg), isOnline](
+                std::uint64_t,
+                const tfm::file::CancelToken&) -> tfm::scraperui::WorkerTaskResult {
+                const auto diag{
+                    tfm::scraper::ScraperDoctor::probeOne(*targetProv, snapCfg, isOnline)};
+                const std::string msg{
+                    diag.providerId + ": " +
+                    std::string{tfm::scraper::healthLabel(diag.status)} +
+                    " (" + std::to_string(diag.latencyMs) + " ms)"};
+                tfm::scraperui::WorkerTaskResult out{};
+                out.ok = (diag.status == tfm::scraper::ProviderHealth::Ok);
+                out.summary = msg;
+                out.diag = diag;
+                return out;
+            });
+    }};
 
     while (running) {
         SDL_Event event{};
@@ -189,9 +231,19 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        httpLog->drain(drainedHttpLogs);
+        for (std::string& line : drainedHttpLogs) {
+            pushLogLine(logs, std::move(line));
+            scrollLogsToBottom = true;
+        }
+
         worker.drainResults(completed);
-        for (const auto& res : completed) {
-            pushLogLine(logs, res.summary);
+        for (auto& res : completed) {
+            if (res.diag.has_value()) {
+                doctorState.upsert(*res.diag);
+            }
+            pushLogLine(logs, std::move(res.summary));
+            scrollLogsToBottom = true;
         }
 
         ImGui_ImplOpenGL3_NewFrame();
@@ -207,28 +259,34 @@ int main(int argc, char* argv[]) {
                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
         const auto& activeProv{providers[selectedIdx]};
-        ImGui::Text("Provider: %s%s (%s)  |  Mode: %s  |  Cache: %zu entries",
+        const std::string cacheSizeLabel{
+            tfm::scraperui::formatByteSize(cacheStore->totalBytes())};
+        ImGui::Text("Provider: %s%s (%s)  |  Mode: %s  |  Cache: %zu entries (%s)",
                     activeProv->id().str().c_str(),
                     form.isDirty() ? "*" : "",
                     std::string{activeProv->displayName()}.c_str(),
                     uiArgs.offline ? "Offline" : "Online",
-                    cacheStore->entryCount());
+                    cacheStore->entryCount(),
+                    cacheSizeLabel.c_str());
         ImGui::SameLine();
-        if (ImGui::Button("Run Doctor")) {
-            const auto targetProv{activeProv};
-            const tfm::scraper::ScraperConfig snapCfg{form.toConfig()};
-            const bool isOnline{!uiArgs.offline};
-            (void)worker.submit(
-                [targetProv, snapCfg, isOnline](std::uint64_t,
-                                                const tfm::file::CancelToken&)
-                    -> tfm::scraperui::WorkerTaskResult {
-                    const auto diag{
-                        tfm::scraper::ScraperDoctor::probeOne(*targetProv, snapCfg, isOnline)};
-                    const std::string msg{
-                        diag.providerId + ": " + std::string{tfm::scraper::healthLabel(diag.status)} +
-                        " (" + std::to_string(diag.latencyMs) + " ms)"};
-                    return {0U, diag.status == tfm::scraper::ProviderHealth::Ok, false, msg};
-                });
+        const bool cacheOpen{cacheStore->isOpen()};
+        if (!cacheOpen) {
+            ImGui::BeginDisabled(true);
+        }
+        if (ImGui::Button("Prune Expired")) {
+            const std::size_t removed{cacheStore->pruneExpired(nowUtcMs())};
+            pushLogLine(logs,
+                        "Pruned " + std::to_string(removed) + " expired cache entries");
+            scrollLogsToBottom = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear Cache")) {
+            responseCache.clear();
+            pushLogLine(logs, "Cleared HTTP cache");
+            scrollLogsToBottom = true;
+        }
+        if (!cacheOpen) {
+            ImGui::EndDisabled();
         }
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
@@ -237,7 +295,7 @@ int main(int argc, char* argv[]) {
         ImGui::Separator();
 
         if (!uiArgs.singleProvider) {
-            ImGui::BeginChild("Providers", ImVec2{230.0F, -150.0F}, true);
+            ImGui::BeginChild("Providers", ImVec2{230.0F, -270.0F}, true);
             ImGui::InputText("Filter", filterBuf.data(), filterBuf.size());
             const std::string_view filt{filterBuf.data()};
             for (std::size_t i{0U}; i < providers.size(); ++i) {
@@ -250,6 +308,7 @@ int main(int argc, char* argv[]) {
                         pushLogLine(logs,
                                     "Warning: discarded unsaved changes for " +
                                         providers[selectedIdx]->id().str());
+                        scrollLogsToBottom = true;
                     }
                     selectedIdx = i;
                     loadProvider(i);
@@ -259,7 +318,7 @@ int main(int argc, char* argv[]) {
             ImGui::SameLine();
         }
 
-        ImGui::BeginChild("Details", ImVec2{0.0F, -150.0F}, true);
+        ImGui::BeginChild("Details", ImVec2{0.0F, -270.0F}, true);
         if (ImGui::InputText("API Key",
                              apiKeyBuf.data(),
                              apiKeyBuf.size(),
@@ -304,9 +363,40 @@ int main(int argc, char* argv[]) {
         tfm::scraperui::drawSchemaForm(form, widgetState);
         ImGui::EndChild();
 
+        ImGui::BeginChild("DoctorPane", ImVec2{0.0F, 140.0F}, true);
+        const tfm::scraperui::DoctorActions docAct{
+            tfm::scraperui::drawDoctorPanel(doctorState, providers.size(), 92.0F)};
+        if (docAct.checkActive) {
+            submitProbe(activeProv, form.toConfig());
+        }
+        if (docAct.checkAll) {
+            for (const auto& p : providers) {
+                tfm::scraper::ScraperConfig cfg{};
+                cfg.providerId = p->id().str();
+                (void)cfgStore.load(fs, p->id().str(), p->configSchema(), cfg);
+                submitProbe(p, std::move(cfg));
+            }
+        }
+        if (docAct.cancelAll) {
+            worker.cancelAll();
+        }
+        if (docAct.clearTable) {
+            doctorState.clear();
+        }
+        ImGui::EndChild();
+
         ImGui::BeginChild("Logs", ImVec2{0.0F, 0.0F}, true);
+        if (ImGui::Button("Clear Logs")) {
+            logs.clear();
+            httpLog->clear();
+        }
+        ImGui::Separator();
         for (const auto& line : logs) {
             ImGui::TextUnformatted(line.c_str());
+        }
+        if (scrollLogsToBottom) {
+            ImGui::SetScrollHereY(1.0F);
+            scrollLogsToBottom = false;
         }
         ImGui::EndChild();
 

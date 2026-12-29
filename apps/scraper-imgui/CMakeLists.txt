@@ -6,6 +6,8 @@ add_library(ScraperUiCore STATIC
     SchemaFormModel.cpp
     ScraperUiWorker.h
     ScraperUiWorker.cpp
+    HttpLogBuffer.h
+    HttpLogBuffer.cpp
 )
 
 target_include_directories(ScraperUiCore PUBLIC
@@ -61,6 +63,8 @@ if(TFM_HAS_IMGUI)
         main.cpp
         SchemaWidgets.h
         SchemaWidgets.cpp
+        DoctorView.h
+        DoctorView.cpp
     )
 
     target_link_libraries(tfm-scraper-gui PRIVATE

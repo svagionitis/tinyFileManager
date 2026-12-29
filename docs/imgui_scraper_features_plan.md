@@ -98,6 +98,8 @@ flowchart TD
 
 ### 3.2 Redacted HTTP Logging & Cache Controls (Priority 2)
 
+> Detailed plan: [imgui_http_log_cache_doctor_plan.md](imgui_http_log_cache_doctor_plan.md)
+
 - Wire `HttpClientConfig::onLog` to push redacted lines (`GET api.themoviedb.org -> 200 (142 ms, 1234 B)`) into a mutex-protected ring buffer drained on the UI thread (never logs query strings, headers, or API keys).
 - Add `Cache: X entries (Y bytes)` readout with **Prune Expired** and **Clear Cache** buttons.
 - Expand **Doctor** into a sortable `ImGui::BeginTable` with **Check Active** and **Check All (32)** buttons showing `Provider`, `Status` (color-coded), `HTTP`, `Latency (ms)`, `Quota`, and `Detail`.
