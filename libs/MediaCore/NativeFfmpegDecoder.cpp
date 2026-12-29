@@ -274,6 +274,40 @@ DecodeError NativeFfmpegDecoder::decodeAudioPcm(
         return DecodeError::IoError;
     }
 
+#if LIBSWRESAMPLE_VERSION_INT >= AV_VERSION_INT(4, 5, 100)
+    AVChannelLayout outLayout{};
+    av_channel_layout_default(&outLayout, 1);
+    AVChannelLayout inLayout{};
+    if ((codecCtx->ch_layout.nb_channels > 0) &&
+        (codecCtx->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC)) {
+        if (av_channel_layout_copy(&inLayout, &codecCtx->ch_layout) < 0) {
+            av_channel_layout_uninit(&outLayout);
+            return DecodeError::UnsupportedFormat;
+        }
+    } else if (codecCtx->ch_layout.nb_channels > 0) {
+        av_channel_layout_default(&inLayout, codecCtx->ch_layout.nb_channels);
+    } else {
+        av_channel_layout_uninit(&outLayout);
+        return DecodeError::UnsupportedFormat;
+    }
+    SwrContext* rawSwr{nullptr};
+    const int swrRes{swr_alloc_set_opts2(
+        &rawSwr,
+        &outLayout,
+        AV_SAMPLE_FMT_S16,
+        static_cast<int>(kAudioSampleRateHz),
+        &inLayout,
+        codecCtx->sample_fmt,
+        codecCtx->sample_rate,
+        0,
+        nullptr)};
+    av_channel_layout_uninit(&inLayout);
+    av_channel_layout_uninit(&outLayout);
+    SwrPtr swr{rawSwr};
+    if ((swrRes < 0) || !swr || (swr_init(swr.get()) < 0)) {
+        return DecodeError::UnsupportedFormat;
+    }
+#else
     const std::int64_t inLayout{
         (codecCtx->channel_layout != 0U)
             ? static_cast<std::int64_t>(codecCtx->channel_layout)
@@ -291,6 +325,7 @@ DecodeError NativeFfmpegDecoder::decodeAudioPcm(
     if (!swr || (swr_init(swr.get()) < 0)) {
         return DecodeError::UnsupportedFormat;
     }
+#endif
 
     AvFramePtr frame{av_frame_alloc()};
     AvPacketPtr pkt{av_packet_alloc()};

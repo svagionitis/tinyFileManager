@@ -39,6 +39,10 @@ add_executable(TestMediaCore
     TestPostProcessRunner.cpp
 )
 
+if(TFM_HAS_SQLITE3)
+    target_link_libraries(TestMediaCore PRIVATE tfm_sqlite3)
+endif()
+
 target_link_libraries(TestMediaCore PRIVATE
     MediaCore
     FileCore
@@ -49,10 +53,6 @@ target_link_libraries(TestMediaCore PRIVATE
 target_compile_definitions(TestMediaCore PRIVATE
     TFM_SAMPLE_VIDEOS_DIR="${CMAKE_SOURCE_DIR}/tests/samples/videos"
 )
-
-if(TFM_HAS_SQLITE3)
-    target_link_libraries(TestMediaCore PRIVATE tfm_sqlite3)
-endif()
 
 apply_compiler_flags(TestMediaCore)
 enforce_zero_qt(TestMediaCore)
