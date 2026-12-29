@@ -9,6 +9,8 @@ param(
     [switch]$Ffmpeg,
     [switch]$GStreamer,
     [switch]$Whisper,
+    [switch]$Sdl2,
+    [switch]$Curl,
     [switch]$CliTools,
     [ValidateSet("none", "tiny", "base", "small")]
     [string]$Model = "none",
@@ -23,6 +25,8 @@ if ($All) {
     $Ffmpeg = $true
     $GStreamer = $true
     $Whisper = $true
+    $Sdl2 = $true
+    $Curl = $true
     $CliTools = $true
 }
 
@@ -31,6 +35,8 @@ if ($Sqlite)    { $vcpkgFeatures += "sqlite3" }
 if ($Ffmpeg)    { $vcpkgFeatures += "ffmpeg" }
 if ($GStreamer) { $vcpkgFeatures += "gstreamer" }
 if ($Whisper)   { $vcpkgFeatures += "whisper" }
+if ($Sdl2)      { $vcpkgFeatures += "sdl2" }
+if ($Curl)      { $vcpkgFeatures += "curl" }
 
 if ($vcpkgFeatures.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace($VcpkgRoot)) {
     $vcpkgExe = Join-Path $VcpkgRoot "vcpkg.exe"

@@ -18,12 +18,14 @@ param(
     [switch]$Clean,
     [switch]$Reconfigure,
     [switch]$RunTests,
+    [switch]$InstallDeps,
     [switch]$EnableQt,
     [switch]$EnableSqlite3,
     [switch]$EnableFfmpeg,
     [switch]$EnableGStreamer,
     [switch]$EnableWhisper,
     [switch]$EnableSdl2,
+    [switch]$EnableCurl,
     [switch]$AllFeatures
 )
 
@@ -71,6 +73,7 @@ if ($AllFeatures) {
     $EnableGStreamer = $true
     $EnableWhisper = $true
     $EnableSdl2 = $true
+    $EnableCurl = $true
 }
 
 if ($EnableSqlite3) { Add-Feature "sqlite3" }
@@ -78,6 +81,20 @@ if ($EnableFfmpeg) { Add-Feature "ffmpeg" }
 if ($EnableGStreamer) { Add-Feature "gstreamer" }
 if ($EnableWhisper) { Add-Feature "whisper" }
 if ($EnableSdl2) { Add-Feature "sdl2" }
+if ($EnableCurl) { Add-Feature "curl" }
+
+if ($InstallDeps) {
+    $installScript = Join-Path $PSScriptRoot "Install-Deps.ps1"
+    $depParams = @{ VcpkgRoot = $resolvedVcpkg }
+    if ($EnableSqlite3)   { $depParams.Sqlite = $true }
+    if ($EnableFfmpeg)    { $depParams.Ffmpeg = $true }
+    if ($EnableGStreamer) { $depParams.GStreamer = $true }
+    if ($EnableWhisper)   { $depParams.Whisper = $true }
+    if ($EnableSdl2)      { $depParams.Sdl2 = $true }
+    if ($EnableCurl)      { $depParams.Curl = $true }
+    & $installScript @depParams
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 if ($Clean -and (Test-Path $BuildDir)) {
     Remove-Item -Recurse -Force $BuildDir
@@ -88,6 +105,7 @@ if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
     $ffFlag = if ($EnableFfmpeg) { "ON" } else { "OFF" }
     $gstFlag = if ($EnableGStreamer) { "ON" } else { "OFF" }
     $whFlag = if ($EnableWhisper) { "ON" } else { "OFF" }
+    $curlFlag = if ($EnableCurl) { "ON" } else { "AUTO" }
     $featuresArg = ($featureList -join ";")
 
     $cmakeArgs = @(
@@ -103,6 +121,8 @@ if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
         "-DTFM_ENABLE_FFMPEG=$ffFlag",
         "-DTFM_ENABLE_GSTREAMER=$gstFlag",
         "-DTFM_ENABLE_WHISPER=$whFlag",
+        "-DTFM_ENABLE_CURL=$curlFlag",
+        "-DTFM_BUILD_SCRAPER_IMGUI=ON",
         "-DTFM_BUILD_TESTS=ON"
     )
     if ($featuresArg -ne "") {

@@ -9,6 +9,8 @@ DO_FFMPEG=0
 DO_GSTREAMER=0
 DO_WHISPER=0
 DO_QT=0
+DO_SDL2=0
+DO_CURL=0
 DRY_RUN=0
 MODEL_TIER=""
 PREFIX="${HOME}/.local"
@@ -24,6 +26,8 @@ Usage: $0 [options]
   --gstreamer           Install gstreamer1.0 tools, plugins, and dev headers via apt
   --whisper             Build & install whisper.cpp (${WHISPER_TAG}) into --prefix
   --qt                  Install Qt6 base dev packages via apt
+  --sdl2                Install libsdl2-dev via apt (for tfm-scraper-gui)
+  --curl                Install libcurl4-openssl-dev and curl via apt
   --model <tier>        Download GGML Whisper model (tiny|base|small) to ${MODEL_DIR}
   --prefix <dir>        Install prefix for source builds (default: ${PREFIX})
   --dry-run             Print planned actions without executing
@@ -33,12 +37,14 @@ EOF
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --all)       DO_SQLITE=1; DO_FFMPEG=1; DO_GSTREAMER=1; DO_WHISPER=1; shift ;;
+        --all)       DO_SQLITE=1; DO_FFMPEG=1; DO_GSTREAMER=1; DO_WHISPER=1; DO_SDL2=1; DO_CURL=1; shift ;;
         --sqlite)    DO_SQLITE=1; shift ;;
         --ffmpeg)    DO_FFMPEG=1; shift ;;
         --gstreamer) DO_GSTREAMER=1; shift ;;
         --whisper)   DO_WHISPER=1; shift ;;
         --qt)        DO_QT=1; shift ;;
+        --sdl2)      DO_SDL2=1; shift ;;
+        --curl)      DO_CURL=1; shift ;;
         --dry-run)   DRY_RUN=1; shift ;;
         --model)     MODEL_TIER="${2:-}"; shift 2 ;;
         --prefix)    PREFIX="${2:-}"; shift 2 ;;
@@ -67,6 +73,12 @@ if [[ "${DO_GSTREAMER}" -eq 1 ]]; then
 fi
 if [[ "${DO_QT}" -eq 1 ]]; then
     APT_PKGS+=(qt6-base-dev)
+fi
+if [[ "${DO_SDL2}" -eq 1 ]]; then
+    APT_PKGS+=(libsdl2-dev)
+fi
+if [[ "${DO_CURL}" -eq 1 ]]; then
+    APT_PKGS+=(libcurl4-openssl-dev curl)
 fi
 
 if [[ ${#APT_PKGS[@]} -gt 0 ]]; then

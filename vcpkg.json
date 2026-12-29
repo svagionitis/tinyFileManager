@@ -35,6 +35,17 @@
         "dependencies": [
             "sdl2"
         ]
+    },
+    "curl": {
+        "description": "libcurl and curl tool for ScraperCore HTTP backend",
+        "dependencies": [
+            {
+                "name": "curl",
+                "features": [
+                    "tool"
+                ]
+            }
+        ]
     }
 }
 }
