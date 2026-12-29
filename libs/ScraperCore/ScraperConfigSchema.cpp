@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "ScraperValueObjects.h"
+
 namespace tfm::scraper {
 
 namespace {
@@ -45,6 +47,55 @@ namespace {
 }
 
 } // namespace
+
+ScraperOptionValue::ScraperOptionValue(ScraperOptionValue&& other) noexcept
+    : type{other.type}
+    , textValue{std::move(other.textValue)}
+    , boolValue{other.boolValue}
+    , intValue{other.intValue}
+    , listValue{std::move(other.listValue)} {
+    if (other.type == ScraperOptionType::Secret) {
+        secureZeroStr(other.textValue);
+    }
+}
+
+ScraperOptionValue& ScraperOptionValue::operator=(const ScraperOptionValue& other) {
+    if (this != &other) {
+        if (type == ScraperOptionType::Secret) {
+            secureZeroStr(textValue);
+        }
+        type = other.type;
+        textValue = other.textValue;
+        boolValue = other.boolValue;
+        intValue = other.intValue;
+        listValue = other.listValue;
+    }
+    return *this;
+}
+
+ScraperOptionValue& ScraperOptionValue::operator=(ScraperOptionValue&& other) noexcept {
+    if (this != &other) {
+        if (type == ScraperOptionType::Secret) {
+            secureZeroStr(textValue);
+        }
+        const ScraperOptionType otherType{other.type};
+        type = otherType;
+        textValue = std::move(other.textValue);
+        boolValue = other.boolValue;
+        intValue = other.intValue;
+        listValue = std::move(other.listValue);
+        if (otherType == ScraperOptionType::Secret) {
+            secureZeroStr(other.textValue);
+        }
+    }
+    return *this;
+}
+
+ScraperOptionValue::~ScraperOptionValue() noexcept {
+    if (type == ScraperOptionType::Secret) {
+        secureZeroStr(textValue);
+    }
+}
 
 ScraperOptionValue ScraperOptionValue::makeText(std::string value) {
     ScraperOptionValue out{};

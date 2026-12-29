@@ -81,8 +81,17 @@ private:
     float score_{0.0F};
 };
 
+/// @brief Overwrite a byte buffer using volatile writes to prevent dead-store elimination.
+/// @param[in,out] buf Mutable buffer pointer (no-op when nullptr or len == 0).
+/// @param[in] len Number of bytes to scrub.
+void secureZero(void* buf, std::size_t len) noexcept;
+
+/// @brief Scrub active bytes of a std::string in-place before clearing it.
+/// @param[in,out] secret String whose contents are zeroized.
+void secureZeroStr(std::string& secret) noexcept;
+
 /// @class ApiKey
-/// @brief Credential wrapper that redacts secrets from diagnostic output.
+/// @brief Credential wrapper that redacts secrets from diagnostic output and scrubs on release.
 class ApiKey final {
 public:
     /// @brief Construct an empty ApiKey.
@@ -91,6 +100,21 @@ public:
     /// @brief Construct an ApiKey holding a provider secret.
     /// @param[in] secret Raw API key or token.
     explicit ApiKey(std::string secret) noexcept;
+
+    /// @brief Copy constructor.
+    ApiKey(const ApiKey& other) = default;
+
+    /// @brief Move constructor (zeroizes moved-from buffer).
+    ApiKey(ApiKey&& other) noexcept;
+
+    /// @brief Copy assignment (zeroizes prior value before overwriting).
+    ApiKey& operator=(const ApiKey& other);
+
+    /// @brief Move assignment (zeroizes prior value and moved-from buffer).
+    ApiKey& operator=(ApiKey&& other) noexcept;
+
+    /// @brief Destructor (zeroizes stored secret before deallocation).
+    ~ApiKey() noexcept;
 
     /// @brief Check whether no key has been configured.
     [[nodiscard]] bool empty() const noexcept { return secret_.empty(); }

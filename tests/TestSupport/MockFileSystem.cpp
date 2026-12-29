@@ -576,6 +576,35 @@ tfm::file::FileError MockFileSystem::syncFile(std::string_view path) {
     return tfm::file::FileError::Ok;
 }
 
+void MockFileSystem::setNextPrivateModeError(tfm::file::FileError err) noexcept {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    nextPrivateModeErr_ = err;
+}
+
+std::size_t MockFileSystem::privateModeCount() const noexcept {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    return privateModeCount_;
+}
+
+tfm::file::FileError MockFileSystem::setPrivateMode(std::string_view path) {
+    const std::lock_guard<std::mutex> lock{mutex_};
+    std::string norm{};
+    if (!normalizePath(path, norm)) {
+        return tfm::file::FileError::InvalidPath;
+    }
+    if (files_.find(norm) == files_.end()) {
+        return tfm::file::FileError::NotFound;
+    }
+    if (nextPrivateModeErr_ != tfm::file::FileError::Ok) {
+        const tfm::file::FileError err{nextPrivateModeErr_};
+        nextPrivateModeErr_ = tfm::file::FileError::Ok;
+        return err;
+    }
+    ++privateModeCount_;
+    barrierLog_.push_back("chmod0600:" + norm);
+    return tfm::file::FileError::Ok;
+}
+
 tfm::file::FileError MockFileSystem::syncDir(std::string_view dirPath) {
     const std::lock_guard<std::mutex> lock{mutex_};
     std::string norm{};

@@ -67,7 +67,9 @@ flowchart TD
 - **Persistent TTL + negative cache:** Back HTTP responses and short-TTL `404` misses with SQLite/disk storage so repeated CLI/TUI/GUI runs avoid re-querying unchanged or unmatchable files.
 - **Parallel fan-out in `MetaScraper`:** Query distinct providers concurrently with cooperative `CancelToken` support (currently sequential despite `fetchedCache` / `failedCache`).
 
-### 2.3 Security Hardening
+### 2.3 Security Hardening (*Implemented*)
+
+> Detailed plan: [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md)
 
 - **Zeroize secrets on destruction:** Scrub `ApiKey` and `ScraperOptionType::Secret` string buffers before deallocation.
 - **Custom `baseUrl` SSRF guard:** Reject non-HTTP(S) schemes and loopback, link-local, or RFC-1918 targets unless explicitly opted in.

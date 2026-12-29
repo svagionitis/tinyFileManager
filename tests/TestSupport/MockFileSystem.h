@@ -37,6 +37,12 @@ public:
     /// @brief Inject a failure code for the next syncDir() or writeAtomic() dir barrier.
     void setNextSyncDirError(tfm::file::FileError err) noexcept;
 
+    /// @brief Inject a failure code for the next setPrivateMode() call.
+    void setNextPrivateModeError(tfm::file::FileError err) noexcept;
+
+    /// @brief Return total successful setPrivateMode() calls recorded.
+    [[nodiscard]] std::size_t privateModeCount() const noexcept;
+
     /// @brief Fail renameFile() after `okCount` successful renames (simulates mid-batch power cut).
     void setRenameFailAfter(std::size_t okCount, tfm::file::FileError err) noexcept;
 
@@ -170,6 +176,9 @@ public:
     [[nodiscard]] tfm::file::FileError resolveDeviceRoot(std::string_view path,
                                                          tfm::file::DeviceRootInfo& outInfo) const override;
 
+    /// @copydoc tfm::file::IFileSystem::setPrivateMode
+    [[nodiscard]] tfm::file::FileError setPrivateMode(std::string_view path) override;
+
 private:
     struct FileNode final {
         std::vector<std::uint8_t> data{};
@@ -203,6 +212,8 @@ private:
     tfm::file::FileError injectedError_{tfm::file::FileError::Ok};
     tfm::file::FileError nextSyncFileErr_{tfm::file::FileError::Ok};
     tfm::file::FileError nextSyncDirErr_{tfm::file::FileError::Ok};
+    tfm::file::FileError nextPrivateModeErr_{tfm::file::FileError::Ok};
+    std::size_t privateModeCount_{0U};
     bool hasRenameLimit_{false};
     std::size_t renameOkRemaining_{0U};
     tfm::file::FileError renameLimitErr_{tfm::file::FileError::IoError};

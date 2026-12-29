@@ -69,6 +69,24 @@ class ResponseCache;
 /// @return Validated ReleaseYear if present and in bounds; std::nullopt otherwise.
 [[nodiscard]] std::optional<tfm::media::ReleaseYear> parseYearPrefix(std::string_view dateStr) noexcept;
 
+/// @enum UrlGuardResult
+/// @brief Validation outcome for custom scraper baseUrl / outbound HTTP targets.
+enum class UrlGuardResult : std::uint8_t {
+    Ok = 0U,
+    Empty,
+    InvalidSyntax,
+    UnsupportedScheme,
+    ContainsUserInfo,
+    BlockedHost
+};
+
+/// @brief Validate an HTTP(S) baseUrl against SSRF vectors (zero-heap, noexcept).
+/// @param[in] url Candidate base URL.
+/// @param[in] allowPrivate If true, permit loopback, link-local, and private IP ranges.
+/// @return UrlGuardResult::Ok if allowed; specific rejection reason otherwise.
+[[nodiscard]] UrlGuardResult validateBaseUrl(std::string_view url,
+                                             bool allowPrivate = false) noexcept;
+
 /// @brief Extract the first <script type="application/ld+json">...</script> body without std::regex.
 /// @param[in] html Raw HTML payload.
 /// @param[out] outJson Extracted JSON-LD slice on success.

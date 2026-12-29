@@ -166,6 +166,16 @@ public:
     /// @return FileError::Ok on success, FileError::SyncFailed on barrier failure, or error.
     [[nodiscard]] virtual FileError syncFile(std::string_view path) = 0;
 
+    /// @brief Restrict file permissions to owner read/write (POSIX 0600).
+    /// @details On Windows, user-profile ACLs govern access and this method returns FileError::Ok.
+    ///          Custom mock filesystems inherit a no-op returning FileError::Ok.
+    /// @param[in] path Existing regular file path.
+    /// @return FileError::Ok on success, or an error code on failure.
+    [[nodiscard]] virtual FileError setPrivateMode(std::string_view path) {
+        static_cast<void>(path);
+        return FileError::Ok;
+    }
+
     /// @brief Flush directory entries to non-volatile storage (POSIX fsync on O_DIRECTORY).
     /// @param[in] dirPath Existing directory path to synchronize.
     /// @return FileError::Ok on success, FileError::SyncFailed on barrier failure, or error.

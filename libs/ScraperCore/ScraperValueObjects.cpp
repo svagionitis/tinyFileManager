@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 #include <optional>
 #include <string>
@@ -61,7 +62,49 @@ std::optional<MatchScore> MatchScore::create(float score) noexcept {
     return MatchScore{score};
 }
 
+void secureZero(void* buf, std::size_t len) noexcept {
+    if ((buf == nullptr) || (len == 0U)) {
+        return;
+    }
+    volatile std::uint8_t* ptr{static_cast<volatile std::uint8_t*>(buf)};
+    for (std::size_t i{0U}; i < len; ++i) {
+        ptr[i] = 0U;
+    }
+}
+
+void secureZeroStr(std::string& secret) noexcept {
+    if (!secret.empty()) {
+        secureZero(secret.data(), secret.size());
+        secret.clear();
+    }
+}
+
 ApiKey::ApiKey(std::string secret) noexcept : secret_{std::move(secret)} {}
+
+ApiKey::ApiKey(ApiKey&& other) noexcept : secret_{std::move(other.secret_)} {
+    secureZeroStr(other.secret_);
+}
+
+ApiKey& ApiKey::operator=(const ApiKey& other) {
+    if (this != &other) {
+        secureZeroStr(secret_);
+        secret_ = other.secret_;
+    }
+    return *this;
+}
+
+ApiKey& ApiKey::operator=(ApiKey&& other) noexcept {
+    if (this != &other) {
+        secureZeroStr(secret_);
+        secret_ = std::move(other.secret_);
+        secureZeroStr(other.secret_);
+    }
+    return *this;
+}
+
+ApiKey::~ApiKey() noexcept {
+    secureZeroStr(secret_);
+}
 
 std::string_view ApiKey::redacted() const noexcept {
     return secret_.empty() ? "<EMPTY>" : "<REDACTED>";

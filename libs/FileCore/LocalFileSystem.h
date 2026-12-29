@@ -69,6 +69,9 @@ public:
     /// @copydoc IFileSystem::syncFile
     [[nodiscard]] FileError syncFile(std::string_view path) override;
 
+    /// @copydoc IFileSystem::setPrivateMode
+    [[nodiscard]] FileError setPrivateMode(std::string_view path) override;
+
     /// @copydoc IFileSystem::syncDir
     [[nodiscard]] FileError syncDir(std::string_view dirPath) override;
 

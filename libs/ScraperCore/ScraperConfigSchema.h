@@ -24,13 +24,31 @@ enum class ScraperOptionType : std::uint8_t {
 };
 
 /// @struct ScraperOptionValue
-/// @brief Tagged value container for a single scraper option.
+/// @brief Tagged value container for a single scraper option (zeroizes Secret on release).
 struct ScraperOptionValue final {
     ScraperOptionType type{ScraperOptionType::Text};
     std::string textValue{};
     bool boolValue{false};
     std::int64_t intValue{0};
     std::vector<std::string> listValue{};
+
+    /// @brief Default constructor.
+    ScraperOptionValue() = default;
+
+    /// @brief Copy constructor.
+    ScraperOptionValue(const ScraperOptionValue& other) = default;
+
+    /// @brief Move constructor (zeroizes Secret source buffer).
+    ScraperOptionValue(ScraperOptionValue&& other) noexcept;
+
+    /// @brief Copy assignment (zeroizes prior Secret value).
+    ScraperOptionValue& operator=(const ScraperOptionValue& other);
+
+    /// @brief Move assignment (zeroizes prior and moved-from Secret values).
+    ScraperOptionValue& operator=(ScraperOptionValue&& other) noexcept;
+
+    /// @brief Destructor (zeroizes textValue when type == Secret).
+    ~ScraperOptionValue() noexcept;
 
     /// @brief Construct a Text value.
     [[nodiscard]] static ScraperOptionValue makeText(std::string value);

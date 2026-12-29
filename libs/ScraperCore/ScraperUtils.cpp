@@ -247,4 +247,220 @@ bool extractJsonLd(std::string_view html, std::string_view& outJson) noexcept {
     return false;
 }
 
+namespace {
+
+[[nodiscard]] bool parseIpv4Strict(std::string_view host, std::uint8_t (&out)[4]) noexcept {
+    std::size_t idx{0U};
+    for (std::size_t part{0U}; part < 4U; ++part) {
+        if (idx >= host.size() || !tfm::file::isAsciiDigit(host[idx])) {
+            return false;
+        }
+        const std::size_t start{idx};
+        std::uint32_t acc{0U};
+        while ((idx < host.size()) && tfm::file::isAsciiDigit(host[idx])) {
+            acc = (acc * 10U) + static_cast<std::uint32_t>(host[idx] - '0');
+            if (acc > 255U) {
+                return false;
+            }
+            ++idx;
+        }
+        const std::size_t digits{idx - start};
+        if ((digits > 1U) && (host[start] == '0')) {
+            return false;
+        }
+        out[part] = static_cast<std::uint8_t>(acc);
+        if (part < 3U) {
+            if ((idx >= host.size()) || (host[idx] != '.')) {
+                return false;
+            }
+            ++idx;
+        }
+    }
+    return idx == host.size();
+}
+
+[[nodiscard]] bool isBlockedIpv4(const std::uint8_t (&ip)[4]) noexcept {
+    const std::uint8_t a{ip[0U]};
+    const std::uint8_t b{ip[1U]};
+    if (a == 0U || a == 10U || a == 127U) {
+        return true;
+    }
+    if ((a == 100U) && (b >= 64U) && (b <= 127U)) {
+        return true;
+    }
+    if ((a == 169U) && (b == 254U)) {
+        return true;
+    }
+    if ((a == 172U) && (b >= 16U) && (b <= 31U)) {
+        return true;
+    }
+    if ((a == 192U) && (b == 168U)) {
+        return true;
+    }
+    return a >= 224U;
+}
+
+[[nodiscard]] bool parseHexGroup(std::string_view grp, std::uint16_t& out) noexcept {
+    if (grp.empty() || (grp.size() > 4U)) {
+        return false;
+    }
+    std::uint32_t acc{0U};
+    for (const char ch : grp) {
+        std::uint8_t nib{0U};
+        if (!tfm::file::parseHexNibble(ch, nib)) {
+            return false;
+        }
+        acc = (acc << 4U) | static_cast<std::uint32_t>(nib);
+    }
+    out = static_cast<std::uint16_t>(acc);
+    return true;
+}
+
+[[nodiscard]] bool isBlockedIpv6(std::string_view inner) noexcept {
+    if (inner.empty()) {
+        return true;
+    }
+    // Check IPv4-mapped form ::ffff:a.b.c.d (ASCII case-insensitive).
+    if ((inner.size() > 7U) && tfm::file::equalsIgnoreCase(inner.substr(0U, 7U), "::ffff:")) {
+        std::uint8_t v4[4]{};
+        if (parseIpv4Strict(inner.substr(7U), v4)) {
+            return isBlockedIpv4(v4);
+        }
+    }
+    if ((inner == "::") || (inner == "::1")) {
+        return true;
+    }
+    const std::size_t colon{inner.find(':')};
+    if (colon == std::string_view::npos) {
+        return true;
+    }
+    std::uint16_t first{0U};
+    if (colon > 0U && parseHexGroup(inner.substr(0U, colon), first)) {
+        // fc00::/7 (unique local) and fe80::/10 (link-local).
+        if ((first & 0xFE00U) == 0xFC00U) {
+            return true;
+        }
+        if ((first & 0xFFC0U) == 0xFE80U) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool isValidPort(std::string_view port) noexcept {
+    if (port.empty() || (port.size() > 5U)) {
+        return false;
+    }
+    std::uint32_t acc{0U};
+    for (const char ch : port) {
+        if (!tfm::file::isAsciiDigit(ch)) {
+            return false;
+        }
+        acc = (acc * 10U) + static_cast<std::uint32_t>(ch - '0');
+        if (acc > 65535U) {
+            return false;
+        }
+    }
+    return acc >= 1U;
+}
+
+} // namespace
+
+UrlGuardResult validateBaseUrl(std::string_view url, bool allowPrivate) noexcept {
+    if (url.empty()) {
+        return UrlGuardResult::Empty;
+    }
+    for (const char ch : url) {
+        const auto byte{static_cast<std::uint8_t>(ch)};
+        if ((byte < 0x21U) || (byte == 0x7FU)) {
+            return UrlGuardResult::InvalidSyntax;
+        }
+    }
+
+    std::string_view rest{};
+    if ((url.size() >= 7U) && tfm::file::equalsIgnoreCase(url.substr(0U, 7U), "http://")) {
+        rest = url.substr(7U);
+    } else if ((url.size() >= 8U) && tfm::file::equalsIgnoreCase(url.substr(0U, 8U), "https://")) {
+        rest = url.substr(8U);
+    } else {
+        return UrlGuardResult::UnsupportedScheme;
+    }
+
+    std::size_t authEnd{rest.size()};
+    for (std::size_t i{0U}; i < rest.size(); ++i) {
+        if ((rest[i] == '/') || (rest[i] == '?') || (rest[i] == '#')) {
+            authEnd = i;
+            break;
+        }
+    }
+    const std::string_view authority{rest.substr(0U, authEnd)};
+    if (authority.empty()) {
+        return UrlGuardResult::InvalidSyntax;
+    }
+    if (authority.find('@') != std::string_view::npos) {
+        return UrlGuardResult::ContainsUserInfo;
+    }
+
+    std::string_view host{};
+    bool isIpv6{false};
+    if (authority.front() == '[') {
+        const std::size_t closeBracket{authority.find(']')};
+        if ((closeBracket == std::string_view::npos) || (closeBracket <= 1U)) {
+            return UrlGuardResult::InvalidSyntax;
+        }
+        host = authority.substr(1U, closeBracket - 1U);
+        isIpv6 = true;
+        if (closeBracket + 1U < authority.size()) {
+            if (authority[closeBracket + 1U] != ':') {
+                return UrlGuardResult::InvalidSyntax;
+            }
+            if (!isValidPort(authority.substr(closeBracket + 2U))) {
+                return UrlGuardResult::InvalidSyntax;
+            }
+        }
+    } else {
+        const std::size_t colon{authority.find(':')};
+        if (colon == std::string_view::npos) {
+            host = authority;
+        } else {
+            host = authority.substr(0U, colon);
+            if (!isValidPort(authority.substr(colon + 1U))) {
+                return UrlGuardResult::InvalidSyntax;
+            }
+        }
+    }
+
+    if (host.empty()) {
+        return UrlGuardResult::InvalidSyntax;
+    }
+    if (allowPrivate) {
+        return UrlGuardResult::Ok;
+    }
+
+    if (isIpv6) {
+        return isBlockedIpv6(host) ? UrlGuardResult::BlockedHost : UrlGuardResult::Ok;
+    }
+
+    while (!host.empty() && (host.back() == '.')) {
+        host.remove_suffix(1U);
+    }
+    if (host.empty()) {
+        return UrlGuardResult::InvalidSyntax;
+    }
+    if (tfm::file::equalsIgnoreCase(host, "localhost")) {
+        return UrlGuardResult::BlockedHost;
+    }
+    constexpr std::string_view kLocalSuffix{".localhost"};
+    if ((host.size() > kLocalSuffix.size()) &&
+        tfm::file::equalsIgnoreCase(host.substr(host.size() - kLocalSuffix.size()), kLocalSuffix)) {
+        return UrlGuardResult::BlockedHost;
+    }
+
+    std::uint8_t v4[4]{};
+    if (parseIpv4Strict(host, v4) && isBlockedIpv4(v4)) {
+        return UrlGuardResult::BlockedHost;
+    }
+    return UrlGuardResult::Ok;
+}
+
 } // namespace tfm::scraper

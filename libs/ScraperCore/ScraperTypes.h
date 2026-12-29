@@ -59,6 +59,7 @@ struct ScraperConfig final {
     std::string providerId{};                                         ///< Matches IScraperProvider::id().
     ApiKey apiKey{};                                                  ///< Provider API key / client ID.
     std::string baseUrl{};                                            ///< Optional custom base URL override.
+    bool allowPrivateBaseUrl{false};                                  ///< Opt-in for loopback/private baseUrl targets.
     std::uint32_t timeoutMs{10000U};                                  ///< HTTP timeout in milliseconds.
     std::map<std::string, ScraperOptionValue, std::less<>> options{}; ///< Provider-specific typed options.
 

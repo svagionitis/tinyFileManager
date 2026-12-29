@@ -1002,6 +1002,22 @@ FileError LocalFileSystem::syncFile(std::string_view path) {
 #endif
 }
 
+FileError LocalFileSystem::setPrivateMode(std::string_view path) {
+    if (!hasValidRawPath(path)) {
+        return FileError::InvalidPath;
+    }
+#if defined(_WIN32)
+    static_cast<void>(path);
+    return FileError::Ok;
+#else
+    const fs::path fpath{toFsPath(path)};
+    if (::chmod(fpath.c_str(), S_IRUSR | S_IWUSR) != 0) {
+        return mapErrno(errno);
+    }
+    return FileError::Ok;
+#endif
+}
+
 FileError LocalFileSystem::syncDir(std::string_view dirPath) {
     if (!hasValidRawPath(dirPath)) {
         return FileError::InvalidPath;

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "JsonLite.h"
+#include "ScraperUtils.h"
 #include "ScraperValueObjects.h"
 
 namespace tfm::scraper {
@@ -69,6 +70,9 @@ void appendStringList(std::string& out, const std::vector<std::string>& items) {
     out += ",\n";
     out += "  \"baseUrl\": ";
     appendEscaped(out, config.baseUrl);
+    out += ",\n";
+    out += "  \"allowPrivateBaseUrl\": ";
+    out += config.allowPrivateBaseUrl ? "true" : "false";
     out += ",\n";
     out += "  \"timeoutMs\": " + std::to_string(config.timeoutMs) + ",\n";
     out += "  \"apiKey\": ";
@@ -264,6 +268,13 @@ bool ScraperConfigStore::fromJson(std::string_view jsonText,
         (parsed.baseUrl.size() > ScraperOptionDef::kMaxTextBytes)) {
         return false;
     }
+    if (!root.readBool("allowPrivateBaseUrl", parsed.allowPrivateBaseUrl)) {
+        return false;
+    }
+    if (!parsed.baseUrl.empty() &&
+        (validateBaseUrl(parsed.baseUrl, parsed.allowPrivateBaseUrl) != UrlGuardResult::Ok)) {
+        return false;
+    }
 
     std::uint32_t timeoutMs{parsed.timeoutMs};
     if (!root.readU32("timeoutMs", timeoutMs)) {
@@ -357,7 +368,8 @@ tfm::file::FileError ScraperConfigStore::load(const tfm::file::IFileSystem& fs,
     if (outConfig.apiKey.raw() == kKeychainSentinel) {
         std::string apiVal{outConfig.apiKey.raw()};
         resolveSecret(keyPrefix + "apiKey", apiVal);
-        outConfig.apiKey = ApiKey{std::move(apiVal)};
+        outConfig.apiKey = ApiKey{apiVal};
+        secureZeroStr(apiVal);
     }
     for (const ScraperOptionDef& def : schema) {
         if (def.type != ScraperOptionType::Secret) {
@@ -378,9 +390,15 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
     if (!configPathFor(config.providerId, path)) {
         return tfm::file::FileError::InvalidPath;
     }
+    if (!config.baseUrl.empty() &&
+        (validateBaseUrl(config.baseUrl, config.allowPrivateBaseUrl) != UrlGuardResult::Ok)) {
+        return tfm::file::FileError::InvalidPath;
+    }
 
     ScraperConfig toPersist{config};
-    if ((secretStore_ != nullptr) && secretStore_->isAvailable()) {
+    const bool keychainActive{(secretStore_ != nullptr) && secretStore_->isAvailable()};
+    bool hasPlaintextSecret{false};
+    if (keychainActive) {
         const std::string keyPrefix{"scraper." + config.providerId + "."};
         // Fail closed on keychain write errors: never downgrade to plaintext on disk.
         auto offloadSecret = [&](std::string_view key, std::string& val) -> bool {
@@ -391,15 +409,18 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
             if (secretStore_->set(key, val) != SecretError::Ok) {
                 return false;
             }
+            secureZeroStr(val);
             val = std::string{kKeychainSentinel};
             return true;
         };
 
         std::string apiVal{toPersist.apiKey.raw()};
         if (!offloadSecret(keyPrefix + "apiKey", apiVal)) {
+            secureZeroStr(apiVal);
             return tfm::file::FileError::IoError;
         }
-        toPersist.apiKey = ApiKey{std::move(apiVal)};
+        toPersist.apiKey = ApiKey{apiVal};
+        secureZeroStr(apiVal);
 
         for (const ScraperOptionDef& def : schema) {
             if (def.type != ScraperOptionType::Secret) {
@@ -413,6 +434,20 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
                 return tfm::file::FileError::IoError;
             }
         }
+    } else {
+        hasPlaintextSecret = !toPersist.apiKey.empty();
+        if (!hasPlaintextSecret) {
+            for (const ScraperOptionDef& def : schema) {
+                if (def.type != ScraperOptionType::Secret) {
+                    continue;
+                }
+                const auto it{toPersist.options.find(def.key)};
+                if ((it != toPersist.options.end()) && !it->second.textValue.empty()) {
+                    hasPlaintextSecret = true;
+                    break;
+                }
+            }
+        }
     }
 
     const tfm::file::FileError dirErr{fs.createDirs(configDir_)};
@@ -420,13 +455,27 @@ tfm::file::FileError ScraperConfigStore::save(tfm::file::IFileSystem& fs,
         return dirErr;
     }
 
-    const std::string payload{toJson(toPersist, schema)};
+    std::string payload{toJson(toPersist, schema)};
     std::vector<std::uint8_t> raw{};
     raw.reserve(payload.size());
     for (const char ch : payload) {
         raw.push_back(static_cast<std::uint8_t>(ch));
     }
-    return fs.writeAtomic(path, raw);
+    const tfm::file::FileError writeErr{fs.writeAtomic(path, raw)};
+    if (hasPlaintextSecret) {
+        secureZeroStr(payload);
+        secureZero(raw.data(), raw.size());
+    }
+    if (writeErr != tfm::file::FileError::Ok) {
+        return writeErr;
+    }
+    if (hasPlaintextSecret) {
+        const tfm::file::FileError modeErr{fs.setPrivateMode(path)};
+        if (modeErr != tfm::file::FileError::Ok) {
+            return modeErr;
+        }
+    }
+    return tfm::file::FileError::Ok;
 }
 
 tfm::file::FileError ScraperConfigStore::reset(tfm::file::IFileSystem& fs,
