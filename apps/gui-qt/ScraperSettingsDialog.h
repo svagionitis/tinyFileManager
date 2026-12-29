@@ -52,6 +52,7 @@ private:
     void saveCommon();
     void resetCommon();
     void setAllFields(bool checked);
+    void refreshCacheRetryLabels();
     void rebuildForm(const QString& providerId);
     void clearFormWidgets();
 
@@ -80,6 +81,9 @@ private:
     QCheckBox* autoSubChk_{nullptr};
     std::map<std::string, QCheckBox*> fieldChecks_{};
     std::map<std::string, QComboBox*> fieldProviderCombos_{};
+
+    QLabel* cacheStatusLabel_{nullptr};
+    QLabel* retryStatusLabel_{nullptr};
 
     // Providers tab widgets.
     QListWidget* providerList_{nullptr};

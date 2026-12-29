@@ -13,6 +13,8 @@
 #include "MediaEntities.h"
 #include "NativeTerminal.h"
 #include "PlatformPaths.h"
+#include "ResponseCache.h"
+#include "SqliteResponseCacheStore.h"
 #include "TuiApp.h"
 #include "TuiTypes.h"
 #include "UtfSymbols.h"
@@ -58,9 +60,17 @@ int main(int argc, char* argv[]) {
     tfm::tui::NativeTerminal terminal{};
     std::unique_ptr<tfm::scraper::IHttpClient> http{
         tfm::scraper::makeHttpClient(tfm::scraper::HttpClientConfig{})};
+    tfm::scraper::ResponseCache responseCache{};
+    tfm::scraper::SqliteResponseCacheStore::Config cacheCfg{};
+    cacheCfg.dbPath = tfm::file::PlatformPaths::configDir() + "/http_cache.sqlite";
+    auto cacheStore{std::make_shared<tfm::scraper::SqliteResponseCacheStore>(cacheCfg)};
+    if (cacheStore->open()) {
+        responseCache.attachStore(cacheStore);
+    }
     tfm::tui::TuiApp app{terminal, initial, &workspace};
     if (http) {
         app.setHttpClient(http.get());
     }
+    app.setResponseCache(&responseCache);
     return app.run(0U);
 }

@@ -18,6 +18,7 @@
 #include "PostProcessRunner.h"
 #include "RenameJournal.h"
 #include "RenamerEngine.h"
+#include "ResponseCache.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "SyncTypes.h"
@@ -32,6 +33,7 @@ struct TuiActionContext final {
     tfm::media::LibraryWorkspace* workspace{nullptr};
     tfm::scraper::ScraperRegistry* registry{nullptr};
     tfm::scraper::IHttpClient* http{nullptr};
+    tfm::scraper::ResponseCache* responseCache{nullptr};
 
     std::string syncLocalDir{};
     std::string syncRemoteDir{};

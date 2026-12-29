@@ -124,9 +124,9 @@ flowchart TD
 - **Interactive scrape dry-run / diff preview:** Display old vs. new field values alongside winning provider provenance before committing metadata merges in CLI, TUI, and GUI.
 - **Persistent batch retry queue:** Record failed or rate-limited (`429`/`5xx`/circuit-open) batch scrape items so users can resume only failed entries after provider cooldowns expire.
 
-### 2.8 Production Transport, Deferred Gaps & Standalone UI (*Planned*)
+### 2.8 Production Transport, Deferred Gaps & Standalone UI (*9/10 Implemented; ImGui App Planned*)
 
-> Detailed plans: [http_client_driver_plan.md](http_client_driver_plan.md) | [imgui_scraper_app_plan.md](imgui_scraper_app_plan.md)
+> Detailed plans: [http_client_driver_plan.md](http_client_driver_plan.md) | [imgui_scraper_app_plan.md](imgui_scraper_app_plan.md) | [scraper_ui_and_doc_polish_plan.md](scraper_ui_and_doc_polish_plan.md)
 
 | Item | Area | Status / Gap |
 | :--- | :--- | :--- |
@@ -152,4 +152,4 @@ flowchart TD
 5. **Matching & media quality** (*Implemented* — encoding normalization, smart ranking, alias/ID pin cache).
 6. **Tier 2/3 wiring** (*Implemented* — `MatchPinStore` CLI/TUI/GUI, `EncodingPolicy::NormalizeToUtf8`, `IMediaProbe` FPS, artwork filters, `computeStaleMask()`).
 7. **Net-New capabilities** (*Implemented* — CP1251/CP1250 encodings, deflate ZIP extraction, scrape diff preview, batch retry queue).
-8. **Production transport, deferred gaps & standalone UI** (*Planned* — real `IHttpClient` + DNS rebinding guard first, then persistent cache/provenance, archive/encoding extensions, retry scheduler, Win32 DACLs, and opt-in `apps/scraper-imgui`).
+8. **Production transport, deferred gaps & standalone UI** (*9/10 Implemented; ImGui App Planned* — `IHttpClient` + DNS rebinding guard, persistent cache, `field_provenance`, CP1256/heuristic encoding, multi-entry ZIP/RAR/7z seam, `BatchRetryRunner`, Win32 DACLs, and registry doc sync are implemented; `apps/scraper-imgui` and [scraper_ui_and_doc_polish_plan.md](scraper_ui_and_doc_polish_plan.md) remain planned).

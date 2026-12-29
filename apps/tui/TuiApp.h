@@ -108,6 +108,11 @@ public:
     /// @brief Inject an optional non-owning IHttpClient seam for artwork downloads.
     void setHttpClient(tfm::scraper::IHttpClient* http) noexcept { actionCtx_.http = http; }
 
+    /// @brief Inject an optional non-owning ResponseCache seam (nullptr disables caching).
+    void setResponseCache(tfm::scraper::ResponseCache* cache) noexcept {
+        actionCtx_.responseCache = cache;
+    }
+
     /// @brief Configure local and remote directories for interactive Sync tab & modal.
     void setSyncRoots(std::string localDir,
                       std::string remoteDir,

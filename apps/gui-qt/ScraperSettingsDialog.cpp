@@ -293,9 +293,57 @@ QWidget* ScraperSettingsDialog::buildCommonTab() {
     connect(clearAllBtn, &QPushButton::clicked, this, [this]() { setAllFields(false); });
     layout->addWidget(fieldsGroup);
 
+    auto* cacheGroup{new QGroupBox{tr("HTTP Cache && Retry Queue"), container}};
+    auto* cacheLayout{new QVBoxLayout{cacheGroup}};
+    auto* cacheRow{new QHBoxLayout{}};
+    cacheStatusLabel_ = new QLabel{cacheGroup};
+    cacheStatusLabel_->setObjectName(QStringLiteral("cacheStatusLabel"));
+    auto* pruneCacheBtn{new QPushButton{tr("Prune Expired"), cacheGroup}};
+    auto* clearCacheBtn{new QPushButton{tr("Clear Cache"), cacheGroup}};
+    cacheRow->addWidget(cacheStatusLabel_);
+    cacheRow->addStretch(1);
+    cacheRow->addWidget(pruneCacheBtn);
+    cacheRow->addWidget(clearCacheBtn);
+    cacheLayout->addLayout(cacheRow);
+
+    auto* retryRow{new QHBoxLayout{}};
+    retryStatusLabel_ = new QLabel{cacheGroup};
+    retryStatusLabel_->setObjectName(QStringLiteral("retryStatusLabel"));
+    auto* pruneRetryBtn{new QPushButton{tr("Prune Exhausted"), cacheGroup}};
+    retryRow->addWidget(retryStatusLabel_);
+    retryRow->addStretch(1);
+    retryRow->addWidget(pruneRetryBtn);
+    cacheLayout->addLayout(retryRow);
+    layout->addWidget(cacheGroup);
+
+    connect(pruneCacheBtn, &QPushButton::clicked, this, [this]() {
+        (void)controller_.pruneHttpCache();
+        refreshCacheRetryLabels();
+    });
+    connect(clearCacheBtn, &QPushButton::clicked, this, [this]() {
+        controller_.clearHttpCache();
+        refreshCacheRetryLabels();
+    });
+    connect(pruneRetryBtn, &QPushButton::clicked, this, [this]() {
+        (void)controller_.pruneRetryQueue();
+        refreshCacheRetryLabels();
+    });
+    refreshCacheRetryLabels();
+
     layout->addStretch(1);
     scroll->setWidget(container);
     return scroll;
+}
+
+void ScraperSettingsDialog::refreshCacheRetryLabels() {
+    if (cacheStatusLabel_ != nullptr) {
+        cacheStatusLabel_->setText(tr("Cache: %1 entries (%2 bytes)")
+                                       .arg(controller_.httpCacheEntryCount())
+                                       .arg(controller_.httpCacheTotalBytes()));
+    }
+    if (retryStatusLabel_ != nullptr) {
+        retryStatusLabel_->setText(tr("Retry Queue: %1 pending").arg(controller_.retryQueueSize()));
+    }
 }
 
 QWidget* ScraperSettingsDialog::buildProvidersTab() {
