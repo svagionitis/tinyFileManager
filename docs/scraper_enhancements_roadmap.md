@@ -37,6 +37,11 @@ Post-parity roadmap of high-value engineering enhancements for `libs/ScraperCore
 |      CP1251/CP1250/CJK encodings | Deflate ZIP subs | Scrape diff preview     |
 |      Persistent batch retry queue for 429/5xx/circuit-open failures           |
 +-------------------------------------------------------------------------------+
+|  [8. Production Transport & Deferred Gaps] (*Planned*)                        |
+|      Real cross-platform IHttpClient | DNS rebinding guard | Persistent cache |
+|      SQLite field_provenance | CJK/multi-entry archives | Retry scheduler     |
+|      Win32 DACL hardening | Standalone Dear ImGui app | Registry doc sync     |
++-------------------------------------------------------------------------------+
 ```
 
 ### Mermaid Diagram: Priority Flow
@@ -50,8 +55,9 @@ flowchart TD
     P5["5. Matching &amp; Media Quality<br/>Encoding normalization, smart ranking,<br/>user alias / ID pin cache"]
     P6["6. Tier 2/3 Wiring<br/>MatchPinStore, UTF-8 normalize on save,<br/>IMediaProbe FPS, artwork filters, stale refresh"]
     P7["7. Net-New Capabilities<br/>CP1251/CP1250/CJK, deflate ZIP subs,<br/>scrape diff preview, batch retry queue"]
+    P8["8. Production Transport &amp; Deferred Gaps<br/>IHttpClient, DNS guard, persistent cache,<br/>SQLite provenance, archives, ImGui app"]
 
-    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7
+    P1 --> P2 --> P3 --> P4 --> P5 --> P6 --> P7 --> P8
 ```
 
 ---
@@ -118,6 +124,23 @@ flowchart TD
 - **Interactive scrape dry-run / diff preview:** Display old vs. new field values alongside winning provider provenance before committing metadata merges in CLI, TUI, and GUI.
 - **Persistent batch retry queue:** Record failed or rate-limited (`429`/`5xx`/circuit-open) batch scrape items so users can resume only failed entries after provider cooldowns expire.
 
+### 2.8 Production Transport, Deferred Gaps & Standalone UI (*Planned*)
+
+> Detailed plans: [http_client_driver_plan.md](http_client_driver_plan.md) | [imgui_scraper_app_plan.md](imgui_scraper_app_plan.md)
+
+| Item | Area | Status / Gap |
+| :--- | :--- | :--- |
+| **Production `IHttpClient` driver** | `libs/ScraperCore` ([http_client_driver_plan.md](http_client_driver_plan.md)) | **Implemented.** Added `CurlHttpClient` (`TFM_ENABLE_CURL=AUTO`), `WinHttpClient` (`TFM_ENABLE_WINHTTP`), `NullHttpClient`, and `makeHttpClient()` wired into `apps/cli`, `apps/tui`, and `apps/gui-qt`. |
+| **DNS rebinding guard** | `HttpClientUtils` / concrete `IHttpClient` | **Implemented** ([http_client_driver_plan.md](http_client_driver_plan.md)); single `getaddrinfo()` + IP pinning (`CURLOPT_RESOLVE`, proxy cleared) blocking loopback/RFC-1918/link-local IPs unless `allowPrivateTargets` is enabled. |
+| **Persistent HTTP response cache** | `ResponseCache` / SQLite or disk | Deferred from [scraper_resiliency_plan.md](scraper_resiliency_plan.md); current `ResponseCache` is in-memory only. |
+| **SQLite `field_provenance` persistence** | `SqliteCatalogStore` | Deferred from [scraper_diagnostics_provenance_plan.md](scraper_diagnostics_provenance_plan.md); persist per-field provider/timestamp/manual-edit flags across restarts. |
+| **Statistical encoding detection** | `SubtitleEncoding` | Deferred from [scraper_net_new_capabilities_plan.md](scraper_net_new_capabilities_plan.md); optional opt-in detection for CJK/Arabic without forcing dependencies on Tier 1 defaults. |
+| **Multi-entry ZIP / RAR / 7z subtitles** | `SubtitleDownloader` | Deferred from [scraper_net_new_capabilities_plan.md](scraper_net_new_capabilities_plan.md); currently extracts only the first valid entry in a PKZIP archive. |
+| **Automatic batch retry scheduler** | Tier 2/3 orchestration | Deferred from [scraper_net_new_capabilities_plan.md](scraper_net_new_capabilities_plan.md); `BatchRetryQueue::collectDue()` has no background runner/timer. |
+| **Win32 custom DACL tightening** | `LocalFileSystem::setPrivateMode()` | Deferred from [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md); replace reliance on per-user profile ACLs with explicit `SetNamedSecurityInfoW` DACLs for shared directories. |
+| **Standalone Dear ImGui scraper app** | `apps/scraper-imgui` (opt-in, zero Qt) | Single provider-agnostic UI binary (`--provider <slug>`) driven by `ScraperRegistry`, `configSchema()`, and capability interfaces. |
+| **Stale registry provider count** | [ScraperRegistry.h](../libs/ScraperCore/ScraperRegistry.h) | Doxygen comment says "24 built-in ScraperCore providers"; [ScraperRegistry.cpp](../libs/ScraperCore/ScraperRegistry.cpp) registers 32. |
+
 ---
 
 ## 3. Suggested Implementation Order
@@ -129,3 +152,4 @@ flowchart TD
 5. **Matching & media quality** (*Implemented* — encoding normalization, smart ranking, alias/ID pin cache).
 6. **Tier 2/3 wiring** (*Implemented* — `MatchPinStore` CLI/TUI/GUI, `EncodingPolicy::NormalizeToUtf8`, `IMediaProbe` FPS, artwork filters, `computeStaleMask()`).
 7. **Net-New capabilities** (*Implemented* — CP1251/CP1250 encodings, deflate ZIP extraction, scrape diff preview, batch retry queue).
+8. **Production transport, deferred gaps & standalone UI** (*Planned* — real `IHttpClient` + DNS rebinding guard first, then persistent cache/provenance, archive/encoding extensions, retry scheduler, Win32 DACLs, and opt-in `apps/scraper-imgui`).

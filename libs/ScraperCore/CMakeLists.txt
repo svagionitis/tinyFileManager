@@ -21,8 +21,13 @@ add_library(ScraperCore STATIC
     GestdownScraper.cpp
     HdTrailersScraper.h
     HdTrailersScraper.cpp
+    HttpClientConfig.h
+    HttpClientFactory.cpp
+    HttpClientUtils.h
+    HttpClientUtils.cpp
     IHttpClient.h
     ISecretStore.h
+    NullHttpClient.h
     OsSecretStore.h
     OsSecretStore.cpp
     ImdbScraper.h
@@ -127,8 +132,25 @@ target_link_libraries(ScraperCore PUBLIC
     Threads::Threads
 )
 
+if(TFM_HAS_CURL)
+    target_sources(ScraperCore PRIVATE
+        CurlHttpClient.h
+        CurlHttpClient.cpp
+    )
+    target_compile_definitions(ScraperCore PRIVATE TFM_HAS_CURL=1)
+    target_link_libraries(ScraperCore PRIVATE TFM::CURL)
+endif()
+
 if(WIN32)
-    target_link_libraries(ScraperCore PRIVATE advapi32)
+    target_link_libraries(ScraperCore PRIVATE advapi32 ws2_32)
+    if(TFM_ENABLE_WINHTTP)
+        target_sources(ScraperCore PRIVATE
+            WinHttpClient.h
+            WinHttpClient.cpp
+        )
+        target_compile_definitions(ScraperCore PRIVATE TFM_HAS_WINHTTP=1)
+        target_link_libraries(ScraperCore PRIVATE winhttp)
+    endif()
 endif()
 
 apply_compiler_flags(ScraperCore)

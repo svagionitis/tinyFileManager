@@ -177,3 +177,33 @@ if(TFM_ENABLE_WHISPER)
         )
     endif()
 endif()
+
+# 5. Optional libcurl HTTP/TLS backend for ScraperCore (AUTO, ON, OFF)
+set(TFM_HAS_CURL OFF)
+string(TOUPPER "${TFM_ENABLE_CURL}" _tfm_curl_mode)
+if(_tfm_curl_mode STREQUAL "AUTO" OR _tfm_curl_mode STREQUAL "ON")
+    find_package(CURL QUIET)
+    if(CURL_FOUND)
+        set(TFM_HAS_CURL ON)
+        if(NOT TARGET TFM::CURL)
+            add_library(TFM::CURL INTERFACE IMPORTED)
+            set_target_properties(TFM::CURL PROPERTIES
+                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${CURL_INCLUDE_DIRS}"
+                INTERFACE_LINK_LIBRARIES "${CURL_LIBRARIES}"
+            )
+        endif()
+        message(STATUS "ScraperCore HTTP backend: libcurl ${CURL_VERSION_STRING} enabled")
+    elseif(_tfm_curl_mode STREQUAL "ON")
+        message(FATAL_ERROR
+            "TFM_ENABLE_CURL=ON but libcurl development files were not found.\n"
+            "  Ubuntu:  sudo apt-get install libcurl4-openssl-dev\n"
+            "  Windows: vcpkg install curl (or pass -DTFM_ENABLE_CURL=OFF to use WinHTTP)"
+        )
+    else()
+        message(STATUS "ScraperCore HTTP backend: libcurl not found (falling back)")
+    endif()
+elseif(_tfm_curl_mode STREQUAL "OFF")
+    message(STATUS "ScraperCore HTTP backend: libcurl disabled by TFM_ENABLE_CURL=OFF")
+else()
+    message(FATAL_ERROR "Invalid TFM_ENABLE_CURL='${TFM_ENABLE_CURL}'. Expected AUTO, ON, or OFF.")
+endif()

@@ -2,10 +2,12 @@
 /// @brief Thin entry point for tfm-tui (zero Qt, cross-platform VT100).
 #include <cstddef>
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "HttpClientConfig.h"
 #include "LibraryWorkspace.h"
 #include "LocalFileSystem.h"
 #include "MediaEntities.h"
@@ -54,6 +56,11 @@ int main(int argc, char* argv[]) {
     }
 
     tfm::tui::NativeTerminal terminal{};
+    std::unique_ptr<tfm::scraper::IHttpClient> http{
+        tfm::scraper::makeHttpClient(tfm::scraper::HttpClientConfig{})};
     tfm::tui::TuiApp app{terminal, initial, &workspace};
+    if (http) {
+        app.setHttpClient(http.get());
+    }
     return app.run(0U);
 }

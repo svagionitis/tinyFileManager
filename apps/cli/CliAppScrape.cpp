@@ -28,6 +28,7 @@
 #include "BoundedApiJobQueue.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
+#include "NullHttpClient.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaFilter.h"
 #include "CancelToken.h"
@@ -447,15 +448,6 @@ CliExitCode CliApp::runPostProcess(const CliRequest& req) {
 
 namespace {
 
-class CliNullHttpClient final : public tfm::scraper::IHttpClient {
-public:
-    [[nodiscard]] bool get(const tfm::scraper::HttpRequest& /*req*/,
-                           tfm::scraper::HttpResponse& outResp) override {
-        outResp = tfm::scraper::HttpResponse{};
-        return false;
-    }
-};
-
 [[nodiscard]] bool parseInt64Ascii(std::string_view raw, std::int64_t& out) noexcept {
     if (raw.empty()) {
         return false;
@@ -556,7 +548,7 @@ public:
 } // namespace
 
 CliExitCode CliApp::runScraper(const CliRequest& req) {
-    CliNullHttpClient nullHttp{};
+    tfm::scraper::NullHttpClient nullHttp{};
     tfm::scraper::ScraperRegistry registry{};
     registry.registerBuiltins(nullHttp);
 
@@ -595,7 +587,7 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
 
     if (req.scraperAction == "doctor") {
         tfm::scraper::ScraperRegistry doctorReg{};
-        CliNullHttpClient doctorNull{};
+        tfm::scraper::NullHttpClient doctorNull{};
         tfm::scraper::IHttpClient& activeHttp{
             (httpClient_ != nullptr)
                 ? *httpClient_
