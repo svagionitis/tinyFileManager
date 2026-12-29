@@ -107,6 +107,8 @@ CatalogError MemoryCatalogStore::removeMovie(MediaId id) {
     if (movies_.erase(id.value()) == 0U) {
         return CatalogError::NotFound;
     }
+    (void)provenance_.erase(
+        ProvenanceKey{static_cast<std::uint8_t>(ProvenanceTarget::Movie), id.value()});
     return CatalogError::Ok;
 }
 
@@ -278,6 +280,8 @@ CatalogError MemoryCatalogStore::removeSong(MediaId id) {
     if (songs_.erase(id.value()) == 0U) {
         return CatalogError::NotFound;
     }
+    (void)provenance_.erase(
+        ProvenanceKey{static_cast<std::uint8_t>(ProvenanceTarget::Song), id.value()});
     return CatalogError::Ok;
 }
 
@@ -398,6 +402,66 @@ CatalogError MemoryCatalogStore::removeMovieSet(MediaId id) {
             kv.second.setId = MediaId{};
         }
     }
+    return CatalogError::Ok;
+}
+
+namespace {
+
+[[nodiscard]] bool isValidProvText(std::string_view text) noexcept {
+    constexpr std::size_t kMaxLen{64U};
+    return !text.empty() && (text.size() <= kMaxLen) && (text.find('\0') == std::string_view::npos);
+}
+
+[[nodiscard]] bool isValidProvMap(const FieldProvenanceMap& prov) noexcept {
+    if (prov.size() > kMaxProvenanceEntries) {
+        return false;
+    }
+    for (const auto& kv : prov) {
+        if (!isValidProvText(kv.first) || !isValidProvText(kv.second.providerId)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+CatalogError MemoryCatalogStore::loadProvenance(ProvenanceTarget target,
+                                                MediaId entityId,
+                                                FieldProvenanceMap& outProv) const {
+    outProv.clear();
+    if (!entityId.isValid()) {
+        return CatalogError::ConstraintViolation;
+    }
+    const ProvenanceKey key{static_cast<std::uint8_t>(target), entityId.value()};
+    const auto it{provenance_.find(key)};
+    if (it != provenance_.end()) {
+        outProv = it->second;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::saveProvenance(ProvenanceTarget target,
+                                                MediaId entityId,
+                                                const FieldProvenanceMap& prov) {
+    if (!entityId.isValid() || !isValidProvMap(prov)) {
+        return CatalogError::ConstraintViolation;
+    }
+    const ProvenanceKey key{static_cast<std::uint8_t>(target), entityId.value()};
+    if (prov.empty()) {
+        (void)provenance_.erase(key);
+    } else {
+        provenance_[key] = prov;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError MemoryCatalogStore::clearProvenance(ProvenanceTarget target, MediaId entityId) {
+    if (!entityId.isValid()) {
+        return CatalogError::ConstraintViolation;
+    }
+    const ProvenanceKey key{static_cast<std::uint8_t>(target), entityId.value()};
+    (void)provenance_.erase(key);
     return CatalogError::Ok;
 }
 

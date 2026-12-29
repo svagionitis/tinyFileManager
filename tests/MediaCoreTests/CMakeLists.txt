@@ -13,6 +13,7 @@ add_executable(TestMediaCore
     TestMediaInfoFormatter.cpp
     TestMediaInspectorBuilder.cpp
     TestCatalogStore.cpp
+    TestFieldProvenanceStore.cpp
     TestMusicAndSongs.cpp
     TestDataSourceRegistry.cpp
     TestEpisodeOrdering.cpp

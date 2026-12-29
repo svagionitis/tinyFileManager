@@ -150,6 +150,20 @@ public:
     /// @copydoc ICatalogStore::removeSourceData
     [[nodiscard]] CatalogError removeSourceData(MediaId sourceId) override;
 
+    /// @copydoc ICatalogStore::loadProvenance
+    [[nodiscard]] CatalogError loadProvenance(ProvenanceTarget target,
+                                              MediaId entityId,
+                                              FieldProvenanceMap& outProv) const override;
+
+    /// @copydoc ICatalogStore::saveProvenance
+    [[nodiscard]] CatalogError saveProvenance(ProvenanceTarget target,
+                                              MediaId entityId,
+                                              const FieldProvenanceMap& prov) override;
+
+    /// @copydoc ICatalogStore::clearProvenance
+    [[nodiscard]] CatalogError clearProvenance(ProvenanceTarget target,
+                                               MediaId entityId) override;
+
     /// @brief Query whether the underlying SQLite3 database handle is currently open.
     [[nodiscard]] bool isOpen() const noexcept
     {

@@ -213,5 +213,5 @@ Helpers:
 
 ## 6. Out of Scope / Deferred
 
-- **SQLite schema migration for `field_provenance` column/table:** Deferred until a GUI provenance inspector tab requests persistent cross-restart storage in `SqliteCatalogStore`.
+- **SQLite `field_provenance` table:** Tracked in [field_provenance_sqlite_plan.md](field_provenance_sqlite_plan.md) (no DB migration required).
 - **NFO XML provenance comments:** Intentionally excluded so exported NFOs stay clean and compliant with Kodi/Jellyfin/Emby/Plex parsers.

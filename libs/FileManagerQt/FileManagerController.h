@@ -229,6 +229,14 @@ public:
         const tfm::media::FieldProvenanceMap& provMap,
         std::string_view nextProvider) const;
 
+    /// @brief Load persisted per-field provenance for movieRow from catalog SQLite DB.
+    [[nodiscard]] bool loadMovieProvenance(int movieRow,
+                                           tfm::media::FieldProvenanceMap& outProv) const;
+
+    /// @brief Persist per-field provenance for movieRow into catalog SQLite DB.
+    [[nodiscard]] bool saveMovieProvenance(int movieRow,
+                                           const tfm::media::FieldProvenanceMap& prov);
+
     /// @brief Bind and load batch_retry.json from filePath.
     [[nodiscard]] bool loadRetryQueue(const QString& filePath);
 

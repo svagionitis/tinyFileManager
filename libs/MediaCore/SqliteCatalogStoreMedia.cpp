@@ -138,16 +138,172 @@ CatalogError SqliteCatalogStore::removeMovie(MediaId id) {
     if (db_ == nullptr) {
         return CatalogError::IoError;
     }
+    if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
     sqlite3_stmt* raw{nullptr};
     if (sqlite3_prepare_v2(db_, "DELETE FROM movies WHERE id = ?1;", -1, &raw, nullptr) != SQLITE_OK) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
         return CatalogError::IoError;
     }
     const StmtGuard stmt{raw};
     sqlite3_bind_int64(stmt.get(), 1, static_cast<sqlite3_int64>(id.value()));
     if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
         return CatalogError::IoError;
     }
-    return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
+    const bool deleted{sqlite3_changes(db_) > 0};
+    if (deleted) {
+        (void)clearProvenance(ProvenanceTarget::Movie, id);
+    }
+    if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return CatalogError::IoError;
+    }
+    return deleted ? CatalogError::Ok : CatalogError::NotFound;
+}
+
+namespace {
+
+[[nodiscard]] bool isValidProvField(std::string_view text) noexcept {
+    constexpr std::size_t kMaxLen{64U};
+    return !text.empty() && (text.size() <= kMaxLen) && (text.find('\0') == std::string_view::npos);
+}
+
+[[nodiscard]] bool validateProvMapSql(const FieldProvenanceMap& prov) noexcept {
+    if (prov.size() > kMaxProvenanceEntries) {
+        return false;
+    }
+    for (const auto& kv : prov) {
+        if (!isValidProvField(kv.first) || !isValidProvField(kv.second.providerId)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+CatalogError SqliteCatalogStore::loadProvenance(ProvenanceTarget target,
+                                                MediaId entityId,
+                                                FieldProvenanceMap& outProv) const {
+    outProv.clear();
+    if (!entityId.isValid()) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    const char* const sql{
+        "SELECT field_key, provider_id, updated_at_ms, is_manual_edit "
+        "FROM field_provenance WHERE media_kind = ?1 AND entity_id = ?2;"};
+    if (sqlite3_prepare_v2(db_, sql, -1, &raw, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int(stmt.get(), 1, static_cast<int>(target));
+    sqlite3_bind_int64(stmt.get(), 2, static_cast<sqlite3_int64>(entityId.value()));
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        std::string key{colText(stmt.get(), 0)};
+        FieldOrigin origin{};
+        origin.providerId = colText(stmt.get(), 1);
+        origin.updatedAtMs = static_cast<std::int64_t>(sqlite3_column_int64(stmt.get(), 2));
+        origin.isManualEdit = (sqlite3_column_int(stmt.get(), 3) != 0);
+        if (outProv.size() < kMaxProvenanceEntries) {
+            outProv[std::move(key)] = std::move(origin);
+        }
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::saveProvenance(ProvenanceTarget target,
+                                                MediaId entityId,
+                                                const FieldProvenanceMap& prov) {
+    if (!entityId.isValid() || !validateProvMapSql(prov)) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    if (sqlite3_exec(db_, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* delRaw{nullptr};
+    if (sqlite3_prepare_v2(db_,
+                           "DELETE FROM field_provenance WHERE media_kind = ?1 AND entity_id = ?2;",
+                           -1,
+                           &delRaw,
+                           nullptr) != SQLITE_OK) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return CatalogError::IoError;
+    }
+    const StmtGuard delStmt{delRaw};
+    sqlite3_bind_int(delStmt.get(), 1, static_cast<int>(target));
+    sqlite3_bind_int64(delStmt.get(), 2, static_cast<sqlite3_int64>(entityId.value()));
+    if (sqlite3_step(delStmt.get()) != SQLITE_DONE) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return CatalogError::IoError;
+    }
+
+    if (!prov.empty()) {
+        sqlite3_stmt* insRaw{nullptr};
+        const char* const insSql{
+            "INSERT INTO field_provenance "
+            "(media_kind, entity_id, field_key, provider_id, updated_at_ms, is_manual_edit) "
+            "VALUES (?1, ?2, ?3, ?4, ?5, ?6);"};
+        if (sqlite3_prepare_v2(db_, insSql, -1, &insRaw, nullptr) != SQLITE_OK) {
+            (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+            return CatalogError::IoError;
+        }
+        const StmtGuard insStmt{insRaw};
+        for (const auto& kv : prov) {
+            sqlite3_reset(insStmt.get());
+            sqlite3_clear_bindings(insStmt.get());
+            sqlite3_bind_int(insStmt.get(), 1, static_cast<int>(target));
+            sqlite3_bind_int64(insStmt.get(), 2, static_cast<sqlite3_int64>(entityId.value()));
+            sqlite3_bind_text(insStmt.get(), 3, kv.first.c_str(), static_cast<int>(kv.first.size()),
+                              SQLITE_TRANSIENT);
+            sqlite3_bind_text(insStmt.get(), 4, kv.second.providerId.c_str(),
+                              static_cast<int>(kv.second.providerId.size()), SQLITE_TRANSIENT);
+            sqlite3_bind_int64(insStmt.get(), 5, static_cast<sqlite3_int64>(kv.second.updatedAtMs));
+            sqlite3_bind_int(insStmt.get(), 6, kv.second.isManualEdit ? 1 : 0);
+            if (sqlite3_step(insStmt.get()) != SQLITE_DONE) {
+                (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+                return CatalogError::IoError;
+            }
+        }
+    }
+
+    if (sqlite3_exec(db_, "COMMIT;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        (void)sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
+}
+
+CatalogError SqliteCatalogStore::clearProvenance(ProvenanceTarget target, MediaId entityId) {
+    if (!entityId.isValid()) {
+        return CatalogError::ConstraintViolation;
+    }
+    if (db_ == nullptr) {
+        return CatalogError::IoError;
+    }
+    sqlite3_stmt* raw{nullptr};
+    if (sqlite3_prepare_v2(db_,
+                           "DELETE FROM field_provenance WHERE media_kind = ?1 AND entity_id = ?2;",
+                           -1,
+                           &raw,
+                           nullptr) != SQLITE_OK) {
+        return CatalogError::IoError;
+    }
+    const StmtGuard stmt{raw};
+    sqlite3_bind_int(stmt.get(), 1, static_cast<int>(target));
+    sqlite3_bind_int64(stmt.get(), 2, static_cast<sqlite3_int64>(entityId.value()));
+    if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
+        return CatalogError::IoError;
+    }
+    return CatalogError::Ok;
 }
 
 CatalogError SqliteCatalogStore::upsertTvShow(TvShow& show) {

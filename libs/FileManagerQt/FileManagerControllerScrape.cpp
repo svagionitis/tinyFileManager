@@ -2,6 +2,8 @@
 /// @brief Scraping, entity edit, Trakt sync, and actor caching.
 #include "FileManagerController.h"
 #include "FileManagerControllerHelpers.h"
+#include "ICatalogStore.h"
+#include "SqliteCatalogStore.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -460,7 +462,15 @@ int FileManagerController::refreshStaleMovieFields(int movieRow,
         if (!workspace_.movies().empty()) {
             workspace_.replaceMovies(movies);
         }
+        const tfm::media::MediaId updatedId { movies[static_cast<std::size_t>(movieRow)].id };
         movieModel_.setMovies(std::move(movies));
+        if (updatedId.isValid()) {
+            tfm::media::SqliteCatalogStore store { };
+            const std::string dbPath { catalogDbPath().toUtf8().toStdString() };
+            if (!dbPath.empty() && store.open(dbPath) == tfm::media::CatalogError::Ok) {
+                (void)store.saveProvenance(tfm::media::ProvenanceTarget::Movie, updatedId, provMap);
+            }
+        }
         selectMovie(movieRow);
         emit statusChanged(QStringLiteral("Refreshed %1 stale movie field(s)").arg(rep.fieldsUpdated));
     }
@@ -479,6 +489,47 @@ std::vector<tfm::scraper::FieldDiffProvRow> FileManagerController::diffMovieWith
     }
     return tfm::scraper::MetadataMerge::diffMovieProv(
         movies[static_cast<std::size_t>(movieRow)], scraped, provMap, nextProvider);
+}
+
+bool FileManagerController::loadMovieProvenance(int movieRow,
+    tfm::media::FieldProvenanceMap& outProv) const
+{
+    outProv.clear();
+    const auto movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return false;
+    }
+    const tfm::media::MediaId id { movies[static_cast<std::size_t>(movieRow)].id };
+    if (!id.isValid()) {
+        return false;
+    }
+    tfm::media::SqliteCatalogStore store { };
+    const std::string dbPath { catalogDbPath().toUtf8().toStdString() };
+    if (dbPath.empty() || store.open(dbPath) != tfm::media::CatalogError::Ok) {
+        return false;
+    }
+    return store.loadProvenance(tfm::media::ProvenanceTarget::Movie, id, outProv)
+        == tfm::media::CatalogError::Ok;
+}
+
+bool FileManagerController::saveMovieProvenance(int movieRow,
+    const tfm::media::FieldProvenanceMap& prov)
+{
+    const auto movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size()) {
+        return false;
+    }
+    const tfm::media::MediaId id { movies[static_cast<std::size_t>(movieRow)].id };
+    if (!id.isValid()) {
+        return false;
+    }
+    tfm::media::SqliteCatalogStore store { };
+    const std::string dbPath { catalogDbPath().toUtf8().toStdString() };
+    if (dbPath.empty() || store.open(dbPath) != tfm::media::CatalogError::Ok) {
+        return false;
+    }
+    return store.saveProvenance(tfm::media::ProvenanceTarget::Movie, id, prov)
+        == tfm::media::CatalogError::Ok;
 }
 
 bool FileManagerController::loadRetryQueue(const QString& filePath)

@@ -1176,4 +1176,96 @@ TEST(TestCliApp, ScraperCacheStatusPruneClearAndEdgeCases) {
     std::filesystem::remove_all(tmpDir, ec);
 }
 
+TEST(TestCliApp, ScraperProvShowLockUnlockClearAndEdgeCases) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Missing/invalid subcommands, kinds, entity IDs, and field keys return UsageError.
+    EXPECT_EQ(app.run({"scraper", "prov"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "bogus", "movie", "1"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "lock", "movie", "1"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "show", "book", "1"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "show", "movie", "0"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "show", "movie", "-5"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "show", "movie", "abc"}), CliExitCode::UsageError);
+    EXPECT_EQ(app.run({"scraper", "prov", "lock", "movie", "1", "bad;key"}),
+              CliExitCode::UsageError);
+
+    // Path traversal rejected.
+    err.str("");
+    EXPECT_EQ(app.run({"scraper", "prov", "show", "movie", "1", "--data-dir", "../escape"}),
+              CliExitCode::RuntimeError);
+    EXPECT_FALSE(err.str().empty());
+
+    const auto nowTick{std::chrono::steady_clock::now().time_since_epoch().count()};
+    const std::filesystem::path tmpDir{
+        std::filesystem::temp_directory_path() /
+        ("tfm_cli_prov_test_" + std::to_string(nowTick))};
+    std::filesystem::create_directories(tmpDir);
+    const std::string dataDir{tmpDir.string()};
+
+    // Fresh DB reports 0 provenance entries.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "movie", "42", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":0"), std::string::npos);
+
+    // Lock field -> persisted as manual edit.
+    out.str("");
+    ASSERT_EQ(
+        app.run({"scraper", "prov", "lock", "movie", "42", "plot", "--json", "--data-dir", dataDir}),
+        CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"locked\":true"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "movie", "42", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"plot\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"provider\":\"manual\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"isManualEdit\":true"), std::string::npos);
+
+    // Text show works.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "movie", "42", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("plot\tmanual\tmanual=true"), std::string::npos);
+
+    // Unlock field clears manual flag.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "unlock", "movie", "42", "plot", "--json", "--data-dir",
+                       dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"locked\":false"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "movie", "42", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"isManualEdit\":false"), std::string::npos);
+
+    // Kind isolation: tvshow 42 unaffected when clearing movie 42.
+    ASSERT_EQ(
+        app.run({"scraper", "prov", "lock", "tvshow", "42", "title", "--data-dir", dataDir}),
+        CliExitCode::Ok);
+    out.str("");
+    ASSERT_EQ(
+        app.run({"scraper", "prov", "clear", "movie", "42", "--json", "--data-dir", dataDir}),
+        CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"cleared\":true"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "movie", "42", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":0"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "prov", "show", "tvshow", "42", "--json", "--data-dir", dataDir}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":1"), std::string::npos);
+
+    std::error_code ec{};
+    std::filesystem::remove_all(tmpDir, ec);
+}
+
 } // namespace

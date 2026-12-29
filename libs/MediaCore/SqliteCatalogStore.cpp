@@ -152,6 +152,16 @@ CatalogError SqliteCatalogStore::applyMigrations() {
         "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
         "  name TEXT NOT NULL UNIQUE COLLATE NOCASE,"
         "  overview TEXT NOT NULL DEFAULT '');"
+        "CREATE TABLE IF NOT EXISTS field_provenance ("
+        "  media_kind INTEGER NOT NULL,"
+        "  entity_id INTEGER NOT NULL,"
+        "  field_key TEXT NOT NULL,"
+        "  provider_id TEXT NOT NULL,"
+        "  updated_at_ms INTEGER NOT NULL,"
+        "  is_manual_edit INTEGER NOT NULL CHECK (is_manual_edit IN (0, 1)),"
+        "  PRIMARY KEY (media_kind, entity_id, field_key));"
+        "CREATE INDEX IF NOT EXISTS idx_field_prov_stale "
+        "  ON field_provenance (is_manual_edit, updated_at_ms);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (2);"
         "INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);"
@@ -286,6 +296,9 @@ CatalogError SqliteCatalogStore::removeFingerprint(MediaId, std::string_view) { 
 CatalogError SqliteCatalogStore::replaceSourceScan(const SourceCatalogSnapshot&) { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::loadSourceScan(MediaId, SourceCatalogSnapshot&) const { return CatalogError::IoError; }
 CatalogError SqliteCatalogStore::removeSourceData(MediaId) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::loadProvenance(ProvenanceTarget, MediaId, FieldProvenanceMap&) const { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::saveProvenance(ProvenanceTarget, MediaId, const FieldProvenanceMap&) { return CatalogError::IoError; }
+CatalogError SqliteCatalogStore::clearProvenance(ProvenanceTarget, MediaId) { return CatalogError::IoError; }
 
 #endif
 

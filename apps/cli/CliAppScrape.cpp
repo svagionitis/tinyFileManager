@@ -28,7 +28,10 @@
 #include "BoundedApiJobQueue.h"
 #include "BuiltinMediaProbe.h"
 #include "CatalogExporter.h"
+#include "FieldProvenance.h"
+#include "ICatalogStore.h"
 #include "NullHttpClient.h"
+#include "SqliteCatalogStore.h"
 #include "SqliteResponseCacheStore.h"
 #include "MediaBadgeFormatter.h"
 #include "MediaFilter.h"
@@ -790,6 +793,145 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             out_ << "{\"entries\":" << entries << ",\"bytes\":" << bytes << "}\n";
         } else {
             out_ << "HTTP cache entries: " << entries << " (" << bytes << " bytes)\n";
+        }
+        return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "prov") {
+        tfm::media::ProvenanceTarget target{tfm::media::ProvenanceTarget::Movie};
+        if (req.scraperMediaKind == "movie") {
+            target = tfm::media::ProvenanceTarget::Movie;
+        } else if (req.scraperMediaKind == "tvshow") {
+            target = tfm::media::ProvenanceTarget::TvShow;
+        } else if (req.scraperMediaKind == "episode") {
+            target = tfm::media::ProvenanceTarget::Episode;
+        } else if (req.scraperMediaKind == "artist") {
+            target = tfm::media::ProvenanceTarget::Artist;
+        } else if (req.scraperMediaKind == "album") {
+            target = tfm::media::ProvenanceTarget::Album;
+        } else if (req.scraperMediaKind == "song") {
+            target = tfm::media::ProvenanceTarget::Song;
+        } else {
+            err_ << "Error: Invalid media kind: " << req.scraperMediaKind << "\n";
+            return CliExitCode::UsageError;
+        }
+
+        std::uint64_t rawId{0U};
+        if (req.scraperExternalId.empty()) {
+            err_ << "Error: Invalid entity ID\n";
+            return CliExitCode::UsageError;
+        }
+        for (const char ch : req.scraperExternalId) {
+            if (!tfm::file::isAsciiDigit(ch)) {
+                err_ << "Error: Invalid entity ID: " << req.scraperExternalId << "\n";
+                return CliExitCode::UsageError;
+            }
+            const std::uint64_t digit{static_cast<std::uint64_t>(ch - '0')};
+            if (rawId > ((UINT64_MAX - digit) / 10U)) {
+                err_ << "Error: Entity ID overflow\n";
+                return CliExitCode::UsageError;
+            }
+            rawId = (rawId * 10U) + digit;
+        }
+        if (rawId == 0U) {
+            err_ << "Error: Entity ID must be > 0\n";
+            return CliExitCode::UsageError;
+        }
+        const tfm::media::MediaId entityId{rawId};
+
+        if (req.scraperKey == "lock" || req.scraperKey == "unlock") {
+            bool validKey{!req.scraperValue.empty() && (req.scraperValue.size() <= 64U)};
+            for (const char ch : req.scraperValue) {
+                const bool ok{tfm::file::isAsciiAlpha(ch) || tfm::file::isAsciiDigit(ch) ||
+                              (ch == '_') || (ch == '-')};
+                if (!ok) {
+                    validKey = false;
+                    break;
+                }
+            }
+            if (!validKey) {
+                err_ << "Error: Invalid field key: " << req.scraperValue << "\n";
+                return CliExitCode::UsageError;
+            }
+        }
+
+        const std::string dbPath{
+            (req.dataDir.empty() ? std::string{"data"} : req.dataDir) + "/catalog.sqlite"};
+        if (dbPath.find("..") != std::string::npos || dbPath.find('\0') != std::string::npos) {
+            err_ << "Error: Unsafe catalog path: " << dbPath << "\n";
+            return CliExitCode::RuntimeError;
+        }
+        tfm::media::SqliteCatalogStore catStore{};
+        if (catStore.open(dbPath) != tfm::media::CatalogError::Ok) {
+            err_ << "Error: Failed to open catalog database: " << dbPath << "\n";
+            return CliExitCode::RuntimeError;
+        }
+
+        if (req.scraperKey == "clear") {
+            if (catStore.clearProvenance(target, entityId) != tfm::media::CatalogError::Ok) {
+                err_ << "Error: Failed to clear provenance\n";
+                return CliExitCode::RuntimeError;
+            }
+            if (req.jsonOutput) {
+                out_ << "{\"cleared\":true,\"count\":0}\n";
+            } else {
+                out_ << "Cleared provenance for " << req.scraperMediaKind << " " << rawId << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+
+        tfm::media::FieldProvenanceMap prov{};
+        if (catStore.loadProvenance(target, entityId, prov) != tfm::media::CatalogError::Ok) {
+            err_ << "Error: Failed to load provenance\n";
+            return CliExitCode::RuntimeError;
+        }
+
+        if (req.scraperKey == "lock" || req.scraperKey == "unlock") {
+            const std::int64_t nowMs{static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count())};
+            if (req.scraperKey == "lock") {
+                tfm::media::markFieldManual(prov, req.scraperValue, nowMs);
+            } else {
+                tfm::media::clearFieldManual(prov, req.scraperValue);
+            }
+            if (catStore.saveProvenance(target, entityId, prov) != tfm::media::CatalogError::Ok) {
+                err_ << "Error: Failed to save provenance\n";
+                return CliExitCode::RuntimeError;
+            }
+            if (req.jsonOutput) {
+                out_ << "{\"field\":\"" << CliOutput::escapeJson(req.scraperValue)
+                     << "\",\"locked\":" << (req.scraperKey == "lock" ? "true" : "false")
+                     << ",\"count\":" << prov.size() << "}\n";
+            } else {
+                out_ << (req.scraperKey == "lock" ? "Locked " : "Unlocked ")
+                     << req.scraperValue << " on " << req.scraperMediaKind << " " << rawId << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+
+        if (req.jsonOutput) {
+            out_ << "{\"count\":" << prov.size() << ",\"fields\":{";
+            bool first{true};
+            for (const auto& kv : prov) {
+                if (!first) {
+                    out_ << ",";
+                }
+                first = false;
+                out_ << "\"" << CliOutput::escapeJson(kv.first) << "\":{\"provider\":\""
+                     << CliOutput::escapeJson(kv.second.providerId)
+                     << "\",\"updatedAtMs\":" << kv.second.updatedAtMs
+                     << ",\"isManualEdit\":" << (kv.second.isManualEdit ? "true" : "false") << "}";
+            }
+            out_ << "}}\n";
+        } else {
+            out_ << "Provenance entries: " << prov.size() << "\n";
+            for (const auto& kv : prov) {
+                out_ << kv.first << "\t" << kv.second.providerId
+                     << "\tmanual=" << (kv.second.isManualEdit ? "true" : "false")
+                     << "\tupdatedAtMs=" << kv.second.updatedAtMs << "\n";
+            }
         }
         return CliExitCode::Ok;
     }

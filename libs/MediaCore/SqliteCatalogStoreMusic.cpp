@@ -276,7 +276,11 @@ CatalogError SqliteCatalogStore::removeSong(MediaId id) {
     if (sqlite3_step(stmt.get()) != SQLITE_DONE) {
         return CatalogError::IoError;
     }
-    return (sqlite3_changes(db_) > 0) ? CatalogError::Ok : CatalogError::NotFound;
+    const bool deleted{sqlite3_changes(db_) > 0};
+    if (deleted) {
+        (void)clearProvenance(ProvenanceTarget::Song, id);
+    }
+    return deleted ? CatalogError::Ok : CatalogError::NotFound;
 }
 
 CatalogError SqliteCatalogStore::upsertFingerprint(const CachedFingerprint& record) {

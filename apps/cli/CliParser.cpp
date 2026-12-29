@@ -1799,6 +1799,23 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.scraperKey = positionals[1U];
                 break;
             }
+            if (res.request.scraperAction == "prov") {
+                if (positionals.size() < 4U ||
+                    (positionals[1U] != "show" && positionals[1U] != "lock" &&
+                     positionals[1U] != "unlock" && positionals[1U] != "clear")) {
+                    return usageErr("`scraper prov` requires `show|lock|unlock|clear <kind> <id> [field]`");
+                }
+                res.request.scraperKey = positionals[1U];
+                res.request.scraperMediaKind = positionals[2U];
+                res.request.scraperExternalId = positionals[3U];
+                if (res.request.scraperKey == "lock" || res.request.scraperKey == "unlock") {
+                    if (positionals.size() < 5U) {
+                        return usageErr("`scraper prov lock|unlock` requires `<field>`");
+                    }
+                    res.request.scraperValue = positionals[4U];
+                }
+                break;
+            }
             if (res.request.scraperAction == "doctor") {
                 if (positionals.size() >= 2U) {
                     res.request.scraperProviderId = positionals[1U];
@@ -1842,7 +1859,7 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.scraperKey = positionals[2U];
                 res.request.scraperValue = positionals[3U];
             } else {
-                return usageErr("Invalid scraper action (expected list|show|set|reset|doctor|pin|unpin|reject|pins|retry|cache): " +
+                return usageErr("Invalid scraper action (expected list|show|set|reset|doctor|pin|unpin|reject|pins|retry|cache|prov): " +
                                 res.request.scraperAction);
             }
             break;

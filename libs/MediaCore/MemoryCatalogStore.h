@@ -119,8 +119,23 @@ public:
     /// @copydoc ICatalogStore::removeSourceData
     [[nodiscard]] CatalogError removeSourceData(MediaId sourceId) override;
 
+    /// @copydoc ICatalogStore::loadProvenance
+    [[nodiscard]] CatalogError loadProvenance(ProvenanceTarget target,
+                                              MediaId entityId,
+                                              FieldProvenanceMap& outProv) const override;
+
+    /// @copydoc ICatalogStore::saveProvenance
+    [[nodiscard]] CatalogError saveProvenance(ProvenanceTarget target,
+                                              MediaId entityId,
+                                              const FieldProvenanceMap& prov) override;
+
+    /// @copydoc ICatalogStore::clearProvenance
+    [[nodiscard]] CatalogError clearProvenance(ProvenanceTarget target,
+                                               MediaId entityId) override;
+
 private:
     using FingerprintKey = std::tuple<std::uint64_t, std::string, std::uint8_t, std::uint32_t>;
+    using ProvenanceKey = std::pair<std::uint8_t, std::uint64_t>;
 
     [[nodiscard]] MediaId allocateId() noexcept;
 
@@ -136,6 +151,7 @@ private:
     std::map<std::uint64_t, Song> songs_ { };
     std::map<FingerprintKey, CachedFingerprint> fingerprints_ { };
     std::map<std::uint64_t, SourceCatalogSnapshot> sourceScans_ { };
+    std::map<ProvenanceKey, FieldProvenanceMap> provenance_ { };
 };
 
 } // namespace tfm::media

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "CatalogSnapshotCodec.h"
+#include "FieldProvenance.h"
 #include "MediaEntities.h"
 #include "MediaValueObjects.h"
 
@@ -21,6 +22,17 @@ enum class CatalogError : std::uint8_t {
     NotFound,            ///< Requested record does not exist.
     ConstraintViolation, ///< Foreign key or uniqueness constraint violated.
     IoError              ///< Database I/O or SQL execution error.
+};
+
+/// @enum ProvenanceTarget
+/// @brief Entity table discriminator for field_provenance rows.
+enum class ProvenanceTarget : std::uint8_t {
+    Movie = 0U,
+    TvShow = 1U,
+    Episode = 2U,
+    Artist = 3U,
+    Album = 4U,
+    Song = 5U
 };
 
 /// @struct CachedFingerprint
@@ -216,6 +228,31 @@ public:
         (void)sourceId;
         return CatalogError::Ok;
     }
+
+    /// @brief Load persisted per-field provenance map for an entity (empty if none).
+    /// @param[in] target Entity kind discriminator.
+    /// @param[in] entityId Valid non-zero MediaId.
+    /// @param[out] outProv Populated provenance map on CatalogError::Ok.
+    /// @return CatalogError::Ok, ConstraintViolation (invalid id), or IoError.
+    [[nodiscard]] virtual CatalogError loadProvenance(ProvenanceTarget target,
+                                                      MediaId entityId,
+                                                      FieldProvenanceMap& outProv) const = 0;
+
+    /// @brief Atomically replace persisted provenance for an entity.
+    /// @param[in] target Entity kind discriminator.
+    /// @param[in] entityId Valid non-zero MediaId.
+    /// @param[in] prov Provenance map (bounded by kMaxProvenanceEntries).
+    /// @return CatalogError::Ok, ConstraintViolation (invalid input), or IoError.
+    [[nodiscard]] virtual CatalogError saveProvenance(ProvenanceTarget target,
+                                                      MediaId entityId,
+                                                      const FieldProvenanceMap& prov) = 0;
+
+    /// @brief Remove all provenance rows for an entity.
+    /// @param[in] target Entity kind discriminator.
+    /// @param[in] entityId Valid non-zero MediaId.
+    /// @return CatalogError::Ok, ConstraintViolation (invalid id), or IoError.
+    [[nodiscard]] virtual CatalogError clearProvenance(ProvenanceTarget target,
+                                                       MediaId entityId) = 0;
 };
 
 } // namespace tfm::media

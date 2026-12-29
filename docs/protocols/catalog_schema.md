@@ -36,6 +36,13 @@ Migration **v5** adds:
 - Nullable `movies.set_id INTEGER` column added via `ALTER TABLE movies ADD COLUMN set_id INTEGER;` when absent on v1–v4 databases.
 - `removeMovieSet(id)` clears `movies.set_id = NULL` before deleting the `movie_sets` row so member movies are never deleted.
 
+### `field_provenance` Table
+
+Created with `CREATE TABLE IF NOT EXISTS` in `SqliteCatalogStore` base schema initialization (no migration required):
+- `field_provenance(media_kind, entity_id, field_key, provider_id, updated_at_ms, is_manual_edit)` — `PRIMARY KEY (media_kind, entity_id, field_key)`.
+- Index `idx_field_prov_stale(is_manual_edit, updated_at_ms)` supports stale-field refresh scans.
+- `removeMovie(id)` and `removeSong(id)` clear matching provenance rows; `saveProvenance()` replaces all rows for `(media_kind, entity_id)` atomically (`<= 64` entries).
+
 ## 3. `TFMSNAP1` Binary Payload Layout (`source_snapshots.payload_blob`)
 
 Little-endian binary encoding used inside `source_snapshots.payload_blob` (and as a fallback when `TFM_HAS_SQLITE3` is off):
