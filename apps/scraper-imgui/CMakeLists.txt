@@ -83,6 +83,10 @@ if(TFM_HAS_IMGUI)
             TextureCache.cpp
         )
         target_compile_definitions(tfm-scraper-gui PRIVATE TFM_IMGUI_ENABLE_IMAGES=1)
+        if(TFM_HAS_STB_IMAGE)
+            target_include_directories(tfm-scraper-gui SYSTEM PRIVATE "${TFM_STB_IMAGE_INCLUDE_DIR}")
+            target_compile_definitions(tfm-scraper-gui PRIVATE TFM_HAS_STB_IMAGE=1)
+        endif()
     endif()
 
     target_link_libraries(tfm-scraper-gui PRIVATE

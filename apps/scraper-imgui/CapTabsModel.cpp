@@ -321,4 +321,169 @@ bool matchesActiveProv(const CapTaskPayload& payload,
     return !payload.providerId.empty() && (payload.providerId == activeProviderId);
 }
 
+std::string formatEpisodeGroups(const std::vector<tfm::media::EpisodeGroup>& groups) {
+    if (groups.empty()) {
+        return "No episode groups found.";
+    }
+    std::string out{};
+    for (const tfm::media::EpisodeGroup& g : groups) {
+        if (!out.empty()) {
+            out.push_back('\n');
+        }
+        out.append(g.name.empty() ? "(unnamed)" : g.name);
+        out.append(" [");
+        out.append(tfm::media::EpisodeOrdering::orderSlug(g.order));
+        out.append("] - ");
+        out.append(std::to_string(g.entries.size()));
+        out.append(" entries");
+        if (g.truncated) {
+            out.append(" (truncated)");
+        }
+    }
+    return out;
+}
+
+std::string formatMovieSetResult(const tfm::scraper::MovieSetResult& res) {
+    std::string out{"Collection: "};
+    out.append(res.set.name.empty() ? "(unnamed)" : res.set.name);
+    if (!res.set.overview.empty()) {
+        out.append("\n");
+        out.append(res.set.overview);
+    }
+    if (!res.movies.empty()) {
+        out.append("\n\nMembers (" + std::to_string(res.movies.size()) + "):");
+        for (const tfm::media::Movie& m : res.movies) {
+            out.append("\n- ");
+            out.append(m.title);
+            if (m.year.has_value()) {
+                out.append(" (" + std::to_string(static_cast<unsigned int>(m.year->value())) + ")");
+            }
+        }
+    }
+    return out;
+}
+
+std::string formatArtistDetail(const tfm::media::Artist& artist) {
+    std::string out{"Artist: "};
+    out.append(artist.name.empty() ? "(unnamed)" : artist.name);
+    if (!artist.genres.empty()) {
+        out.append("\nGenres: ");
+        for (std::size_t i{0U}; i < artist.genres.size(); ++i) {
+            if (i > 0U) {
+                out.append(", ");
+            }
+            out.append(artist.genres[i]);
+        }
+    }
+    if (!artist.biography.empty()) {
+        out.append("\n\n");
+        out.append(artist.biography);
+    }
+    return out;
+}
+
+std::string formatAlbumDetail(const tfm::media::Album& album) {
+    std::string out{"Album: "};
+    out.append(album.title.empty() ? "(unnamed)" : album.title);
+    if (!album.artistName.empty()) {
+        out.append(" - ");
+        out.append(album.artistName);
+    }
+    if (album.year.has_value()) {
+        out.append(" (" + std::to_string(static_cast<unsigned int>(album.year->value())) + ")");
+    }
+    if (!album.songs.empty()) {
+        out.append("\n\nTracks (" + std::to_string(album.songs.size()) + "):");
+        for (std::size_t i{0U}; i < album.songs.size(); ++i) {
+            const tfm::media::Song& s{album.songs[i]};
+            const unsigned int num{s.trackNumber.has_value()
+                                       ? static_cast<unsigned int>(s.trackNumber->value())
+                                       : static_cast<unsigned int>(i + 1U)};
+            out.append("\n" + std::to_string(num) + ". " + s.title);
+            if (s.durationSec > 0U) {
+                out.append(" (" + std::to_string(s.durationSec) + " s)");
+            }
+        }
+    }
+    return out;
+}
+
+std::string formatSongDetail(const tfm::media::Song& song) {
+    std::string out{"Song: "};
+    out.append(song.title.empty() ? "(unnamed)" : song.title);
+    if (!song.artistName.empty()) {
+        out.append(" - ");
+        out.append(song.artistName);
+    }
+    if (!song.albumTitle.empty()) {
+        out.append("\nAlbum: ");
+        out.append(song.albumTitle);
+    }
+    if (song.durationSec > 0U) {
+        out.append("\nDuration: " + std::to_string(song.durationSec) + " s");
+    }
+    return out;
+}
+
+tfm::scraper::SubtitleEncoding mapSubEncodingIdx(int idx) noexcept {
+    switch (idx) {
+        case 1:
+            return tfm::scraper::SubtitleEncoding::Utf8;
+        case 2:
+            return tfm::scraper::SubtitleEncoding::Utf16Le;
+        case 3:
+            return tfm::scraper::SubtitleEncoding::Windows1253;
+        case 4:
+            return tfm::scraper::SubtitleEncoding::Windows1251;
+        case 5:
+            return tfm::scraper::SubtitleEncoding::Windows1250;
+        case 6:
+            return tfm::scraper::SubtitleEncoding::Windows1256;
+        case 7:
+            return tfm::scraper::SubtitleEncoding::Windows1252;
+        case 0:
+        default:
+            return tfm::scraper::SubtitleEncoding::Auto;
+    }
+}
+
+tfm::scraper::ArtworkCollisionPolicy mapArtCollisionIdx(int idx) noexcept {
+    if (idx == 1) {
+        return tfm::scraper::ArtworkCollisionPolicy::Overwrite;
+    }
+    if (idx == 2) {
+        return tfm::scraper::ArtworkCollisionPolicy::AppendIndex;
+    }
+    return tfm::scraper::ArtworkCollisionPolicy::SkipExisting;
+}
+
+tfm::scraper::SubtitleCollisionPolicy mapSubCollisionIdx(int idx) noexcept {
+    if (idx == 1) {
+        return tfm::scraper::SubtitleCollisionPolicy::Overwrite;
+    }
+    if (idx == 2) {
+        return tfm::scraper::SubtitleCollisionPolicy::AppendIndex;
+    }
+    return tfm::scraper::SubtitleCollisionPolicy::SkipExisting;
+}
+
+tfm::scraper::RetryDisposition mapRetryError(tfm::scraper::ScraperError err) noexcept {
+    switch (err) {
+        case tfm::scraper::ScraperError::Ok:
+            return tfm::scraper::RetryDisposition::Succeeded;
+        case tfm::scraper::ScraperError::Canceled:
+            return tfm::scraper::RetryDisposition::Canceled;
+        case tfm::scraper::ScraperError::NotSupported:
+            return tfm::scraper::RetryDisposition::PermanentFail;
+        case tfm::scraper::ScraperError::NetworkError:
+        case tfm::scraper::ScraperError::RateLimited:
+        case tfm::scraper::ScraperError::Unauthorized:
+        case tfm::scraper::ScraperError::NotFound:
+        case tfm::scraper::ScraperError::ParseError:
+        case tfm::scraper::ScraperError::InvalidConfig:
+        default:
+            return tfm::scraper::RetryDisposition::RetryableFail;
+    }
+}
+
 } // namespace tfm::scraperui

@@ -46,9 +46,14 @@ struct CapTabsState final {
     std::array<char, 16U> artFilterLang{};
     int artMinWidth{0};
     int artMinHeight{0};
+    int artCollisionIdx{0}; // 0=Skip, 1=Overwrite, 2=AppendIndex
     bool artTextlessOnly{false};
     bool artPreferTextless{false};
     std::array<char, 512U> artSaveDir{};
+    std::string artPreviewKey{};
+    std::uint32_t artPreviewTexId{0U};
+    std::uint32_t artPreviewW{0U};
+    std::uint32_t artPreviewH{0U};
     std::vector<tfm::scraper::ArtworkCandidate> artResults{};
 
     // Subtitles tab inputs & results.
@@ -64,9 +69,12 @@ struct CapTabsState final {
     int subSearchModeIdx{0};
     int subHiPolicyIdx{0};
     int subEncodingIdx{0};
+    int subCollisionIdx{0}; // 0=Skip, 1=Overwrite, 2=AppendIndex
+    bool subAppendHi{false};
     int subArchiveEntryIdx{0};
     std::array<char, 512U> subSaveDir{};
     std::vector<tfm::scraper::SubtitleResult> subResults{};
+    std::optional<tfm::scraper::SubtitleResult> subSelected{};
     std::vector<tfm::scraper::ArchiveEntry> subArchiveEntries{};
     std::string subArchiveBytes{};
     std::string subPlainText{};
@@ -98,9 +106,12 @@ enum class CapActionKind : std::uint8_t {
     MetaMovieSet,
     MetaPin,
     MetaReject,
+    MetaCacheActors,
     MusicSearch,
     MusicFetch,
     ArtworkFetch,
+    ArtworkSave,
+    ArtworkPreview,
     SubComputeHash,
     SubSearch,
     SubDownload,

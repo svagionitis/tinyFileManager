@@ -10,9 +10,13 @@
 #include <string_view>
 #include <vector>
 
+#include "BatchRetryRunner.h"
+#include "EpisodeOrdering.h"
+#include "MediaEntities.h"
 #include "MediaValueObjects.h"
 #include "ScraperTypes.h"
 #include "SubtitleArchive.h"
+#include "SubtitleEncoding.h"
 
 namespace tfm::scraperui {
 
@@ -28,7 +32,8 @@ enum class CapResultKind : std::uint8_t {
     SubtitleList,
     SubtitleArchive,
     TrailerList,
-    MovieHash
+    MovieHash,
+    ArtworkPreview
 };
 
 /// @struct CapTaskPayload
@@ -47,6 +52,10 @@ struct CapTaskPayload final {
     std::vector<tfm::scraper::TrailerResult> trailers{};
     std::string computedHash{};
     std::uint64_t computedSize{0U};
+    std::string previewKey{};
+    std::uint32_t previewWidth{0U};
+    std::uint32_t previewHeight{0U};
+    std::vector<std::uint8_t> previewRgba{};
 };
 
 /// @struct MetaQueryInput
@@ -115,5 +124,34 @@ struct ArtworkFilter final {
 /// @brief Return true when a CapTaskPayload matches the currently selected provider slug.
 [[nodiscard]] bool matchesActiveProv(const CapTaskPayload& payload,
                                      std::string_view activeProviderId) noexcept;
+
+/// @brief Format EpisodeGroup list as readable multi-line preview text.
+[[nodiscard]] std::string formatEpisodeGroups(
+    const std::vector<tfm::media::EpisodeGroup>& groups);
+
+/// @brief Format MovieSetResult (collection info + member titles) as preview text.
+[[nodiscard]] std::string formatMovieSetResult(const tfm::scraper::MovieSetResult& res);
+
+/// @brief Format Artist detail as readable preview text.
+[[nodiscard]] std::string formatArtistDetail(const tfm::media::Artist& artist);
+
+/// @brief Format Album detail including numbered tracklist as preview text.
+[[nodiscard]] std::string formatAlbumDetail(const tfm::media::Album& album);
+
+/// @brief Format Song detail as readable preview text.
+[[nodiscard]] std::string formatSongDetail(const tfm::media::Song& song);
+
+/// @brief Map UI subtitle encoding combo index to SubtitleEncoding enum.
+[[nodiscard]] tfm::scraper::SubtitleEncoding mapSubEncodingIdx(int idx) noexcept;
+
+/// @brief Map UI collision combo index (0=Skip, 1=Overwrite, 2=Append) to ArtworkCollisionPolicy.
+[[nodiscard]] tfm::scraper::ArtworkCollisionPolicy mapArtCollisionIdx(int idx) noexcept;
+
+/// @brief Map UI collision combo index (0=Skip, 1=Overwrite, 2=Append) to SubtitleCollisionPolicy.
+[[nodiscard]] tfm::scraper::SubtitleCollisionPolicy mapSubCollisionIdx(int idx) noexcept;
+
+/// @brief Map a ScraperError from a live retry call to a RetryDisposition.
+[[nodiscard]] tfm::scraper::RetryDisposition mapRetryError(
+    tfm::scraper::ScraperError err) noexcept;
 
 } // namespace tfm::scraperui

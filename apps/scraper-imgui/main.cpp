@@ -20,6 +20,8 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl.h>
 
+#include "ActorThumbCache.h"
+#include "ArtworkDownloader.h"
 #include "BatchRetryQueue.h"
 #include "BatchRetryRunner.h"
 #include "CapTabsModel.h"
@@ -49,9 +51,18 @@
 #include "ScraperValueObjects.h"
 #include "SqliteResponseCacheStore.h"
 #include "SubtitleArchive.h"
+#include "SubtitleDownloader.h"
 #include "ThemeImagePolicy.h"
+#include "TraktAuth.h"
 #ifdef TFM_IMGUI_ENABLE_IMAGES
 #include "TextureCache.h"
+#endif
+#ifdef TFM_HAS_STB_IMAGE
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_NO_STDIO
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#include <stb/stb_image.h>
 #endif
 
 namespace {
@@ -148,9 +159,11 @@ int main(int argc, char* argv[]) {
     const std::string cfgDir{dataDir + "/scrapers"};
     const std::string pinsPath{dataDir + "/match_pins.json"};
     const std::string retryPath{dataDir + "/batch_retry.json"};
+    const std::string traktAuthPath{dataDir + "/trakt_auth.json"};
     tfm::scraper::ScraperConfigStore cfgStore{cfgDir};
     tfm::scraper::MatchPinStore pinStore{};
     tfm::scraper::BatchRetryQueue retryQueue{};
+    tfm::scraper::TraktDeviceCode traktDeviceCode{};
     tfm::file::LocalFileSystem fs{};
     (void)pinStore.load(fs, pinsPath);
     (void)retryQueue.load(fs, retryPath);
@@ -322,6 +335,24 @@ int main(int argc, char* argv[]) {
                 doctorState.upsert(*res.diag);
             }
             if (res.capResult.has_value()) {
+#ifdef TFM_IMGUI_ENABLE_IMAGES
+                if ((res.capResult->kind == tfm::scraperui::CapResultKind::ArtworkPreview) &&
+                    !res.capResult->previewRgba.empty() &&
+                    tfm::scraperui::matchesActiveProv(*res.capResult,
+                                                      providers[selectedIdx]->id().str())) {
+                    if (textureCache.uploadRgba(res.capResult->previewKey,
+                                                res.capResult->previewWidth,
+                                                res.capResult->previewHeight,
+                                                res.capResult->previewRgba.data(),
+                                                res.capResult->previewRgba.size())) {
+                        const auto entry{textureCache.find(res.capResult->previewKey)};
+                        capState.artPreviewKey = res.capResult->previewKey;
+                        capState.artPreviewTexId = entry.textureId;
+                        capState.artPreviewW = entry.width;
+                        capState.artPreviewH = entry.height;
+                    }
+                }
+#endif
                 (void)capState.applyPayload(*res.capResult, providers[selectedIdx]->id().str());
             }
             if (res.summary.rfind("Retry tick:", 0U) == 0U) {
@@ -466,6 +497,32 @@ int main(int argc, char* argv[]) {
                 }
                 ImGui::Separator();
                 tfm::scraperui::drawSchemaForm(form, widgetState);
+                if (activeProv->id().str() == "trakt") {
+                    ImGui::Spacing();
+                    ImGui::Separator();
+                    ImGui::TextUnformatted("Trakt OAuth Device Flow");
+                    if (!traktDeviceCode.userCode.empty()) {
+                        ImGui::Text("Code: %s  URL: %s",
+                                    traktDeviceCode.userCode.c_str(),
+                                    traktDeviceCode.verificationUrl.c_str());
+                    }
+                    if (ImGui::Button("Request Device Code")) {
+                        tfm::scraper::TraktCredentials creds{};
+                        tfm::scraper::TraktTokenSet tokens{};
+                        (void)tfm::scraper::TraktAuthStore::load(fs, traktAuthPath, creds, tokens);
+                        tfm::scraper::TraktAuthClient client{*http};
+                        const auto st{client.requestDeviceCode(creds, traktDeviceCode)};
+                        pushLogLine(logs,
+                                    std::string{"Trakt device code: "} +
+                                        std::string{tfm::scraper::TraktAuthClient::statusSlug(st)});
+                    }
+                    ImGui::SameLine();
+                    if (ImGui::Button("Clear Trakt Auth")) {
+                        (void)tfm::scraper::TraktAuthStore::clear(fs, traktAuthPath);
+                        traktDeviceCode = tfm::scraper::TraktDeviceCode{};
+                        pushLogLine(logs, "Cleared Trakt OAuth store");
+                    }
+                }
                 ImGui::EndTabItem();
             }
             if (caps.metadata && ImGui::BeginTabItem("Metadata")) {
@@ -571,6 +628,115 @@ int main(int argc, char* argv[]) {
                         r.capResult = std::move(p);
                         return r;
                     });
+            } else if (act.kind == tfm::scraperui::CapActionKind::MetaEpisodeGroups) {
+                if (act.extId.empty()) {
+                    pushLogLine(logs, "Episode groups error: enter an external ID");
+                    continue;
+                }
+                tfm::media::ExternalId ext{};
+                ext.id = act.extId;
+                ext.provider = tfm::media::ExternalProvider::Custom;
+                const auto lang{
+                    tfm::scraper::LanguageCode::create(capState.metaLang.data())
+                        .value_or(tfm::scraper::LanguageCode::english())};
+                const auto opts{tfm::scraper::ScrapeOptions::withLanguage(lang)};
+                (void)worker.submit(
+                    [targetProv, provId, ext, opts](std::uint64_t,
+                                                    const tfm::file::CancelToken&)
+                        -> tfm::scraperui::WorkerTaskResult {
+                        auto* meta{dynamic_cast<tfm::scraper::IMetadataScraper*>(targetProv.get())};
+                        if (meta == nullptr) {
+                            return {0U, false, false, provId + ": metadata unsupported"};
+                        }
+                        std::vector<tfm::media::EpisodeGroup> groups{};
+                        const auto err{meta->fetchEpisodeGroups(ext, opts, groups)};
+                        tfm::scraperui::CapTaskPayload p{};
+                        p.kind = tfm::scraperui::CapResultKind::MetaDetail;
+                        p.providerId = provId;
+                        p.detailText = tfm::scraperui::formatEpisodeGroups(groups);
+                        tfm::scraperui::WorkerTaskResult r{};
+                        r.ok = (err == tfm::scraper::ScraperError::Ok);
+                        r.summary = provId + ": episode groups -> " +
+                                    std::to_string(groups.size());
+                        r.capResult = std::move(p);
+                        return r;
+                    });
+            } else if (act.kind == tfm::scraperui::CapActionKind::MetaMovieSet) {
+                if (act.extId.empty()) {
+                    pushLogLine(logs, "Movie set error: enter an external ID");
+                    continue;
+                }
+                tfm::media::ExternalId ext{};
+                ext.id = act.extId;
+                ext.provider = tfm::media::ExternalProvider::Custom;
+                const auto lang{
+                    tfm::scraper::LanguageCode::create(capState.metaLang.data())
+                        .value_or(tfm::scraper::LanguageCode::english())};
+                const auto opts{tfm::scraper::ScrapeOptions::withLanguage(lang)};
+                (void)worker.submit(
+                    [targetProv, provId, ext, opts](std::uint64_t,
+                                                    const tfm::file::CancelToken&)
+                        -> tfm::scraperui::WorkerTaskResult {
+                        auto* meta{dynamic_cast<tfm::scraper::IMetadataScraper*>(targetProv.get())};
+                        if (meta == nullptr) {
+                            return {0U, false, false, provId + ": metadata unsupported"};
+                        }
+                        tfm::scraper::MovieSetResult setRes{};
+                        const auto err{meta->fetchMovieSet(ext, opts, setRes)};
+                        tfm::scraperui::CapTaskPayload p{};
+                        p.kind = tfm::scraperui::CapResultKind::MetaDetail;
+                        p.providerId = provId;
+                        p.detailText = tfm::scraperui::formatMovieSetResult(setRes);
+                        tfm::scraperui::WorkerTaskResult r{};
+                        r.ok = (err == tfm::scraper::ScraperError::Ok);
+                        r.summary = provId + ": movie set " + (r.ok ? "ok" : "failed");
+                        r.capResult = std::move(p);
+                        return r;
+                    });
+            } else if (act.kind == tfm::scraperui::CapActionKind::MusicFetch) {
+                if (act.extId.empty()) {
+                    pushLogLine(logs, "Music fetch error: invalid external ID");
+                    continue;
+                }
+                tfm::media::ExternalId ext{};
+                ext.id = act.extId;
+                ext.provider = tfm::media::ExternalProvider::Custom;
+                const auto lang{
+                    tfm::scraper::LanguageCode::create(capState.musicLang.data())
+                        .value_or(tfm::scraper::LanguageCode::english())};
+                const auto opts{tfm::scraper::ScrapeOptions::withLanguage(lang)};
+                const auto mk{act.mediaKind};
+                (void)worker.submit(
+                    [targetProv, provId, ext, opts, mk](std::uint64_t,
+                                                        const tfm::file::CancelToken&)
+                        -> tfm::scraperui::WorkerTaskResult {
+                        auto* mus{dynamic_cast<tfm::scraper::IMusicScraper*>(targetProv.get())};
+                        if (mus == nullptr) {
+                            return {0U, false, false, provId + ": music unsupported"};
+                        }
+                        tfm::scraperui::CapTaskPayload p{};
+                        p.kind = tfm::scraperui::CapResultKind::MusicDetail;
+                        p.providerId = provId;
+                        tfm::scraper::ScraperError err{tfm::scraper::ScraperError::NotSupported};
+                        if (mk == tfm::scraper::ScraperMediaKind::Album) {
+                            tfm::media::Album album{};
+                            err = mus->fetchAlbum(ext, opts, album);
+                            p.detailText = tfm::scraperui::formatAlbumDetail(album);
+                        } else if (mk == tfm::scraper::ScraperMediaKind::Song) {
+                            tfm::media::Song song{};
+                            err = mus->fetchSong(ext, opts, song);
+                            p.detailText = tfm::scraperui::formatSongDetail(song);
+                        } else {
+                            tfm::media::Artist artist{};
+                            err = mus->fetchArtist(ext, opts, artist);
+                            p.detailText = tfm::scraperui::formatArtistDetail(artist);
+                        }
+                        tfm::scraperui::WorkerTaskResult r{};
+                        r.ok = (err == tfm::scraper::ScraperError::Ok);
+                        r.summary = provId + ": music fetch " + (r.ok ? "ok" : "failed");
+                        r.capResult = std::move(p);
+                        return r;
+                    });
             } else if ((act.kind == tfm::scraperui::CapActionKind::MetaPin) ||
                        (act.kind == tfm::scraperui::CapActionKind::MetaReject)) {
                 if (act.extId.empty()) {
@@ -661,6 +827,95 @@ int main(int argc, char* argv[]) {
                         r.capResult = std::move(p);
                         return r;
                     });
+            } else if (act.kind == tfm::scraperui::CapActionKind::ArtworkSave) {
+                const std::string dir{capState.artSaveDir.data()};
+                if (!tfm::scraperui::isSafeOutputDir(dir)) {
+                    pushLogLine(logs, "Unsafe artwork save directory");
+                    continue;
+                }
+                tfm::scraper::ArtworkCandidate cand{};
+                cand.url = act.url;
+                for (const auto& c : capState.artResults) {
+                    if (c.url == act.url) {
+                        cand = c;
+                        break;
+                    }
+                }
+                const auto policy{tfm::scraperui::mapArtCollisionIdx(capState.artCollisionIdx)};
+                const auto mk{act.mediaKind};
+                tfm::scraper::IHttpClient* httpPtr{http.get()};
+                (void)worker.submit(
+                    [httpPtr, provId, dir, cand, mk, policy](
+                        std::uint64_t,
+                        const tfm::file::CancelToken&) -> tfm::scraperui::WorkerTaskResult {
+                        tfm::file::LocalFileSystem localFs{};
+                        tfm::scraper::ArtworkNamingConfig naming{};
+                        std::string savedPath{};
+                        const auto err{tfm::scraper::ArtworkDownloader::downloadArtwork(
+                            *httpPtr, localFs, dir, "media", cand, mk, naming, policy, savedPath)};
+                        const bool ok{err == tfm::scraper::ArtworkError::Ok};
+                        return {0U, ok, false, ok ? ("Saved " + savedPath) : "Artwork save failed"};
+                    });
+#ifdef TFM_HAS_STB_IMAGE
+            } else if (act.kind == tfm::scraperui::CapActionKind::ArtworkPreview) {
+                const std::string previewUrl{act.url};
+                tfm::scraper::IHttpClient* httpPtr{http.get()};
+                (void)worker.submit(
+                    [httpPtr, provId, previewUrl](
+                        std::uint64_t,
+                        const tfm::file::CancelToken&) -> tfm::scraperui::WorkerTaskResult {
+                        if (!tfm::scraper::ArtworkDownloader::isSafeHttpUrl(previewUrl)) {
+                            return {0U, false, false, "Blocked unsafe preview URL"};
+                        }
+                        tfm::scraper::HttpRequest req{};
+                        req.url = previewUrl;
+                        req.timeoutMs = 10000U;
+                        tfm::scraper::HttpResponse resp{};
+                        if (!httpPtr->get(req, resp) || (resp.statusCode != 200U)) {
+                            return {0U, false, false, "Preview download failed"};
+                        }
+                        if (resp.body.empty() ||
+                            (resp.body.size() > tfm::scraperui::kMaxImageBytes) ||
+                            (tfm::scraperui::sniffImageMagic(resp.body) ==
+                             tfm::scraperui::ImageMagic::Unknown)) {
+                            return {0U, false, false, "Preview rejected by magic/size guard"};
+                        }
+                        int w{0};
+                        int h{0};
+                        int comp{0};
+                        unsigned char* pixels{::stbi_load_from_memory(
+                            reinterpret_cast<const unsigned char*>(resp.body.data()),
+                            static_cast<int>(resp.body.size()),
+                            &w,
+                            &h,
+                            &comp,
+                            4)};
+                        if (pixels == nullptr) {
+                            return {0U, false, false, "Preview decode failed"};
+                        }
+                        const std::uint32_t uw{(w > 0) ? static_cast<std::uint32_t>(w) : 0U};
+                        const std::uint32_t uh{(h > 0) ? static_cast<std::uint32_t>(h) : 0U};
+                        const std::size_t nBytes{
+                            static_cast<std::size_t>(uw) * static_cast<std::size_t>(uh) * 4U};
+                        if (!tfm::scraperui::validateRgbaBuffer(uw, uh, nBytes)) {
+                            ::stbi_image_free(pixels);
+                            return {0U, false, false, "Preview dimensions exceeded cap"};
+                        }
+                        tfm::scraperui::CapTaskPayload p{};
+                        p.kind = tfm::scraperui::CapResultKind::ArtworkPreview;
+                        p.providerId = provId;
+                        p.previewKey = previewUrl;
+                        p.previewWidth = uw;
+                        p.previewHeight = uh;
+                        p.previewRgba.assign(pixels, pixels + nBytes);
+                        ::stbi_image_free(pixels);
+                        tfm::scraperui::WorkerTaskResult r{};
+                        r.ok = true;
+                        r.summary = "Loaded artwork preview";
+                        r.capResult = std::move(p);
+                        return r;
+                    });
+#endif
             } else if (act.kind == tfm::scraperui::CapActionKind::SubComputeHash) {
                 const std::string vpath{capState.subVideoPath.data()};
                 (void)worker.submit(
@@ -726,6 +981,7 @@ int main(int argc, char* argv[]) {
             } else if ((act.kind == tfm::scraperui::CapActionKind::SubDownload) &&
                        (act.index < capState.subResults.size())) {
                 const auto cand{capState.subResults[act.index]};
+                capState.subSelected = cand;
                 (void)worker.submit(
                     [targetProv, provId, cand](std::uint64_t,
                                                const tfm::file::CancelToken&)
@@ -772,14 +1028,32 @@ int main(int argc, char* argv[]) {
                 }
             } else if (act.kind == tfm::scraperui::CapActionKind::SubSavePlain) {
                 const std::string dir{capState.subSaveDir.data()};
-                if (!tfm::scraperui::isSafeOutputDir(dir)) {
-                    pushLogLine(logs, "Unsafe subtitle save directory");
+                const std::string videoPath{capState.subVideoPath.data()};
+                const std::string ownerPath{!videoPath.empty() ? videoPath : (dir + "/subtitle.mkv")};
+                if (!tfm::scraperui::isSafeOutputDir(videoPath.empty() ? dir : videoPath)) {
+                    pushLogLine(logs, "Unsafe subtitle save path");
                     continue;
                 }
-                const std::string targetPath{dir + "/subtitle.srt"};
-                const auto ferr{fs.writeAtomic(targetPath, toBytes(capState.subPlainText))};
+                const tfm::scraper::SubtitleResult subMeta{
+                    capState.subSelected.value_or(tfm::scraper::SubtitleResult{})};
+                const auto coll{tfm::scraperui::mapSubCollisionIdx(capState.subCollisionIdx)};
+                const auto hiPol{capState.subAppendHi
+                                     ? tfm::scraper::HiSuffixPolicy::AppendHi
+                                     : tfm::scraper::HiSuffixPolicy::OmitHi};
+                const auto enc{tfm::scraperui::mapSubEncodingIdx(capState.subEncodingIdx)};
+                std::string savedPath{};
+                const auto ferr{tfm::scraper::SubtitleDownloader::saveSidecar(
+                    fs,
+                    ownerPath,
+                    subMeta,
+                    capState.subPlainText,
+                    coll,
+                    hiPol,
+                    tfm::scraper::EncodingPolicy::NormalizeToUtf8,
+                    enc,
+                    savedPath)};
                 pushLogLine(logs,
-                            (ferr == tfm::file::FileError::Ok) ? ("Saved " + targetPath)
+                            (ferr == tfm::file::FileError::Ok) ? ("Saved " + savedPath)
                                                                : "Failed to save subtitle");
             } else if (act.kind == tfm::scraperui::CapActionKind::TrailerFetch) {
                 if (act.extId.empty()) {
@@ -872,7 +1146,7 @@ int main(int argc, char* argv[]) {
                 const std::int64_t tickNow{nowUtcMs()};
                 const bool isOffline{uiArgs.offline};
                 (void)worker.submit(
-                    [qPath, maxAtt, tickNow, isOffline](
+                    [&registry, qPath, maxAtt, tickNow, isOffline](
                         std::uint64_t,
                         const tfm::file::CancelToken& cancel) -> tfm::scraperui::WorkerTaskResult {
                         tfm::file::LocalFileSystem localFs{};
@@ -885,17 +1159,33 @@ int main(int argc, char* argv[]) {
                         tfm::scraper::BatchRetryRunner runner{
                             localFs,
                             localQ,
-                            [isOffline](const tfm::scraper::RetryItem&,
-                                        const tfm::file::CancelToken& tok)
+                            [&registry, isOffline](const tfm::scraper::RetryItem& item,
+                                                   const tfm::file::CancelToken& tok)
                                 -> tfm::scraper::RetryOutcome {
                                 tfm::scraper::RetryOutcome out{};
                                 if (tok.isCanceled()) {
                                     out.disposition = tfm::scraper::RetryDisposition::Canceled;
                                     return out;
                                 }
-                                out.disposition = tfm::scraper::RetryDisposition::RetryableFail;
-                                out.error = isOffline ? tfm::scraper::ScraperError::InvalidConfig
-                                                      : tfm::scraper::ScraperError::NotSupported;
+                                if (isOffline) {
+                                    out.disposition = tfm::scraper::RetryDisposition::RetryableFail;
+                                    out.error = tfm::scraper::ScraperError::InvalidConfig;
+                                    return out;
+                                }
+                                const auto prov{registry.findById(item.providerId)};
+                                auto* meta{dynamic_cast<tfm::scraper::IMetadataScraper*>(prov.get())};
+                                if (meta == nullptr) {
+                                    out.disposition = tfm::scraper::RetryDisposition::PermanentFail;
+                                    out.error = tfm::scraper::ScraperError::NotSupported;
+                                    return out;
+                                }
+                                tfm::scraper::ScraperQuery q{};
+                                q.mediaKind = item.mediaKind;
+                                q.title = item.itemKey;
+                                std::vector<tfm::scraper::SearchResult> found{};
+                                const auto err{meta->search(q, found)};
+                                out.error = err;
+                                out.disposition = tfm::scraperui::mapRetryError(err);
                                 return out;
                             },
                             rc};

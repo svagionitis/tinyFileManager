@@ -618,4 +618,79 @@ TEST(ThemeImagePolicyTest, ComputesDpiScaleAndValidatesImagesZeroHeap) {
     EXPECT_FALSE(validateImagePayload(oversized, 16U, 16U));
 }
 
+TEST(CapTabsModelTest, FormatsEntitiesAndMapsPoliciesAndRetryErrors) {
+    EXPECT_EQ(formatEpisodeGroups({}), "No episode groups found.");
+    tfm::media::EpisodeGroup g{};
+    g.name = "DVD Order";
+    g.order = tfm::media::EpisodeOrder::Dvd;
+    g.entries.push_back(tfm::media::EpisodeGroupEntry{1U, 1U, 1U, 2U});
+    g.truncated = true;
+    const std::string gText{formatEpisodeGroups({g})};
+    EXPECT_NE(gText.find("DVD Order"), std::string::npos);
+    EXPECT_NE(gText.find("truncated"), std::string::npos);
+
+    tfm::scraper::MovieSetResult ms{};
+    ms.set.name = "Matrix Collection";
+    ms.set.overview = "Sci-fi trilogy";
+    tfm::media::Movie m{};
+    m.title = "The Matrix";
+    m.year = tfm::media::ReleaseYear::create(1999U);
+    ms.movies.push_back(m);
+    const std::string msText{formatMovieSetResult(ms)};
+    EXPECT_NE(msText.find("Matrix Collection"), std::string::npos);
+    EXPECT_NE(msText.find("The Matrix (1999)"), std::string::npos);
+
+    tfm::media::Artist art{};
+    art.name = "Daft Punk";
+    art.genres = {"Electronic", "House"};
+    art.biography = "French duo.";
+    EXPECT_NE(formatArtistDetail(art).find("Electronic, House"), std::string::npos);
+
+    tfm::media::Album alb{};
+    alb.title = "Discovery";
+    alb.artistName = "Daft Punk";
+    alb.year = tfm::media::ReleaseYear::create(2001U);
+    tfm::media::Song s{};
+    s.title = "One More Time";
+    s.durationSec = 320U;
+    alb.songs.push_back(s);
+    const std::string albText{formatAlbumDetail(alb)};
+    EXPECT_NE(albText.find("1. One More Time (320 s)"), std::string::npos);
+
+    s.artistName = "Daft Punk";
+    s.albumTitle = "Discovery";
+    EXPECT_NE(formatSongDetail(s).find("Album: Discovery"), std::string::npos);
+
+    EXPECT_EQ(mapSubEncodingIdx(0), tfm::scraper::SubtitleEncoding::Auto);
+    EXPECT_EQ(mapSubEncodingIdx(1), tfm::scraper::SubtitleEncoding::Utf8);
+    EXPECT_EQ(mapSubEncodingIdx(2), tfm::scraper::SubtitleEncoding::Utf16Le);
+    EXPECT_EQ(mapSubEncodingIdx(3), tfm::scraper::SubtitleEncoding::Windows1253);
+    EXPECT_EQ(mapSubEncodingIdx(4), tfm::scraper::SubtitleEncoding::Windows1251);
+    EXPECT_EQ(mapSubEncodingIdx(5), tfm::scraper::SubtitleEncoding::Windows1250);
+    EXPECT_EQ(mapSubEncodingIdx(6), tfm::scraper::SubtitleEncoding::Windows1256);
+    EXPECT_EQ(mapSubEncodingIdx(7), tfm::scraper::SubtitleEncoding::Windows1252);
+    EXPECT_EQ(mapSubEncodingIdx(99), tfm::scraper::SubtitleEncoding::Auto);
+
+    EXPECT_EQ(mapArtCollisionIdx(0), tfm::scraper::ArtworkCollisionPolicy::SkipExisting);
+    EXPECT_EQ(mapArtCollisionIdx(1), tfm::scraper::ArtworkCollisionPolicy::Overwrite);
+    EXPECT_EQ(mapArtCollisionIdx(2), tfm::scraper::ArtworkCollisionPolicy::AppendIndex);
+    EXPECT_EQ(mapArtCollisionIdx(-1), tfm::scraper::ArtworkCollisionPolicy::SkipExisting);
+
+    EXPECT_EQ(mapSubCollisionIdx(0), tfm::scraper::SubtitleCollisionPolicy::SkipExisting);
+    EXPECT_EQ(mapSubCollisionIdx(1), tfm::scraper::SubtitleCollisionPolicy::Overwrite);
+    EXPECT_EQ(mapSubCollisionIdx(2), tfm::scraper::SubtitleCollisionPolicy::AppendIndex);
+    EXPECT_EQ(mapSubCollisionIdx(9), tfm::scraper::SubtitleCollisionPolicy::SkipExisting);
+
+    EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::Ok),
+              tfm::scraper::RetryDisposition::Succeeded);
+    EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::Canceled),
+              tfm::scraper::RetryDisposition::Canceled);
+    EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::NotSupported),
+              tfm::scraper::RetryDisposition::PermanentFail);
+    EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::RateLimited),
+              tfm::scraper::RetryDisposition::RetryableFail);
+    EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::NetworkError),
+              tfm::scraper::RetryDisposition::RetryableFail);
+}
+
 } // namespace

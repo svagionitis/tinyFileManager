@@ -83,7 +83,12 @@ void CapTabsState::resetForProvider() {
     subArchiveBytes.clear();
     subPlainText.clear();
     subArchiveEntryIdx = 0;
+    subSelected.reset();
     subQuota.reset();
+    artPreviewKey.clear();
+    artPreviewTexId = 0U;
+    artPreviewW = 0U;
+    artPreviewH = 0U;
     trlResults.clear();
 }
 
@@ -107,6 +112,8 @@ bool CapTabsState::applyPayload(const CapTaskPayload& payload,
             return true;
         case CapResultKind::ArtworkList:
             artResults = payload.artwork;
+            return true;
+        case CapResultKind::ArtworkPreview:
             return true;
         case CapResultKind::SubtitleList:
             subResults = payload.subtitles;
@@ -307,6 +314,18 @@ void drawArtworkTab(CapTabsState& state, std::vector<CapTabAction>& actions) {
     ImGui::Checkbox("Textless Only##Art", &state.artTextlessOnly);
     ImGui::SameLine();
     ImGui::Checkbox("Prefer Textless##Art", &state.artPreferTextless);
+    static constexpr const char* kColl[]{"SkipExisting", "Overwrite", "AppendIndex"};
+    ImGui::InputText("Save Dir##Art", state.artSaveDir.data(), state.artSaveDir.size());
+    ImGui::Combo("Collision##Art", &state.artCollisionIdx, kColl, 3);
+    if (state.artPreviewTexId != 0U) {
+        const float dispW{120.0F};
+        const float aspect{(state.artPreviewW > 0U)
+                               ? (static_cast<float>(state.artPreviewH) /
+                                  static_cast<float>(state.artPreviewW))
+                               : 1.5F};
+        ImGui::Image(reinterpret_cast<ImTextureID>(static_cast<std::uintptr_t>(state.artPreviewTexId)),
+                     ImVec2{dispW, dispW * aspect});
+    }
 
     ArtworkFilter filt{};
     filt.filterByKind = (state.artKindFilterIdx > 0);
@@ -349,6 +368,22 @@ void drawArtworkTab(CapTabsState& state, std::vector<CapTabAction>& actions) {
             if (ImGui::SmallButton("Copy URL")) {
                 ImGui::SetClipboardText(c.url.c_str());
             }
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Save")) {
+                CapTabAction a{CapActionKind::ArtworkSave, artKindFromIdx(state.artMediaKindIdx)};
+                a.url = c.url;
+                a.index = i;
+                actions.push_back(std::move(a));
+            }
+#ifdef TFM_HAS_STB_IMAGE
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Preview")) {
+                CapTabAction a{CapActionKind::ArtworkPreview};
+                a.url = c.previewUrl.empty() ? c.url : c.previewUrl;
+                a.index = i;
+                actions.push_back(std::move(a));
+            }
+#endif
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -439,8 +474,10 @@ void drawSubtitlesTab(CapTabsState& state, std::vector<CapTabAction>& actions) {
         }
     }
     if (!state.subPlainText.empty()) {
+        static constexpr const char* kSubColl[]{"SkipExisting", "Overwrite", "AppendIndex"};
         ImGui::InputText("Save Dir##Sub", state.subSaveDir.data(), state.subSaveDir.size());
-        ImGui::SameLine();
+        ImGui::Combo("Collision##Sub", &state.subCollisionIdx, kSubColl, 3);
+        ImGui::Checkbox("Append .hi suffix##Sub", &state.subAppendHi);
         if (ImGui::Button("Save Subtitle")) {
             actions.push_back(CapTabAction{CapActionKind::SubSavePlain});
         }

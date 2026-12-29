@@ -1,6 +1,6 @@
 # Implementation Plan: `tfm-scraper-gui` Interactive Widgets & Missing Features
 
-> Parent plan: [imgui_scraper_app_plan.md](imgui_scraper_app_plan.md) | Roadmap: [scraper_enhancements_roadmap.md](scraper_enhancements_roadmap.md) | Related: [scraper_default_base_url_plan.md](scraper_default_base_url_plan.md)
+> Parent plan: [imgui_scraper_app_plan.md](imgui_scraper_app_plan.md) | Roadmap: [scraper_enhancements_roadmap.md](scraper_enhancements_roadmap.md) | Related: [scraper_default_base_url_plan.md](scraper_default_base_url_plan.md) | Parity: [scraper_ui_parity_and_gaps.md](scraper_ui_parity_and_gaps.md)
 
 Detailed plan covering everything currently missing or stubbed in the working [apps/scraper-imgui/main.cpp](../apps/scraper-imgui/main.cpp) shell — starting with the **stubbed `configSchema()` option rows** (e.g. TMDb's alternate server toggle) through full capability tabs, cache/retry/pin management, redacted HTTP logging, theming, and optional image previews.
 
