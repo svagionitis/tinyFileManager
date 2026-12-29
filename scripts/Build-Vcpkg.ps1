@@ -68,6 +68,7 @@ foreach ($f in $Features) {
 }
 
 if ($AllFeatures) {
+    $EnableQt = $true
     $EnableSqlite3 = $true
     $EnableFfmpeg = $true
     $EnableGStreamer = $true
