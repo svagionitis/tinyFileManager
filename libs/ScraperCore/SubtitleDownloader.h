@@ -2,6 +2,7 @@
 /// @brief VLsub-inspired subtitle query parser, candidate ranker, and atomic sidecar saver.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include <string>
@@ -12,6 +13,7 @@
 #include "IScraper.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
+#include "SubtitleEncoding.h"
 
 namespace tfm::file {
 class IFileSystem;
@@ -29,6 +31,25 @@ struct SubtitleDownloadOutcome final {
     std::string savedPath{};
 };
 
+/// @struct SubtitleMatchContext
+/// @brief Video release metadata used to smart-rank subtitle candidates.
+struct SubtitleMatchContext final {
+    std::string_view videoFileName{}; ///< Original video stem/filename for token matching.
+    float videoFps{0.0F};             ///< Video frame rate (0.0F = unknown).
+    static constexpr float kFpsTolerance{0.05F};
+};
+
+/// @struct SubtitleMatchScore
+/// @brief Breakdown returned by SubtitleDownloader::scoreCandidate().
+struct SubtitleMatchScore final {
+    std::int32_t total{0};
+    bool releaseGroupMatch{false};
+    bool codecMatch{false};
+    bool sourceMatch{false};
+    bool fpsAligned{false};
+    bool fpsMismatch{false};
+};
+
 /// @class SubtitleDownloader
 /// @brief Zero-Qt, zero-regex orchestrator for VLsub-style subtitle lookup and sidecar writing.
 class SubtitleDownloader final {
@@ -43,9 +64,23 @@ public:
         std::string_view videoPath,
         const std::vector<LanguageCode>& languages = {LanguageCode::english()});
 
+    /// @brief Score a subtitle candidate against video filename tokens and FPS (zero-heap, noexcept).
+    /// @param[in] sub Subtitle candidate.
+    /// @param[in] ctx Video filename and optional frame rate.
+    /// @return Detailed additive match score breakdown.
+    [[nodiscard]] static SubtitleMatchScore scoreCandidate(
+        const SubtitleResult& sub,
+        const SubtitleMatchContext& ctx) noexcept;
+
     /// @brief Sort subtitle candidates deterministically (hashMatch > human > trusted > downloads).
     /// @param[in,out] subs Candidate list sorted in place.
     static void rankCandidates(std::vector<SubtitleResult>& subs);
+
+    /// @brief Sort subtitle candidates using smart token/FPS tie-break inside trust tiers.
+    /// @param[in,out] subs Candidate list sorted in place.
+    /// @param[in] ctx Video filename and optional frame rate.
+    static void rankCandidates(std::vector<SubtitleResult>& subs,
+                               const SubtitleMatchContext& ctx);
 
     /// @brief Build a sanitized sidecar path `<dir>/<stem>.<lang>[.hi].<ext>` alongside videoPath.
     /// @param[in] videoPath Target video path.
@@ -73,6 +108,28 @@ public:
         std::string_view payload,
         SubtitleCollisionPolicy collision,
         HiSuffixPolicy hiPolicy,
+        std::string& outSavedPath);
+
+    /// @brief Validate, optionally normalize encoding to UTF-8, and atomically save sidecar.
+    /// @param[in,out] fs Filesystem seam.
+    /// @param[in] videoPath Owning video path.
+    /// @param[in] sub Subtitle metadata (language provides legacy fallback hint).
+    /// @param[in] payload Raw subtitle bytes (<= 4 MiB).
+    /// @param[in] collision Collision handling policy.
+    /// @param[in] hiPolicy Optional `.hi` suffix policy.
+    /// @param[in] encodingPolicy Strict UTF-8 or auto-detect/normalize to UTF-8.
+    /// @param[in] hint Optional explicit source encoding (default Auto).
+    /// @param[out] outSavedPath Final written sidecar path on FileError::Ok.
+    /// @return FileError::Ok on success, AlreadyExists, or I/O/InvalidPath error.
+    [[nodiscard]] static tfm::file::FileError saveSidecar(
+        tfm::file::IFileSystem& fs,
+        std::string_view videoPath,
+        const SubtitleResult& sub,
+        std::string_view payload,
+        SubtitleCollisionPolicy collision,
+        HiSuffixPolicy hiPolicy,
+        EncodingPolicy encodingPolicy,
+        SubtitleEncoding hint,
         std::string& outSavedPath);
 
     /// @brief Compute hash (when enabled), search via scraper, and rank subtitle candidates.

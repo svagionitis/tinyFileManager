@@ -2,6 +2,7 @@
 /// @brief Implementation of ArtworkDownloader ranking, naming templates, and atomic saving.
 #include "ArtworkDownloader.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
@@ -64,13 +65,40 @@ std::uint32_t parseQualityP(std::string_view q) noexcept {
     return acc;
 }
 
-std::uint64_t artworkScore(const ArtworkCandidate& c, std::string_view prefLang) noexcept {
+std::uint64_t artworkScore(const ArtworkCandidate& c,
+                           std::string_view prefLang,
+                           const ArtworkQualityPolicy& policy,
+                           bool useAspectBonus) noexcept {
     std::uint64_t score{0U};
-    if (!prefLang.empty() && tfm::file::equalsIgnoreCase(c.language, prefLang)) {
+    const bool isLangMatch{!prefLang.empty() && tfm::file::equalsIgnoreCase(c.language, prefLang)};
+    const bool isTextless{c.language.empty()};
+    const bool preferTextlessHere{
+        policy.preferTextless &&
+        (c.kind == tfm::media::ArtworkKind::Fanart ||
+         c.kind == tfm::media::ArtworkKind::ExtraFanart ||
+         c.kind == tfm::media::ArtworkKind::Thumb ||
+         c.kind == tfm::media::ArtworkKind::ExtraThumbs)};
+
+    if (preferTextlessHere && isTextless) {
         score += 1000000000ULL;
-    } else if (c.language.empty()) {
+    } else if (isLangMatch) {
+        score += 1000000000ULL;
+    } else if (isTextless) {
         // Textless artwork ranks second after exact language match.
         score += 500000000ULL;
+    }
+
+    if (useAspectBonus) {
+        const float targetAspect{
+            (policy.targetAspectRatio > 0.0F) ? policy.targetAspectRatio
+                                              : ArtworkDownloader::defaultAspectTarget(c.kind)};
+        if (targetAspect > 0.0F && c.width > 0U && c.height > 0U) {
+            const float ratio{static_cast<float>(c.width) / static_cast<float>(c.height)};
+            const float relErr{std::fabs(ratio - targetAspect) / targetAspect};
+            if (relErr <= 0.10F) {
+                score += 250000000ULL;
+            }
+        }
     }
 
     const std::uint64_t pixels{
@@ -444,15 +472,95 @@ std::string ArtworkDownloader::selectTemplate(const ArtworkNamingConfig& cfg,
     return cfg.posterTemplate;
 }
 
+float ArtworkDownloader::defaultAspectTarget(tfm::media::ArtworkKind kind) noexcept {
+    switch (kind) {
+        case tfm::media::ArtworkKind::Poster:
+        case tfm::media::ArtworkKind::KeyArt:
+        case tfm::media::ArtworkKind::SeasonPoster:
+            return 0.667F;
+        case tfm::media::ArtworkKind::Fanart:
+        case tfm::media::ArtworkKind::ExtraFanart:
+        case tfm::media::ArtworkKind::Thumb:
+        case tfm::media::ArtworkKind::ExtraThumbs:
+        case tfm::media::ArtworkKind::SeasonFanart:
+        case tfm::media::ArtworkKind::SeasonThumb:
+            return 1.778F;
+        case tfm::media::ArtworkKind::Banner:
+        case tfm::media::ArtworkKind::SeasonBanner:
+            return 5.405F;
+        case tfm::media::ArtworkKind::DiscArt:
+            return 1.0F;
+        case tfm::media::ArtworkKind::ClearLogo:
+        case tfm::media::ArtworkKind::ClearArt:
+        case tfm::media::ArtworkKind::CharacterArt:
+            return 0.0F;
+    }
+    return 0.0F;
+}
+
+bool ArtworkDownloader::meetsQuality(const ArtworkCandidate& candidate,
+                                     const ArtworkQualityPolicy& policy) noexcept {
+    const bool hasBounds{policy.minWidth > 0U || policy.minHeight > 0U ||
+                         policy.minAspectRatio > 0.0F || policy.maxAspectRatio > 0.0F};
+    if (!hasBounds) {
+        return true;
+    }
+    if (candidate.width == 0U || candidate.height == 0U) {
+        return !policy.rejectUnknownDimensions;
+    }
+    if (policy.minWidth > 0U && candidate.width < policy.minWidth) {
+        return false;
+    }
+    if (policy.minHeight > 0U && candidate.height < policy.minHeight) {
+        return false;
+    }
+    const float ratio{static_cast<float>(candidate.width) / static_cast<float>(candidate.height)};
+    if (policy.minAspectRatio > 0.0F && ratio < policy.minAspectRatio) {
+        return false;
+    }
+    if (policy.maxAspectRatio > 0.0F && ratio > policy.maxAspectRatio) {
+        return false;
+    }
+    return true;
+}
+
+void ArtworkDownloader::filterArtwork(std::vector<ArtworkCandidate>& candidates,
+                                      const ArtworkQualityPolicy& policy) {
+    candidates.erase(
+        std::remove_if(candidates.begin(), candidates.end(),
+                       [&policy](const ArtworkCandidate& c) { return !meetsQuality(c, policy); }),
+        candidates.end());
+}
+
 void ArtworkDownloader::rankArtwork(std::vector<ArtworkCandidate>& candidates,
                                     LanguageCode preferredLang) {
+    ArtworkQualityPolicy defaultPolicy{};
+    defaultPolicy.preferTextless = false;
     const std::string_view lang{preferredLang.view()};
     std::stable_sort(candidates.begin(), candidates.end(),
-                     [lang](const ArtworkCandidate& a, const ArtworkCandidate& b) {
-                         const std::uint64_t sa{artworkScore(a, lang)};
-                         const std::uint64_t sb{artworkScore(b, lang)};
+                     [lang, &defaultPolicy](const ArtworkCandidate& a, const ArtworkCandidate& b) {
+                         const std::uint64_t sa{artworkScore(a, lang, defaultPolicy, false)};
+                         const std::uint64_t sb{artworkScore(b, lang, defaultPolicy, false)};
                          if (sa != sb) {
                              return sa > sb;
+                         }
+                         return a.url < b.url;
+                     });
+}
+
+void ArtworkDownloader::rankArtwork(std::vector<ArtworkCandidate>& candidates,
+                                    LanguageCode preferredLang,
+                                    const ArtworkQualityPolicy& policy) {
+    const std::string_view lang{preferredLang.view()};
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [lang, &policy](const ArtworkCandidate& a, const ArtworkCandidate& b) {
+                         const std::uint64_t sa{artworkScore(a, lang, policy, true)};
+                         const std::uint64_t sb{artworkScore(b, lang, policy, true)};
+                         if (sa != sb) {
+                             return sa > sb;
+                         }
+                         if (a.voteAverage != b.voteAverage) {
+                             return a.voteAverage > b.voteAverage;
                          }
                          return a.url < b.url;
                      });

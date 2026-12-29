@@ -13,6 +13,7 @@ add_executable(TestScraperCore
     TestWikidataScraper.cpp
     TestSubtitleDownloader.cpp
     TestArtworkDownloader.cpp
+    TestMatchingQuality.cpp
     TestAdditionalScrapers.cpp
     TestScrapeMatch.cpp
     TestTraktSync.cpp

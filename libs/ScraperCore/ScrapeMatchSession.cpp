@@ -12,6 +12,7 @@
 
 #include "AsciiUtils.h"
 #include "IScraper.h"
+#include "MatchPinStore.h"
 
 namespace tfm::scraper {
 namespace {
@@ -90,7 +91,8 @@ std::vector<std::string> ScrapeMatchSession::listProviders(ScraperMediaKind kind
 
 ScraperError ScrapeMatchSession::search(std::string_view providerSlug,
                                         const ScraperQuery& query,
-                                        std::vector<SearchResult>& outResults) const {
+                                        std::vector<SearchResult>& outResults,
+                                        const MatchPinStore* pinStore) const {
     outResults.clear();
     if (query.title.empty() && !query.externalId.has_value()) {
         return ScraperError::InvalidConfig;
@@ -154,6 +156,17 @@ ScraperError ScrapeMatchSession::search(std::string_view providerSlug,
         return lastErr;
     }
 
+    if (pinStore != nullptr) {
+        const MatchPinKey pinKey{query.mediaKind, query.title, query.year};
+        outResults.erase(
+            std::remove_if(outResults.begin(), outResults.end(),
+                           [pinStore, &pinKey](const SearchResult& r) {
+                               return pinStore->isRejected(pinKey, resolveProviderSlug(r),
+                                                           r.externalId);
+                           }),
+            outResults.end());
+    }
+
     std::stable_sort(outResults.begin(), outResults.end(),
                      [&query](const SearchResult& a, const SearchResult& b) {
                          const float sa{effectiveScore(a, query)};
@@ -163,6 +176,29 @@ ScraperError ScrapeMatchSession::search(std::string_view providerSlug,
                          }
                          return a.title < b.title;
                      });
+
+    if (pinStore != nullptr) {
+        const MatchPinKey pinKey{query.mediaKind, query.title, query.year};
+        std::string pinnedProv{};
+        const auto pinnedId{pinStore->lookupPin(pinKey, &pinnedProv)};
+        if (pinnedId.has_value()) {
+            for (std::size_t i{0U}; i < outResults.size(); ++i) {
+                const bool provMatches{
+                    pinnedProv.empty() ||
+                    tfm::file::equalsIgnoreCase(resolveProviderSlug(outResults[i]), pinnedProv)};
+                if (provMatches && outResults[i].externalId.provider == pinnedId->provider &&
+                    outResults[i].externalId.id == pinnedId->id) {
+                    outResults[i].score = MatchScore::create(1.0F);
+                    if (i > 0U) {
+                        std::rotate(outResults.begin(),
+                                    outResults.begin() + static_cast<std::ptrdiff_t>(i),
+                                    outResults.begin() + static_cast<std::ptrdiff_t>(i + 1U));
+                    }
+                    break;
+                }
+            }
+        }
+    }
 
     if (outResults.size() > kMaxSearchResults) {
         outResults.resize(kMaxSearchResults);

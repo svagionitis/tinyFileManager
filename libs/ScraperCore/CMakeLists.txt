@@ -36,6 +36,8 @@ add_library(ScraperCore STATIC
     LastFmScraper.cpp
     MalScraper.h
     MalScraper.cpp
+    MatchPinStore.h
+    MatchPinStore.cpp
     MdbListScraper.h
     MdbListScraper.cpp
     MediaServerRefresh.h
@@ -87,6 +89,8 @@ add_library(ScraperCore STATIC
     SubSourceScraper.cpp
     SubtitleDownloader.h
     SubtitleDownloader.cpp
+    SubtitleEncoding.h
+    SubtitleEncoding.cpp
     TheAudioDbScraper.h
     TheAudioDbScraper.cpp
     TmdbScraper.h

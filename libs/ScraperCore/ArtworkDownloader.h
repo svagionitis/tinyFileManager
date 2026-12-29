@@ -67,6 +67,18 @@ struct ArtworkNamingConfig final {
     bool useStemPrefix{false}; ///< When true, default Movie/TV artwork uses `${stem}-<kind>.${ext}`.
 };
 
+/// @struct ArtworkQualityPolicy
+/// @brief Resolution floor, aspect-ratio bounds, and textless preference for artwork ranking.
+struct ArtworkQualityPolicy final {
+    std::uint32_t minWidth{0U};          ///< Minimum pixel width (0 = no floor).
+    std::uint32_t minHeight{0U};         ///< Minimum pixel height (0 = no floor).
+    float minAspectRatio{0.0F};          ///< Minimum width/height ratio (0.0F = disabled).
+    float maxAspectRatio{0.0F};          ///< Maximum width/height ratio (0.0F = disabled).
+    float targetAspectRatio{0.0F};       ///< Preferred ratio (0.0F = kind default).
+    bool rejectUnknownDimensions{false}; ///< Drop width==0 or height==0 when floor/ratio active.
+    bool preferTextless{true};           ///< Prefer empty language for non-poster kinds.
+};
+
 /// @class ArtworkDownloader
 /// @brief Pure C++17 artwork & trailer ranker, template resolver, and atomic downloader.
 class ArtworkDownloader final {
@@ -125,11 +137,37 @@ public:
                                                     tfm::media::ArtworkKind kind,
                                                     ScraperMediaKind mediaKind);
 
+    /// @brief Return canonical default aspect ratio target for an ArtworkKind (0 if neutral).
+    /// @param[in] kind Artwork category.
+    /// @return Target width/height ratio (e.g. 0.667F for Poster, 1.778F for Fanart).
+    [[nodiscard]] static float defaultAspectTarget(tfm::media::ArtworkKind kind) noexcept;
+
+    /// @brief Check whether an artwork candidate satisfies resolution and aspect-ratio thresholds.
+    /// @param[in] candidate Candidate to evaluate.
+    /// @param[in] policy Quality policy bounds.
+    /// @return True iff candidate meets all active policy constraints.
+    [[nodiscard]] static bool meetsQuality(const ArtworkCandidate& candidate,
+                                           const ArtworkQualityPolicy& policy) noexcept;
+
+    /// @brief Remove artwork candidates failing the quality policy in place.
+    /// @param[in,out] candidates Vector filtered in place.
+    /// @param[in] policy Quality policy bounds.
+    static void filterArtwork(std::vector<ArtworkCandidate>& candidates,
+                              const ArtworkQualityPolicy& policy);
+
     /// @brief Deterministically rank artwork candidates (preferred lang -> textless -> resolution -> likes).
     /// @param[in,out] candidates Vector sorted in-place best-first.
     /// @param[in] preferredLang Preferred display language.
     static void rankArtwork(std::vector<ArtworkCandidate>& candidates,
                             LanguageCode preferredLang);
+
+    /// @brief Deterministically rank artwork candidates with aspect-ratio awareness.
+    /// @param[in,out] candidates Vector sorted in-place best-first.
+    /// @param[in] preferredLang Preferred display language.
+    /// @param[in] policy Quality and aspect-ratio ranking preferences.
+    static void rankArtwork(std::vector<ArtworkCandidate>& candidates,
+                            LanguageCode preferredLang,
+                            const ArtworkQualityPolicy& policy);
 
     /// @brief Deterministically rank trailer candidates (official -> language -> quality -> YouTube).
     /// @param[in,out] trailers Vector sorted in-place best-first.

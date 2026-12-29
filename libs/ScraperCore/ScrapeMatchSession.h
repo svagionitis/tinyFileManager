@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "MatchPinStore.h"
 #include "MediaEntities.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
@@ -34,10 +35,12 @@ public:
     /// @param[in] providerSlug Specific scraper slug, or "" / "all" for fan-out.
     /// @param[in] query Search title, optional year, language, and media kind.
     /// @param[out] outResults Deduplicated, deterministically ranked candidates (<= kMaxSearchResults).
+    /// @param[in] pinStore Optional pin/rejection store (nullptr preserves legacy behavior).
     /// @return ScraperError::Ok if at least one provider succeeded; last error otherwise.
     [[nodiscard]] ScraperError search(std::string_view providerSlug,
                                       const ScraperQuery& query,
-                                      std::vector<SearchResult>& outResults) const;
+                                      std::vector<SearchResult>& outResults,
+                                      const MatchPinStore* pinStore = nullptr) const;
 
     /// @brief Fetch full Movie metadata for a selected SearchResult candidate.
     /// @param[in] candidate Candidate returned by search().

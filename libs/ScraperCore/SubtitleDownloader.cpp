@@ -2,10 +2,12 @@
 /// @brief Implementation of VLsub-inspired SubtitleDownloader.
 #include "SubtitleDownloader.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <string>
 #include <string_view>
@@ -21,6 +23,7 @@
 #include "OpenSubtitlesHash.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
+#include "SubtitleEncoding.h"
 
 namespace tfm::scraper {
 
@@ -161,6 +164,120 @@ namespace {
     return path;
 }
 
+[[nodiscard]] std::string_view matchCodecToken(std::string_view name) noexcept {
+    static constexpr std::array<std::string_view, 10U> kCodecs{{
+        "x264", "h264", "avc", "x265", "h265", "hevc", "av1", "xvid", "divx", "vp9"}};
+    std::size_t pos{0U};
+    while (pos < name.size()) {
+        while (pos < name.size() && isSep(name[pos])) {
+            ++pos;
+        }
+        const std::size_t start{pos};
+        while (pos < name.size() && !isSep(name[pos])) {
+            ++pos;
+        }
+        const std::string_view tok{name.substr(start, pos - start)};
+        for (const std::string_view codec : kCodecs) {
+            if (tfm::file::equalsIgnoreCase(tok, codec)) {
+                return codec;
+            }
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] std::string_view matchSourceToken(std::string_view name) noexcept {
+    static constexpr std::array<std::string_view, 10U> kSources{{
+        "bluray", "bdrip", "brrip", "remux", "webdl", "webrip", "hdtv", "dvdrip", "hdrip", "web"}};
+    std::size_t pos{0U};
+    while (pos < name.size()) {
+        while (pos < name.size() && isSep(name[pos])) {
+            ++pos;
+        }
+        const std::size_t start{pos};
+        while (pos < name.size() && !isSep(name[pos])) {
+            ++pos;
+        }
+        const std::string_view tok{name.substr(start, pos - start)};
+        if (tfm::file::equalsIgnoreCase(tok, "web") && pos < name.size() && name[pos] == '-') {
+            std::size_t next{pos + 1U};
+            while (next < name.size() && !isSep(name[next])) {
+                ++next;
+            }
+            const std::string_view tail{name.substr(pos + 1U, next - (pos + 1U))};
+            if (tfm::file::equalsIgnoreCase(tail, "dl")) {
+                return "webdl";
+            }
+            if (tfm::file::equalsIgnoreCase(tail, "rip")) {
+                return "webrip";
+            }
+        }
+        for (const std::string_view src : kSources) {
+            if (tfm::file::equalsIgnoreCase(tok, src)) {
+                return src;
+            }
+        }
+    }
+    return {};
+}
+
+[[nodiscard]] bool isNonGroupTag(std::string_view tok) noexcept {
+    static constexpr std::array<std::string_view, 11U> kIgnored{{
+        "720p", "1080p", "2160p", "4k", "10bit", "hdr", "dl", "rip", "srt", "ass", "vtt"}};
+    for (const std::string_view ig : kIgnored) {
+        if (tfm::file::equalsIgnoreCase(tok, ig)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] std::string_view stripMediaExt(std::string_view name) noexcept {
+    const std::size_t slash{name.find_last_of("/\\")};
+    if (slash != std::string_view::npos) {
+        name = name.substr(slash + 1U);
+    }
+    const std::size_t dot{name.find_last_of('.')};
+    if (dot == std::string_view::npos || dot == 0U) {
+        return name;
+    }
+    static constexpr std::array<std::string_view, 12U> kExts{{
+        "mkv", "mp4", "avi", "mov", "wmv", "m4v", "ts", "srt", "vtt", "ass", "ssa", "sub"}};
+    const std::string_view ext{name.substr(dot + 1U)};
+    for (const std::string_view known : kExts) {
+        if (tfm::file::equalsIgnoreCase(ext, known)) {
+            return name.substr(0U, dot);
+        }
+    }
+    return name;
+}
+
+[[nodiscard]] std::string_view extractReleaseGroup(std::string_view name) noexcept {
+    const std::string_view stem{stripMediaExt(name)};
+    const std::size_t dash{stem.find_last_of('-')};
+    if (dash == std::string_view::npos || (dash + 1U) >= stem.size()) {
+        return {};
+    }
+    std::string_view tail{stem.substr(dash + 1U)};
+    std::size_t len{0U};
+    while (len < tail.size() && !isSep(tail[len])) {
+        ++len;
+    }
+    tail = tail.substr(0U, len);
+    if (tail.size() < 2U || tail.size() > 20U || isNonGroupTag(tail)) {
+        return {};
+    }
+    if (!matchCodecToken(tail).empty() || !matchSourceToken(tail).empty()) {
+        return {};
+    }
+    return tail;
+}
+
+[[nodiscard]] std::string_view subLabelOf(const SubtitleResult& sub) noexcept {
+    return !sub.releaseName.empty() ? std::string_view{sub.releaseName}
+                                    : std::string_view{sub.fileName};
+}
+
 } // namespace
 
 SubtitleQuery SubtitleDownloader::parseQueryFromPath(std::string_view videoPath,
@@ -191,25 +308,82 @@ SubtitleQuery SubtitleDownloader::parseQueryFromPath(std::string_view videoPath,
     return query;
 }
 
+SubtitleMatchScore SubtitleDownloader::scoreCandidate(
+    const SubtitleResult& sub,
+    const SubtitleMatchContext& ctx) noexcept {
+    SubtitleMatchScore score{};
+    const std::string_view videoName{stripMediaExt(ctx.videoFileName)};
+    const std::string_view subName{subLabelOf(sub)};
+
+    if (!videoName.empty() && !subName.empty()) {
+        const std::string_view vidGroup{extractReleaseGroup(videoName)};
+        const std::string_view subGroup{extractReleaseGroup(subName)};
+        if (!vidGroup.empty() && tfm::file::equalsIgnoreCase(vidGroup, subGroup)) {
+            score.releaseGroupMatch = true;
+            score.total += 40;
+        }
+
+        const std::string_view vidSource{matchSourceToken(videoName)};
+        const std::string_view subSource{matchSourceToken(subName)};
+        if (!vidSource.empty() && vidSource == subSource) {
+            score.sourceMatch = true;
+            score.total += 20;
+        }
+
+        const std::string_view vidCodec{matchCodecToken(videoName)};
+        const std::string_view subCodec{matchCodecToken(subName)};
+        if (!vidCodec.empty() && vidCodec == subCodec) {
+            score.codecMatch = true;
+            score.total += 15;
+        }
+    }
+
+    if (ctx.videoFps > 0.0F && sub.fps > 0.0F) {
+        if (std::fabs(sub.fps - ctx.videoFps) <= SubtitleMatchContext::kFpsTolerance) {
+            score.fpsAligned = true;
+            score.total += 25;
+        } else {
+            score.fpsMismatch = true;
+            score.total -= 30;
+        }
+    }
+
+    return score;
+}
+
 void SubtitleDownloader::rankCandidates(std::vector<SubtitleResult>& subs) {
-    std::sort(subs.begin(), subs.end(), [](const SubtitleResult& a, const SubtitleResult& b) {
-        if (a.hashMatched != b.hashMatched) {
-            return a.hashMatched;
-        }
-        if (a.aiTranslated != b.aiTranslated) {
-            return !a.aiTranslated;
-        }
-        if (a.trustedUploader != b.trustedUploader) {
-            return a.trustedUploader;
-        }
-        if (a.downloadCount != b.downloadCount) {
-            return a.downloadCount > b.downloadCount;
-        }
-        if (a.rating != b.rating) {
-            return a.rating > b.rating;
-        }
-        return a.releaseName < b.releaseName;
-    });
+    rankCandidates(subs, SubtitleMatchContext{});
+}
+
+void SubtitleDownloader::rankCandidates(std::vector<SubtitleResult>& subs,
+                                        const SubtitleMatchContext& ctx) {
+    const bool hasCtx{!ctx.videoFileName.empty() || ctx.videoFps > 0.0F};
+    std::sort(subs.begin(), subs.end(),
+              [&ctx, hasCtx](const SubtitleResult& a, const SubtitleResult& b) {
+                  if (a.hashMatched != b.hashMatched) {
+                      return a.hashMatched;
+                  }
+                  if (a.aiTranslated != b.aiTranslated) {
+                      return !a.aiTranslated;
+                  }
+                  if (a.trustedUploader != b.trustedUploader) {
+                      return a.trustedUploader;
+                  }
+                  if (hasCtx) {
+                      const std::int32_t sa{scoreCandidate(a, ctx).total};
+                      const std::int32_t sb{scoreCandidate(b, ctx).total};
+                      if (sa != sb) {
+                          return sa > sb;
+                      }
+                  }
+                  if (a.downloadCount != b.downloadCount) {
+                      return a.downloadCount > b.downloadCount;
+                  }
+                  if (a.rating != b.rating) {
+                      return a.rating > b.rating;
+                  }
+                  return a.releaseName < b.releaseName;
+              });
 }
 
 std::string SubtitleDownloader::buildSidecarPath(std::string_view videoPath,
@@ -296,6 +470,28 @@ tfm::file::FileError SubtitleDownloader::saveSidecar(tfm::file::IFileSystem& fs,
     }
     outSavedPath = std::move(targetPath);
     return tfm::file::FileError::Ok;
+}
+
+tfm::file::FileError SubtitleDownloader::saveSidecar(tfm::file::IFileSystem& fs,
+                                                     std::string_view videoPath,
+                                                     const SubtitleResult& sub,
+                                                     std::string_view payload,
+                                                     SubtitleCollisionPolicy collision,
+                                                     HiSuffixPolicy hiPolicy,
+                                                     EncodingPolicy encodingPolicy,
+                                                     SubtitleEncoding hint,
+                                                     std::string& outSavedPath) {
+    if (encodingPolicy == EncodingPolicy::RequireUtf8) {
+        return saveSidecar(fs, videoPath, sub, payload, collision, hiPolicy, outSavedPath);
+    }
+
+    const SubtitleEncoding fallback{defaultFallbackForLang(sub.language)};
+    const EncodingConvertResult conv{normalizeSubtitleUtf8(payload, hint, fallback)};
+    if (!conv.ok) {
+        outSavedPath.clear();
+        return tfm::file::FileError::InvalidPath;
+    }
+    return saveSidecar(fs, videoPath, sub, conv.text, collision, hiPolicy, outSavedPath);
 }
 
 ScraperError SubtitleDownloader::searchForVideo(const tfm::file::IFileSystem& fs,

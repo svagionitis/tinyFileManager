@@ -82,7 +82,9 @@ flowchart TD
 - **Provider health check (`tfm-cli scraper doctor`):** Probe reachability, latency, key validity, and remaining quota with strictly redacted output.
 - **Per-field provenance:** Track which provider and timestamp supplied each field (`plot`, `ratings`, `certification`) to enable targeted stale-field refreshes without clobbering manual edits.
 
-### 2.5 Matching & Media Quality
+### 2.5 Matching & Media Quality (*Implemented*)
+
+> Detailed plan: [scraper_matching_quality_plan.md](scraper_matching_quality_plan.md)
 
 - **Subtitle encoding normalization:** Auto-detect and convert legacy encodings (e.g. Windows-1253, ISO-8859-1) to clean UTF-8 on save.
 - **Smart ranking:** Score subtitle candidates by release-group/codec match and FPS alignment; filter/rank artwork by resolution and aspect-ratio thresholds.
