@@ -66,6 +66,9 @@ public:
     [[nodiscard]] std::vector<RetryItem> collectDue(std::int64_t nowMs,
                                                     std::size_t maxItems = 64U) const;
 
+    /// @brief Return all queued items sorted by earliest nextRetryAtMs, then itemKey.
+    [[nodiscard]] std::vector<RetryItem> listAll() const;
+
     /// @brief Remove an item after a successful retry.
     bool markSucceeded(std::string_view itemKey);
 

@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "MediaValueObjects.h"
@@ -109,6 +110,19 @@ public:
     /// @brief Remove all candidate rejections for the given key.
     /// @param[in] key Lookup key.
     void clearRejections(const MatchPinKey& key);
+
+    /// @brief Return sorted snapshot copies of all stored (mapKey, entry) pairs.
+    [[nodiscard]] std::vector<std::pair<std::string, MatchPinEntry>> listEntries() const;
+
+    /// @brief Remove any pinned external ID addressed by raw canonical map key.
+    /// @param[in] mapKey Canonical key from listEntries().
+    /// @return True if a pin was removed.
+    bool unpinKey(std::string_view mapKey);
+
+    /// @brief Clear all candidate rejections addressed by raw canonical map key.
+    /// @param[in] mapKey Canonical key from listEntries().
+    /// @return True if rejections were cleared.
+    bool clearRejKey(std::string_view mapKey);
 
     /// @brief Look up a pinned external ID for the given key.
     /// @param[in] key Lookup key.

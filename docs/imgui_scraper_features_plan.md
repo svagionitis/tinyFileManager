@@ -118,6 +118,8 @@ Only render each tab when `activeProv->capabilities()` supports it (all network 
 
 ### 3.4 Pins & Retry Queue Tab (Priority 4)
 
+> Detailed plan: [imgui_pins_retry_tab_plan.md](imgui_pins_retry_tab_plan.md)
+
 - **`MatchPinStore` panel:** Table of persisted pinned IDs & rejections (`match_pins.json`) with **Unpin** / **Remove** buttons.
 - **`BatchRetryQueue` panel:** Table of queued items (`itemKey`, `provider`, `attempts`, `nextRetryAt`, `lastError`) with **Prune Exhausted** and **Retry Due** (`BatchRetryRunner::runOnce()`).
 

@@ -385,6 +385,40 @@ void MatchPinStore::clearRejections(const MatchPinKey& key) {
     }
 }
 
+std::vector<std::pair<std::string, MatchPinEntry>> MatchPinStore::listEntries() const {
+    std::vector<std::pair<std::string, MatchPinEntry>> out{};
+    out.reserve(entries_.size());
+    for (const auto& [k, entry] : entries_) {
+        out.emplace_back(k, entry);
+    }
+    return out;
+}
+
+bool MatchPinStore::unpinKey(std::string_view mapKey) {
+    const auto it{entries_.find(mapKey)};
+    if ((it == entries_.end()) || !it->second.pinnedId.has_value()) {
+        return false;
+    }
+    it->second.pinnedId.reset();
+    it->second.pinnedProvider.clear();
+    if (it->second.rejectedKeys.empty()) {
+        entries_.erase(it);
+    }
+    return true;
+}
+
+bool MatchPinStore::clearRejKey(std::string_view mapKey) {
+    const auto it{entries_.find(mapKey)};
+    if ((it == entries_.end()) || it->second.rejectedKeys.empty()) {
+        return false;
+    }
+    it->second.rejectedKeys.clear();
+    if (!it->second.pinnedId.has_value()) {
+        entries_.erase(it);
+    }
+    return true;
+}
+
 std::optional<tfm::media::ExternalId> MatchPinStore::lookupPin(const MatchPinKey& key,
                                                                std::string* outProvider) const {
     const std::string k{keyStringOf(key)};

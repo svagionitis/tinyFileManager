@@ -235,6 +235,22 @@ std::vector<RetryItem> BatchRetryQueue::collectDue(std::int64_t nowMs,
     return due;
 }
 
+std::vector<RetryItem> BatchRetryQueue::listAll() const {
+    std::vector<RetryItem> out{};
+    out.reserve(items_.size());
+    for (const auto& [k, item] : items_) {
+        (void)k;
+        out.push_back(item);
+    }
+    std::sort(out.begin(), out.end(), [](const RetryItem& a, const RetryItem& b) {
+        if (a.nextRetryAtMs != b.nextRetryAtMs) {
+            return a.nextRetryAtMs < b.nextRetryAtMs;
+        }
+        return a.itemKey < b.itemKey;
+    });
+    return out;
+}
+
 bool BatchRetryQueue::markSucceeded(std::string_view itemKey) {
     const auto it{items_.find(itemKey)};
     if (it == items_.end()) {

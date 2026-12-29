@@ -14,9 +14,11 @@
 #include <thread>
 #include <vector>
 
+#include "BatchRetryQueue.h"
 #include "CapTabsModel.h"
 #include "HttpClientConfig.h"
 #include "HttpLogBuffer.h"
+#include "MatchPinStore.h"
 #include "NullHttpClient.h"
 #include "ResponseCache.h"
 #include "SchemaFormModel.h"
@@ -505,6 +507,60 @@ TEST(CapTabsModelTest, FiltersArtworkValidatesStrmPathsAndStalePayloads) {
     EXPECT_FALSE(matchesActiveProv(payload, "tvdb"));
     payload.providerId.clear();
     EXPECT_FALSE(matchesActiveProv(payload, "tmdb"));
+}
+
+TEST(PinsAndRetryHelpersTest, ListsUnpinsClearsRejectionsAndListsAllRetryItems) {
+    tfm::scraper::MatchPinStore pins{};
+    EXPECT_TRUE(pins.listEntries().empty());
+    EXPECT_FALSE(pins.unpinKey("movie:missing"));
+    EXPECT_FALSE(pins.clearRejKey("movie:missing"));
+
+    tfm::scraper::MatchPinKey k1{};
+    k1.mediaKind = tfm::scraper::ScraperMediaKind::Movie;
+    k1.normalizedTitle = "zebra";
+    tfm::media::ExternalId id1{};
+    id1.id = "101";
+    ASSERT_TRUE(pins.pinMatch(k1, "tmdb", id1, 1000));
+    ASSERT_TRUE(pins.rejectCandidate(k1, "imdb", id1, 1001));
+
+    tfm::scraper::MatchPinKey k2{};
+    k2.mediaKind = tfm::scraper::ScraperMediaKind::Movie;
+    k2.normalizedTitle = "alpha";
+    tfm::media::ExternalId id2{};
+    id2.id = "202";
+    ASSERT_TRUE(pins.pinMatch(k2, "tvdb", id2, 1002));
+
+    const auto listed{pins.listEntries()};
+    ASSERT_EQ(listed.size(), 2U);
+    EXPECT_EQ(listed[0].first, "movie:alpha");
+    EXPECT_EQ(listed[1].first, "movie:zebra");
+
+    // Unpin keeps rejections on zebra, removes alpha entirely.
+    EXPECT_TRUE(pins.unpinKey("movie:zebra"));
+    EXPECT_FALSE(pins.unpinKey("movie:zebra"));
+    EXPECT_EQ(pins.size(), 2U);
+    EXPECT_TRUE(pins.unpinKey("movie:alpha"));
+    EXPECT_EQ(pins.size(), 1U);
+    EXPECT_TRUE(pins.clearRejKey("movie:zebra"));
+    EXPECT_FALSE(pins.clearRejKey("movie:zebra"));
+    EXPECT_EQ(pins.size(), 0U);
+
+    tfm::scraper::BatchRetryQueue q{};
+    EXPECT_TRUE(q.listAll().empty());
+    ASSERT_TRUE(q.enqueue("b", tfm::scraper::ScraperMediaKind::Movie, "tmdb",
+                          tfm::scraper::ScraperError::NetworkError, 1000, 50000));
+    ASSERT_TRUE(q.enqueue("a", tfm::scraper::ScraperMediaKind::Movie, "tvdb",
+                          tfm::scraper::ScraperError::RateLimited, 1000, 1000));
+    ASSERT_TRUE(q.enqueue("c", tfm::scraper::ScraperMediaKind::TvShow, "trakt",
+                          tfm::scraper::ScraperError::NetworkError, 1000, 1000));
+
+    // collectDue at t=2000 hides "b"; listAll() returns all 3 sorted by nextRetryAtMs, itemKey.
+    EXPECT_EQ(q.collectDue(2000).size(), 2U);
+    const auto all{q.listAll()};
+    ASSERT_EQ(all.size(), 3U);
+    EXPECT_EQ(all[0].itemKey, "a");
+    EXPECT_EQ(all[1].itemKey, "c");
+    EXPECT_EQ(all[2].itemKey, "b");
 }
 
 } // namespace

@@ -69,6 +69,8 @@ if(TFM_HAS_IMGUI)
         DoctorView.cpp
         CapTabsView.h
         CapTabsView.cpp
+        PinsRetryView.h
+        PinsRetryView.cpp
     )
 
     target_link_libraries(tfm-scraper-gui PRIVATE

@@ -20,6 +20,8 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl.h>
 
+#include "BatchRetryQueue.h"
+#include "BatchRetryRunner.h"
 #include "CapTabsModel.h"
 #include "CapTabsView.h"
 #include "DoctorView.h"
@@ -32,6 +34,7 @@
 #include "MediaValueObjects.h"
 #include "NullHttpClient.h"
 #include "OpenSubtitlesHash.h"
+#include "PinsRetryView.h"
 #include "PlatformPaths.h"
 #include "ResponseCache.h"
 #include "SchemaFormModel.h"
@@ -139,10 +142,13 @@ int main(int argc, char* argv[]) {
                                                      : uiArgs.dataDir};
     const std::string cfgDir{dataDir + "/scrapers"};
     const std::string pinsPath{dataDir + "/match_pins.json"};
+    const std::string retryPath{dataDir + "/batch_retry.json"};
     tfm::scraper::ScraperConfigStore cfgStore{cfgDir};
     tfm::scraper::MatchPinStore pinStore{};
+    tfm::scraper::BatchRetryQueue retryQueue{};
     tfm::file::LocalFileSystem fs{};
     (void)pinStore.load(fs, pinsPath);
+    (void)retryQueue.load(fs, retryPath);
 
     auto httpLog{std::make_shared<tfm::scraperui::HttpLogBuffer>()};
     std::weak_ptr<tfm::scraperui::HttpLogBuffer> weakHttpLog{httpLog};
@@ -192,6 +198,10 @@ int main(int argc, char* argv[]) {
     tfm::scraperui::SchemaFormModel form{};
     tfm::scraperui::SchemaWidgetState widgetState{};
     tfm::scraperui::CapTabsState capState{};
+    tfm::scraperui::PinsRetryState pinsRetryState{};
+    pinsRetryState.pinRows = pinStore.listEntries();
+    pinsRetryState.retryRows = retryQueue.listAll();
+    bool needRetryReload{false};
     std::array<char, 512U> apiKeyBuf{};
     std::array<char, 512U> baseUrlBuf{};
     std::array<char, 128U> filterBuf{};
@@ -298,8 +308,16 @@ int main(int argc, char* argv[]) {
             if (res.capResult.has_value()) {
                 (void)capState.applyPayload(*res.capResult, providers[selectedIdx]->id().str());
             }
+            if (res.summary.rfind("Retry tick:", 0U) == 0U) {
+                needRetryReload = true;
+            }
             pushLogLine(logs, std::move(res.summary));
             scrollLogsToBottom = true;
+        }
+        if (needRetryReload) {
+            (void)retryQueue.load(fs, retryPath);
+            pinsRetryState.retryRows = retryQueue.listAll();
+            needRetryReload = false;
         }
 
         ImGui_ImplOpenGL3_NewFrame();
@@ -377,6 +395,7 @@ int main(int argc, char* argv[]) {
         ImGui::BeginChild("Details", ImVec2{0.0F, -270.0F}, true);
         const tfm::scraper::ScraperCaps caps{activeProv->capabilities()};
         std::vector<tfm::scraperui::CapTabAction> tabActions{};
+        std::vector<tfm::scraperui::PinsRetryAction> prActions{};
         if (ImGui::BeginTabBar("ProviderTabs")) {
             if (ImGui::BeginTabItem("Config")) {
                 if (ImGui::InputText("API Key",
@@ -442,6 +461,10 @@ int main(int argc, char* argv[]) {
             }
             if (caps.trailers && ImGui::BeginTabItem("Trailers")) {
                 tfm::scraperui::drawTrailersTab(capState, tabActions);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Pins & Retry")) {
+                tfm::scraperui::drawPinsRetryTab(pinsRetryState, nowUtcMs(), prActions);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -544,6 +567,7 @@ int main(int argc, char* argv[]) {
                     (void)pinStore.rejectCandidate(pkey, provId, ext, nowUtcMs());
                 }
                 const bool saved{pinStore.save(fs, pinsPath)};
+                pinsRetryState.pinRows = pinStore.listEntries();
                 pushLogLine(logs,
                             std::string{(act.kind == tfm::scraperui::CapActionKind::MetaPin)
                                             ? "Pinned "
@@ -776,6 +800,88 @@ int main(int argc, char* argv[]) {
                 pushLogLine(logs,
                             (ferr == tfm::file::FileError::Ok) ? ("Saved " + path)
                                                                : "Failed to save .strm");
+            }
+        }
+        for (const auto& pa : prActions) {
+            if (pa.kind == tfm::scraperui::PinsRetryActionKind::PinsRefresh) {
+                (void)pinStore.load(fs, pinsPath);
+                pinsRetryState.pinRows = pinStore.listEntries();
+                pushLogLine(logs, "Reloaded match pins");
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::PinUnpin) {
+                if (pinStore.unpinKey(pa.key)) {
+                    (void)pinStore.save(fs, pinsPath);
+                    pinsRetryState.pinRows = pinStore.listEntries();
+                    pushLogLine(logs, "Unpinned " + pa.key);
+                }
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::PinClearRej) {
+                if (pinStore.clearRejKey(pa.key)) {
+                    (void)pinStore.save(fs, pinsPath);
+                    pinsRetryState.pinRows = pinStore.listEntries();
+                    pushLogLine(logs, "Cleared rejections for " + pa.key);
+                }
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::RetryRefresh) {
+                (void)retryQueue.load(fs, retryPath);
+                pinsRetryState.retryRows = retryQueue.listAll();
+                pushLogLine(logs, "Reloaded retry queue");
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::RetryPrune) {
+                const std::size_t pruned{
+                    retryQueue.pruneExhausted(static_cast<std::uint32_t>(pinsRetryState.maxAttempts))};
+                (void)retryQueue.save(fs, retryPath);
+                pinsRetryState.retryRows = retryQueue.listAll();
+                pushLogLine(logs, "Pruned " + std::to_string(pruned) + " exhausted retry items");
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::RetryRemoveOne) {
+                if (retryQueue.markSucceeded(pa.key)) {
+                    (void)retryQueue.save(fs, retryPath);
+                    pinsRetryState.retryRows = retryQueue.listAll();
+                    pushLogLine(logs, "Dropped retry item " + pa.key);
+                }
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::RetryClearAll) {
+                retryQueue.clear();
+                (void)retryQueue.save(fs, retryPath);
+                pinsRetryState.retryRows = retryQueue.listAll();
+                pushLogLine(logs, "Cleared retry queue");
+            } else if (pa.kind == tfm::scraperui::PinsRetryActionKind::RetryRunDue) {
+                const std::string qPath{retryPath};
+                const std::uint32_t maxAtt{
+                    static_cast<std::uint32_t>(pinsRetryState.maxAttempts)};
+                const std::int64_t tickNow{nowUtcMs()};
+                const bool isOffline{uiArgs.offline};
+                (void)worker.submit(
+                    [qPath, maxAtt, tickNow, isOffline](
+                        std::uint64_t,
+                        const tfm::file::CancelToken& cancel) -> tfm::scraperui::WorkerTaskResult {
+                        tfm::file::LocalFileSystem localFs{};
+                        tfm::scraper::BatchRetryQueue localQ{};
+                        (void)localQ.load(localFs, qPath);
+                        tfm::scraper::RetryRunnerConfig rc{};
+                        rc.queuePath = qPath;
+                        rc.maxAttempts = maxAtt;
+                        rc.autoSave = true;
+                        tfm::scraper::BatchRetryRunner runner{
+                            localFs,
+                            localQ,
+                            [isOffline](const tfm::scraper::RetryItem&,
+                                        const tfm::file::CancelToken& tok)
+                                -> tfm::scraper::RetryOutcome {
+                                tfm::scraper::RetryOutcome out{};
+                                if (tok.isCanceled()) {
+                                    out.disposition = tfm::scraper::RetryDisposition::Canceled;
+                                    return out;
+                                }
+                                out.disposition = tfm::scraper::RetryDisposition::RetryableFail;
+                                out.error = isOffline ? tfm::scraper::ScraperError::InvalidConfig
+                                                      : tfm::scraper::ScraperError::NotSupported;
+                                return out;
+                            },
+                            rc};
+                        const auto st{runner.runOnce(tickNow, cancel)};
+                        const std::string msg{"Retry tick: attempted=" +
+                                              std::to_string(st.attempted) +
+                                              " ok=" + std::to_string(st.succeeded) +
+                                              " rescheduled=" + std::to_string(st.rescheduled) +
+                                              " pruned=" + std::to_string(st.pruned)};
+                        return {0U, !st.canceled, st.canceled, msg};
+                    });
             }
         }
         ImGui::EndChild();
