@@ -84,5 +84,9 @@ target_link_libraries(FileCore PUBLIC
     Threads::Threads
 )
 
+if(WIN32)
+    target_link_libraries(FileCore PRIVATE advapi32)
+endif()
+
 apply_compiler_flags(FileCore)
 enforce_zero_qt(FileCore)

@@ -346,4 +346,28 @@ TEST(LocalFileSystemTests, CreateDirsNestedTrailingSlashIdempotentAndErrors) {
     EXPECT_EQ(lfs.createDirs(withNul), tfm::file::FileError::InvalidPath);
 }
 
+TEST(LocalFileSystemTests, SetPrivateModeProtectsFileAndRejectsInvalidPaths) {
+    const TempDirGuard tmp{};
+    tfm::file::LocalFileSystem lfs{};
+
+    // Invalid and missing paths rejected cleanly.
+    EXPECT_EQ(lfs.setPrivateMode(""), tfm::file::FileError::InvalidPath);
+    const std::string withNul{"sec\0bad", 7U};
+    EXPECT_EQ(lfs.setPrivateMode(withNul), tfm::file::FileError::InvalidPath);
+    EXPECT_EQ(lfs.setPrivateMode(tmp.utf8() + "/no_such_secret.json"),
+              tfm::file::FileError::NotFound);
+
+    // Non-ASCII UTF-8 filename succeeds.
+    const std::string secretFile{tmp.utf8() + "/Caf\xC3\xA9_secret.json"};
+    const std::vector<std::uint8_t> payload{'{', '}'};
+    ASSERT_EQ(lfs.writeAtomic(secretFile, payload), tfm::file::FileError::Ok);
+    ASSERT_EQ(lfs.setPrivateMode(secretFile), tfm::file::FileError::Ok);
+
+#if !defined(_WIN32)
+    struct stat st{};
+    ASSERT_EQ(::stat(secretFile.c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & 0777, 0600);
+#endif
+}
+
 } // namespace

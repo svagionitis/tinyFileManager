@@ -24,6 +24,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <aclapi.h>
 #include <winioctl.h>
 #else
 #include <cerrno>
@@ -1006,11 +1007,95 @@ FileError LocalFileSystem::setPrivateMode(std::string_view path) {
     if (!hasValidRawPath(path)) {
         return FileError::InvalidPath;
     }
+    const fs::path fpath{toFsPath(path)};
 #if defined(_WIN32)
-    static_cast<void>(path);
+    HANDLE rawToken{nullptr};
+    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &rawToken) == FALSE) {
+        return mapWin32Error(::GetLastError());
+    }
+    const WinHandleGuard tokenGuard{rawToken};
+
+    DWORD tokenBytes{0U};
+    (void)::GetTokenInformation(rawToken, TokenUser, nullptr, 0U, &tokenBytes);
+    if (tokenBytes == 0U) {
+        return FileError::IoError;
+    }
+    std::vector<std::uint8_t> tokenBuf(tokenBytes, 0U);
+    if (::GetTokenInformation(rawToken, TokenUser, tokenBuf.data(), tokenBytes, &tokenBytes) ==
+        FALSE) {
+        return mapWin32Error(::GetLastError());
+    }
+    const auto* userInfo{reinterpret_cast<const TOKEN_USER*>(tokenBuf.data())};
+
+    SID_IDENTIFIER_AUTHORITY ntAuth{SECURITY_NT_AUTHORITY};
+    PSID rawSystemSid{nullptr};
+    if (::AllocateAndInitializeSid(&ntAuth,
+                                   1U,
+                                   SECURITY_LOCAL_SYSTEM_RID,
+                                   0U,
+                                   0U,
+                                   0U,
+                                   0U,
+                                   0U,
+                                   0U,
+                                   0U,
+                                   &rawSystemSid) == FALSE) {
+        return mapWin32Error(::GetLastError());
+    }
+    struct SidGuard final {
+        PSID sid{nullptr};
+        ~SidGuard() {
+            if (sid != nullptr) {
+                (void)::FreeSid(sid);
+            }
+        }
+    };
+    const SidGuard sysSidGuard{rawSystemSid};
+
+    EXPLICIT_ACCESSW ea[2]{};
+    ea[0].grfAccessPermissions = GENERIC_ALL;
+    ea[0].grfAccessMode = SET_ACCESS;
+    ea[0].grfInheritance = NO_INHERITANCE;
+    ea[0].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[0].Trustee.TrusteeType = TRUSTEE_IS_USER;
+    ea[0].Trustee.ptstrName = static_cast<LPWSTR>(userInfo->User.Sid);
+
+    ea[1].grfAccessPermissions = GENERIC_ALL;
+    ea[1].grfAccessMode = SET_ACCESS;
+    ea[1].grfInheritance = NO_INHERITANCE;
+    ea[1].Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    ea[1].Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
+    ea[1].Trustee.ptstrName = static_cast<LPWSTR>(rawSystemSid);
+
+    PACL rawDacl{nullptr};
+    const DWORD aclErr{::SetEntriesInAclW(2U, ea, nullptr, &rawDacl)};
+    if (aclErr != ERROR_SUCCESS) {
+        return mapWin32Error(aclErr);
+    }
+    struct AclGuard final {
+        PACL acl{nullptr};
+        ~AclGuard() {
+            if (acl != nullptr) {
+                (void)::LocalFree(acl);
+            }
+        }
+    };
+    const AclGuard daclGuard{rawDacl};
+
+    std::wstring widePath{fpath.wstring()};
+    const DWORD secErr{::SetNamedSecurityInfoW(
+        widePath.data(),
+        SE_FILE_OBJECT,
+        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+        nullptr,
+        nullptr,
+        rawDacl,
+        nullptr)};
+    if (secErr != ERROR_SUCCESS) {
+        return mapWin32Error(secErr);
+    }
     return FileError::Ok;
 #else
-    const fs::path fpath{toFsPath(path)};
     if (::chmod(fpath.c_str(), S_IRUSR | S_IWUSR) != 0) {
         return mapErrno(errno);
     }

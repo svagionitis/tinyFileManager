@@ -227,4 +227,4 @@ Add one virtual method with a safe default to [IFileSystem.h](../libs/FileCore/I
 ## 6. Out of Scope / Deferred
 
 - **DNS rebinding resolution guard:** Requires OS socket resolution hook inside the concrete HTTP transport driver (`IHttpClient` implementation), separate from zero-dependency `ScraperUtils`.
-- **Win32 custom DACL tightening:** `LocalFileSystem::setPrivateMode()` relies on Windows per-user profile ACLs; explicit `SetNamedSecurityInfoW` DACL replacement can be added if multi-user shared directories are later supported.
+- **Win32 custom DACL tightening:** Tracked in [win32_dacl_hardening_plan.md](win32_dacl_hardening_plan.md) (`SetNamedSecurityInfoW` with `PROTECTED_DACL_SECURITY_INFORMATION`).
