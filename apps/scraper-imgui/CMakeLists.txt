@@ -37,7 +37,7 @@ if(TFM_HAS_IMGUI)
         )
         target_link_libraries(imgui_vendor PUBLIC
             "${TFM_IMGUI_LIB}"
-            PkgConfig::TFM_SDL2
+            TFM::SDL2
             OpenGL::GL
         )
         if(_tfm_stb_lib)
@@ -53,7 +53,7 @@ if(TFM_HAS_IMGUI)
             "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_opengl3.cpp"
         )
         target_link_libraries(imgui_vendor PUBLIC
-            PkgConfig::TFM_SDL2
+            TFM::SDL2
             OpenGL::GL
         )
     endif()

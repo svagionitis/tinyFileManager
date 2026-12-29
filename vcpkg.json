@@ -29,6 +29,12 @@
         "dependencies": [
             "whisper-cpp"
         ]
+    },
+    "sdl2": {
+        "description": "SDL2 backend for the optional Dear ImGui scraper frontend (tfm-scraper-gui)",
+        "dependencies": [
+            "sdl2"
+        ]
     }
 }
 }
