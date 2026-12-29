@@ -13,6 +13,7 @@ param(
     [string]$BuildDir = "build-vcpkg",
     [string]$Triplet = "x64-windows",
     [string]$VcpkgRoot = "",
+    [string]$Qt6Dir = "",
     [string[]]$Features = @(),
     [string]$Target = "",
     [switch]$Clean,
@@ -128,6 +129,34 @@ if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
     )
     if ($featuresArg -ne "") {
         $cmakeArgs += "-DVCPKG_MANIFEST_FEATURES=$featuresArg"
+    }
+
+    if ($EnableQt) {
+        $resolvedQt6 = $null
+        $qtCandidates = @()
+        if ($Qt6Dir -ne "") { $qtCandidates += $Qt6Dir }
+        if ($env:Qt6_DIR) { $qtCandidates += $env:Qt6_DIR }
+        if ($env:CMAKE_PREFIX_PATH) {
+            foreach ($p in ($env:CMAKE_PREFIX_PATH -split ";")) {
+                if ($p -ne "") { $qtCandidates += (Join-Path $p "lib\cmake\Qt6") }
+            }
+        }
+        $qtDirs = Get-ChildItem "C:\Qt\*\msvc*_64\lib\cmake\Qt6" -Directory -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending
+        foreach ($d in $qtDirs) { $qtCandidates += $d.FullName }
+
+        foreach ($cand in $qtCandidates) {
+            if ($cand -and (Test-Path (Join-Path $cand "Qt6Config.cmake"))) {
+                $resolvedQt6 = $cand
+                break
+            }
+        }
+        if ($resolvedQt6) {
+            $cmakeArgs += "-DQt6_DIR=$resolvedQt6"
+            Write-Host "Using Qt6_DIR: $resolvedQt6"
+        } else {
+            Write-Warning "Qt6Config.cmake not found; pass -Qt6Dir <path>\lib\cmake\Qt6 or set Qt6_DIR/CMAKE_PREFIX_PATH."
+        }
     }
 
     Write-Host "Using vcpkg toolchain: $toolchain"
