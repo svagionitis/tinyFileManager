@@ -125,8 +125,10 @@ Only render each tab when `activeProv->capabilities()` supports it (all network 
 
 ### 3.5 Theme, DPI Scaling & Optional Image Previews (Priority 5)
 
+> Detailed plan: [imgui_theme_dpi_images_plan.md](imgui_theme_dpi_images_plan.md)
+
 - **`ImGuiTheme.{h,cpp}`:** Dark/Light palette toggle, `SDL_GetDisplayDPI` scale factor, optional system TTF font loading (Latin/Greek/Cyrillic glyph ranges, graceful fallback to default ImGui font).
-- **`TextureCache.{h,cpp}` (guarded by `TFM_IMGUI_ENABLE_IMAGES=ON`):** Bounded LRU OpenGL texture cache (`<= 32` textures, `<= 4 MiB` download cap, magic-byte validation, `<= 4096 x 4096` pixel cap).
+- **`TextureCache.{h,cpp}` (guarded by `TFM_IMGUI_ENABLE_IMAGES=AUTO` / `TFM_HAS_IMGUI_IMAGES`):** Bounded LRU OpenGL texture cache (`<= 32` textures, `<= 4 MiB` download cap, magic-byte validation, `<= 4096 x 4096` pixel cap).
 
 ---
 

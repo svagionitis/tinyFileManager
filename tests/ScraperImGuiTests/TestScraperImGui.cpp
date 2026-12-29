@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -29,6 +30,7 @@
 #include "ScraperUiWorker.h"
 #include "ScraperUtils.h"
 #include "SqliteResponseCacheStore.h"
+#include "ThemeImagePolicy.h"
 #include "ZeroHeapGuard.h"
 
 namespace {
@@ -561,6 +563,59 @@ TEST(PinsAndRetryHelpersTest, ListsUnpinsClearsRejectionsAndListsAllRetryItems) 
     EXPECT_EQ(all[0].itemKey, "a");
     EXPECT_EQ(all[1].itemKey, "c");
     EXPECT_EQ(all[2].itemKey, "b");
+}
+
+TEST(ThemeImagePolicyTest, ComputesDpiScaleAndValidatesImagesZeroHeap) {
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_FLOAT_EQ(computeDpiScale(0.0F), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(-120.0F), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(std::numeric_limits<float>::quiet_NaN()), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(std::numeric_limits<float>::infinity()), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(72.0F), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(96.0F), 1.0F);
+        EXPECT_FLOAT_EQ(computeDpiScale(144.0F), 1.5F);
+        EXPECT_FLOAT_EQ(computeDpiScale(480.0F), 3.0F);
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+
+    const std::string png{"\x89PNG\r\n\x1a\n" "body", 12U};
+    const std::string jpg{"\xFF\xD8\xFF" "data", 7U};
+    const std::string webp{"RIFF1234WEBP", 12U};
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_EQ(sniffImageMagic(png), ImageMagic::Png);
+        EXPECT_EQ(sniffImageMagic(jpg), ImageMagic::Jpeg);
+        EXPECT_EQ(sniffImageMagic(webp), ImageMagic::WebP);
+        EXPECT_EQ(sniffImageMagic("GIF89a"), ImageMagic::Unknown);
+        EXPECT_EQ(sniffImageMagic("\x89PNG"), ImageMagic::Unknown);
+        EXPECT_EQ(sniffImageMagic(""), ImageMagic::Unknown);
+
+        EXPECT_TRUE(validateImagePayload(png, 100U, 200U));
+        EXPECT_FALSE(validateImagePayload("", 100U, 200U));
+        EXPECT_FALSE(validateImagePayload("plain text", 100U, 200U));
+        EXPECT_FALSE(validateImagePayload(png, 0U, 200U));
+        EXPECT_FALSE(validateImagePayload(png, 100U, 0U));
+        EXPECT_FALSE(validateImagePayload(png, kMaxImageDim + 1U, 10U));
+        EXPECT_FALSE(validateImagePayload(png, 10U, kMaxImageDim + 1U));
+
+        EXPECT_TRUE(validateRgbaBuffer(10U, 20U, 800U));
+        EXPECT_FALSE(validateRgbaBuffer(10U, 20U, 799U));
+        EXPECT_FALSE(validateRgbaBuffer(0U, 20U, 0U));
+        EXPECT_FALSE(validateRgbaBuffer(kMaxImageDim + 1U, 1U, (kMaxImageDim + 1U) * 4U));
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+
+    std::string oversized(kMaxImageBytes + 1U, 'x');
+    oversized[0] = static_cast<char>(0x89U);
+    oversized[1] = 'P';
+    oversized[2] = 'N';
+    oversized[3] = 'G';
+    oversized[4] = '\r';
+    oversized[5] = '\n';
+    oversized[6] = 0x1A;
+    oversized[7] = '\n';
+    EXPECT_FALSE(validateImagePayload(oversized, 16U, 16U));
 }
 
 } // namespace

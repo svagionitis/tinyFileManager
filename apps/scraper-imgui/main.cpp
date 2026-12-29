@@ -27,6 +27,7 @@
 #include "DoctorView.h"
 #include "HttpClientConfig.h"
 #include "HttpLogBuffer.h"
+#include "ImGuiTheme.h"
 #include "IScraper.h"
 #include "LocalFileSystem.h"
 #include "MatchPinStore.h"
@@ -48,6 +49,10 @@
 #include "ScraperValueObjects.h"
 #include "SqliteResponseCacheStore.h"
 #include "SubtitleArchive.h"
+#include "ThemeImagePolicy.h"
+#ifdef TFM_IMGUI_ENABLE_IMAGES
+#include "TextureCache.h"
+#endif
 
 namespace {
 
@@ -251,11 +256,22 @@ int main(int argc, char* argv[]) {
     (void)::SDL_GL_MakeCurrent(window, glCtx);
     (void)::SDL_GL_SetSwapInterval(1);
 
+    float ddpi{96.0F};
+    if (::SDL_GetDisplayDPI(::SDL_GetWindowDisplayIndex(window), &ddpi, nullptr, nullptr) != 0) {
+        ddpi = 96.0F;
+    }
+    const float dpiScale{tfm::scraperui::computeDpiScale(ddpi)};
+    tfm::scraperui::UiTheme activeTheme{tfm::scraperui::UiTheme::Dark};
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
-    ImGui::StyleColorsDark();
+    (void)tfm::scraperui::loadUnicodeFont(ImGui::GetIO(), dpiScale);
+    tfm::scraperui::applyTheme(activeTheme, dpiScale);
     ImGui_ImplSDL2_InitForOpenGL(window, glCtx);
     ImGui_ImplOpenGL3_Init("#version 130");
+#ifdef TFM_IMGUI_ENABLE_IMAGES
+    tfm::scraperui::TextureCache textureCache{tfm::scraperui::kMaxPreviewTextures};
+#endif
 
     tfm::scraperui::ScraperUiWorker worker{};
     tfm::scraperui::DoctorState doctorState{};
@@ -365,6 +381,15 @@ int main(int argc, char* argv[]) {
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) {
             worker.cancelAll();
+        }
+        ImGui::SameLine();
+        const char* themeBtnLabel{
+            (activeTheme == tfm::scraperui::UiTheme::Dark) ? "Light Theme" : "Dark Theme"};
+        if (ImGui::Button(themeBtnLabel)) {
+            activeTheme = (activeTheme == tfm::scraperui::UiTheme::Dark)
+                              ? tfm::scraperui::UiTheme::Light
+                              : tfm::scraperui::UiTheme::Dark;
+            tfm::scraperui::applyTheme(activeTheme, dpiScale);
         }
         ImGui::Separator();
 
@@ -939,6 +964,9 @@ int main(int argc, char* argv[]) {
     widgetState.clearSecrets();
     form.clearSecrets();
     tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
+#ifdef TFM_IMGUI_ENABLE_IMAGES
+    textureCache.clear();
+#endif
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();

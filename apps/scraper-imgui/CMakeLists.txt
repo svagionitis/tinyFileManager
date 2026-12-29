@@ -10,6 +10,8 @@ add_library(ScraperUiCore STATIC
     HttpLogBuffer.cpp
     CapTabsModel.h
     CapTabsModel.cpp
+    ThemeImagePolicy.h
+    ThemeImagePolicy.cpp
 )
 
 target_include_directories(ScraperUiCore PUBLIC
@@ -71,7 +73,17 @@ if(TFM_HAS_IMGUI)
         CapTabsView.cpp
         PinsRetryView.h
         PinsRetryView.cpp
+        ImGuiTheme.h
+        ImGuiTheme.cpp
     )
+
+    if(TFM_HAS_IMGUI_IMAGES)
+        target_sources(tfm-scraper-gui PRIVATE
+            TextureCache.h
+            TextureCache.cpp
+        )
+        target_compile_definitions(tfm-scraper-gui PRIVATE TFM_IMGUI_ENABLE_IMAGES=1)
+    endif()
 
     target_link_libraries(tfm-scraper-gui PRIVATE
         ScraperUiCore
