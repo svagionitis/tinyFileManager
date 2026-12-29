@@ -516,6 +516,46 @@ int main(int argc, char* argv[]) {
                                     std::string{"Trakt device code: "} +
                                         std::string{tfm::scraper::TraktAuthClient::statusSlug(st)});
                     }
+                    if (!traktDeviceCode.deviceCode.empty()) {
+                        ImGui::SameLine();
+                        if (ImGui::Button("Poll Token")) {
+                            const std::string authPathCopy{traktAuthPath};
+                            const std::string devCodeCopy{traktDeviceCode.deviceCode};
+                            tfm::scraper::IHttpClient* httpPtr{http.get()};
+                            (void)worker.submit(
+                                [httpPtr, authPathCopy, devCodeCopy](
+                                    std::uint64_t,
+                                    const tfm::file::CancelToken&)
+                                    -> tfm::scraperui::WorkerTaskResult {
+                                    tfm::file::LocalFileSystem localFs{};
+                                    tfm::scraper::TraktCredentials creds{};
+                                    tfm::scraper::TraktTokenSet tokens{};
+                                    (void)tfm::scraper::TraktAuthStore::load(
+                                        localFs, authPathCopy, creds, tokens);
+                                    tfm::scraper::TraktAuthClient client{*httpPtr};
+                                    const auto st{
+                                        client.pollDeviceToken(creds, devCodeCopy, tokens)};
+                                    if (st == tfm::scraper::TraktAuthStatus::Ok) {
+                                        (void)tfm::scraper::TraktAuthStore::save(
+                                            localFs, authPathCopy, creds, tokens);
+                                    }
+                                    const std::string msg{
+                                        std::string{"Trakt poll: "} +
+                                        std::string{
+                                            tfm::scraper::TraktAuthClient::statusSlug(st)} +
+                                        ((st == tfm::scraper::TraktAuthStatus::Ok)
+                                             ? (" (" +
+                                                tfm::scraper::TraktTokenSet::redactToken(
+                                                    tokens.accessToken) +
+                                                ")")
+                                             : "")};
+                                    return {0U,
+                                            st == tfm::scraper::TraktAuthStatus::Ok,
+                                            false,
+                                            msg};
+                                });
+                        }
+                    }
                     ImGui::SameLine();
                     if (ImGui::Button("Clear Trakt Auth")) {
                         (void)tfm::scraper::TraktAuthStore::clear(fs, traktAuthPath);
@@ -621,6 +661,9 @@ int main(int argc, char* argv[]) {
                             tfm::media::Movie movie{};
                             err = meta->fetchMovie(ext, opts, movie);
                             p.detailText = formatMovieDetail(movie);
+                            if (err == tfm::scraper::ScraperError::Ok) {
+                                p.fetchedMovie = movie;
+                            }
                         }
                         tfm::scraperui::WorkerTaskResult r{};
                         r.ok = (err == tfm::scraper::ScraperError::Ok);
@@ -660,6 +703,30 @@ int main(int argc, char* argv[]) {
                                     std::to_string(groups.size());
                         r.capResult = std::move(p);
                         return r;
+                    });
+            } else if ((act.kind == tfm::scraperui::CapActionKind::MetaCacheActors) &&
+                       capState.lastFetchedMovie.has_value()) {
+                const std::string dir{capState.metaActorDir.data()};
+                if (!tfm::scraperui::isSafeOutputDir(dir)) {
+                    pushLogLine(logs, "Unsafe actors output directory");
+                    continue;
+                }
+                tfm::media::Movie movieCopy{*capState.lastFetchedMovie};
+                tfm::scraper::IHttpClient* httpPtr{http.get()};
+                (void)worker.submit(
+                    [httpPtr, dir, movieCopy = std::move(movieCopy)](
+                        std::uint64_t,
+                        const tfm::file::CancelToken& cancel)
+                        -> tfm::scraperui::WorkerTaskResult {
+                        tfm::file::LocalFileSystem localFs{};
+                        tfm::scraper::ActorCacheOptions opts{};
+                        tfm::media::Movie mutableMovie{movieCopy};
+                        const auto rep{tfm::scraper::ActorThumbCache::cacheMovieActors(
+                            *httpPtr, localFs, dir, mutableMovie, opts, cancel)};
+                        return {0U,
+                                !rep.canceled && (rep.failed == 0U),
+                                rep.canceled,
+                                tfm::scraperui::formatActorReport(rep)};
                     });
             } else if (act.kind == tfm::scraperui::CapActionKind::MetaMovieSet) {
                 if (act.extId.empty()) {

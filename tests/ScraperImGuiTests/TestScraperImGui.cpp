@@ -691,6 +691,16 @@ TEST(CapTabsModelTest, FormatsEntitiesAndMapsPoliciesAndRetryErrors) {
               tfm::scraper::RetryDisposition::RetryableFail);
     EXPECT_EQ(mapRetryError(tfm::scraper::ScraperError::NetworkError),
               tfm::scraper::RetryDisposition::RetryableFail);
+
+    tfm::scraper::ActorCacheReport rep{};
+    rep.downloaded = 3U;
+    rep.skippedExisting = 2U;
+    rep.skippedInvalid = 1U;
+    rep.failed = 0U;
+    EXPECT_EQ(formatActorReport(rep), "Actors: downloaded=3 skipped=2 invalid=1 failed=0");
+    rep.canceled = true;
+    EXPECT_EQ(formatActorReport(rep),
+              "Actors: downloaded=3 skipped=2 invalid=1 failed=0 (canceled)");
 }
 
 } // namespace

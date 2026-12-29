@@ -27,6 +27,8 @@ struct CapTabsState final {
     std::array<char, 128U> metaExtId{};
     std::array<char, 16U> metaLang{"en"};
     std::array<char, 16U> metaCert{"US"};
+    std::array<char, 512U> metaActorDir{};
+    std::optional<tfm::media::Movie> lastFetchedMovie{};
     std::vector<tfm::scraper::SearchResult> metaResults{};
     std::string metaDetail{};
 

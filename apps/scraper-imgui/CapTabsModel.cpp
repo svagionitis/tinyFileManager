@@ -486,4 +486,15 @@ tfm::scraper::RetryDisposition mapRetryError(tfm::scraper::ScraperError err) noe
     }
 }
 
+std::string formatActorReport(const tfm::scraper::ActorCacheReport& rep) {
+    std::string out{"Actors: downloaded=" + std::to_string(rep.downloaded) +
+                    " skipped=" + std::to_string(rep.skippedExisting) +
+                    " invalid=" + std::to_string(rep.skippedInvalid) +
+                    " failed=" + std::to_string(rep.failed)};
+    if (rep.canceled) {
+        out.append(" (canceled)");
+    }
+    return out;
+}
+
 } // namespace tfm::scraperui

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "ActorThumbCache.h"
 #include "BatchRetryRunner.h"
 #include "EpisodeOrdering.h"
 #include "MediaEntities.h"
@@ -56,6 +57,7 @@ struct CapTaskPayload final {
     std::uint32_t previewWidth{0U};
     std::uint32_t previewHeight{0U};
     std::vector<std::uint8_t> previewRgba{};
+    std::optional<tfm::media::Movie> fetchedMovie{};
 };
 
 /// @struct MetaQueryInput
@@ -153,5 +155,8 @@ struct ArtworkFilter final {
 /// @brief Map a ScraperError from a live retry call to a RetryDisposition.
 [[nodiscard]] tfm::scraper::RetryDisposition mapRetryError(
     tfm::scraper::ScraperError err) noexcept;
+
+/// @brief Format an ActorCacheReport summary line for the UI log pane.
+[[nodiscard]] std::string formatActorReport(const tfm::scraper::ActorCacheReport& rep);
 
 } // namespace tfm::scraperui

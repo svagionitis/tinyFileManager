@@ -75,6 +75,7 @@ void drawDetailBox(const char* id, const std::string& text) {
 void CapTabsState::resetForProvider() {
     metaResults.clear();
     metaDetail.clear();
+    lastFetchedMovie.reset();
     musicResults.clear();
     musicDetail.clear();
     artResults.clear();
@@ -103,6 +104,9 @@ bool CapTabsState::applyPayload(const CapTaskPayload& payload,
             return true;
         case CapResultKind::MetaDetail:
             metaDetail = payload.detailText;
+            if (payload.fetchedMovie.has_value()) {
+                lastFetchedMovie = payload.fetchedMovie;
+            }
             return true;
         case CapResultKind::MusicSearch:
             musicResults = payload.searchResults;
@@ -176,6 +180,13 @@ void drawMetadataTab(CapTabsState& state, std::vector<CapTabAction>& actions) {
             CapActionKind::MetaMovieSet,
             tfm::scraper::ScraperMediaKind::Movie,
             state.metaExtId.data()});
+    }
+    if (state.lastFetchedMovie.has_value()) {
+        ImGui::InputText("Actors Dir##Meta", state.metaActorDir.data(), state.metaActorDir.size());
+        ImGui::SameLine();
+        if (ImGui::Button("Cache Actors")) {
+            actions.push_back(CapTabAction{CapActionKind::MetaCacheActors});
+        }
     }
 
     constexpr ImGuiTableFlags kFlags{ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders |
