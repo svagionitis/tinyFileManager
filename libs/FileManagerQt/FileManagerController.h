@@ -61,6 +61,7 @@
 #include "ScrapeCandidateModel.h"
 #include "ScraperConfigSchema.h"
 #include "ScraperConfigStore.h"
+#include "ScraperDoctor.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "SubtitleTableModel.h"
@@ -169,6 +170,15 @@ public:
 
     /// @brief Reset ScraperConfig for providerId to schema defaults and reconfigure provider.
     [[nodiscard]] bool resetScraperConfig(const QString& providerId);
+
+    /// @brief Probe one or all registered scrapers asynchronously via ScraperDoctor.
+    /// @param[in] providerId Target slug, or empty to probe every registered provider.
+    Q_INVOKABLE void runScraperDoctor(const QString& providerId = QString{});
+
+    /// @brief Return the most recent redacted ScraperDoctor diagnostics snapshot.
+    [[nodiscard]] std::vector<tfm::scraper::ProviderDiag> lastScraperDoctorResults() const {
+        return lastDoctorResults_;
+    }
 
     /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
     /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.
@@ -951,6 +961,9 @@ signals:
     /// @brief Emitted on the GUI thread when an interactive scrape search finishes.
     void scrapeSearchCompleted(int candidateCount, const QString& errorMessage);
 
+    /// @brief Emitted on the GUI thread when a ScraperDoctor health check finishes.
+    void scraperDoctorCompleted(int count, int unhealthyCount);
+
     /// @brief Emitted on the GUI thread when a candidate poster thumbnail is cached.
     void scrapePosterReady(const QString& posterUrl);
 
@@ -1024,6 +1037,7 @@ private:
     TrailerTableModel trailerModel_{this};
     tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
     tfm::scraper::IHttpClient* httpClient_{nullptr};
+    std::vector<tfm::scraper::ProviderDiag> lastDoctorResults_{};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

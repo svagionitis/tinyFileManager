@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <csignal>
+#include <memory>
 #include <mutex>
 #include <ostream>
 #include <string>
@@ -65,6 +66,7 @@
 #include "RenamerPresets.h"
 #include "ScraperConfigSchema.h"
 #include "ScraperConfigStore.h"
+#include "ScraperDoctor.h"
 #include "ScraperRegistry.h"
 #include "ScraperValueObjects.h"
 #include "TempFileCleaner.h"
@@ -586,6 +588,61 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             }
         }
         return CliExitCode::Ok;
+    }
+
+    if (req.scraperAction == "doctor") {
+        tfm::scraper::ScraperRegistry doctorReg{};
+        CliNullHttpClient doctorNull{};
+        tfm::scraper::IHttpClient& activeHttp{
+            (httpClient_ != nullptr)
+                ? *httpClient_
+                : static_cast<tfm::scraper::IHttpClient&>(doctorNull)};
+        doctorReg.registerBuiltins(activeHttp);
+
+        std::vector<std::shared_ptr<tfm::scraper::IScraperProvider>> targets{};
+        if (!req.scraperProviderId.empty()) {
+            const auto single{doctorReg.findById(req.scraperProviderId)};
+            if (!single) {
+                err_ << "Error: Unknown scraper provider: " << req.scraperProviderId << "\n";
+                return CliExitCode::RuntimeError;
+            }
+            targets.push_back(single);
+        } else {
+            targets = doctorReg.listAll();
+        }
+
+        std::vector<tfm::scraper::ProviderDiag> diags{};
+        diags.reserve(targets.size());
+        for (const auto& p : targets) {
+            const auto schema{p->configSchema()};
+            tfm::scraper::ScraperConfig cfg{};
+            if (store.load(fs_, p->id().str(), schema, cfg) != tfm::file::FileError::Ok) {
+                tfm::scraper::ProviderDiag failed{};
+                failed.providerId = p->id().str();
+                failed.displayName = std::string{p->displayName()};
+                failed.status = tfm::scraper::ProviderHealth::BlockedUrl;
+                failed.detail = "Invalid config or blocked baseUrl";
+                diags.push_back(std::move(failed));
+                continue;
+            }
+            diags.push_back(tfm::scraper::ScraperDoctor::probeOne(
+                *p, cfg, httpClient_ != nullptr));
+        }
+
+        if (req.jsonOutput) {
+            out_ << tfm::scraper::formatDiagJson(diags);
+        } else {
+            for (const auto& d : diags) {
+                out_ << d.providerId << "\t"
+                     << tfm::scraper::healthLabel(d.status) << "\t"
+                     << d.latencyMs << "ms\t"
+                     << (d.hasApiKey ? "key=set" : "key=empty") << "\t"
+                     << d.detail << "\n";
+            }
+        }
+        return tfm::scraper::ScraperDoctor::allHealthyOrUnconfigured(diags)
+                   ? CliExitCode::Ok
+                   : CliExitCode::RuntimeError;
     }
 
     const auto provider{registry.findById(req.scraperProviderId)};

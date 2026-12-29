@@ -15,8 +15,10 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QFormLayout;
+class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 class QTabWidget;
 class QWidget;
@@ -40,6 +42,8 @@ private slots:
     void onProviderChanged(int row);
     void onSaveClicked();
     void onResetClicked();
+    void onCheckHealthClicked();
+    void onDoctorCompleted(int count, int unhealthyCount);
 
 private:
     QWidget* buildCommonTab();
@@ -84,6 +88,8 @@ private:
     QLineEdit* apiKeyEdit_{nullptr};
     QLineEdit* baseUrlEdit_{nullptr};
     QSpinBox* timeoutSpin_{nullptr};
+    QPushButton* healthBtn_{nullptr};
+    QLabel* healthStatusLabel_{nullptr};
 
     QString activeProviderId_{};
     std::vector<tfm::scraper::ScraperOptionDef> activeSchema_{};

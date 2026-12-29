@@ -7,6 +7,7 @@
 
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -30,6 +31,7 @@
 
 #include "FileManagerController.h"
 #include "ModuleConfigs.h"
+#include "ScraperDoctor.h"
 #include "ScraperTypes.h"
 
 namespace tfm::qt {
@@ -116,11 +118,16 @@ ScraperSettingsDialog::ScraperSettingsDialog(FileManagerController& controller, 
     auto* btnRow{new QHBoxLayout{}};
     auto* resetBtn{new QPushButton{tr("Reset to Defaults"), this}};
     resetBtn->setObjectName(QStringLiteral("scraperResetBtn"));
+    healthBtn_ = new QPushButton{tr("Check Health"), this};
+    healthBtn_->setObjectName(QStringLiteral("scraperHealthBtn"));
+    healthStatusLabel_ = new QLabel{this};
+    healthStatusLabel_->setObjectName(QStringLiteral("scraperHealthLabel"));
     auto* saveBtn{new QPushButton{tr("Save"), this}};
     saveBtn->setObjectName(QStringLiteral("scraperSaveBtn"));
     auto* closeBtn{new QPushButton{tr("Close"), this}};
     btnRow->addWidget(resetBtn);
-    btnRow->addStretch(1);
+    btnRow->addWidget(healthBtn_);
+    btnRow->addWidget(healthStatusLabel_, 1);
     btnRow->addWidget(saveBtn);
     btnRow->addWidget(closeBtn);
     root->addLayout(btnRow);
@@ -129,6 +136,10 @@ ScraperSettingsDialog::ScraperSettingsDialog(FileManagerController& controller, 
             this, &ScraperSettingsDialog::onModuleChanged);
     connect(providerList_, &QListWidget::currentRowChanged,
             this, &ScraperSettingsDialog::onProviderChanged);
+    connect(healthBtn_, &QPushButton::clicked,
+            this, &ScraperSettingsDialog::onCheckHealthClicked);
+    connect(&controller_, &FileManagerController::scraperDoctorCompleted,
+            this, &ScraperSettingsDialog::onDoctorCompleted);
     connect(saveBtn, &QPushButton::clicked, this, &ScraperSettingsDialog::onSaveClicked);
     connect(resetBtn, &QPushButton::clicked, this, &ScraperSettingsDialog::onResetClicked);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
@@ -682,6 +693,44 @@ void ScraperSettingsDialog::onResetClicked() {
         return;
     }
     rebuildForm(activeProviderId_);
+}
+
+void ScraperSettingsDialog::onCheckHealthClicked() {
+    if (healthBtn_ != nullptr) {
+        healthBtn_->setEnabled(false);
+    }
+    if (healthStatusLabel_ != nullptr) {
+        healthStatusLabel_->setText(tr("Checking..."));
+    }
+    const QString target{
+        (tabs_ != nullptr && tabs_->currentIndex() == 1) ? activeProviderId_ : QString{}};
+    controller_.runScraperDoctor(target);
+}
+
+void ScraperSettingsDialog::onDoctorCompleted(int count, int unhealthyCount) {
+    if (healthBtn_ != nullptr) {
+        healthBtn_->setEnabled(true);
+    }
+    if (healthStatusLabel_ == nullptr) {
+        return;
+    }
+    const auto results{controller_.lastScraperDoctorResults()};
+    if (count == 1 && results.size() == 1U) {
+        const auto& d{results[0U]};
+        const std::string_view label{tfm::scraper::healthLabel(d.status)};
+        healthStatusLabel_->setText(
+            tr("%1: %2 (%3 ms)")
+                .arg(QString::fromStdString(d.providerId),
+                     QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())))
+                .arg(d.latencyMs));
+        return;
+    }
+    if (count == 0) {
+        healthStatusLabel_->setText(tr("No providers available"));
+        return;
+    }
+    healthStatusLabel_->setText(
+        tr("Checked %1 providers (%2 unhealthy)").arg(count).arg(unhealthyCount));
 }
 
 } // namespace tfm::qt

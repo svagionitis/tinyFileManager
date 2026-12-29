@@ -1774,10 +1774,16 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
             break;
         case CliCommandKind::Scraper:
             if (positionals.empty()) {
-                return usageErr("Expected `scraper <list|show|set|reset> [...]`");
+                return usageErr("Expected `scraper <list|show|set|reset|doctor> [...]`");
             }
             res.request.scraperAction = positionals[0U];
             if (res.request.scraperAction == "list") {
+                break;
+            }
+            if (res.request.scraperAction == "doctor") {
+                if (positionals.size() >= 2U) {
+                    res.request.scraperProviderId = positionals[1U];
+                }
                 break;
             }
             if (res.request.scraperAction == "show" || res.request.scraperAction == "reset") {
@@ -1795,7 +1801,7 @@ CliParseResult CliParser::parse(const std::vector<std::string>& args) {
                 res.request.scraperKey = positionals[2U];
                 res.request.scraperValue = positionals[3U];
             } else {
-                return usageErr("Invalid scraper action (expected list|show|set|reset): " +
+                return usageErr("Invalid scraper action (expected list|show|set|reset|doctor): " +
                                 res.request.scraperAction);
             }
             break;

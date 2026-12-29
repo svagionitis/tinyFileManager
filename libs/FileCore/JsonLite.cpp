@@ -2,6 +2,7 @@
 /// @brief Implementation of bounded-depth RFC 8259 JsonLite parser.
 #include "JsonLite.h"
 
+#include <clocale>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -204,7 +205,15 @@ private:
             }
         }
 
-        const std::string token{src_.substr(start, pos_ - start)};
+        std::string token{src_.substr(start, pos_ - start)};
+        if (const std::lconv* const lc{std::localeconv()};
+            (lc != nullptr) && (lc->decimal_point != nullptr) &&
+            (lc->decimal_point[0] != '.') && (lc->decimal_point[0] != '\0')) {
+            const std::size_t dot{token.find('.')};
+            if (dot != std::string::npos) {
+                token[dot] = lc->decimal_point[0];
+            }
+        }
         try {
             std::size_t consumed{0U};
             const double val{std::stod(token, &consumed)};

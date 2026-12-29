@@ -1002,4 +1002,29 @@ TEST(TestCliApp, ScraperConfigListShowSetResetAndRedaction) {
     EXPECT_NE(out.str().find("<EMPTY>"), std::string::npos);
 }
 
+TEST(TestCliApp, ScraperDoctorReportsRedactedHealth) {
+    MockFileSystem fs{};
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Without HTTP client injected, returns RuntimeError and redacted JSON.
+    EXPECT_EQ(app.run({"scraper", "set", "tmdb", "apiKey", "cli-secret-xyz",
+                       "--data-dir", "/cfg"}),
+              CliExitCode::Ok);
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"scraper", "doctor", "tmdb", "--json", "--data-dir", "/cfg"}),
+              CliExitCode::RuntimeError);
+    EXPECT_NE(out.str().find("\"id\":\"tmdb\""), std::string::npos);
+    EXPECT_NE(out.str().find("\"status\":\"no_http_client\""), std::string::npos);
+    EXPECT_EQ(out.str().find("cli-secret-xyz"), std::string::npos);
+
+    // Unknown provider returns RuntimeError.
+    out.str("");
+    err.str("");
+    EXPECT_EQ(app.run({"scraper", "doctor", "doesnotexist", "--data-dir", "/cfg"}),
+              CliExitCode::RuntimeError);
+}
+
 } // namespace

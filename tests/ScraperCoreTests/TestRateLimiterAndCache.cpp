@@ -113,6 +113,10 @@ TEST(ScraperUtilsTests, ParseRetryAfterMsClampsAndRejectsInvalidValues) {
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("  45  "), 45000U);
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("300"), 300000U);
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("9999999999999999"), 300000U);
+    // Heap-length trimmed inputs (> 15B SSO threshold) guard against dangling string_view.
+    EXPECT_EQ(tfm::scraper::parseRetryAfterMs("   9999999999999999   "), 300000U);
+    EXPECT_EQ(tfm::scraper::parseRetryAfterMs("   000000000000000045   "), 45000U);
+    EXPECT_EQ(tfm::scraper::parseRetryAfterMs("   000000000000000012x   ", 7000U), 7000U);
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("", 7000U), 7000U);
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("-5", 7000U), 7000U);
     EXPECT_EQ(tfm::scraper::parseRetryAfterMs("12s", 7000U), 7000U);

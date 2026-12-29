@@ -190,6 +190,95 @@ bool FileManagerController::resetScraperConfig(const QString& providerId)
     return true;
 }
 
+void FileManagerController::runScraperDoctor(const QString& providerId)
+{
+    if (scraperRegistry_ == nullptr) {
+        lastDoctorResults_.clear();
+        emit scraperDoctorCompleted(0, 0);
+        return;
+    }
+
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    std::vector<std::shared_ptr<tfm::scraper::IScraperProvider>> targets { };
+    if (!slug.empty()) {
+        const auto single { scraperRegistry_->findById(slug) };
+        if (!single) {
+            lastDoctorResults_.clear();
+            emit scraperDoctorCompleted(0, 0);
+            return;
+        }
+        targets.push_back(single);
+    } else {
+        targets = scraperRegistry_->listAll();
+    }
+
+    struct DoctorJob final {
+        std::shared_ptr<tfm::scraper::IScraperProvider> provider;
+        tfm::scraper::ScraperConfig config;
+        bool configOk { true };
+    };
+
+    const tfm::scraper::ScraperConfigStore store { workspace_.dataDir() + "/scrapers" };
+    std::vector<DoctorJob> jobs { };
+    jobs.reserve(targets.size());
+    for (const auto& provider : targets) {
+        if (!provider) {
+            continue;
+        }
+        DoctorJob dj { };
+        dj.provider = provider;
+        dj.configOk = (store.load(fs_, provider->id().str(), provider->configSchema(), dj.config)
+                       == tfm::file::FileError::Ok);
+        jobs.push_back(std::move(dj));
+    }
+
+    const bool hasHttp { httpClient_ != nullptr };
+    const auto job { taskTracker_.createTask("Scraper health check", 1U) };
+    refreshTaskModel();
+
+    const auto submitStatus { scheduler_.submit(
+        [this, movedJobs = std::move(jobs), hasHttp, jobId = job.id](
+            const tfm::file::CancelToken& cancel) {
+            taskTracker_.markRunning(jobId);
+            std::vector<tfm::scraper::ProviderDiag> results { };
+            results.reserve(movedJobs.size());
+            int unhealthy { 0 };
+            for (const auto& dj : movedJobs) {
+                if (cancel.isCanceled()) {
+                    break;
+                }
+                tfm::scraper::ProviderDiag diag { };
+                if (!dj.configOk) {
+                    diag.providerId = dj.provider->id().str();
+                    diag.displayName = std::string { dj.provider->displayName() };
+                    diag.status = tfm::scraper::ProviderHealth::BlockedUrl;
+                    diag.detail = "Invalid config or blocked baseUrl";
+                } else {
+                    diag = tfm::scraper::ScraperDoctor::probeOne(*dj.provider, dj.config, hasHttp);
+                }
+                if ((diag.status != tfm::scraper::ProviderHealth::Ok) &&
+                    (diag.status != tfm::scraper::ProviderHealth::Unconfigured)) {
+                    ++unhealthy;
+                }
+                results.push_back(std::move(diag));
+            }
+            taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
+            const int count { static_cast<int>(results.size()) };
+            QMetaObject::invokeMethod(
+                this,
+                [this, out = std::move(results), count, unhealthy]() mutable {
+                    lastDoctorResults_ = std::move(out);
+                    refreshTaskModel();
+                    emit scraperDoctorCompleted(count, unhealthy);
+                },
+                Qt::QueuedConnection);
+        }) };
+    if (submitStatus != tfm::file::SubmitStatus::Accepted) {
+        taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
+        emit scraperDoctorCompleted(0, 0);
+    }
+}
+
 void FileManagerController::searchScrapeMatches(const QString& providerSlug,
     tfm::scraper::ScraperMediaKind kind,
     const QString& title,

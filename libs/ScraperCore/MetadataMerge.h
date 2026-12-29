@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "FieldProvenance.h"
 #include "MediaEntities.h"
 
 namespace tfm::scraper {
@@ -200,6 +201,23 @@ public:
                                                const tfm::media::Song& scraped,
                                                const ScrapeFieldMask& mask,
                                                OverwriteMode mode);
+
+    /// @brief Build a ScrapeFieldMask selecting only missing or stale non-manual fields.
+    /// @param[in] prov Existing provenance map.
+    /// @param[in] nowMs Current UTC epoch milliseconds.
+    /// @param[in] maxAgeMs Freshness window in milliseconds (<= 0 treats all non-manual as stale).
+    [[nodiscard]] static ScrapeFieldMask computeStaleMask(const tfm::media::FieldProvenanceMap& prov,
+                                                          std::int64_t nowMs,
+                                                          std::int64_t maxAgeMs) noexcept;
+
+    /// @brief Merge Movie fields while enforcing manual-edit locks and stamping provenance.
+    [[nodiscard]] static MergeReport mergeMovieProv(tfm::media::Movie& target,
+                                                    const tfm::media::Movie& scraped,
+                                                    const ScrapeFieldMask& mask,
+                                                    OverwriteMode mode,
+                                                    tfm::media::FieldProvenanceMap& prov,
+                                                    std::string_view providerId,
+                                                    std::int64_t nowMs);
 
     /// @brief Build a side-by-side field diff table between current and scraped Movie.
     [[nodiscard]] static std::vector<FieldDiffRow> diffMovie(const tfm::media::Movie& current,

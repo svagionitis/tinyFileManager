@@ -17,6 +17,7 @@
 #include "LibraryWorkspace.h"
 #include "MockFileSystem.h"
 #include "RenameJournal.h"
+#include "ScraperConfigStore.h"
 #include "ScraperRegistry.h"
 #include "ScraperTypes.h"
 #include "TuiActions.h"
@@ -588,6 +589,64 @@ TEST(TestTuiParity, ScraperSettingsCyclesPolicyLanguageAndRedactsProviderSummary
     tfm::tui::TuiActionContext emptyCtx{};
     tfm::tui::TuiActions::showScraperCfg(st, emptyCtx);
     EXPECT_NE(st.statusText.find("unavailable"), std::string::npos);
+}
+
+TEST(TestTuiParity, RunScraperDoctorRedactsSecretsAndHandlesErrors) {
+    struct LocalOkHttp final : tfm::scraper::IHttpClient {
+        [[nodiscard]] bool get(const tfm::scraper::HttpRequest&,
+                               tfm::scraper::HttpResponse& out) override {
+            out = tfm::scraper::HttpResponse{};
+            out.statusCode = 200U;
+            out.body = R"({"results":[]})";
+            return true;
+        }
+    };
+
+    tfm::test::MockFileSystem fs{};
+    tfm::media::LibraryWorkspace ws{fs, "/tui_doc_cfg"};
+    tfm::tui::TuiState st{};
+    tfm::tui::TuiActionContext ctx{};
+    ctx.fs = &fs;
+    ctx.workspace = &ws;
+
+    // Missing registry fails gracefully.
+    tfm::tui::TuiActions::runScraperDoctor(st, ctx);
+    EXPECT_NE(st.statusText.find("unavailable"), std::string::npos);
+
+    LocalOkHttp http{};
+    tfm::scraper::ScraperRegistry reg{};
+    reg.registerBuiltins(http);
+    ctx.registry = &reg;
+
+    // Unknown provider handled cleanly.
+    tfm::tui::TuiActions::runScraperDoctor(st, ctx, "does_not_exist");
+    EXPECT_NE(st.statusText.find("Unknown"), std::string::npos);
+
+    // Save secret apiKey and probe without HTTP client -> no_http_client, zero leak.
+    const auto tmdb{reg.findById("tmdb")};
+    ASSERT_NE(tmdb, nullptr);
+    const tfm::scraper::ScraperConfigStore store{ws.dataDir() + "/scrapers"};
+    tfm::scraper::ScraperConfig cfg{
+        tfm::scraper::ScraperConfigStore::defaultsFor("tmdb", tmdb->configSchema())};
+    cfg.apiKey = tfm::scraper::ApiKey{"TUI_TOP_SECRET_123"};
+    ASSERT_EQ(store.save(fs, tmdb->configSchema(), cfg), tfm::file::FileError::Ok);
+
+    tfm::tui::TuiActions::runScraperDoctor(st, ctx, "tmdb");
+    ASSERT_EQ(st.modalLines.size(), 1U);
+    EXPECT_NE(st.modalLines[0].find("no_http_client"), std::string::npos);
+    EXPECT_EQ(st.modalLines[0].find("TUI_TOP_SECRET_123"), std::string::npos);
+
+    // With HTTP client -> ok, zero leak.
+    ctx.http = &http;
+    tfm::tui::TuiActions::runScraperDoctor(st, ctx, "tmdb");
+    ASSERT_EQ(st.modalLines.size(), 1U);
+    EXPECT_NE(st.modalLines[0].find("tmdb | ok |"), std::string::npos);
+    EXPECT_NE(st.modalLines[0].find("key=set"), std::string::npos);
+    EXPECT_EQ(st.modalLines[0].find("TUI_TOP_SECRET_123"), std::string::npos);
+
+    // Empty providerId checks all 32 registered providers.
+    tfm::tui::TuiActions::runScraperDoctor(st, ctx);
+    EXPECT_EQ(st.modalLines.size(), 32U);
 }
 
 } // namespace

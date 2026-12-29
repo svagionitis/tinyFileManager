@@ -379,6 +379,93 @@ bool ScrapeFieldMask::getByKey(std::string_view key) const noexcept {
     return false;
 }
 
+ScrapeFieldMask MetadataMerge::computeStaleMask(const tfm::media::FieldProvenanceMap& prov,
+                                                std::int64_t nowMs,
+                                                std::int64_t maxAgeMs) noexcept {
+    static constexpr std::string_view kKeys[]{
+        "title", "originalTitle", "sortTitle", "tagline", "plot", "year",
+        "runtime", "ratings", "externalIds", "genres", "tags", "directors",
+        "cast", "artwork", "setName", "status", "artistName", "albumTitle",
+        "lyrics", "trackNumber", "certification", "studios", "countries",
+        "spokenLanguages", "premiered", "writers", "producers", "trailerUrl",
+        "top250"
+    };
+    ScrapeFieldMask mask{ScrapeFieldMask::all()};
+    for (const std::string_view key : kKeys) {
+        if (tfm::media::isFieldManual(prov, key) ||
+            tfm::media::isFieldFresh(prov, key, nowMs, maxAgeMs)) {
+            static_cast<void>(mask.setByKey(key, false));
+        }
+    }
+    return mask;
+}
+
+MergeReport MetadataMerge::mergeMovieProv(tfm::media::Movie& target,
+                                          const tfm::media::Movie& scraped,
+                                          const ScrapeFieldMask& mask,
+                                          OverwriteMode mode,
+                                          tfm::media::FieldProvenanceMap& prov,
+                                          std::string_view providerId,
+                                          std::int64_t nowMs) {
+    static constexpr std::string_view kMovieKeys[]{
+        "title", "originalTitle", "sortTitle", "tagline", "plot", "year",
+        "runtime", "ratings", "externalIds", "genres", "tags", "directors",
+        "cast", "artwork", "setName", "certification", "studios", "countries",
+        "spokenLanguages", "premiered", "writers", "producers", "trailerUrl",
+        "top250"
+    };
+    ScrapeFieldMask effective{mask};
+    std::uint32_t lockedCount{0U};
+    for (const std::string_view key : kMovieKeys) {
+        if (effective.getByKey(key) && tfm::media::isFieldManual(prov, key)) {
+            static_cast<void>(effective.setByKey(key, false));
+            ++lockedCount;
+        }
+    }
+
+    const tfm::media::Movie before{target};
+    MergeReport report{mergeMovie(target, scraped, effective, mode)};
+    report.fieldsPreserved += lockedCount;
+
+    const auto stampIf = [&](std::string_view key, bool changed) {
+        if (effective.getByKey(key) && changed) {
+            prov[std::string{key}] = tfm::media::FieldOrigin{
+                std::string{providerId}, nowMs, false};
+        }
+    };
+    stampIf("title", target.title != before.title);
+    stampIf("originalTitle", target.originalTitle != before.originalTitle);
+    stampIf("sortTitle", target.sortTitle != before.sortTitle);
+    stampIf("tagline", target.tagline != before.tagline);
+    stampIf("plot", target.plot != before.plot);
+    const bool yearChanged{
+        (target.year.has_value() != before.year.has_value()) ||
+        (target.year.has_value() && (target.year->value() != before.year->value()))};
+    const bool runtimeChanged{
+        (target.runtime.has_value() != before.runtime.has_value()) ||
+        (target.runtime.has_value() && (target.runtime->value() != before.runtime->value()))};
+    stampIf("year", yearChanged);
+    stampIf("runtime", runtimeChanged);
+    stampIf("ratings", target.ratings.size() != before.ratings.size());
+    stampIf("externalIds", target.externalIds.size() != before.externalIds.size());
+    stampIf("genres", target.genres != before.genres);
+    stampIf("tags", target.tags != before.tags);
+    stampIf("directors", target.directors != before.directors);
+    stampIf("cast", target.cast.size() != before.cast.size());
+    stampIf("artwork", target.artwork.size() != before.artwork.size());
+    stampIf("setName", target.setName != before.setName);
+    stampIf("certification", target.certification != before.certification);
+    stampIf("studios", target.studios != before.studios);
+    stampIf("countries", target.countries != before.countries);
+    stampIf("spokenLanguages", target.spokenLanguages != before.spokenLanguages);
+    stampIf("premiered", target.premiered != before.premiered);
+    stampIf("writers", target.writers != before.writers);
+    stampIf("producers", target.producers != before.producers);
+    stampIf("trailerUrl", target.trailerUrl != before.trailerUrl);
+    stampIf("top250", target.top250 != before.top250);
+    return report;
+}
+
 MergeReport MetadataMerge::mergeMovie(tfm::media::Movie& target,
                                       const tfm::media::Movie& scraped,
                                       const ScrapeFieldMask& mask,

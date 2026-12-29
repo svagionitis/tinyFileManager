@@ -89,7 +89,7 @@ std::uint32_t parseRetryAfterMs(std::string_view headerVal,
     constexpr std::uint64_t kMaxMs{300000U};
     constexpr std::uint64_t kMaxSec{300U};
 
-    const std::string_view trimmed{tfm::file::trimAscii(headerVal)};
+    const std::string trimmed{tfm::file::trimAscii(headerVal)};
     if (trimmed.empty()) {
         return fallbackMs;
     }

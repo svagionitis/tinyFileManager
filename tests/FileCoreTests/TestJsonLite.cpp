@@ -1,6 +1,7 @@
 /// @file TestJsonLite.cpp
 /// @brief Unit, Unicode, depth-bound, and malformed-input MC/DC tests for JsonLite.
 
+#include <clocale>
 #include <cstddef>
 #include <cstdint>
 
@@ -461,6 +462,42 @@ TEST(JsonLiteTests, HandlesNumberUnderflowAndNegativeZero) {
     EXPECT_EQ(tfm::file::JsonLite::parse("1e-400", out),
               tfm::file::JsonError::MalformedSyntax);
     EXPECT_EQ(tfm::file::JsonLite::parse("1e309", out),
+              tfm::file::JsonError::MalformedSyntax);
+}
+
+TEST(JsonLiteTests, ParsesFloatsUnderCommaDecimalLocale) {
+    const char* const prevRaw{std::setlocale(LC_NUMERIC, nullptr)};
+    const std::string prevLocale{(prevRaw != nullptr) ? prevRaw : "C"};
+    struct LocaleRestore final {
+        std::string saved;
+        ~LocaleRestore() { static_cast<void>(std::setlocale(LC_NUMERIC, saved.c_str())); }
+    } restore{prevLocale};
+
+    const char* selected{nullptr};
+    for (const char* const cand : {"el_GR.UTF-8", "de_DE.UTF-8", "fr_FR.UTF-8"}) {
+        if (std::setlocale(LC_NUMERIC, cand) != nullptr) {
+            const std::lconv* const lc{std::localeconv()};
+            if ((lc != nullptr) && (lc->decimal_point != nullptr) &&
+                (lc->decimal_point[0] == ',')) {
+                selected = cand;
+                break;
+            }
+        }
+    }
+    if (selected == nullptr) {
+        GTEST_SKIP() << "No comma-decimal locale installed on this host";
+    }
+
+    tfm::file::JsonValue out{};
+    ASSERT_EQ(tfm::file::JsonLite::parse(R"({"score":0.75,"neg":-12.34,"sci":1.5e2})", out),
+              tfm::file::JsonError::Ok);
+    ASSERT_TRUE(out.isObject());
+    EXPECT_DOUBLE_EQ(out.getNumber("score", -1.0), 0.75);
+    EXPECT_DOUBLE_EQ(out.getNumber("neg", 0.0), -12.34);
+    EXPECT_DOUBLE_EQ(out.getNumber("sci", 0.0), 150.0);
+
+    // Underflow still fails cleanly under comma-decimal locale.
+    EXPECT_EQ(tfm::file::JsonLite::parse("1e-400", out),
               tfm::file::JsonError::MalformedSyntax);
 }
 

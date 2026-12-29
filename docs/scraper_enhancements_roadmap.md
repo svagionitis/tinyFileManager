@@ -75,7 +75,9 @@ flowchart TD
 - **Custom `baseUrl` SSRF guard:** Reject non-HTTP(S) schemes and loopback, link-local, or RFC-1918 targets unless explicitly opted in.
 - **Strict file mode (`0600`):** Enforce owner-only permissions on POSIX when `ScraperConfigStore` falls back to plaintext JSON without an active `ISecretStore`.
 
-### 2.4 Diagnostics & Provenance
+### 2.4 Diagnostics & Provenance (*Implemented*)
+
+> Detailed plan: [scraper_diagnostics_provenance_plan.md](scraper_diagnostics_provenance_plan.md)
 
 - **Provider health check (`tfm-cli scraper doctor`):** Probe reachability, latency, key validity, and remaining quota with strictly redacted output.
 - **Per-field provenance:** Track which provider and timestamp supplied each field (`plot`, `ratings`, `certification`) to enable targeted stale-field refreshes without clobbering manual edits.

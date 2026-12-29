@@ -38,6 +38,7 @@
 #include "NfoNamingPolicy.h"
 #include "RenameJournal.h"
 #include "ScraperConfigStore.h"
+#include "ScraperDoctor.h"
 #include "TempFileCleaner.h"
 #include "TraktAuth.h"
 #include "TraktSyncClient.h"
@@ -1074,6 +1075,64 @@ void TuiActions::stopApiServer(TuiState& state, TuiActionContext& ctx) noexcept 
     ctx.apiRouter.reset();
     ctx.apiSink.reset();
     state.statusText.assign("HTTP API stopped");
+}
+
+void TuiActions::runScraperDoctor(TuiState& state,
+                                  TuiActionContext& ctx,
+                                  std::string_view providerId) {
+    state.modalLines.clear();
+    if (ctx.registry == nullptr || ctx.fs == nullptr) {
+        state.modalLines.emplace_back("Scraper registry or filesystem not available");
+        state.statusText = "Scraper doctor unavailable";
+        return;
+    }
+
+    std::vector<std::shared_ptr<tfm::scraper::IScraperProvider>> targets{};
+    if (!providerId.empty()) {
+        const auto single{ctx.registry->findById(providerId)};
+        if (!single) {
+            state.modalLines.emplace_back("Unknown scraper provider: " + std::string{providerId});
+            state.statusText = "Unknown scraper provider";
+            return;
+        }
+        targets.push_back(single);
+    } else {
+        targets = ctx.registry->listAll();
+    }
+
+    const std::string cfgDir{
+        (ctx.workspace != nullptr && !ctx.workspace->dataDir().empty())
+            ? (ctx.workspace->dataDir() + "/scrapers")
+            : std::string{"data/scrapers"}};
+    const tfm::scraper::ScraperConfigStore store{cfgDir};
+
+    std::size_t unhealthy{0U};
+    for (const auto& provider : targets) {
+        if (!provider) {
+            continue;
+        }
+        tfm::scraper::ScraperConfig cfg{};
+        const auto schema{provider->configSchema()};
+        tfm::scraper::ProviderDiag diag{};
+        if (store.load(*ctx.fs, provider->id().str(), schema, cfg) != tfm::file::FileError::Ok) {
+            diag.providerId = provider->id().str();
+            diag.displayName = std::string{provider->displayName()};
+            diag.status = tfm::scraper::ProviderHealth::BlockedUrl;
+            diag.detail = "Invalid config or blocked baseUrl";
+        } else {
+            diag = tfm::scraper::ScraperDoctor::probeOne(*provider, cfg, ctx.http != nullptr);
+        }
+        if ((diag.status != tfm::scraper::ProviderHealth::Ok) &&
+            (diag.status != tfm::scraper::ProviderHealth::Unconfigured)) {
+            ++unhealthy;
+        }
+        state.modalLines.push_back(
+            diag.providerId + " | " + std::string{tfm::scraper::healthLabel(diag.status)} +
+            " | " + std::to_string(diag.latencyMs) + "ms | " +
+            (diag.hasApiKey ? "key=set" : "key=empty") + " | " + diag.detail);
+    }
+    state.statusText = "Scraper doctor: checked " + std::to_string(targets.size()) +
+                       " (" + std::to_string(unhealthy) + " unhealthy)";
 }
 
 } // namespace tfm::tui

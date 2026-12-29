@@ -1174,4 +1174,82 @@ TEST(TestFileManagerQt, BuildMetaPolicyAndScrapeOptsMapScrapeSettings) {
     EXPECT_EQ(opts.releaseDateCountry, "GR");
 }
 
+TEST(TestFileManagerQt, RunScraperDoctorOffThreadAndRedacted) {
+    struct LocalStubHttp final : tfm::scraper::IHttpClient {
+        [[nodiscard]] bool get(const tfm::scraper::HttpRequest&,
+                               tfm::scraper::HttpResponse& out) override {
+            out = tfm::scraper::HttpResponse{};
+            out.statusCode = 200U;
+            out.body = R"({"results":[]})";
+            return true;
+        }
+    };
+
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    ctrl.setDataDir(QStringLiteral("/doctor_data"));
+
+    auto waitForDoctor = [&](const QString& slug) -> std::pair<int, int> {
+        int gotCount{-1};
+        int gotUnhealthy{-1};
+        int emissions{0};
+        QEventLoop loop{};
+        const QMetaObject::Connection conn{
+            QObject::connect(&ctrl, &FileManagerController::scraperDoctorCompleted,
+                             &loop, [&](int count, int unhealthy) {
+                                 gotCount = count;
+                                 gotUnhealthy = unhealthy;
+                                 ++emissions;
+                                 loop.quit();
+                             })};
+        QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+        ctrl.runScraperDoctor(slug);
+        if (emissions == 0) {
+            loop.exec();
+        }
+        QObject::disconnect(conn);
+        QCoreApplication::processEvents();
+        EXPECT_GE(emissions, 1);
+        return {gotCount, gotUnhealthy};
+    };
+
+    // No registry -> (0, 0).
+    EXPECT_EQ(waitForDoctor(QStringLiteral("tmdb")), (std::pair<int, int>{0, 0}));
+    EXPECT_TRUE(ctrl.lastScraperDoctorResults().empty());
+
+    LocalStubHttp http{};
+    tfm::scraper::ScraperRegistry reg{};
+    reg.registerBuiltins(http);
+    ctrl.setScraperRegistry(&reg);
+
+    // Unknown slug -> (0, 0).
+    EXPECT_EQ(waitForDoctor(QStringLiteral("no_such_provider")), (std::pair<int, int>{0, 0}));
+
+    // Save secret key for tmdb.
+    tfm::scraper::ScraperConfig cfg{
+        tfm::scraper::ScraperConfigStore::defaultsFor("tmdb", ctrl.scraperConfigSchema(QStringLiteral("tmdb")))};
+    cfg.apiKey = tfm::scraper::ApiKey{"tier2-secret-key"};
+    ASSERT_TRUE(ctrl.saveScraperConfig(QStringLiteral("tmdb"), cfg));
+
+    // Without HTTP client -> NoHttpClient (1 unhealthy).
+    EXPECT_EQ(waitForDoctor(QStringLiteral("tmdb")), (std::pair<int, int>{1, 1}));
+    ASSERT_EQ(ctrl.lastScraperDoctorResults().size(), 1U);
+    EXPECT_EQ(ctrl.lastScraperDoctorResults()[0U].status,
+              tfm::scraper::ProviderHealth::NoHttpClient);
+
+    // With HTTP client -> Ok, redacted.
+    ctrl.setHttpClient(&http);
+    EXPECT_EQ(waitForDoctor(QStringLiteral("tmdb")), (std::pair<int, int>{1, 0}));
+    const auto res{ctrl.lastScraperDoctorResults()};
+    ASSERT_EQ(res.size(), 1U);
+    EXPECT_EQ(res[0U].status, tfm::scraper::ProviderHealth::Ok);
+    EXPECT_TRUE(res[0U].hasApiKey);
+    EXPECT_EQ(tfm::scraper::formatDiagJson(res).find("tier2-secret-key"), std::string::npos);
+
+    // Empty slug probes all 32 registered providers.
+    const auto allRes{waitForDoctor(QString{})};
+    EXPECT_EQ(allRes.first, 32);
+    EXPECT_EQ(static_cast<std::size_t>(ctrl.lastScraperDoctorResults().size()), 32U);
+}
+
 } // namespace

@@ -161,6 +161,11 @@ public:
 
     /// @brief Populate a read-only modal summarizing configured scraper providers (secrets redacted).
     static void showScraperCfg(TuiState& state, TuiActionContext& ctx);
+
+    /// @brief Probe one or all registered scrapers via ScraperDoctor into modalLines (redacted).
+    static void runScraperDoctor(TuiState& state,
+                                 TuiActionContext& ctx,
+                                 std::string_view providerId = {});
 };
 
 } // namespace tfm::tui

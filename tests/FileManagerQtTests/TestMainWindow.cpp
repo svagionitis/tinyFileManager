@@ -2618,4 +2618,42 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCa
     EXPECT_EQ(certProvCombo->currentIndex(), 0);
 }
 
+TEST(FileManagerQtTest, ScraperSettingsDialogCheckHealthButton) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::scraper::ScraperRegistry reg{};
+    ASSERT_TRUE(reg.registerProvider(std::make_shared<tfm::qt_test::QtMockMetaScraper>()));
+    ctrl.setScraperRegistry(&reg);
+
+    tfm::qt::ScraperSettingsDialog dlg{ctrl};
+    auto* tabs{dlg.findChild<QTabWidget*>(QStringLiteral("scraperSettingsTabs"))};
+    auto* healthBtn{dlg.findChild<QPushButton*>(QStringLiteral("scraperHealthBtn"))};
+    auto* healthLabel{dlg.findChild<QLabel*>(QStringLiteral("scraperHealthLabel"))};
+    ASSERT_NE(tabs, nullptr);
+    ASSERT_NE(healthBtn, nullptr);
+    ASSERT_NE(healthLabel, nullptr);
+
+    // Switch to Providers tab so single active provider is probed.
+    tabs->setCurrentIndex(1);
+
+    int doneCount{0};
+    QEventLoop loop{};
+    QObject::connect(&ctrl, &FileManagerController::scraperDoctorCompleted,
+                     &loop, [&](int, int) {
+                         ++doneCount;
+                         loop.quit();
+                     });
+    QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+    healthBtn->click();
+    if (doneCount == 0) {
+        loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    EXPECT_EQ(doneCount, 1);
+    EXPECT_TRUE(healthBtn->isEnabled());
+    EXPECT_FALSE(healthLabel->text().isEmpty());
+    EXPECT_TRUE(healthLabel->text().contains(QStringLiteral("no_http_client")));
+}
+
 } // namespace

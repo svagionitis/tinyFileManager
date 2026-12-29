@@ -72,6 +72,8 @@ add_library(ScraperCore STATIC
     ScraperConfigSchema.cpp
     ScraperConfigStore.h
     ScraperConfigStore.cpp
+    ScraperDoctor.h
+    ScraperDoctor.cpp
     ScraperRegistry.h
     ScraperRegistry.cpp
     ScraperTypes.h
