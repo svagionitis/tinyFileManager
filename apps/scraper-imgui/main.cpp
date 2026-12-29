@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+#if defined(_WIN32) && !defined(SDL_MAIN_HANDLED)
+#define SDL_MAIN_HANDLED
+#endif
 #include <SDL.h>
 #include <SDL_opengl.h>
 #include <imgui.h>
@@ -66,7 +69,11 @@
 #define STBI_NO_STDIO
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
+#if defined(__has_include) && __has_include(<stb/stb_image.h>)
 #include <stb/stb_image.h>
+#else
+#include <stb_image.h>
+#endif
 #endif
 
 namespace {

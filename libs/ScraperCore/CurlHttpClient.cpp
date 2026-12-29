@@ -14,6 +14,9 @@
 #include <utility>
 #include <vector>
 
+#if defined(_WIN32) && !defined(NOMINMAX)
+#define NOMINMAX
+#endif
 #include <curl/curl.h>
 
 #include "AsciiUtils.h"

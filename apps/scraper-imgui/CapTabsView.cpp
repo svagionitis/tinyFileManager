@@ -334,8 +334,13 @@ void drawArtworkTab(CapTabsState& state, std::vector<CapTabAction>& actions) {
                                ? (static_cast<float>(state.artPreviewH) /
                                   static_cast<float>(state.artPreviewW))
                                : 1.5F};
-        ImGui::Image(reinterpret_cast<ImTextureID>(static_cast<std::uintptr_t>(state.artPreviewTexId)),
-                     ImVec2{dispW, dispW * aspect});
+#if IMGUI_VERSION_NUM >= 19140
+        const ImTextureID texId{static_cast<ImTextureID>(state.artPreviewTexId)};
+#else
+        const ImTextureID texId{
+            reinterpret_cast<ImTextureID>(static_cast<std::uintptr_t>(state.artPreviewTexId))};
+#endif
+        ImGui::Image(texId, ImVec2{dispW, dispW * aspect});
     }
 
     ArtworkFilter filt{};
