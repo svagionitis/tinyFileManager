@@ -37,6 +37,7 @@
 #include "FileTableModel.h"
 #include "HttpApiRouter.h"
 #include "HttpApiServer.h"
+#include "HttpClientConfig.h"
 #include "FolderWatchService.h"
 #include "IFileSystem.h"
 #include "IMediaDecoder.h"
@@ -214,6 +215,16 @@ public:
         return matchPinStore_;
     }
 
+    /// @brief Return sorted snapshot of all persisted (mapKey, MatchPinEntry) pairs.
+    [[nodiscard]] std::vector<std::pair<std::string, tfm::scraper::MatchPinEntry>>
+    listPinEntries() const;
+
+    /// @brief Unpin a match addressed by its canonical mapKey string and persist.
+    [[nodiscard]] bool unpinByKey(const QString& mapKey);
+
+    /// @brief Clear rejections addressed by canonical mapKey string and persist.
+    [[nodiscard]] bool clearRejectionsByKey(const QString& mapKey);
+
     /// @brief Bind and load match_pins.json from a persistent file path.
     [[nodiscard]] bool loadMatchPins(const QString& filePath);
 
@@ -258,6 +269,24 @@ public:
 
     /// @brief Number of items currently in the retry queue.
     [[nodiscard]] std::size_t retryQueueSize() const noexcept { return retryQueue_.size(); }
+
+    /// @brief Return all retry queue items sorted by earliest nextRetryAtMs.
+    [[nodiscard]] std::vector<tfm::scraper::RetryItem> listRetryItems() const;
+
+    /// @brief Drop a single item from the retry queue and persist if path is bound.
+    [[nodiscard]] bool dropRetryItem(const QString& itemKey);
+
+    /// @brief Clear all items from the retry queue and persist if path is bound.
+    void clearRetryQueue();
+
+    /// @brief Format and append a redacted HTTP diagnostic event (<= 256 lines).
+    void recordHttpLog(const tfm::scraper::HttpLogEvent& ev);
+
+    /// @brief Return recent redacted HTTP log lines (oldest first).
+    [[nodiscard]] QStringList httpLogLines() const;
+
+    /// @brief Clear buffered redacted HTTP log lines.
+    void clearHttpLog();
 
     /// @brief Run one cooperative retry tick over due items using BatchRetryRunner.
     [[nodiscard]] tfm::scraper::RetryTickStats runRetryTickOnce(
@@ -1090,6 +1119,9 @@ signals:
     /// @brief Emitted after a single Movie, TvShow, or Episode is edited and saved.
     void entityUpdated();
 
+    /// @brief Emitted when a redacted HTTP diagnostic line is recorded.
+    void httpLogRecorded(const QString& line);
+
 private:
     void refreshTaskModel();
     void onWorkspaceEvents();
@@ -1146,6 +1178,7 @@ private:
     std::string retryQueuePath_{};
     tfm::scraper::ResponseCache responseCache_{};
     std::shared_ptr<tfm::scraper::SqliteResponseCacheStore> httpCacheStore_{};
+    QStringList httpLogLines_{};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

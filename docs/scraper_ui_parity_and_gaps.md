@@ -1,6 +1,6 @@
 # Scraper Feature Parity Matrix & Remaining `tfm-scraper-gui` Gaps
 
-> Related: [imgui_gap_closure_plan.md](imgui_gap_closure_plan.md) | [imgui_scraper_features_plan.md](imgui_scraper_features_plan.md) | [imgui_capability_tabs_plan.md](imgui_capability_tabs_plan.md) | [imgui_http_log_cache_doctor_plan.md](imgui_http_log_cache_doctor_plan.md) | [imgui_pins_retry_tab_plan.md](imgui_pins_retry_tab_plan.md) | [imgui_theme_dpi_images_plan.md](imgui_theme_dpi_images_plan.md)
+> Related: [qt_gui_parity_plan.md](qt_gui_parity_plan.md) | [imgui_gap_closure_plan.md](imgui_gap_closure_plan.md) | [imgui_scraper_features_plan.md](imgui_scraper_features_plan.md) | [imgui_capability_tabs_plan.md](imgui_capability_tabs_plan.md) | [imgui_http_log_cache_doctor_plan.md](imgui_http_log_cache_doctor_plan.md) | [imgui_pins_retry_tab_plan.md](imgui_pins_retry_tab_plan.md) | [imgui_theme_dpi_images_plan.md](imgui_theme_dpi_images_plan.md)
 
 Status audit comparing the standalone Dear ImGui scraper app (`tfm-scraper-gui`) against the Qt6 desktop GUI (`tfm-gui`), terminal UI (`tfm-tui`), and CLI (`tfm-cli`).
 
@@ -35,21 +35,21 @@ Status audit comparing the standalone Dear ImGui scraper app (`tfm-scraper-gui`)
 
 | Feature | `tfm-scraper-gui` (ImGui) | `tfm-gui` (Qt6) | `tfm-tui` (TUI) | `tfm-cli` (CLI) |
 | :--- | :---: | :---: | :---: | :---: |
-| **All 7 `configSchema()` widgets** | Yes | Partial (settings dialog) | Summary / policy cycle | Yes (`scraper config`) |
+| **All 7 `configSchema()` widgets** | Yes | Yes (incl. `allowPrivateBaseUrl`) | Summary / policy cycle | Yes (`scraper config`) |
 | **Default Base URL display** | Yes | Yes | No | Yes (`scraper show`) |
-| **Redacted HTTP live log pane** | Yes | No | No | No |
+| **Redacted HTTP live log pane** | Yes | Yes (`HTTP Log` tab) | No | No |
 | **HTTP Cache count/bytes + Prune/Clear** | Yes | Yes (settings dialog) | Attached (no actions) | Yes (`scraper cache`) |
-| **Doctor (multi-provider table)** | Yes (sortable, 32) | Basic | Modal (`Doctor`) | Yes (`scraper doctor`) |
-| **Metadata search / fetch** | Yes (`EpisodeGroups` / `MovieSet` unwired) | Yes (incl. `EpisodeGroups` / `MovieSet`) | Yes | Yes |
-| **Music search / fetch** | Search only (`MusicFetch` unwired) | Partial | No | Yes |
-| **Artwork filter / preview / save** | Filter + `Copy URL` (no save / preview yet) | Yes (`ArtworkCache`) | Yes (download) | Yes (download) |
-| **Subtitles hash / search / ZIP / save** | Yes (no transcode / collision yet) | Yes | Yes | Yes |
+| **Doctor (multi-provider table)** | Yes (sortable, 32) | Yes (`Doctor` tab) | Modal (`Doctor`) | Yes (`scraper doctor`) |
+| **Metadata search / fetch** | Yes | Yes (incl. `EpisodeGroups` / `MovieSet`) | Yes | Yes |
+| **Music search / fetch** | Yes | Partial (local catalog only) | No | Yes |
+| **Artwork filter / preview / save** | Yes | Yes (`ArtworkCache`) | Yes (download) | Yes (download) |
+| **Subtitles hash / search / ZIP / save** | Yes | Yes | Yes | Yes |
 | **Trailers `.strm` / `yt-dlp`** | `.strm` + `Copy URL` | Yes | `.strm` | `.strm` + `yt-dlp` |
-| **Match Pins & Rejections UI** | Yes (table + unpin / clear) | Partial | No | Yes (`scraper pin`/`unpin`) |
-| **Batch Retry Queue + Runner** | Yes (stub handler) | Partial (`runRetryTickOnce`) | No | Yes (`scraper retry`) |
+| **Match Pins & Rejections UI** | Yes (table + unpin / clear) | Yes (`Pins & Retry` tab) | No | Yes (`scraper pin`/`unpin`) |
+| **Batch Retry Queue + Runner** | Yes | Yes (`Pins & Retry` tab) | No | Yes (`scraper retry`) |
 | **Field provenance (`lock` / `unlock`)** | No | Yes (controller) | No | Yes (`scraper prov`) |
-| **Trakt OAuth device flow** | No | No | No | Yes (`scraper trakt`) |
-| **Actor thumb caching** | No | No | Yes | Yes |
+| **Trakt OAuth device flow** | Yes (inline + Poll Token) | Yes (`TraktSyncDialog`) | No | Yes (`scraper trakt`) |
+| **Actor thumb caching** | Yes (`Cache Actors`) | Yes (controller + context menu) | Yes | Yes |
 | **Dark/Light theme + DPI + Unicode TTF** | Yes | Qt theme | Terminal | N/A |
 | **Full media library / SQLite / MQTT sync** | Out of scope | Yes | Yes | Yes |
 

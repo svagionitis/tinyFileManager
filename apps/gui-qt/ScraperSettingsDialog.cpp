@@ -18,14 +18,17 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QStringList>
+#include <QTableWidget>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -113,7 +116,12 @@ ScraperSettingsDialog::ScraperSettingsDialog(FileManagerController& controller, 
     tabs_->setObjectName(QStringLiteral("scraperSettingsTabs"));
     tabs_->addTab(buildCommonTab(), tr("Common"));
     tabs_->addTab(buildProvidersTab(), tr("Providers"));
+    tabs_->addTab(buildDoctorTab(), tr("Doctor"));
+    tabs_->addTab(buildPinsRetryTab(), tr("Pins && Retry"));
+    tabs_->addTab(buildHttpLogTab(), tr("HTTP Log"));
     root->addWidget(tabs_, 1);
+    connect(&controller_, &FileManagerController::httpLogRecorded,
+            this, &ScraperSettingsDialog::onHttpLogRecorded);
 
     auto* btnRow{new QHBoxLayout{}};
     auto* resetBtn{new QPushButton{tr("Reset to Defaults"), this}};
@@ -516,6 +524,7 @@ void ScraperSettingsDialog::clearFormWidgets() {
     apiKeyEdit_ = nullptr;
     baseUrlEdit_ = nullptr;
     timeoutSpin_ = nullptr;
+    allowPrivateChk_ = nullptr;
 
     while (formLayout_->rowCount() > 0) {
         formLayout_->removeRow(0);
@@ -557,6 +566,12 @@ void ScraperSettingsDialog::rebuildForm(const QString& providerId) {
     timeoutSpin_->setSuffix(tr(" ms"));
     timeoutSpin_->setValue(static_cast<int>(cfg.timeoutMs));
     formLayout_->addRow(tr("HTTP Timeout"), timeoutSpin_);
+
+    allowPrivateChk_ = new QCheckBox{tr("Allow Private / Local Base URL (SSRF guard relaxed)"),
+                                       formContainer_};
+    allowPrivateChk_->setObjectName(QStringLiteral("allowPrivateBaseUrlChk"));
+    allowPrivateChk_->setChecked(cfg.allowPrivateBaseUrl);
+    formLayout_->addRow(QString{}, allowPrivateChk_);
 
     for (const auto& def : activeSchema_) {
         if (!def.visible) {
@@ -672,6 +687,9 @@ void ScraperSettingsDialog::onSaveClicked() {
     if (timeoutSpin_ != nullptr) {
         cfg.timeoutMs = static_cast<std::uint32_t>(timeoutSpin_->value());
     }
+    if (allowPrivateChk_ != nullptr) {
+        cfg.allowPrivateBaseUrl = allowPrivateChk_->isChecked();
+    }
 
     for (const auto& def : activeSchema_) {
         if (!def.visible) {
@@ -764,6 +782,7 @@ void ScraperSettingsDialog::onDoctorCompleted(int count, int unhealthyCount) {
     if (healthBtn_ != nullptr) {
         healthBtn_->setEnabled(true);
     }
+    refreshDoctorTable();
     if (healthStatusLabel_ == nullptr) {
         return;
     }
@@ -784,6 +803,219 @@ void ScraperSettingsDialog::onDoctorCompleted(int count, int unhealthyCount) {
     }
     healthStatusLabel_->setText(
         tr("Checked %1 providers (%2 unhealthy)").arg(count).arg(unhealthyCount));
+}
+
+void ScraperSettingsDialog::onHttpLogRecorded(const QString& line) {
+    if (httpLogEdit_ != nullptr) {
+        httpLogEdit_->appendPlainText(line);
+    }
+}
+
+QWidget* ScraperSettingsDialog::buildDoctorTab() {
+    auto* page{new QWidget{this}};
+    auto* layout{new QVBoxLayout{page}};
+    auto* bar{new QHBoxLayout{}};
+    auto* checkAllBtn{new QPushButton{tr("Check All Providers"), page}};
+    checkAllBtn->setObjectName(QStringLiteral("doctorCheckAllBtn"));
+    connect(checkAllBtn, &QPushButton::clicked, this, [this]() {
+        controller_.runScraperDoctor(QString{});
+    });
+    auto* checkActiveBtn{new QPushButton{tr("Check Active"), page}};
+    connect(checkActiveBtn, &QPushButton::clicked, this, [this]() {
+        controller_.runScraperDoctor(activeProviderId_);
+    });
+    bar->addWidget(checkAllBtn);
+    bar->addWidget(checkActiveBtn);
+    bar->addStretch(1);
+    layout->addLayout(bar);
+
+    doctorTable_ = new QTableWidget{0, 6, page};
+    doctorTable_->setObjectName(QStringLiteral("doctorResultsTable"));
+    doctorTable_->setHorizontalHeaderLabels(
+        {tr("Provider"), tr("Status"), tr("HTTP"), tr("Latency (ms)"), tr("Quota"), tr("Detail")});
+    doctorTable_->setSortingEnabled(true);
+    doctorTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    doctorTable_->horizontalHeader()->setStretchLastSection(true);
+    layout->addWidget(doctorTable_, 1);
+    refreshDoctorTable();
+    return page;
+}
+
+void ScraperSettingsDialog::refreshDoctorTable() {
+    if (doctorTable_ == nullptr) {
+        return;
+    }
+    const auto results{controller_.lastScraperDoctorResults()};
+    doctorTable_->setSortingEnabled(false);
+    doctorTable_->setRowCount(static_cast<int>(results.size()));
+    for (std::size_t i{0U}; i < results.size(); ++i) {
+        const auto& d{results[i]};
+        const int r{static_cast<int>(i)};
+        const std::string_view label{tfm::scraper::healthLabel(d.status)};
+        doctorTable_->setItem(r, 0, new QTableWidgetItem{QString::fromStdString(d.providerId)});
+        auto* stItem{new QTableWidgetItem{
+            QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size()))}};
+        if (d.status == tfm::scraper::ProviderHealth::Ok) {
+            stItem->setForeground(QColor{55, 175, 85});
+        } else if (d.status == tfm::scraper::ProviderHealth::RateLimited ||
+                   d.status == tfm::scraper::ProviderHealth::CircuitOpen) {
+            stItem->setForeground(QColor{215, 155, 30});
+        } else if (d.status != tfm::scraper::ProviderHealth::Unconfigured) {
+            stItem->setForeground(QColor{215, 65, 65});
+        }
+        doctorTable_->setItem(r, 1, stItem);
+        doctorTable_->setItem(
+            r, 2, new QTableWidgetItem{d.httpStatus > 0U ? QString::number(d.httpStatus)
+                                                         : QStringLiteral("-")});
+        doctorTable_->setItem(r, 3, new QTableWidgetItem{QString::number(d.latencyMs)});
+        doctorTable_->setItem(
+            r, 4, new QTableWidgetItem{d.quotaRemaining.has_value()
+                                           ? QString::number(*d.quotaRemaining)
+                                           : QStringLiteral("-")});
+        doctorTable_->setItem(r, 5, new QTableWidgetItem{QString::fromStdString(d.detail)});
+    }
+    doctorTable_->setSortingEnabled(true);
+}
+
+QWidget* ScraperSettingsDialog::buildPinsRetryTab() {
+    auto* page{new QWidget{this}};
+    auto* layout{new QVBoxLayout{page}};
+
+    auto* pinBar{new QHBoxLayout{}};
+    pinBar->addWidget(new QLabel{tr("<b>Match Pins & Rejections</b>"), page});
+    auto* refBtn{new QPushButton{tr("Refresh"), page}};
+    connect(refBtn, &QPushButton::clicked, this, &ScraperSettingsDialog::refreshPinsRetryTables);
+    pinBar->addStretch(1);
+    pinBar->addWidget(refBtn);
+    layout->addLayout(pinBar);
+
+    pinsTable_ = new QTableWidget{0, 5, page};
+    pinsTable_->setObjectName(QStringLiteral("pinsTable"));
+    pinsTable_->setHorizontalHeaderLabels(
+        {tr("Key"), tr("Provider"), tr("Pinned ID"), tr("Rejections"), tr("Actions")});
+    pinsTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    pinsTable_->horizontalHeader()->setStretchLastSection(true);
+    layout->addWidget(pinsTable_, 1);
+
+    auto* retryBar{new QHBoxLayout{}};
+    retryBar->addWidget(new QLabel{tr("<b>Batch Retry Queue</b>"), page});
+    retryMaxAttemptsSpin_ = new QSpinBox{page};
+    retryMaxAttemptsSpin_->setRange(1, 50);
+    retryMaxAttemptsSpin_->setValue(
+        static_cast<int>(tfm::scraper::BatchRetryQueue::kDefaultMaxAttempts));
+    auto* pruneBtn{new QPushButton{tr("Prune Exhausted"), page}};
+    connect(pruneBtn, &QPushButton::clicked, this, [this]() {
+        (void)controller_.pruneRetryQueue(
+            static_cast<std::uint32_t>(retryMaxAttemptsSpin_->value()));
+        refreshPinsRetryTables();
+    });
+    auto* clearQBtn{new QPushButton{tr("Clear Queue"), page}};
+    connect(clearQBtn, &QPushButton::clicked, this, [this]() {
+        controller_.clearRetryQueue();
+        refreshPinsRetryTables();
+    });
+    retryBar->addStretch(1);
+    retryBar->addWidget(new QLabel{tr("Max Attempts:"), page});
+    retryBar->addWidget(retryMaxAttemptsSpin_);
+    retryBar->addWidget(pruneBtn);
+    retryBar->addWidget(clearQBtn);
+    layout->addLayout(retryBar);
+
+    retryTable_ = new QTableWidget{0, 5, page};
+    retryTable_->setObjectName(QStringLiteral("retryQueueTable"));
+    retryTable_->setHorizontalHeaderLabels(
+        {tr("Item Key"), tr("Provider"), tr("Attempts"), tr("Next Retry"), tr("Action")});
+    retryTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    retryTable_->horizontalHeader()->setStretchLastSection(true);
+    layout->addWidget(retryTable_, 1);
+
+    refreshPinsRetryTables();
+    return page;
+}
+
+void ScraperSettingsDialog::refreshPinsRetryTables() {
+    if (pinsTable_ != nullptr) {
+        const auto pins{controller_.listPinEntries()};
+        pinsTable_->setRowCount(static_cast<int>(pins.size()));
+        for (std::size_t i{0U}; i < pins.size(); ++i) {
+            const int r{static_cast<int>(i)};
+            const QString key{QString::fromStdString(pins[i].first)};
+            const auto& entry{pins[i].second};
+            pinsTable_->setItem(r, 0, new QTableWidgetItem{key});
+            pinsTable_->setItem(
+                r, 1, new QTableWidgetItem{QString::fromStdString(entry.pinnedProvider)});
+            pinsTable_->setItem(
+                r, 2, new QTableWidgetItem{entry.pinnedId.has_value()
+                                               ? QString::fromStdString(entry.pinnedId->id)
+                                               : QStringLiteral("-")});
+            pinsTable_->setItem(
+                r, 3, new QTableWidgetItem{QString::number(entry.rejectedKeys.size())});
+            auto* actCell{new QWidget{pinsTable_}};
+            auto* actLayout{new QHBoxLayout{actCell}};
+            actLayout->setContentsMargins(2, 0, 2, 0);
+            if (entry.pinnedId.has_value()) {
+                auto* unpinBtn{new QPushButton{tr("Unpin"), actCell}};
+                connect(unpinBtn, &QPushButton::clicked, this, [this, key]() {
+                    (void)controller_.unpinByKey(key);
+                    refreshPinsRetryTables();
+                });
+                actLayout->addWidget(unpinBtn);
+            }
+            if (!entry.rejectedKeys.empty()) {
+                auto* clrBtn{new QPushButton{tr("Clear Rej"), actCell}};
+                connect(clrBtn, &QPushButton::clicked, this, [this, key]() {
+                    (void)controller_.clearRejectionsByKey(key);
+                    refreshPinsRetryTables();
+                });
+                actLayout->addWidget(clrBtn);
+            }
+            pinsTable_->setCellWidget(r, 4, actCell);
+        }
+    }
+    if (retryTable_ != nullptr) {
+        const auto items{controller_.listRetryItems()};
+        retryTable_->setRowCount(static_cast<int>(items.size()));
+        for (std::size_t i{0U}; i < items.size(); ++i) {
+            const int r{static_cast<int>(i)};
+            const auto& item{items[i]};
+            const QString key{QString::fromStdString(item.itemKey)};
+            retryTable_->setItem(r, 0, new QTableWidgetItem{key});
+            retryTable_->setItem(r, 1, new QTableWidgetItem{QString::fromStdString(item.providerId)});
+            retryTable_->setItem(r, 2, new QTableWidgetItem{QString::number(item.attempts)});
+            retryTable_->setItem(r, 3, new QTableWidgetItem{QString::number(item.nextRetryAtMs)});
+            auto* dropBtn{new QPushButton{tr("Drop"), retryTable_}};
+            connect(dropBtn, &QPushButton::clicked, this, [this, key]() {
+                (void)controller_.dropRetryItem(key);
+                refreshPinsRetryTables();
+            });
+            retryTable_->setCellWidget(r, 4, dropBtn);
+        }
+    }
+}
+
+QWidget* ScraperSettingsDialog::buildHttpLogTab() {
+    auto* page{new QWidget{this}};
+    auto* layout{new QVBoxLayout{page}};
+    auto* bar{new QHBoxLayout{}};
+    bar->addWidget(new QLabel{tr("Redacted HTTP activity (host, status, latency, bytes)"), page});
+    auto* clearBtn{new QPushButton{tr("Clear Logs"), page}};
+    clearBtn->setObjectName(QStringLiteral("clearHttpLogBtn"));
+    connect(clearBtn, &QPushButton::clicked, this, [this]() {
+        controller_.clearHttpLog();
+        if (httpLogEdit_ != nullptr) {
+            httpLogEdit_->clear();
+        }
+    });
+    bar->addStretch(1);
+    bar->addWidget(clearBtn);
+    layout->addLayout(bar);
+
+    httpLogEdit_ = new QPlainTextEdit{page};
+    httpLogEdit_->setObjectName(QStringLiteral("httpLogEdit"));
+    httpLogEdit_->setReadOnly(true);
+    httpLogEdit_->setPlainText(controller_.httpLogLines().join(QLatin1Char('\n')));
+    layout->addWidget(httpLogEdit_, 1);
+    return page;
 }
 
 } // namespace tfm::qt

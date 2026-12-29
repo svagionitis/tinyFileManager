@@ -18,8 +18,10 @@ class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
+class QTableWidget;
 class QTabWidget;
 class QWidget;
 
@@ -44,10 +46,16 @@ private slots:
     void onResetClicked();
     void onCheckHealthClicked();
     void onDoctorCompleted(int count, int unhealthyCount);
+    void onHttpLogRecorded(const QString& line);
 
 private:
     QWidget* buildCommonTab();
     QWidget* buildProvidersTab();
+    QWidget* buildDoctorTab();
+    QWidget* buildPinsRetryTab();
+    QWidget* buildHttpLogTab();
+    void refreshDoctorTable();
+    void refreshPinsRetryTables();
     void loadCommon(int moduleIdx);
     void saveCommon();
     void resetCommon();
@@ -92,8 +100,20 @@ private:
     QLineEdit* apiKeyEdit_{nullptr};
     QLineEdit* baseUrlEdit_{nullptr};
     QSpinBox* timeoutSpin_{nullptr};
+    QCheckBox* allowPrivateChk_{nullptr};
     QPushButton* healthBtn_{nullptr};
     QLabel* healthStatusLabel_{nullptr};
+
+    // Doctor tab widgets.
+    QTableWidget* doctorTable_{nullptr};
+
+    // Pins & Retry tab widgets.
+    QTableWidget* pinsTable_{nullptr};
+    QTableWidget* retryTable_{nullptr};
+    QSpinBox* retryMaxAttemptsSpin_{nullptr};
+
+    // HTTP Log tab widgets.
+    QPlainTextEdit* httpLogEdit_{nullptr};
 
     QString activeProviderId_{};
     std::vector<tfm::scraper::ScraperOptionDef> activeSchema_{};

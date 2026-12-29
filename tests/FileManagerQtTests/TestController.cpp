@@ -1295,4 +1295,57 @@ TEST(FileManagerQtTest, MatchPinsPersistAndStaleRefreshProtectsManualEdits) {
     EXPECT_EQ(prov["plot"].providerId, "imdb");
 }
 
+TEST(FileManagerQtTests, HttpLogPinsAndRetryHelpersWorkAndStayBounded) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+
+    QSignalSpy logSpy{&ctrl, &FileManagerController::httpLogRecorded};
+    tfm::scraper::HttpLogEvent ev{};
+    ev.method = "GET";
+    ev.host = "api.themoviedb.org";
+    ev.statusCode = 200U;
+    ev.elapsedMs = 42U;
+    ev.bodyBytes = 512U;
+    ctrl.recordHttpLog(ev);
+    ASSERT_EQ(logSpy.count(), 1);
+    ASSERT_EQ(ctrl.httpLogLines().size(), 1);
+    EXPECT_EQ(ctrl.httpLogLines()[0],
+              QStringLiteral("GET api.themoviedb.org -> 200 (42 ms, 512 B)"));
+
+    for (int i{0}; i < 270; ++i) {
+        ctrl.recordHttpLog(ev);
+    }
+    EXPECT_EQ(ctrl.httpLogLines().size(), 256);
+    ctrl.clearHttpLog();
+    EXPECT_TRUE(ctrl.httpLogLines().isEmpty());
+
+    ASSERT_TRUE(ctrl.pinScrapeCandidate(
+        tfm::scraper::ScraperMediaKind::Movie, QStringLiteral("Heat"), 1995,
+        QStringLiteral("tmdb"), QStringLiteral("949")));
+    ASSERT_TRUE(ctrl.rejectScrapeCandidate(
+        tfm::scraper::ScraperMediaKind::Movie, QStringLiteral("Heat"), 1995,
+        QStringLiteral("imdb"), QStringLiteral("tt0113277")));
+    const auto pins{ctrl.listPinEntries()};
+    ASSERT_EQ(pins.size(), 1U);
+    const QString key{QString::fromStdString(pins[0].first)};
+    EXPECT_TRUE(ctrl.unpinByKey(key));
+    EXPECT_EQ(ctrl.listPinEntries().size(), 1U);
+    EXPECT_TRUE(ctrl.clearRejectionsByKey(key));
+    EXPECT_TRUE(ctrl.listPinEntries().empty());
+
+    ASSERT_TRUE(ctrl.enqueueRetryItem(
+        "movie:a", tfm::scraper::ScraperMediaKind::Movie, "tmdb",
+        tfm::scraper::ScraperError::NetworkError, 1000LL, 5000LL));
+    ASSERT_TRUE(ctrl.enqueueRetryItem(
+        "movie:b", tfm::scraper::ScraperMediaKind::Movie, "tvdb",
+        tfm::scraper::ScraperError::RateLimited, 1000LL, 1000LL));
+    const auto items{ctrl.listRetryItems()};
+    ASSERT_EQ(items.size(), 2U);
+    EXPECT_EQ(items[0].itemKey, "movie:b");
+    EXPECT_TRUE(ctrl.dropRetryItem(QStringLiteral("movie:b")));
+    EXPECT_EQ(ctrl.listRetryItems().size(), 1U);
+    ctrl.clearRetryQueue();
+    EXPECT_TRUE(ctrl.listRetryItems().empty());
+}
+
 } // namespace

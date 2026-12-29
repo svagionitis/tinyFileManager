@@ -2525,9 +2525,12 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCommonTabDefaultsSaveResetAndEdgeCa
     tfm::qt::ScraperSettingsDialog dlg{ctrl};
     auto* tabs{dlg.findChild<QTabWidget*>(QStringLiteral("scraperSettingsTabs"))};
     ASSERT_NE(tabs, nullptr);
-    ASSERT_EQ(tabs->count(), 2);
+    ASSERT_EQ(tabs->count(), 5);
     EXPECT_EQ(tabs->tabText(0), QStringLiteral("Common"));
     EXPECT_EQ(tabs->tabText(1), QStringLiteral("Providers"));
+    EXPECT_EQ(tabs->tabText(2), QStringLiteral("Doctor"));
+    EXPECT_EQ(tabs->tabText(3), QStringLiteral("Pins && Retry"));
+    EXPECT_EQ(tabs->tabText(4), QStringLiteral("HTTP Log"));
 
     auto* provList{dlg.findChild<QListWidget*>(QStringLiteral("providerList"))};
     ASSERT_NE(provList, nullptr);

@@ -409,6 +409,109 @@ bool FileManagerController::unpinScrapeMatch(tfm::scraper::ScraperMediaKind kind
     return ok;
 }
 
+std::vector<std::pair<std::string, tfm::scraper::MatchPinEntry>>
+FileManagerController::listPinEntries() const
+{
+    return matchPinStore_.listEntries();
+}
+
+bool FileManagerController::unpinByKey(const QString& mapKey)
+{
+    const bool ok { matchPinStore_.unpinKey(mapKey.toUtf8().toStdString()) };
+    if (ok && !matchPinsPath_.empty()) {
+        (void)matchPinStore_.save(fs_, matchPinsPath_);
+    }
+    return ok;
+}
+
+bool FileManagerController::clearRejectionsByKey(const QString& mapKey)
+{
+    const bool ok { matchPinStore_.clearRejKey(mapKey.toUtf8().toStdString()) };
+    if (ok && !matchPinsPath_.empty()) {
+        (void)matchPinStore_.save(fs_, matchPinsPath_);
+    }
+    return ok;
+}
+
+std::vector<tfm::scraper::RetryItem> FileManagerController::listRetryItems() const
+{
+    return retryQueue_.listAll();
+}
+
+bool FileManagerController::dropRetryItem(const QString& itemKey)
+{
+    const bool ok { retryQueue_.markSucceeded(itemKey.toUtf8().toStdString()) };
+    if (ok && !retryQueuePath_.empty()) {
+        (void)retryQueue_.save(fs_, retryQueuePath_);
+    }
+    return ok;
+}
+
+void FileManagerController::clearRetryQueue()
+{
+    retryQueue_.clear();
+    if (!retryQueuePath_.empty()) {
+        (void)retryQueue_.save(fs_, retryQueuePath_);
+    }
+}
+
+void FileManagerController::recordHttpLog(const tfm::scraper::HttpLogEvent& ev)
+{
+    constexpr qsizetype kMaxLines { 256 };
+    constexpr std::size_t kMaxFieldLen { 128U };
+    auto cleanField { [](std::string_view src, std::string_view fallback) -> std::string {
+        const std::string_view eff { src.empty() ? fallback : src };
+        const std::size_t lim { (eff.size() < kMaxFieldLen) ? eff.size() : kMaxFieldLen };
+        std::string out { };
+        out.reserve(lim + 3U);
+        for (std::size_t i { 0U }; i < lim; ++i) {
+            const unsigned char ch { static_cast<unsigned char>(eff[i]) };
+            if ((ch < 0x20U) || (ch == 0x7FU)) {
+                out.push_back('?');
+            } else {
+                out.push_back(static_cast<char>(ch));
+            }
+        }
+        if (eff.size() > kMaxFieldLen) {
+            out.append("...");
+        }
+        return out;
+    } };
+    std::string line { cleanField(ev.method, "HTTP") };
+    line.push_back(' ');
+    line.append(cleanField(ev.host, "unknown"));
+    line.append(" -> ");
+    line.append(std::to_string(static_cast<std::uint32_t>(ev.statusCode)));
+    line.append(" (");
+    if (ev.statusCode == 0U) {
+        line.append(cleanField(ev.error, "error"));
+        line.append(", ");
+        line.append(std::to_string(ev.elapsedMs));
+        line.append(" ms)");
+    } else {
+        line.append(std::to_string(ev.elapsedMs));
+        line.append(" ms, ");
+        line.append(std::to_string(ev.bodyBytes));
+        line.append(" B)");
+    }
+    const QString qLine { QString::fromStdString(line) };
+    if (httpLogLines_.size() >= kMaxLines) {
+        httpLogLines_.removeFirst();
+    }
+    httpLogLines_.push_back(qLine);
+    emit httpLogRecorded(qLine);
+}
+
+QStringList FileManagerController::httpLogLines() const
+{
+    return httpLogLines_;
+}
+
+void FileManagerController::clearHttpLog()
+{
+    httpLogLines_.clear();
+}
+
 bool FileManagerController::rejectScrapeCandidate(tfm::scraper::ScraperMediaKind kind,
     const QString& title,
     int year,
