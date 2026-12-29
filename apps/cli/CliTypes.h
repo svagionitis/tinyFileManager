@@ -173,6 +173,7 @@ struct CliRequest final {
     tfm::scraper::SubtitleSearchMode subsMode { tfm::scraper::SubtitleSearchMode::HashThenName };
     tfm::scraper::HearingImpairedPolicy subsHiPolicy { tfm::scraper::HearingImpairedPolicy::Include };
     std::string subsLang { "en" };
+    std::string subsEncoding { "auto" };
     std::uint16_t subsSeason { 0U };
     std::uint16_t subsEpisode { 0U };
     std::string subsApiKey { };
@@ -289,11 +290,18 @@ struct CliRequest final {
     std::uint16_t apiPort { 7878U };
     std::string apiKey { };
 
-    // Scraper configuration options (`tfm-cli scraper list|show|set|reset`).
+    // Scraper configuration & pin options (`tfm-cli scraper list|show|set|reset|doctor|pin|unpin|reject|pins`).
     std::string scraperAction { };
     std::string scraperProviderId { };
     std::string scraperKey { };
     std::string scraperValue { };
+    std::string scraperMediaKind { };
+    std::string scraperTitle { };
+    std::string scraperExternalId { };
+    std::uint16_t scraperYear { 0U };
+    std::uint32_t artworkMinWidth { 0U };
+    std::uint32_t artworkMinHeight { 0U };
+    bool artworkPreferTextless { true };
 };
 
 /// @struct CliParseResult

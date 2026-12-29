@@ -13,6 +13,7 @@
 #include <csignal>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -47,6 +48,7 @@
 #include "ISubtitleGenerator.h"
 #include "LibraryWorkspace.h"
 #include "LocalFolderSyncChannel.h"
+#include "MatchPinStore.h"
 #include "PlatformPaths.h"
 #include "SqliteCatalogStore.h"
 #include "SrtCodec.h"
@@ -643,6 +645,86 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
         return tfm::scraper::ScraperDoctor::allHealthyOrUnconfigured(diags)
                    ? CliExitCode::Ok
                    : CliExitCode::RuntimeError;
+    }
+
+    if (req.scraperAction == "pins" || req.scraperAction == "pin" ||
+        req.scraperAction == "unpin" || req.scraperAction == "reject") {
+        const std::string pinsPath{
+            (req.dataDir.empty() ? std::string{"data"} : req.dataDir) + "/match_pins.json"};
+        tfm::scraper::MatchPinStore pinStore{};
+        (void)pinStore.load(fs_, pinsPath);
+
+        if (req.scraperAction == "pins") {
+            if (req.jsonOutput) {
+                out_ << "{\"count\":" << pinStore.size() << "}\n";
+            } else {
+                out_ << "Match pins entries: " << pinStore.size() << "\n";
+            }
+            return CliExitCode::Ok;
+        }
+
+        tfm::scraper::ScraperMediaKind mediaKind{tfm::scraper::ScraperMediaKind::Movie};
+        if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "movie")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::Movie;
+        } else if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "tvshow") ||
+                   tfm::file::equalsIgnoreCase(req.scraperMediaKind, "tv")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::TvShow;
+        } else if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "episode")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::Episode;
+        } else if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "artist")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::Artist;
+        } else if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "album")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::Album;
+        } else if (tfm::file::equalsIgnoreCase(req.scraperMediaKind, "song")) {
+            mediaKind = tfm::scraper::ScraperMediaKind::Song;
+        } else {
+            err_ << "Error: Invalid media kind: " << req.scraperMediaKind << "\n";
+            return CliExitCode::UsageError;
+        }
+
+        std::optional<tfm::media::ReleaseYear> yearOpt{};
+        if (req.scraperYear > 0U) {
+            yearOpt = tfm::media::ReleaseYear::create(req.scraperYear);
+        }
+        const tfm::scraper::MatchPinKey pinKey{mediaKind, req.scraperTitle, yearOpt};
+        const std::int64_t nowMs{
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count()};
+
+        if (req.scraperAction == "pin") {
+            tfm::media::ExternalId extId{};
+            extId.id = req.scraperExternalId;
+            extId.provider = tfm::media::parseProvider(req.scraperProviderId);
+            if (!pinStore.pinMatch(pinKey, req.scraperProviderId, extId, nowMs) ||
+                !pinStore.save(fs_, pinsPath)) {
+                err_ << "Error: Failed to save match pin\n";
+                return CliExitCode::RuntimeError;
+            }
+            out_ << "Pinned " << req.scraperProviderId << ":" << req.scraperExternalId
+                 << " for \"" << req.scraperTitle << "\"\n";
+            return CliExitCode::Ok;
+        }
+        if (req.scraperAction == "reject") {
+            tfm::media::ExternalId extId{};
+            extId.id = req.scraperExternalId;
+            extId.provider = tfm::media::parseProvider(req.scraperProviderId);
+            if (!pinStore.rejectCandidate(pinKey, req.scraperProviderId, extId, nowMs) ||
+                !pinStore.save(fs_, pinsPath)) {
+                err_ << "Error: Failed to save match rejection\n";
+                return CliExitCode::RuntimeError;
+            }
+            out_ << "Rejected " << req.scraperProviderId << ":" << req.scraperExternalId
+                 << " for \"" << req.scraperTitle << "\"\n";
+            return CliExitCode::Ok;
+        }
+        (void)pinStore.unpinMatch(pinKey);
+        if (!pinStore.save(fs_, pinsPath)) {
+            err_ << "Error: Failed to save match pin update\n";
+            return CliExitCode::RuntimeError;
+        }
+        out_ << "Unpinned \"" << req.scraperTitle << "\"\n";
+        return CliExitCode::Ok;
     }
 
     const auto provider{registry.findById(req.scraperProviderId)};

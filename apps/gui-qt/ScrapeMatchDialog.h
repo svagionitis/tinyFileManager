@@ -84,6 +84,8 @@ private:
     void prefillTargetQuery();
     void onSearchClicked();
     void onCandidateChanged(const QModelIndex& current);
+    void onPinClicked();
+    void onRejectClicked();
     void onPosterReady(const QString& posterUrl);
     void populateDiffTable(const std::vector<tfm::scraper::FieldDiffRow>& rows);
     void setAllFieldsChecked(bool checked);
@@ -113,6 +115,8 @@ private:
     QLabel* posterLabel_{nullptr};
     QLabel* metaHeaderLabel_{nullptr};
     QPlainTextEdit* overviewEdit_{nullptr};
+    QPushButton* pinBtn_{nullptr};
+    QPushButton* rejectBtn_{nullptr};
 
     QComboBox* overwriteCombo_{nullptr};
     QTableWidget* diffTable_{nullptr};

@@ -1027,4 +1027,43 @@ TEST(TestCliApp, ScraperDoctorReportsRedactedHealth) {
               CliExitCode::RuntimeError);
 }
 
+TEST(TestCliApp, ScraperPinUnpinRejectAndPinsJson) {
+    MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/data"), tfm::file::FileError::Ok);
+    std::ostringstream out{};
+    std::ostringstream err{};
+    CliApp app{fs, out, err};
+
+    // Initially empty.
+    ASSERT_EQ(app.run({"scraper", "pins", "--json", "--data-dir", "/data"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":0"), std::string::npos);
+
+    // Invalid media kind returns UsageError.
+    EXPECT_EQ(app.run({"scraper", "pin", "bogus", "Dune", "tmdb", "438631",
+                       "--data-dir", "/data"}),
+              CliExitCode::UsageError);
+
+    // Pin and reject round-trip.
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "pin", "movie", "Dune", "tmdb", "438631",
+                       "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Pinned tmdb:438631"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "reject", "movie", "Dune", "tmdb", "100",
+                       "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Rejected tmdb:100"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "pins", "--json", "--data-dir", "/data"}), CliExitCode::Ok);
+    EXPECT_NE(out.str().find("\"count\":1"), std::string::npos);
+
+    out.str("");
+    ASSERT_EQ(app.run({"scraper", "unpin", "movie", "Dune", "--data-dir", "/data"}),
+              CliExitCode::Ok);
+    EXPECT_NE(out.str().find("Unpinned"), std::string::npos);
+}
+
 } // namespace

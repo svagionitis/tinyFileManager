@@ -564,7 +564,8 @@ QString FileManagerController::saveSubSidecar(const QString& videoPath, int row,
     const std::string pathStd { videoPath.toUtf8().constData() };
     const std::string bodyStd { payload.toUtf8().constData() };
     std::string savedPath { };
-    if (tfm::scraper::SubtitleDownloader::saveSidecar(fs_, pathStd, *sub, bodyStd, collision, hiPolicy, savedPath)
+    if (tfm::scraper::SubtitleDownloader::saveSidecar(fs_, pathStd, *sub, bodyStd, collision, hiPolicy,
+            tfm::scraper::EncodingPolicy::NormalizeToUtf8, tfm::scraper::SubtitleEncoding::Auto, savedPath)
         != tfm::file::FileError::Ok) {
         return QString { };
     }
@@ -626,7 +627,8 @@ void FileManagerController::startLiveSubGen(const QString& videoPath, const QStr
             meta.format = "srt";
             std::string savedPath { };
             (void)tfm::scraper::SubtitleDownloader::saveSidecar(fs_, vidStd, meta, srtText,
-                tfm::scraper::SubtitleCollisionPolicy::Overwrite, tfm::scraper::HiSuffixPolicy::OmitHi, savedPath);
+                tfm::scraper::SubtitleCollisionPolicy::Overwrite, tfm::scraper::HiSuffixPolicy::OmitHi,
+                tfm::scraper::EncodingPolicy::NormalizeToUtf8, tfm::scraper::SubtitleEncoding::Auto, savedPath);
             taskTracker_.markFinished(jobId, tfm::file::TaskState::Completed);
 
             const QString savedQt { QString::fromUtf8(savedPath.c_str()) };

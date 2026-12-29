@@ -319,7 +319,7 @@ void FileManagerController::searchScrapeMatches(const QString& providerSlug,
             taskTracker_.markRunning(jobId);
             const tfm::scraper::ScrapeMatchSession session { *reg };
             std::vector<tfm::scraper::SearchResult> results { };
-            const tfm::scraper::ScraperError err { session.search(slugUtf8, query, results) };
+            const tfm::scraper::ScraperError err { session.search(slugUtf8, query, results, &matchPinStore_) };
             taskTracker_.markFinished(jobId,
                 err == tfm::scraper::ScraperError::Ok ? tfm::file::TaskState::Completed
                                                       : tfm::file::TaskState::Failed);
@@ -344,6 +344,127 @@ void FileManagerController::searchScrapeMatches(const QString& providerSlug,
         taskTracker_.markFinished(job.id, tfm::file::TaskState::Failed);
         emit scrapeSearchCompleted(0, QStringLiteral("Task queue busy"));
     }
+}
+
+bool FileManagerController::pinScrapeCandidate(tfm::scraper::ScraperMediaKind kind,
+    const QString& title,
+    int year,
+    const QString& providerId,
+    const QString& externalId)
+{
+    std::optional<tfm::media::ReleaseYear> yearOpt { };
+    if (year >= static_cast<int>(tfm::media::ReleaseYear::kMinYear) &&
+        year <= static_cast<int>(tfm::media::ReleaseYear::kMaxYear)) {
+        yearOpt = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(year));
+    }
+    const tfm::scraper::MatchPinKey key { kind, title.toUtf8().toStdString(), yearOpt };
+    tfm::media::ExternalId extId { };
+    extId.id = externalId.toUtf8().toStdString();
+    extId.provider = tfm::media::parseProvider(providerId.toUtf8().toStdString());
+    const std::int64_t nowMs {
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count()
+    };
+    const bool ok { matchPinStore_.pinMatch(key, providerId.toUtf8().toStdString(), extId, nowMs) };
+    if (ok && !matchPinsPath_.empty()) {
+        (void)matchPinStore_.save(fs_, matchPinsPath_);
+    }
+    if (ok) {
+        emit statusChanged(QStringLiteral("Pinned match %1:%2").arg(providerId, externalId));
+    }
+    return ok;
+}
+
+bool FileManagerController::unpinScrapeMatch(tfm::scraper::ScraperMediaKind kind,
+    const QString& title,
+    int year)
+{
+    std::optional<tfm::media::ReleaseYear> yearOpt { };
+    if (year >= static_cast<int>(tfm::media::ReleaseYear::kMinYear) &&
+        year <= static_cast<int>(tfm::media::ReleaseYear::kMaxYear)) {
+        yearOpt = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(year));
+    }
+    const tfm::scraper::MatchPinKey key { kind, title.toUtf8().toStdString(), yearOpt };
+    const bool ok { matchPinStore_.unpinMatch(key) };
+    if (ok && !matchPinsPath_.empty()) {
+        (void)matchPinStore_.save(fs_, matchPinsPath_);
+    }
+    return ok;
+}
+
+bool FileManagerController::rejectScrapeCandidate(tfm::scraper::ScraperMediaKind kind,
+    const QString& title,
+    int year,
+    const QString& providerId,
+    const QString& externalId)
+{
+    std::optional<tfm::media::ReleaseYear> yearOpt { };
+    if (year >= static_cast<int>(tfm::media::ReleaseYear::kMinYear) &&
+        year <= static_cast<int>(tfm::media::ReleaseYear::kMaxYear)) {
+        yearOpt = tfm::media::ReleaseYear::create(static_cast<std::uint16_t>(year));
+    }
+    const tfm::scraper::MatchPinKey key { kind, title.toUtf8().toStdString(), yearOpt };
+    tfm::media::ExternalId extId { };
+    extId.id = externalId.toUtf8().toStdString();
+    extId.provider = tfm::media::parseProvider(providerId.toUtf8().toStdString());
+    const std::int64_t nowMs {
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch())
+            .count()
+    };
+    const bool ok { matchPinStore_.rejectCandidate(key, providerId.toUtf8().toStdString(), extId, nowMs) };
+    if (ok && !matchPinsPath_.empty()) {
+        (void)matchPinStore_.save(fs_, matchPinsPath_);
+    }
+    if (ok) {
+        emit statusChanged(QStringLiteral("Rejected candidate %1:%2").arg(providerId, externalId));
+    }
+    return ok;
+}
+
+bool FileManagerController::loadMatchPins(const QString& filePath)
+{
+    matchPinsPath_ = filePath.toUtf8().toStdString();
+    if (matchPinsPath_.empty()) {
+        return false;
+    }
+    return matchPinStore_.load(fs_, matchPinsPath_);
+}
+
+int FileManagerController::refreshStaleMovieFields(int movieRow,
+    const tfm::media::Movie& scraped,
+    tfm::media::FieldProvenanceMap& provMap,
+    std::int64_t nowMs,
+    std::int64_t maxAgeDays,
+    std::string_view providerId)
+{
+    std::vector<tfm::media::Movie> movies { movieModel_.movies() };
+    if (movieRow < 0 || static_cast<std::size_t>(movieRow) >= movies.size() || maxAgeDays < 0) {
+        return 0;
+    }
+    constexpr std::int64_t kMsPerDay { 86400000LL };
+    const std::int64_t maxAgeMs {
+        (maxAgeDays > (0x7FFFFFFFFFFFFFFFLL / kMsPerDay)) ? 0x7FFFFFFFFFFFFFFFLL
+                                                          : (maxAgeDays * kMsPerDay)
+    };
+    const tfm::scraper::ScrapeFieldMask mask {
+        tfm::scraper::MetadataMerge::computeStaleMask(provMap, nowMs, maxAgeMs)
+    };
+    const tfm::scraper::MergeReport rep {
+        tfm::scraper::MetadataMerge::mergeMovieProv(
+            movies[static_cast<std::size_t>(movieRow)], scraped, mask,
+            tfm::scraper::OverwriteMode::OverwriteAll, provMap, providerId, nowMs)
+    };
+    if (rep.fieldsUpdated > 0U) {
+        if (!workspace_.movies().empty()) {
+            workspace_.replaceMovies(movies);
+        }
+        movieModel_.setMovies(std::move(movies));
+        selectMovie(movieRow);
+        emit statusChanged(QStringLiteral("Refreshed %1 stale movie field(s)").arg(rep.fieldsUpdated));
+    }
+    return static_cast<int>(rep.fieldsUpdated);
 }
 
 void FileManagerController::fetchScrapePoster(const QString& posterUrl)

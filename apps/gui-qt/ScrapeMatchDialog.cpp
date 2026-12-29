@@ -139,6 +139,22 @@ void ScrapeMatchDialog::setupUi() {
     overviewEdit_->setReadOnly(true);
     overviewEdit_->setPlaceholderText(QStringLiteral("Candidate plot / synopsis preview..."));
     textCol->addWidget(overviewEdit_, 1);
+
+    auto pinRowOwner{std::make_unique<QHBoxLayout>()};
+    QHBoxLayout* pinRow{pinRowOwner.release()};
+    auto pinBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Pin Match"), detailWrap)};
+    pinBtn_ = pinBtnOwner.release();
+    pinBtn_->setObjectName(QStringLiteral("pinMatchBtn"));
+    auto rejBtnOwner{std::make_unique<QPushButton>(QStringLiteral("Reject Candidate"), detailWrap)};
+    rejectBtn_ = rejBtnOwner.release();
+    rejectBtn_->setObjectName(QStringLiteral("rejectCandidateBtn"));
+    pinRow->addWidget(pinBtn_);
+    pinRow->addWidget(rejectBtn_);
+    pinRow->addStretch(1);
+    textCol->addLayout(pinRow);
+    connect(pinBtn_, &QPushButton::clicked, this, &ScrapeMatchDialog::onPinClicked);
+    connect(rejectBtn_, &QPushButton::clicked, this, &ScrapeMatchDialog::onRejectClicked);
+
     detailRow->addLayout(textCol, 1);
 
     midSplit->addWidget(detailWrap);
@@ -366,6 +382,48 @@ bool ScrapeMatchDialog::selectCandidate(int row) {
     }
     updateApplyEnabled();
     return hasFetchedDetails_;
+}
+
+void ScrapeMatchDialog::onPinClicked() {
+    const tfm::scraper::SearchResult* cand{
+        controller_.scrapeCandidateModel()->candidateAt(selectedCandidateRow_)};
+    if (cand == nullptr) {
+        statusLabel_->setText(QStringLiteral("Select a candidate to pin"));
+        return;
+    }
+    const QString prov{cand->providerId.has_value()
+                           ? QString::fromUtf8(cand->providerId->view().data(),
+                                               static_cast<qsizetype>(cand->providerId->view().size()))
+                           : QString::fromUtf8(
+                                 tfm::media::providerSlug(cand->externalId.provider).data(),
+                                 static_cast<qsizetype>(
+                                     tfm::media::providerSlug(cand->externalId.provider).size()))};
+    const QString extId{QString::fromUtf8(cand->externalId.id.c_str())};
+    const bool ok{controller_.pinScrapeCandidate(
+        kind_, queryEdit_->text().trimmed(), yearSpin_->value(), prov, extId)};
+    statusLabel_->setText(ok ? QStringLiteral("Pinned %1:%2").arg(prov, extId)
+                             : QStringLiteral("Failed to pin candidate"));
+}
+
+void ScrapeMatchDialog::onRejectClicked() {
+    const tfm::scraper::SearchResult* cand{
+        controller_.scrapeCandidateModel()->candidateAt(selectedCandidateRow_)};
+    if (cand == nullptr) {
+        statusLabel_->setText(QStringLiteral("Select a candidate to reject"));
+        return;
+    }
+    const QString prov{cand->providerId.has_value()
+                           ? QString::fromUtf8(cand->providerId->view().data(),
+                                               static_cast<qsizetype>(cand->providerId->view().size()))
+                           : QString::fromUtf8(
+                                 tfm::media::providerSlug(cand->externalId.provider).data(),
+                                 static_cast<qsizetype>(
+                                     tfm::media::providerSlug(cand->externalId.provider).size()))};
+    const QString extId{QString::fromUtf8(cand->externalId.id.c_str())};
+    const bool ok{controller_.rejectScrapeCandidate(
+        kind_, queryEdit_->text().trimmed(), yearSpin_->value(), prov, extId)};
+    statusLabel_->setText(ok ? QStringLiteral("Rejected %1:%2").arg(prov, extId)
+                             : QStringLiteral("Failed to reject candidate"));
 }
 
 void ScrapeMatchDialog::onPosterReady(const QString& posterUrl) {

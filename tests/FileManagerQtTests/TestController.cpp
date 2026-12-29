@@ -1252,4 +1252,47 @@ TEST(TestFileManagerQt, RunScraperDoctorOffThreadAndRedacted) {
     EXPECT_EQ(static_cast<std::size_t>(ctrl.lastScraperDoctorResults().size()), 32U);
 }
 
+TEST(FileManagerQtTest, MatchPinsPersistAndStaleRefreshProtectsManualEdits) {
+    tfm::test::MockFileSystem fs{};
+    ASSERT_EQ(fs.createDirs("/data"), tfm::file::FileError::Ok);
+    tfm::qt::FileManagerController ctrl{fs};
+
+    const QString pinsPath{QStringLiteral("/data/match_pins.json")};
+    EXPECT_FALSE(ctrl.loadMatchPins(pinsPath)); // Not created yet, but binds path.
+    ASSERT_TRUE(ctrl.pinScrapeCandidate(
+        tfm::scraper::ScraperMediaKind::Movie, QStringLiteral("Dune"), 2021,
+        QStringLiteral("tmdb"), QStringLiteral("438631")));
+    ASSERT_TRUE(ctrl.rejectScrapeCandidate(
+        tfm::scraper::ScraperMediaKind::Movie, QStringLiteral("Dune"), 2021,
+        QStringLiteral("tmdb"), QStringLiteral("100")));
+    EXPECT_TRUE(fs.exists("/data/match_pins.json"));
+
+    // Reload into a fresh controller instance to verify disk persistence.
+    tfm::qt::FileManagerController reloaded{fs};
+    ASSERT_TRUE(reloaded.loadMatchPins(pinsPath));
+    EXPECT_EQ(reloaded.matchPinStore().size(), 1U);
+
+    // Seed a movie and verify refreshStaleMovieFields preserves manual edit and refreshes stale.
+    tfm::media::Movie local{};
+    local.title = "Manual Title";
+    local.plot = "Old plot";
+    ctrl.movieModel()->setMovies({local});
+
+    tfm::media::FieldProvenanceMap prov{};
+    tfm::media::markFieldManual(prov, "title", 1000LL);
+    prov["plot"] = tfm::media::FieldOrigin{"tmdb", 1000LL, false};
+
+    tfm::media::Movie scraped{};
+    scraped.title = "Scraper Title";
+    scraped.plot = "Fresh plot";
+
+    const std::int64_t nowMs{1000LL + (40LL * 86400000LL)};
+    const int updated{ctrl.refreshStaleMovieFields(0, scraped, prov, nowMs, 30LL, "imdb")};
+    EXPECT_EQ(updated, 1);
+    ASSERT_EQ(ctrl.movieModel()->movies().size(), 1U);
+    EXPECT_EQ(ctrl.movieModel()->movies()[0U].title, "Manual Title");
+    EXPECT_EQ(ctrl.movieModel()->movies()[0U].plot, "Fresh plot");
+    EXPECT_EQ(prov["plot"].providerId, "imdb");
+}
+
 } // namespace

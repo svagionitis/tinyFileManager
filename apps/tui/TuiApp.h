@@ -13,6 +13,7 @@
 #include "ExactDuplicateFinder.h"
 #include "FileScanner.h"
 #include "FolderWatchService.h"
+#include "MatchPinStore.h"
 #include "IFileSystem.h"
 #include "IHttpClient.h"
 #include "ITerminal.h"
@@ -127,6 +128,7 @@ private:
     VirtualScreen screen_{80U, 24U};
     tfm::media::LibraryWorkspace* workspace_{nullptr};
     tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
+    tfm::scraper::MatchPinStore matchPinStore_{};
     TuiActionContext actionCtx_{};
     std::vector<tfm::scraper::SearchResult> scrapeCandidates_{};
     tfm::media::Movie scrapeMovie_{};

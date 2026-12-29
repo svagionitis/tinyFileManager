@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <QList>
@@ -38,6 +39,7 @@
 #include "ISubtitleGenerator.h"
 #include "KodiRpcClient.h"
 #include "LibraryWorkspace.h"
+#include "MatchPinStore.h"
 #include "MediaServerRefresh.h"
 #include "MetaScraper.h"
 #include "MissingEpisodeDetector.h"
@@ -56,6 +58,7 @@
 #include "StillFrameGrabber.h"
 #include "MusicTableModel.h"
 #include "IHttpClient.h"
+#include "FieldProvenance.h"
 #include "MetadataMerge.h"
 #include "ScanSettings.h"
 #include "ScrapeCandidateModel.h"
@@ -179,6 +182,42 @@ public:
     [[nodiscard]] std::vector<tfm::scraper::ProviderDiag> lastScraperDoctorResults() const {
         return lastDoctorResults_;
     }
+
+    /// @brief Pin an external ID for future scrape searches (persisted to match_pins.json).
+    [[nodiscard]] bool pinScrapeCandidate(tfm::scraper::ScraperMediaKind kind,
+                                          const QString& title,
+                                          int year,
+                                          const QString& providerId,
+                                          const QString& externalId);
+
+    /// @brief Remove a pinned match override for the given media key.
+    [[nodiscard]] bool unpinScrapeMatch(tfm::scraper::ScraperMediaKind kind,
+                                        const QString& title,
+                                        int year);
+
+    /// @brief Reject a candidate so future scrape searches filter it out.
+    [[nodiscard]] bool rejectScrapeCandidate(tfm::scraper::ScraperMediaKind kind,
+                                             const QString& title,
+                                             int year,
+                                             const QString& providerId,
+                                             const QString& externalId);
+
+    /// @brief Access the loaded MatchPinStore (read-only).
+    [[nodiscard]] const tfm::scraper::MatchPinStore& matchPinStore() const noexcept {
+        return matchPinStore_;
+    }
+
+    /// @brief Bind and load match_pins.json from a persistent file path.
+    [[nodiscard]] bool loadMatchPins(const QString& filePath);
+
+    /// @brief Refresh only expired, non-manual movie fields using FieldProvenanceMap.
+    /// @return Number of fields updated on the target movie row.
+    [[nodiscard]] int refreshStaleMovieFields(int movieRow,
+                                              const tfm::media::Movie& scraped,
+                                              tfm::media::FieldProvenanceMap& provMap,
+                                              std::int64_t nowMs,
+                                              std::int64_t maxAgeDays,
+                                              std::string_view providerId);
 
     /// @brief Search configured scrapers asynchronously and populate scrapeCandidateModel().
     /// @param[in] providerSlug Specific provider slug, or "all" / empty for fan-out.
@@ -1038,6 +1077,8 @@ private:
     tfm::scraper::ScraperRegistry* scraperRegistry_{nullptr};
     tfm::scraper::IHttpClient* httpClient_{nullptr};
     std::vector<tfm::scraper::ProviderDiag> lastDoctorResults_{};
+    tfm::scraper::MatchPinStore matchPinStore_{};
+    std::string matchPinsPath_{};
     std::uint64_t syncBandwidthBps_{0U};
     bool syncEnableResume_{true};
     bool syncEnableLockfiles_{true};

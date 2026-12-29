@@ -554,7 +554,7 @@ void TuiApp::executeScrapeAction(TuiPendingAction action) {
         query.mediaKind = kind;
         scrapeCandidates_.clear();
         const tfm::scraper::ScraperError err{
-            session.search(state_.scrapeProvider, query, scrapeCandidates_)};
+            session.search(state_.scrapeProvider, query, scrapeCandidates_, &matchPinStore_)};
         if ((err != tfm::scraper::ScraperError::Ok) || scrapeCandidates_.empty()) {
             state_.statusText = "Scrape: no matching candidates";
             return;

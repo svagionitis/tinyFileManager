@@ -205,6 +205,10 @@ void TuiActions::searchArtwork(TuiState& state, TuiActionContext& ctx) {
         static_cast<void>(tfm::scraper::ArtworkDownloader::aggregateArtwork(
             artProvs, extId, tfm::scraper::ScraperMediaKind::Movie,
             tfm::scraper::LanguageCode::english(), ctx.artCandidates));
+        tfm::scraper::ArtworkQualityPolicy artPolicy{};
+        artPolicy.preferTextless = true;
+        tfm::scraper::ArtworkDownloader::rankArtwork(
+            ctx.artCandidates, tfm::scraper::LanguageCode::english(), artPolicy);
     }
     if (!trProvs.empty()) {
         static_cast<void>(tfm::scraper::ArtworkDownloader::aggregateTrailers(
@@ -303,6 +307,16 @@ void TuiActions::searchSubtitles(TuiState& state, TuiActionContext& ctx) {
     tfm::scraper::SubtitleQuery q{tfm::scraper::SubtitleDownloader::parseQueryFromPath(videoPath)};
     static_cast<void>(tfm::scraper::SubtitleDownloader::aggregateSearch(
         *ctx.fs, subProvs, videoPath, std::move(q), ctx.subCandidates));
+    tfm::scraper::SubtitleMatchContext matchCtx{};
+    matchCtx.videoFileName = videoPath;
+    if ((ctx.workspace != nullptr) && (state.selectedIdx < ctx.workspace->movies().size()) &&
+        !ctx.workspace->movies()[state.selectedIdx].files.empty()) {
+        const double fps{ctx.workspace->movies()[state.selectedIdx].files[0U].tech.frameRateFps};
+        if (fps > 0.0) {
+            matchCtx.videoFps = static_cast<float>(fps);
+        }
+    }
+    tfm::scraper::SubtitleDownloader::rankCandidates(ctx.subCandidates, matchCtx);
 
     state.modalLines.clear();
     for (const tfm::scraper::SubtitleResult& s : ctx.subCandidates) {
@@ -354,7 +368,9 @@ void TuiActions::downloadSubtitle(TuiState& state, TuiActionContext& ctx) {
     const tfm::file::FileError fErr{tfm::scraper::SubtitleDownloader::saveSidecar(
         *ctx.fs, videoPath, cand, payload,
         tfm::scraper::SubtitleCollisionPolicy::Overwrite,
-        tfm::scraper::HiSuffixPolicy::OmitHi, saved)};
+        tfm::scraper::HiSuffixPolicy::OmitHi,
+        tfm::scraper::EncodingPolicy::NormalizeToUtf8,
+        tfm::scraper::SubtitleEncoding::Auto, saved)};
     state.statusText = (fErr == tfm::file::FileError::Ok)
                            ? ("Saved subtitle -> " + saved)
                            : "Subtitle save failed";

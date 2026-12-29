@@ -423,11 +423,35 @@ CliExitCode CliApp::runSubs(const CliRequest& req) {
         meta.language = parsedLang.has_value() ? *parsedLang : tfm::scraper::LanguageCode::english();
         meta.format = "srt";
         std::string savedPath{};
+        tfm::scraper::SubtitleEncoding encHint{tfm::scraper::SubtitleEncoding::Auto};
+        if (tfm::file::equalsIgnoreCase(req.subsEncoding, "auto") || req.subsEncoding.empty()) {
+            encHint = tfm::scraper::SubtitleEncoding::Auto;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "utf8")) {
+            encHint = tfm::scraper::SubtitleEncoding::Utf8;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "utf16le")) {
+            encHint = tfm::scraper::SubtitleEncoding::Utf16Le;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "utf16be")) {
+            encHint = tfm::scraper::SubtitleEncoding::Utf16Be;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "cp1253") ||
+                   tfm::file::equalsIgnoreCase(req.subsEncoding, "windows-1253")) {
+            encHint = tfm::scraper::SubtitleEncoding::Windows1253;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "cp1252") ||
+                   tfm::file::equalsIgnoreCase(req.subsEncoding, "windows-1252")) {
+            encHint = tfm::scraper::SubtitleEncoding::Windows1252;
+        } else if (tfm::file::equalsIgnoreCase(req.subsEncoding, "latin1") ||
+                   tfm::file::equalsIgnoreCase(req.subsEncoding, "iso-8859-1")) {
+            encHint = tfm::scraper::SubtitleEncoding::Iso88591;
+        } else {
+            err_ << "Error: Invalid subtitle encoding: " << req.subsEncoding << "\n";
+            return CliExitCode::UsageError;
+        }
         const tfm::file::FileError saveErr{tfm::scraper::SubtitleDownloader::saveSidecar(
             fs_, req.filePath, meta, srtText,
             req.subsOverwrite ? tfm::scraper::SubtitleCollisionPolicy::Overwrite
                               : tfm::scraper::SubtitleCollisionPolicy::SkipExisting,
-            tfm::scraper::HiSuffixPolicy::OmitHi, savedPath)};
+            tfm::scraper::HiSuffixPolicy::OmitHi,
+            tfm::scraper::EncodingPolicy::NormalizeToUtf8,
+            encHint, savedPath)};
         if (saveErr != tfm::file::FileError::Ok) {
             err_ << "Failed to save generated subtitle sidecar\n";
             return CliExitCode::RuntimeError;
