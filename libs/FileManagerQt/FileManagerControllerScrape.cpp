@@ -102,6 +102,20 @@ std::vector<tfm::scraper::ScraperOptionDef> FileManagerController::scraperConfig
     return provider->configSchema();
 }
 
+QString FileManagerController::defaultBaseUrl(const QString& providerId) const
+{
+    if (scraperRegistry_ == nullptr) {
+        return QString {};
+    }
+    const std::string slug { providerId.trimmed().toUtf8().toStdString() };
+    const auto provider { scraperRegistry_->findById(slug) };
+    if (!provider) {
+        return QString {};
+    }
+    const std::string_view url { provider->defaultBaseUrl() };
+    return QString::fromUtf8(url.data(), static_cast<qsizetype>(url.size()));
+}
+
 tfm::scraper::MetaPolicy FileManagerController::buildMetaPolicy(
     const tfm::media::ScrapeSettings& settings)
 {

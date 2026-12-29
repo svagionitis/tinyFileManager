@@ -32,6 +32,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "TVDb"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api4.thetvdb.com/v4"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

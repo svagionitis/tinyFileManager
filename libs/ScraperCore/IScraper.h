@@ -28,6 +28,9 @@ public:
     /// @brief Return human-readable display name.
     [[nodiscard]] virtual std::string_view displayName() const noexcept = 0;
 
+    /// @brief Return canonical default API base URL used when ScraperConfig::baseUrl is empty.
+    [[nodiscard]] virtual std::string_view defaultBaseUrl() const noexcept { return {}; }
+
     /// @brief Return supported scraper capabilities.
     [[nodiscard]] virtual ScraperCaps capabilities() const noexcept = 0;
 

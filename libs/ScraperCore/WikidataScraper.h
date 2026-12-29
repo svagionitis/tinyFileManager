@@ -43,6 +43,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "Wikidata"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://www.wikidata.org"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "Discogs"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api.discogs.com"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

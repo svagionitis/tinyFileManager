@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "TVMaze"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api.tvmaze.com"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

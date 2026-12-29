@@ -40,6 +40,7 @@ public:
     [[nodiscard]] std::string_view displayName() const noexcept override {
         return "OpenSubtitles";
     }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api.opensubtitles.com/api/v1"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

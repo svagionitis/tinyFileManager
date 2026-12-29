@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "OFDb"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://www.ofdb.de"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

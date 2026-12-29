@@ -547,8 +547,10 @@ void ScraperSettingsDialog::rebuildForm(const QString& providerId) {
     formLayout_->addRow(tr("API Key"), apiKeyEdit_);
 
     baseUrlEdit_ = new QLineEdit{formContainer_};
-    baseUrlEdit_->setText(QString::fromStdString(cfg.baseUrl));
-    formLayout_->addRow(tr("Base URL Override"), baseUrlEdit_);
+    const QString defBaseUrl{controller_.defaultBaseUrl(providerId)};
+    baseUrlEdit_->setPlaceholderText(defBaseUrl);
+    baseUrlEdit_->setText(cfg.baseUrl.empty() ? defBaseUrl : QString::fromStdString(cfg.baseUrl));
+    formLayout_->addRow(tr("Base URL"), baseUrlEdit_);
 
     timeoutSpin_ = new QSpinBox{formContainer_};
     timeoutSpin_->setRange(500, 120000);
@@ -662,7 +664,10 @@ void ScraperSettingsDialog::onSaveClicked() {
         cfg.apiKey = tfm::scraper::ApiKey{apiKeyEdit_->text().toStdString()};
     }
     if (baseUrlEdit_ != nullptr) {
-        cfg.baseUrl = baseUrlEdit_->text().trimmed().toStdString();
+        const QString entered{baseUrlEdit_->text().trimmed()};
+        const QString defBaseUrl{controller_.defaultBaseUrl(activeProviderId_)};
+        cfg.baseUrl = (entered.isEmpty() || entered == defBaseUrl) ? std::string{}
+                                                                   : entered.toStdString();
     }
     if (timeoutSpin_ != nullptr) {
         cfg.timeoutMs = static_cast<std::uint32_t>(timeoutSpin_->value());

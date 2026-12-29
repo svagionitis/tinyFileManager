@@ -32,6 +32,7 @@ public:
     [[nodiscard]] std::string_view displayName() const noexcept override {
         return "Gestdown (Addic7ed)";
     }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api.gestdown.info"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

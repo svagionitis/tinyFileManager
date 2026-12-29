@@ -32,6 +32,7 @@ public:
     [[nodiscard]] std::string_view displayName() const noexcept override {
         return "YIFY Subtitles";
     }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://yifysubtitles.ch"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

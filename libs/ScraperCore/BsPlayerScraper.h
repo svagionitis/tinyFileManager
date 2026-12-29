@@ -30,6 +30,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "BSPlayer"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "http://api.bsplayer-subtitles.com/v1.php"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

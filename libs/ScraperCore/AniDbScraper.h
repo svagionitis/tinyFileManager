@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "AniDB"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "http://api.anidb.net:9001"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

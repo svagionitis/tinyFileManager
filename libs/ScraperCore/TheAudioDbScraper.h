@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "TheAudioDB"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://www.theaudiodb.com/api/v1/json"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

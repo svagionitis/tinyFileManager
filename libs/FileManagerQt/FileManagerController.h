@@ -167,6 +167,9 @@ public:
     [[nodiscard]] std::vector<tfm::scraper::ScraperOptionDef> scraperConfigSchema(
         const QString& providerId) const;
 
+    /// @brief Return canonical default API base URL for a scraper provider.
+    [[nodiscard]] QString defaultBaseUrl(const QString& providerId) const;
+
     /// @brief Load persisted ScraperConfig for providerId (missing file returns defaults).
     [[nodiscard]] bool loadScraperConfig(const QString& providerId,
                                          tfm::scraper::ScraperConfig& outCfg) const;

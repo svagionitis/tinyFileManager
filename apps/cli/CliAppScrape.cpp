@@ -993,7 +993,18 @@ CliExitCode CliApp::runScraper(const CliRequest& req) {
             err_ << "Error: Failed to load config for " << req.scraperProviderId << "\n";
             return CliExitCode::RuntimeError;
         }
-        out_ << tfm::scraper::ScraperConfigStore::toRedactedJson(cfg, schema);
+        const std::string_view defUrl{provider->defaultBaseUrl()};
+        const std::string_view effUrl{
+            cfg.baseUrl.empty() ? defUrl : std::string_view{cfg.baseUrl}};
+        std::string json{tfm::scraper::ScraperConfigStore::toRedactedJson(cfg, schema)};
+        const std::size_t closeBrace{json.rfind('}')};
+        if (closeBrace != std::string::npos) {
+            const std::string extra{
+                ",\n  \"defaultBaseUrl\": \"" + CliOutput::escapeJson(defUrl) +
+                "\",\n  \"effectiveBaseUrl\": \"" + CliOutput::escapeJson(effUrl) + "\"\n"};
+            json.insert(closeBrace, extra);
+        }
+        out_ << json;
         return CliExitCode::Ok;
     }
 

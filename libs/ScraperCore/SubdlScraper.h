@@ -30,6 +30,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "Subdl"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://api.subdl.com/api/v1"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;

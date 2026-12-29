@@ -130,10 +130,10 @@ int main(int argc, char* argv[]) {
         tfm::scraper::ScraperConfig cfg{};
         cfg.providerId = p->id().str();
         (void)cfgStore.load(fs, p->id().str(), p->configSchema(), cfg);
-        form.load(p->id().str(), p->configSchema(), cfg);
+        form.load(p->id().str(), p->configSchema(), cfg, p->defaultBaseUrl());
         tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
         copyToBuf(form.apiKey(), apiKeyBuf.data(), apiKeyBuf.size());
-        copyToBuf(form.toConfig().baseUrl, baseUrlBuf.data(), baseUrlBuf.size());
+        copyToBuf(form.effectiveBaseUrl(), baseUrlBuf.data(), baseUrlBuf.size());
     }};
     loadProvider(selectedIdx);
 
@@ -274,7 +274,7 @@ int main(int argc, char* argv[]) {
         if (ImGui::Button("Reset Defaults")) {
             form.resetToDefaults();
             tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
-            baseUrlBuf[0] = '\0';
+            copyToBuf(form.effectiveBaseUrl(), baseUrlBuf.data(), baseUrlBuf.size());
         }
         ImGui::Separator();
         for (const auto& row : form.rows()) {

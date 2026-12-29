@@ -37,7 +37,8 @@ public:
     /// @brief Populate editable rows from a provider schema and current config.
     void load(std::string_view providerId,
               const std::vector<tfm::scraper::ScraperOptionDef>& schema,
-              const tfm::scraper::ScraperConfig& cfg);
+              const tfm::scraper::ScraperConfig& cfg,
+              std::string_view defaultBaseUrl = {});
 
     /// @brief Build a validated ScraperConfig from current rows (clamping Int, validating choices).
     [[nodiscard]] tfm::scraper::ScraperConfig toConfig() const;
@@ -56,6 +57,14 @@ public:
 
     /// @brief Set draft base URL and mark model dirty.
     void setBaseUrl(std::string_view url);
+
+    /// @brief Canonical provider default base URL.
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept { return defaultBaseUrl_; }
+
+    /// @brief Effective URL shown in UI (custom override when non-empty, else default).
+    [[nodiscard]] std::string_view effectiveBaseUrl() const noexcept {
+        return baseUrl_.empty() ? std::string_view{defaultBaseUrl_} : std::string_view{baseUrl_};
+    }
 
     /// @brief Set draft private-base-URL opt-in flag.
     void setAllowPrivate(bool allow) noexcept;
@@ -80,6 +89,7 @@ private:
     std::string providerId_{};
     std::string apiKey_{};
     std::string baseUrl_{};
+    std::string defaultBaseUrl_{};
     bool allowPrivate_{false};
     std::uint32_t timeoutMs_{10000U};
     bool dirty_{false};

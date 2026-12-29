@@ -28,9 +28,11 @@ void SchemaFormModel::clearSecrets() noexcept {
 
 void SchemaFormModel::load(std::string_view providerId,
                            const std::vector<tfm::scraper::ScraperOptionDef>& schema,
-                           const tfm::scraper::ScraperConfig& cfg) {
+                           const tfm::scraper::ScraperConfig& cfg,
+                           std::string_view defaultBaseUrl) {
     clearSecrets();
     providerId_.assign(providerId);
+    defaultBaseUrl_.assign(defaultBaseUrl);
     apiKey_.assign(cfg.apiKey.raw());
     baseUrl_ = cfg.baseUrl;
     allowPrivate_ = cfg.allowPrivateBaseUrl;
@@ -60,7 +62,7 @@ tfm::scraper::ScraperConfig SchemaFormModel::toConfig() const {
     tfm::scraper::ScraperConfig cfg{};
     cfg.providerId = providerId_;
     cfg.apiKey = tfm::scraper::ApiKey{apiKey_};
-    cfg.baseUrl = baseUrl_;
+    cfg.baseUrl = (baseUrl_ == defaultBaseUrl_) ? std::string{} : baseUrl_;
     cfg.allowPrivateBaseUrl = allowPrivate_;
     cfg.timeoutMs = timeoutMs_;
 

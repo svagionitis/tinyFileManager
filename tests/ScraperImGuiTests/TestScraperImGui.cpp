@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -17,6 +18,8 @@
 #include "ScraperUiArgs.h"
 #include "ScraperUiTypes.h"
 #include "ScraperUiWorker.h"
+#include "ScraperUtils.h"
+#include "ZeroHeapGuard.h"
 
 namespace {
 
@@ -62,13 +65,45 @@ TEST(SchemaFormModelTest, LoadsAll32ProvidersAndZeroizesSecrets) {
 
     SchemaFormModel model{};
     for (const auto& p : providers) {
+        tfm::test::ZeroHeapGuard guard{};
+        const std::string_view defUrl{p->defaultBaseUrl()};
+        EXPECT_EQ(guard.allocCount(), 0U);
+        EXPECT_FALSE(defUrl.empty()) << p->id().str();
+        EXPECT_EQ(tfm::scraper::validateBaseUrl(defUrl, false),
+                  tfm::scraper::UrlGuardResult::Ok)
+            << p->id().str() << ": " << defUrl;
+
         tfm::scraper::ScraperConfig cfg{};
         cfg.providerId = p->id().str();
-        model.load(p->id().str(), p->configSchema(), cfg);
+        model.load(p->id().str(), p->configSchema(), cfg, defUrl);
         EXPECT_EQ(model.providerId(), p->id().str());
+        EXPECT_EQ(model.defaultBaseUrl(), defUrl);
+        EXPECT_EQ(model.effectiveBaseUrl(), defUrl);
         EXPECT_FALSE(model.isDirty());
         const tfm::scraper::ScraperConfig roundTrip{model.toConfig()};
         EXPECT_EQ(roundTrip.providerId, p->id().str());
+        EXPECT_TRUE(roundTrip.baseUrl.empty());
+    }
+
+    // Custom override, revert to default, and reset semantics.
+    {
+        tfm::scraper::ScraperConfig baseCfg{};
+        baseCfg.providerId = "tmdb";
+        model.load("tmdb", {}, baseCfg, "https://api.themoviedb.org/3");
+        EXPECT_EQ(model.effectiveBaseUrl(), "https://api.themoviedb.org/3");
+        EXPECT_TRUE(model.toConfig().baseUrl.empty());
+
+        model.setBaseUrl("https://mirror.example/v3");
+        EXPECT_EQ(model.effectiveBaseUrl(), "https://mirror.example/v3");
+        EXPECT_EQ(model.toConfig().baseUrl, "https://mirror.example/v3");
+
+        model.setBaseUrl("https://api.themoviedb.org/3");
+        EXPECT_TRUE(model.toConfig().baseUrl.empty());
+
+        model.setBaseUrl("https://mirror.example/v3");
+        model.resetToDefaults();
+        EXPECT_EQ(model.effectiveBaseUrl(), "https://api.themoviedb.org/3");
+        EXPECT_TRUE(model.toConfig().baseUrl.empty());
     }
 
     // Synthetic schema covering Secret, Int clamping, and SectionLabel.

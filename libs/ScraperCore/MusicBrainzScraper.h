@@ -31,6 +31,7 @@ public:
 
     /// @copydoc IScraperProvider::displayName
     [[nodiscard]] std::string_view displayName() const noexcept override { return "MusicBrainz"; }
+    [[nodiscard]] std::string_view defaultBaseUrl() const noexcept override { return "https://musicbrainz.org/ws/2"; }
 
     /// @copydoc IScraperProvider::capabilities
     [[nodiscard]] ScraperCaps capabilities() const noexcept override;
