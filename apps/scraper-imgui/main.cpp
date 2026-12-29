@@ -23,6 +23,7 @@
 #include "PlatformPaths.h"
 #include "ResponseCache.h"
 #include "SchemaFormModel.h"
+#include "SchemaWidgets.h"
 #include "ScraperConfigStore.h"
 #include "ScraperDoctor.h"
 #include "ScraperRegistry.h"
@@ -120,6 +121,7 @@ int main(int argc, char* argv[]) {
     }
 
     tfm::scraperui::SchemaFormModel form{};
+    tfm::scraperui::SchemaWidgetState widgetState{};
     std::array<char, 512U> apiKeyBuf{};
     std::array<char, 512U> baseUrlBuf{};
     std::array<char, 128U> filterBuf{};
@@ -131,6 +133,7 @@ int main(int argc, char* argv[]) {
         cfg.providerId = p->id().str();
         (void)cfgStore.load(fs, p->id().str(), p->configSchema(), cfg);
         form.load(p->id().str(), p->configSchema(), cfg, p->defaultBaseUrl());
+        widgetState.syncFromModel(form);
         tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
         copyToBuf(form.apiKey(), apiKeyBuf.data(), apiKeyBuf.size());
         copyToBuf(form.effectiveBaseUrl(), baseUrlBuf.data(), baseUrlBuf.size());
@@ -204,8 +207,9 @@ int main(int argc, char* argv[]) {
                          ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings);
 
         const auto& activeProv{providers[selectedIdx]};
-        ImGui::Text("Provider: %s (%s)  |  Mode: %s  |  Cache: %zu entries",
+        ImGui::Text("Provider: %s%s (%s)  |  Mode: %s  |  Cache: %zu entries",
                     activeProv->id().str().c_str(),
+                    form.isDirty() ? "*" : "",
                     std::string{activeProv->displayName()}.c_str(),
                     uiArgs.offline ? "Offline" : "Online",
                     cacheStore->entryCount());
@@ -242,6 +246,11 @@ int main(int argc, char* argv[]) {
                     continue;
                 }
                 if (ImGui::Selectable(slug.c_str(), i == selectedIdx)) {
+                    if (form.isDirty() && (i != selectedIdx)) {
+                        pushLogLine(logs,
+                                    "Warning: discarded unsaved changes for " +
+                                        providers[selectedIdx]->id().str());
+                    }
                     selectedIdx = i;
                     loadProvider(i);
                 }
@@ -260,6 +269,20 @@ int main(int argc, char* argv[]) {
         if (ImGui::InputText("Base URL", baseUrlBuf.data(), baseUrlBuf.size())) {
             form.setBaseUrl(baseUrlBuf.data());
         }
+        int timeoutVal{static_cast<int>(form.timeoutMs())};
+        if (ImGui::InputInt("Timeout (ms)", &timeoutVal)) {
+            const std::uint32_t clamped{
+                (timeoutVal < 0) ? 0U : static_cast<std::uint32_t>(timeoutVal)};
+            form.setTimeoutMs(clamped);
+        }
+        bool allowPriv{form.allowPrivate()};
+        if (ImGui::Checkbox("Allow Private / Local Base URL", &allowPriv)) {
+            form.setAllowPrivate(allowPriv);
+        }
+        if (allowPriv) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4{0.95F, 0.75F, 0.25F, 1.0F}, "SSRF guard relaxed");
+        }
         if (ImGui::Button("Save Config")) {
             const auto cfg{form.toConfig()};
             if (cfgStore.save(fs, activeProv->configSchema(), cfg) == tfm::file::FileError::Ok) {
@@ -273,14 +296,12 @@ int main(int argc, char* argv[]) {
         ImGui::SameLine();
         if (ImGui::Button("Reset Defaults")) {
             form.resetToDefaults();
+            widgetState.syncFromModel(form);
             tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
             copyToBuf(form.effectiveBaseUrl(), baseUrlBuf.data(), baseUrlBuf.size());
         }
         ImGui::Separator();
-        for (const auto& row : form.rows()) {
-            ImGui::TextUnformatted(row.def.label.empty() ? row.def.key.c_str()
-                                                         : row.def.label.c_str());
-        }
+        tfm::scraperui::drawSchemaForm(form, widgetState);
         ImGui::EndChild();
 
         ImGui::BeginChild("Logs", ImVec2{0.0F, 0.0F}, true);
@@ -302,6 +323,7 @@ int main(int argc, char* argv[]) {
     }
 
     worker.stop();
+    widgetState.clearSecrets();
     form.clearSecrets();
     tfm::scraper::secureZero(apiKeyBuf.data(), apiKeyBuf.size());
     ImGui_ImplOpenGL3_Shutdown();

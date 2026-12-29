@@ -101,9 +101,23 @@ TEST(SchemaFormModelTest, LoadsAll32ProvidersAndZeroizesSecrets) {
         EXPECT_TRUE(model.toConfig().baseUrl.empty());
 
         model.setBaseUrl("https://mirror.example/v3");
+        model.setTimeoutMs(10U);
+        EXPECT_EQ(model.timeoutMs(), 500U);
+        EXPECT_TRUE(model.isDirty());
+        model.setTimeoutMs(999999U);
+        EXPECT_EQ(model.timeoutMs(), 120000U);
+        model.setTimeoutMs(25000U);
+        model.setAllowPrivate(true);
+        EXPECT_TRUE(model.allowPrivate());
+        const auto overrideCfg{model.toConfig()};
+        EXPECT_EQ(overrideCfg.timeoutMs, 25000U);
+        EXPECT_TRUE(overrideCfg.allowPrivateBaseUrl);
+
         model.resetToDefaults();
         EXPECT_EQ(model.effectiveBaseUrl(), "https://api.themoviedb.org/3");
         EXPECT_TRUE(model.toConfig().baseUrl.empty());
+        EXPECT_EQ(model.timeoutMs(), 10000U);
+        EXPECT_FALSE(model.allowPrivate());
     }
 
     // Synthetic schema covering Secret, Int clamping, and SectionLabel.

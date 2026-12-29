@@ -59,6 +59,8 @@ if(TFM_HAS_IMGUI)
 
     add_executable(tfm-scraper-gui
         main.cpp
+        SchemaWidgets.h
+        SchemaWidgets.cpp
     )
 
     target_link_libraries(tfm-scraper-gui PRIVATE

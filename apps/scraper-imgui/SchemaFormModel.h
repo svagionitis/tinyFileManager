@@ -69,6 +69,15 @@ public:
     /// @brief Set draft private-base-URL opt-in flag.
     void setAllowPrivate(bool allow) noexcept;
 
+    /// @brief Return whether private/loopback baseUrl targets are allowed.
+    [[nodiscard]] bool allowPrivate() const noexcept { return allowPrivate_; }
+
+    /// @brief Return current request timeout in milliseconds.
+    [[nodiscard]] std::uint32_t timeoutMs() const noexcept { return timeoutMs_; }
+
+    /// @brief Set request timeout clamped to [500, 120000] ms and mark form dirty.
+    void setTimeoutMs(std::uint32_t ms) noexcept;
+
     /// @brief Update a row's value by option key (validates type and bounds).
     [[nodiscard]] bool setRowValue(std::string_view key,
                                    const tfm::scraper::ScraperOptionValue& val);

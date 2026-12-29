@@ -3,6 +3,7 @@
 #include "SchemaFormModel.h"
 
 #include <cstddef>
+#include <cstdint>
 
 #include <string>
 #include <string_view>
@@ -104,6 +105,19 @@ void SchemaFormModel::setBaseUrl(std::string_view url) {
 
 void SchemaFormModel::setAllowPrivate(bool allow) noexcept {
     allowPrivate_ = allow;
+    dirty_ = true;
+}
+
+void SchemaFormModel::setTimeoutMs(std::uint32_t ms) noexcept {
+    constexpr std::uint32_t kMinMs{500U};
+    constexpr std::uint32_t kMaxMs{120000U};
+    if (ms < kMinMs) {
+        timeoutMs_ = kMinMs;
+    } else if (ms > kMaxMs) {
+        timeoutMs_ = kMaxMs;
+    } else {
+        timeoutMs_ = ms;
+    }
     dirty_ = true;
 }
 

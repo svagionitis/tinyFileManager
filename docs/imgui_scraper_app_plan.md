@@ -1,6 +1,6 @@
 # Implementation Plan: Standalone Dear ImGui Scraper App (`apps/scraper-imgui`)
 
-> Parent roadmap: [scraper_enhancements_roadmap.md](scraper_enhancements_roadmap.md) (Section 2.8) | Prerequisite: [http_client_driver_plan.md](http_client_driver_plan.md) | Related: [scraper_interface_options_plan.md](scraper_interface_options_plan.md) | [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md) | [scraper_diagnostics_provenance_plan.md](scraper_diagnostics_provenance_plan.md)
+> Parent roadmap: [scraper_enhancements_roadmap.md](scraper_enhancements_roadmap.md) (Section 2.8) | Prerequisite: [http_client_driver_plan.md](http_client_driver_plan.md) | Follow-up features: [imgui_scraper_features_plan.md](imgui_scraper_features_plan.md) | Related: [scraper_interface_options_plan.md](scraper_interface_options_plan.md) | [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md) | [scraper_diagnostics_provenance_plan.md](scraper_diagnostics_provenance_plan.md)
 
 Detailed plan for a **default-on, zero-Qt standalone desktop GUI** (`tfm-scraper-gui`) built with **Dear ImGui** on top of existing `libs/ScraperCore`, `libs/MediaCore`, and `libs/FileCore`.
 
