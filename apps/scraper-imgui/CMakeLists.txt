@@ -1,0 +1,71 @@
+add_library(ScraperUiCore STATIC
+    ScraperUiTypes.h
+    ScraperUiArgs.h
+    ScraperUiArgs.cpp
+    SchemaFormModel.h
+    SchemaFormModel.cpp
+    ScraperUiWorker.h
+    ScraperUiWorker.cpp
+)
+
+target_include_directories(ScraperUiCore PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(ScraperUiCore PUBLIC
+    ScraperCore
+    MediaCore
+    FileCore
+    Threads::Threads
+)
+
+apply_compiler_flags(ScraperUiCore)
+enforce_zero_qt(ScraperUiCore)
+
+if(TFM_HAS_IMGUI)
+    if(TFM_IMGUI_LIB)
+        find_library(_tfm_stb_lib NAMES stb)
+        add_library(imgui_vendor STATIC
+            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl.cpp"
+            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_opengl3.cpp"
+        )
+        target_link_libraries(imgui_vendor PUBLIC
+            "${TFM_IMGUI_LIB}"
+            PkgConfig::TFM_SDL2
+            OpenGL::GL
+        )
+        if(_tfm_stb_lib)
+            target_link_libraries(imgui_vendor PUBLIC "${_tfm_stb_lib}")
+        endif()
+    else()
+        add_library(imgui_vendor STATIC
+            "${TFM_IMGUI_SOURCE_DIR}/imgui.cpp"
+            "${TFM_IMGUI_SOURCE_DIR}/imgui_draw.cpp"
+            "${TFM_IMGUI_SOURCE_DIR}/imgui_tables.cpp"
+            "${TFM_IMGUI_SOURCE_DIR}/imgui_widgets.cpp"
+            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl.cpp"
+            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_opengl3.cpp"
+        )
+        target_link_libraries(imgui_vendor PUBLIC
+            PkgConfig::TFM_SDL2
+            OpenGL::GL
+        )
+    endif()
+
+    target_include_directories(imgui_vendor SYSTEM PUBLIC
+        "${TFM_IMGUI_SOURCE_DIR}"
+        "${TFM_IMGUI_SOURCE_DIR}/backends"
+    )
+
+    add_executable(tfm-scraper-gui
+        main.cpp
+    )
+
+    target_link_libraries(tfm-scraper-gui PRIVATE
+        ScraperUiCore
+        imgui_vendor
+    )
+
+    apply_compiler_flags(tfm-scraper-gui)
+    enforce_zero_qt(tfm-scraper-gui)
+endif()

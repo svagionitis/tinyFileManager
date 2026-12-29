@@ -2,7 +2,7 @@
 
 > Parent roadmap: [scraper_enhancements_roadmap.md](scraper_enhancements_roadmap.md) (Section 2.8) | Prerequisite: [http_client_driver_plan.md](http_client_driver_plan.md) | Related: [scraper_interface_options_plan.md](scraper_interface_options_plan.md) | [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md) | [scraper_diagnostics_provenance_plan.md](scraper_diagnostics_provenance_plan.md)
 
-Detailed plan for an **opt-in, zero-Qt standalone desktop GUI** (`tfm-scraper-gui`) built with **Dear ImGui** on top of existing `libs/ScraperCore`, `libs/MediaCore`, and `libs/FileCore`.
+Detailed plan for a **default-on, zero-Qt standalone desktop GUI** (`tfm-scraper-gui`) built with **Dear ImGui** on top of existing `libs/ScraperCore`, `libs/MediaCore`, and `libs/FileCore`.
 
 Instead of building 32 separate binaries (one per provider), this plan builds **one provider-agnostic executable** that discovers all providers via `ScraperRegistry`, renders per-provider configuration dynamically from `IScraperProvider::configSchema()`, and exposes capability-driven tabs (`Metadata`, `Music`, `Artwork`, `Subtitles`, `Trailers`, `Doctor`, `Diff/Pins`). Per-provider launch is supported via `--provider <slug>` (or thin OS launcher scripts).
 
@@ -68,13 +68,22 @@ flowchart TD
 
 ## 3. Build & Dependency Strategy
 
-Add opt-in CMake flags in root [CMakeLists.txt](../CMakeLists.txt) and [Dependencies.cmake](../cmake/Dependencies.cmake), leaving existing `tfm-cli`, `tfm-tui`, and `tfm-gui` builds untouched when disabled:
+Add CMake options in root [CMakeLists.txt](../CMakeLists.txt) and [Dependencies.cmake](../cmake/Dependencies.cmake), leaving existing `tfm-cli`, `tfm-tui`, and `tfm-gui` builds untouched when disabled or when no window/GPU backend is present:
 
-| Option | Default | Purpose |
+| Option | Default | Values & Behavior |
 | :--- | :--- | :--- |
-| `TFM_BUILD_SCRAPER_IMGUI` | `OFF` | Builds `ScraperUiCore` and `tfm-scraper-gui`. |
-| `TFM_FETCH_IMGUI` | `OFF` | Optionally fetches pinned Dear ImGui + SDL/GLFW backend when not vendored or installed. |
+| `TFM_BUILD_SCRAPER_IMGUI` | `ON` | Builds headless `ScraperUiCore` (always when `ON`) and `tfm-scraper-gui` when Dear ImGui + SDL2/GLFW + OpenGL3 are available. |
+| `TFM_FETCH_IMGUI` | `AUTO` | `AUTO`: use vendored/system ImGui if found, else fetch pinned Dear ImGui via `FetchContent` (fail-soft if offline/no window backend). `ON`: require ImGui (`FATAL_ERROR` if missing). `OFF`: never fetch; use local/system ImGui only. |
 | `TFM_IMGUI_ENABLE_IMAGES` | `OFF` | Enables optional JPEG/PNG/WebP preview decoding into GPU textures (e.g., `stb_image` + optional `libwebp`). |
+
+### Resolution Order for `TFM_FETCH_IMGUI=AUTO`
+
+1. Prefer local/vendored `third_party/imgui` or system `find_package(imgui)` if present.
+2. Otherwise check for a window/GL backend (`SDL2` or `glfw3` + `OpenGL`).
+3. If a backend is found and `TFM_FETCH_IMGUI` is `AUTO` or `ON`, fetch pinned Dear ImGui via `FetchContent`.
+4. If no backend is found or fetch fails:
+   - `AUTO`: emit a status message, keep building headless `ScraperUiCore` + tests, and skip only the `tfm-scraper-gui` executable.
+   - `ON`: fail configure with `FATAL_ERROR`.
 
 ### Compiler Warning & Compliance Isolation
 
@@ -177,20 +186,19 @@ Support per-provider workflows with zero duplicated builds:
 
 Each step follows `Step -> verify: [check]`:
 
-1. **Production `IHttpClient` driver + DNS rebinding guard** (separate prerequisite change):
-   - Implement cross-platform HTTP/TLS client with timeout, `maxBodyBytes`, `Retry-After`, and post-resolution SSRF check.
-   - Verify: unit/loopback tests pass for GET/POST, TLS verification, timeout, `429 Retry-After`, and blocked private IP redirects.
-2. **CMake opt-in wiring & isolated `imgui_vendor` target:**
-   - Add `TFM_BUILD_SCRAPER_IMGUI`, `TFM_FETCH_IMGUI`, and `TFM_IMGUI_ENABLE_IMAGES` options.
-   - Verify: default build (`TFM_BUILD_SCRAPER_IMGUI=OFF`) is unchanged; opt-in build compiles cleanly with `-Werror` on `ScraperUiCore`.
-3. **Headless `ScraperUiCore` (`ScraperUiArgs`, `SchemaFormModel`, `ScraperUiWorker`, `ScraperUiState`):**
-   - Implement arg parsing, schema-to-form mapping (including `Secret` zeroization and validation), bounded worker queue with `CancelToken`, and result/diff view models.
-   - Verify: new headless GTest suite (`tests/ScraperImGuiTests/`) runs without display/GPU under ASan/UBSan and TSan.
-4. **Minimal ImGui shell (`main.cpp`, `ImGuiTheme`, `ImGuiViews`):**
-   - Boot SDL/GLFW + OpenGL3, render provider sidebar, dynamic `Config` tab, and redacted log pane.
-   - Verify: launches in `--offline` mode, switches across all 32 providers, validates/saves config atomically.
+1. **Production `IHttpClient` driver + DNS rebinding guard** (*Implemented* — [http_client_driver_plan.md](http_client_driver_plan.md)):
+   - `CurlHttpClient` (`TFM_ENABLE_CURL=AUTO`), `WinHttpClient` (`TFM_ENABLE_WINHTTP`), `NullHttpClient`, and `makeHttpClient()` are implemented and tested.
+2. **CMake wiring & isolated `imgui_vendor` target** (*Implemented*):
+   - Added `TFM_BUILD_SCRAPER_IMGUI=ON`, `TFM_FETCH_IMGUI=AUTO` (`AUTO`/`ON`/`OFF`), and `TFM_IMGUI_ENABLE_IMAGES=OFF`.
+   - Verified `AUTO` builds headless `ScraperUiCore` + `TestScraperImGui` cleanly when Dear ImGui is not vendored.
+3. **Headless `ScraperUiCore` (`ScraperUiArgs`, `SchemaFormModel`, `ScraperUiWorker`)** (*Implemented*):
+   - Implemented arg parsing, schema-to-form mapping (including `Secret` zeroization and validation), and bounded worker queue with `CancelToken`.
+   - Verified headless GTest suite (`tests/ScraperImGuiTests/`) runs without display/GPU.
+4. **Minimal ImGui shell (`main.cpp`)** (*Implemented*):
+   - Boots SDL2 + OpenGL3 with system `libimgui-dev` (`libstb` linked when using `libimgui.a`) or fetched ImGui (`TFM_FETCH_IMGUI=AUTO`/`ON`), renders provider filter sidebar, dynamic config editor (`Save Config` / `Reset Defaults`, masked `API Key`), async `Doctor` / `Cancel` controls, and redacted log pane.
+   - Verified compile, link (`-Werror`), `--help`, and arg-validation smoke tests cleanly.
 5. **Capability tabs (`Metadata`, `Music`, `Artwork`, `Subtitles`, `Trailers`, `Pins & Retry`, `Doctor`):**
-   - Wire each tab to `ScraperUiWorker` and existing `ScraperCore` APIs; verify cancel responsiveness mid-request.
+   - Wire each tab to `ScraperUiWorker` and existing `ScraperCore` APIs (`SqliteResponseCacheStore`, `BatchRetryRunner`, `SubtitleArchive`, `field_provenance` via `ICatalogStore`); verify cancel responsiveness mid-request.
    - Verify: manual smoke test + headless mock-HTTP integration tests covering every capability tab and error state.
 6. **Optional artwork texture previews (`TextureCache` behind `TFM_IMGUI_ENABLE_IMAGES`):**
    - Enforce bounded LRU count, byte cap, magic-byte sniffing, and max dimensions.
