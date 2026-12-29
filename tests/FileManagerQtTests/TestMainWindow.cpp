@@ -37,6 +37,7 @@
 #include "MediaFilesModel.h"
 #include "MovieTableModel.h"
 #include "MusicTableModel.h"
+#include "NullHttpClient.h"
 #include "ScraperSettingsDialog.h"
 #include "StorageMapWidget.h"
 #include "TestQtHelpers.h"
@@ -2657,6 +2658,35 @@ TEST(FileManagerQtTest, ScraperSettingsDialogCheckHealthButton) {
     EXPECT_TRUE(healthBtn->isEnabled());
     EXPECT_FALSE(healthLabel->text().isEmpty());
     EXPECT_TRUE(healthLabel->text().contains(QStringLiteral("no_http_client")));
+}
+
+TEST(FileManagerQtTest, ScraperSettingsDialogListsAllBuiltInProvidersAndSelectsFirst) {
+    MockFileSystem fs{};
+    FileManagerController ctrl{fs};
+    tfm::scraper::NullHttpClient nullHttp{};
+    tfm::scraper::ScraperRegistry reg{};
+    reg.registerBuiltins(nullHttp, nullptr, ctrl.responseCache());
+    ctrl.setHttpClient(&nullHttp);
+    ctrl.setScraperRegistry(&reg);
+
+    tfm::qt::ScraperSettingsDialog dlg{ctrl};
+    auto* provList{dlg.findChild<QListWidget*>(QStringLiteral("providerList"))};
+    auto* preferredCombo{dlg.findChild<QComboBox*>(QStringLiteral("commonPreferredCombo"))};
+    ASSERT_NE(provList, nullptr);
+    ASSERT_NE(preferredCombo, nullptr);
+    EXPECT_EQ(provList->count(), 32);
+    EXPECT_GE(preferredCombo->count(), 32);
+    EXPECT_EQ(provList->currentRow(), 0);
+    EXPECT_FALSE(provList->findItems(QStringLiteral("tmdb"), Qt::MatchExactly).isEmpty());
+
+    auto* allowPriv{dlg.findChild<QCheckBox*>(QStringLiteral("allowPrivateBaseUrlChk"))};
+    ASSERT_NE(allowPriv, nullptr);
+    EXPECT_FALSE(allowPriv->isChecked());
+
+    // Safe teardown clears raw pointers before reg and nullHttp unwind.
+    ctrl.setScraperRegistry(nullptr);
+    ctrl.setHttpClient(nullptr);
+    EXPECT_TRUE(ctrl.allScraperIds().isEmpty());
 }
 
 } // namespace
