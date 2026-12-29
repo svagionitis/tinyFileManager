@@ -139,7 +139,7 @@ flowchart TD
 | **Automatic batch retry scheduler** | `BatchRetryRunner` ([batch_retry_scheduler_plan.md](batch_retry_scheduler_plan.md)) | **Implemented.** Cooperative `BatchRetryRunner` (`runOnce()` + RAII background thread), `tfm-cli scraper retry run`, and `FileManagerController::runRetryTickOnce()`. |
 | **Win32 custom DACL tightening** | `LocalFileSystem::setPrivateMode()` | Deferred from [scraper_security_hardening_plan.md](scraper_security_hardening_plan.md); replace reliance on per-user profile ACLs with explicit `SetNamedSecurityInfoW` DACLs for shared directories. |
 | **Standalone Dear ImGui scraper app** | `apps/scraper-imgui` (opt-in, zero Qt) | Single provider-agnostic UI binary (`--provider <slug>`) driven by `ScraperRegistry`, `configSchema()`, and capability interfaces. |
-| **Stale registry provider count** | [ScraperRegistry.h](../libs/ScraperCore/ScraperRegistry.h) | Doxygen comment says "24 built-in ScraperCore providers"; [ScraperRegistry.cpp](../libs/ScraperCore/ScraperRegistry.cpp) registers 32. |
+| **Stale registry provider count** | [ScraperRegistry.h](../libs/ScraperCore/ScraperRegistry.h) ([scraper_registry_count_fix_plan.md](scraper_registry_count_fix_plan.md)) | **Implemented.** Updated `ScraperRegistry.h:36` Doxygen comment to `"all built-in ScraperCore providers"`; `ScraperRegistry.cpp` registers 32. |
 
 ---
 

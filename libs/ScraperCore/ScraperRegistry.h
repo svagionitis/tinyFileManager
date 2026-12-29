@@ -33,7 +33,7 @@ public:
     /// @brief Return all registered providers sorted by ScraperId.
     [[nodiscard]] std::vector<std::shared_ptr<IScraperProvider>> listAll() const;
 
-    /// @brief Register all 24 built-in ScraperCore providers bound to http, limiter, and cache.
+    /// @brief Register all built-in ScraperCore providers bound to http, limiter, and cache.
     /// @param[in,out] http HTTP client seam.
     /// @param[in,out] limiter Optional shared RateLimiter.
     /// @param[in,out] cache Optional shared ResponseCache.
