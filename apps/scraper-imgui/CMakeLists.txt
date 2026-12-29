@@ -29,10 +29,18 @@ apply_compiler_flags(ScraperUiCore)
 enforce_zero_qt(ScraperUiCore)
 
 if(TFM_HAS_IMGUI)
+    # Dear ImGui >= 1.89.3 renamed imgui_impl_sdl.{h,cpp} to imgui_impl_sdl2.{h,cpp}.
+    if(EXISTS "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl2.cpp")
+        set(_tfm_imgui_sdl_src "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl2.cpp")
+        set(_tfm_imgui_sdl2_def TFM_IMGUI_HAS_SDL2_BACKEND=1)
+    else()
+        set(_tfm_imgui_sdl_src "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl.cpp")
+        set(_tfm_imgui_sdl2_def "")
+    endif()
     if(TFM_IMGUI_LIB)
         find_library(_tfm_stb_lib NAMES stb)
         add_library(imgui_vendor STATIC
-            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl.cpp"
+            "${_tfm_imgui_sdl_src}"
             "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_opengl3.cpp"
         )
         target_link_libraries(imgui_vendor PUBLIC
@@ -49,7 +57,7 @@ if(TFM_HAS_IMGUI)
             "${TFM_IMGUI_SOURCE_DIR}/imgui_draw.cpp"
             "${TFM_IMGUI_SOURCE_DIR}/imgui_tables.cpp"
             "${TFM_IMGUI_SOURCE_DIR}/imgui_widgets.cpp"
-            "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_sdl.cpp"
+            "${_tfm_imgui_sdl_src}"
             "${TFM_IMGUI_BACKEND_DIR}/imgui_impl_opengl3.cpp"
         )
         target_link_libraries(imgui_vendor PUBLIC
@@ -62,6 +70,9 @@ if(TFM_HAS_IMGUI)
         "${TFM_IMGUI_SOURCE_DIR}"
         "${TFM_IMGUI_SOURCE_DIR}/backends"
     )
+    if(_tfm_imgui_sdl2_def)
+        target_compile_definitions(imgui_vendor PUBLIC "${_tfm_imgui_sdl2_def}")
+    endif()
 
     add_executable(tfm-scraper-gui
         main.cpp

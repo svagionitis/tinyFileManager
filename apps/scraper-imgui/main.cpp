@@ -18,7 +18,11 @@
 #include <SDL_opengl.h>
 #include <imgui.h>
 #include <imgui_impl_opengl3.h>
+#if defined(TFM_IMGUI_HAS_SDL2_BACKEND)
+#include <imgui_impl_sdl2.h>
+#else
 #include <imgui_impl_sdl.h>
+#endif
 
 #include "ActorThumbCache.h"
 #include "ArtworkDownloader.h"

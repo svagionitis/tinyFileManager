@@ -187,10 +187,16 @@ if(_tfm_curl_mode STREQUAL "AUTO" OR _tfm_curl_mode STREQUAL "ON")
         set(TFM_HAS_CURL ON)
         if(NOT TARGET TFM::CURL)
             add_library(TFM::CURL INTERFACE IMPORTED)
-            set_target_properties(TFM::CURL PROPERTIES
-                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${CURL_INCLUDE_DIRS}"
-                INTERFACE_LINK_LIBRARIES "${CURL_LIBRARIES}"
-            )
+            if(TARGET CURL::libcurl)
+                # Use INTERFACE link rather than ALIAS because vcpkg defines CURL::libcurl as an ALIAS.
+                target_link_libraries(TFM::CURL INTERFACE CURL::libcurl)
+            else()
+                set_target_properties(TFM::CURL PROPERTIES
+                    INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${CURL_INCLUDE_DIRS}"
+                )
+                # target_link_libraries accepts optimized/debug keywords from FindCURL on Windows/vcpkg.
+                target_link_libraries(TFM::CURL INTERFACE ${CURL_LIBRARIES})
+            endif()
         endif()
         message(STATUS "ScraperCore HTTP backend: libcurl ${CURL_VERSION_STRING} enabled")
     elseif(_tfm_curl_mode STREQUAL "ON")
