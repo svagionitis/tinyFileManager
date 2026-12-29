@@ -266,17 +266,11 @@ if(TFM_BUILD_SCRAPER_IMGUI)
             URL https://github.com/ocornut/imgui/archive/refs/tags/v1.91.8.tar.gz
             DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         )
-        FetchContent_GetProperties(imgui)
-        if(NOT imgui_POPULATED)
-            if(_tfm_imgui_mode STREQUAL "ON")
-                FetchContent_Populate(imgui)
-            else()
-                execute_process(
-                    COMMAND "${CMAKE_COMMAND}" -E echo "ScraperImGui: Dear ImGui not found locally; attempting FetchContent (AUTO)..."
-                )
-                FetchContent_Populate(imgui)
-            endif()
+        if(_tfm_imgui_mode STREQUAL "AUTO")
+            message(STATUS "ScraperImGui: Dear ImGui not found locally; attempting FetchContent (AUTO)...")
         endif()
+        # Dear ImGui v1.91.8 has no CMakeLists.txt; MakeAvailable downloads/extracts it and sets imgui_SOURCE_DIR (CMP0169).
+        FetchContent_MakeAvailable(imgui)
         if(EXISTS "${imgui_SOURCE_DIR}/imgui.h")
             set(TFM_IMGUI_SOURCE_DIR "${imgui_SOURCE_DIR}")
             set(TFM_IMGUI_BACKEND_DIR "${imgui_SOURCE_DIR}/backends")
