@@ -268,6 +268,6 @@ Each step follows `Step -> verify: [check]`:
 
 ## 6. Out of Scope / Deferred
 
-- **Statistical encoding detection (CJK/Arabic `uchardet`/ICU):** deferred to keep Tier 1 dependency-free.
-- **Multi-entry ZIP subtitle pickers / RAR/7z archives:** `extractSubtitlePayload()` extracts the first valid subtitle entry in a PKZIP archive only.
+- **Statistical encoding detection (CJK/Arabic `uchardet`/ICU):** tracked in [subtitle_encoding_and_archives_plan.md](subtitle_encoding_and_archives_plan.md).
+- **Multi-entry ZIP subtitle pickers / RAR/7z archives:** tracked in [subtitle_encoding_and_archives_plan.md](subtitle_encoding_and_archives_plan.md).
 - **Automatic background retry daemon:** callers invoke `BatchRetryQueue::collectDue()` explicitly when online or from scheduled CLI/GUI refresh runs.

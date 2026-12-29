@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "SubtitleArchive.h"
 #include "FileTypes.h"
 #include "IFileSystem.h"
 #include "IScraper.h"
@@ -625,6 +626,32 @@ bool isSafeZipName(std::string_view name) noexcept {
 }
 
 } // namespace
+
+bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes,
+                                                const ArchiveSelectQuery& query,
+                                                std::string& outText,
+                                                std::string* outEntryName) {
+    outText.clear();
+    if (outEntryName != nullptr) {
+        outEntryName->clear();
+    }
+    if (rawBytes.empty() || rawBytes.size() > kMaxPayloadBytes) {
+        return false;
+    }
+    const ArchiveKind kind{sniffArchiveKind(rawBytes)};
+    if (kind == ArchiveKind::PlainText) {
+        if (rawBytes.find('\0') != std::string_view::npos) {
+            return false;
+        }
+        outText.assign(rawBytes.data(), rawBytes.size());
+        return true;
+    }
+    if (kind == ArchiveKind::Zip) {
+        return extractBestZipSub(rawBytes, query, kMaxPayloadBytes, outText, outEntryName);
+    }
+    // RAR and 7z require an external argv-only extractor (extractWithExtTool).
+    return false;
+}
 
 bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes, std::string& outText) {
     outText.clear();

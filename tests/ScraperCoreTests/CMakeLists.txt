@@ -14,6 +14,7 @@ add_executable(TestScraperCore
     TestMusicScrapers.cpp
     TestWikidataScraper.cpp
     TestSubtitleDownloader.cpp
+    TestEncodingAndArchives.cpp
     TestArtworkDownloader.cpp
     TestMatchingQuality.cpp
     TestNetNewCapabilities.cpp

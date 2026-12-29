@@ -23,6 +23,7 @@ enum class SubtitleEncoding : std::uint8_t {
     Windows1252, ///< Western European legacy codepage (CP1252).
     Windows1251, ///< Cyrillic legacy codepage (CP1251).
     Windows1250, ///< Central European legacy codepage (CP1250).
+    Windows1256, ///< Arabic legacy codepage (CP1256).
     Iso88591     ///< Latin-1 byte-to-codepoint identity mapping.
 };
 
@@ -59,6 +60,16 @@ struct EncodingConvertResult final {
 [[nodiscard]] SubtitleEncoding detectSubtitleEncoding(
     std::string_view bytes,
     SubtitleEncoding fallback = SubtitleEncoding::Windows1252) noexcept;
+
+/// @brief Heuristic 8-bit codepage detector scanning at most 64 KiB (zero-heap, noexcept).
+/// @param[in] bytes Raw non-UTF-8 subtitle bytes.
+/// @param[in] fallback Codepage returned when sample is too short or ambiguous.
+/// @param[out] outConfidence Optional normalized confidence in [0.0F, 1.0F].
+/// @return Detected SubtitleEncoding (never returns Auto).
+[[nodiscard]] SubtitleEncoding detectEncodingSample(
+    std::string_view bytes,
+    SubtitleEncoding fallback = SubtitleEncoding::Windows1252,
+    float* outConfidence = nullptr) noexcept;
 
 /// @brief Detect and normalize subtitle payload bytes to clean UTF-8 with LF line endings.
 /// @param[in] rawBytes Raw subtitle bytes (non-empty, <= kMaxPayloadBytes = 4 MiB).

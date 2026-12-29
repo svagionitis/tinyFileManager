@@ -12,6 +12,10 @@
 #include "AsciiUtils.h"
 #include "SubtitleDownloader.h"
 
+#if defined(TFM_HAS_UCHARDET)
+#include <uchardet.h>
+#endif
+
 namespace tfm::scraper {
 
 namespace {
@@ -74,6 +78,26 @@ constexpr std::array<std::uint16_t, 128U> kCp1250{{
     0x010DU, 0x00E9U, 0x0119U, 0x00EBU, 0x011BU, 0x00EDU, 0x00EEU, 0x010FU,
     0x0111U, 0x0144U, 0x0148U, 0x00F3U, 0x00F4U, 0x0151U, 0x00F6U, 0x00F7U,
     0x0159U, 0x016FU, 0x00FAU, 0x0171U, 0x00FCU, 0x00FDU, 0x0163U, 0x02D9U
+}};
+
+// Windows-1256 (Arabic) mapping for bytes 0x80..0xFF. 0x0000 marks undefined slots.
+constexpr std::array<std::uint16_t, 128U> kCp1256{{
+    0x20ACU, 0x067EU, 0x201AU, 0x0192U, 0x201EU, 0x2026U, 0x2020U, 0x2021U,
+    0x02C6U, 0x2030U, 0x0679U, 0x2039U, 0x0152U, 0x0686U, 0x0698U, 0x0688U,
+    0x06AFU, 0x2018U, 0x2019U, 0x201CU, 0x201DU, 0x2022U, 0x2013U, 0x2014U,
+    0x06A9U, 0x2122U, 0x0691U, 0x203AU, 0x0153U, 0x200CU, 0x200DU, 0x06BAU,
+    0x00A0U, 0x060CU, 0x00A2U, 0x00A3U, 0x00A4U, 0x00A5U, 0x00A6U, 0x00A7U,
+    0x00A8U, 0x00A9U, 0x06BEU, 0x00ABU, 0x00ACU, 0x00ADU, 0x00AEU, 0x00AFU,
+    0x00B0U, 0x00B1U, 0x00B2U, 0x00B3U, 0x00B4U, 0x00B5U, 0x00B6U, 0x00B7U,
+    0x00B8U, 0x00B9U, 0x061BU, 0x00BBU, 0x00BCU, 0x00BDU, 0x00BEU, 0x061FU,
+    0x06C1U, 0x0621U, 0x0622U, 0x0623U, 0x0624U, 0x0625U, 0x0626U, 0x0627U,
+    0x0628U, 0x0629U, 0x062AU, 0x062BU, 0x062CU, 0x062DU, 0x062EU, 0x062FU,
+    0x0630U, 0x0631U, 0x0632U, 0x0633U, 0x0634U, 0x0635U, 0x0636U, 0x00D7U,
+    0x0637U, 0x0638U, 0x0639U, 0x063AU, 0x0640U, 0x0641U, 0x0642U, 0x0643U,
+    0x00E0U, 0x0644U, 0x00E2U, 0x0645U, 0x0646U, 0x0647U, 0x0648U, 0x00E7U,
+    0x00E8U, 0x00E9U, 0x00EAU, 0x00EBU, 0x0649U, 0x064AU, 0x00EEU, 0x00EFU,
+    0x064BU, 0x064CU, 0x064DU, 0x064EU, 0x00F4U, 0x064FU, 0x0650U, 0x00F7U,
+    0x0651U, 0x00F9U, 0x0652U, 0x00FBU, 0x00FCU, 0x200EU, 0x200FU, 0x06D2U
 }};
 
 // Windows-1252 (Western) mapping for bytes 0x80..0x9F. 0xA0..0xFF match Unicode directly.
@@ -218,6 +242,9 @@ void appendUtf8(std::string& out, std::uint32_t cp) {
         } else if (enc == SubtitleEncoding::Windows1250) {
             const std::uint16_t mapped{kCp1250[b - 0x80U]};
             cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
+        } else if (enc == SubtitleEncoding::Windows1256) {
+            const std::uint16_t mapped{kCp1256[b - 0x80U]};
+            cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
         } else if (enc == SubtitleEncoding::Windows1252 && b < 0xA0U) {
             const std::uint16_t mapped{kCp1252Extra[b - 0x80U]};
             cp = (mapped == 0U) ? 0xFFFDU : static_cast<std::uint32_t>(mapped);
@@ -356,6 +383,10 @@ SubtitleEncoding defaultFallbackForLang(LanguageCode lang) noexcept {
         tfm::file::equalsIgnoreCase(code, "slv")) {
         return SubtitleEncoding::Windows1250;
     }
+    if (tfm::file::equalsIgnoreCase(code, "ar") ||
+        tfm::file::equalsIgnoreCase(code, "ara")) {
+        return SubtitleEncoding::Windows1256;
+    }
     return SubtitleEncoding::Windows1252;
 }
 
@@ -377,6 +408,178 @@ SubtitleEncoding detectSubtitleEncoding(std::string_view bytes,
         return SubtitleEncoding::Windows1252;
     }
     return fallback;
+}
+
+SubtitleEncoding detectEncodingSample(std::string_view bytes,
+                                      SubtitleEncoding fallback,
+                                      float* outConfidence) noexcept {
+    if (outConfidence != nullptr) {
+        *outConfidence = 0.0F;
+    }
+    const SubtitleEncoding safeFb{
+        (fallback == SubtitleEncoding::Auto) ? SubtitleEncoding::Windows1252 : fallback};
+    if (hasUtf8Bom(bytes)) {
+        if (outConfidence != nullptr) {
+            *outConfidence = 1.0F;
+        }
+        return SubtitleEncoding::Utf8;
+    }
+    if (hasUtf16LeBom(bytes)) {
+        if (outConfidence != nullptr) {
+            *outConfidence = 1.0F;
+        }
+        return SubtitleEncoding::Utf16Le;
+    }
+    if (hasUtf16BeBom(bytes)) {
+        if (outConfidence != nullptr) {
+            *outConfidence = 1.0F;
+        }
+        return SubtitleEncoding::Utf16Be;
+    }
+    if (isValidUtf8(bytes)) {
+        if (outConfidence != nullptr) {
+            *outConfidence = 1.0F;
+        }
+        return SubtitleEncoding::Utf8;
+    }
+
+#if defined(TFM_HAS_UCHARDET)
+    if (uchardet_t ud{::uchardet_new()}) {
+        const std::size_t maxLen{(bytes.size() < 65536U) ? bytes.size() : 65536U};
+        if (::uchardet_handle_data(ud, bytes.data(), maxLen) == 0) {
+            ::uchardet_data_end(ud);
+            const char* cs{::uchardet_get_charset(ud)};
+            if (cs != nullptr) {
+                const std::string_view name{cs};
+                SubtitleEncoding mapped{SubtitleEncoding::Auto};
+                if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1253")) {
+                    mapped = SubtitleEncoding::Windows1253;
+                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1251")) {
+                    mapped = SubtitleEncoding::Windows1251;
+                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1250")) {
+                    mapped = SubtitleEncoding::Windows1250;
+                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1256")) {
+                    mapped = SubtitleEncoding::Windows1256;
+                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1252")) {
+                    mapped = SubtitleEncoding::Windows1252;
+                } else if (tfm::file::equalsIgnoreCase(name, "ISO-8859-1")) {
+                    mapped = SubtitleEncoding::Iso88591;
+                }
+                if (mapped != SubtitleEncoding::Auto) {
+                    ::uchardet_delete(ud);
+                    if (outConfidence != nullptr) {
+                        *outConfidence = 0.85F;
+                    }
+                    return mapped;
+                }
+            }
+        }
+        ::uchardet_delete(ud);
+    }
+#endif
+
+    constexpr std::size_t kMaxSample{64U * 1024U};
+    const std::size_t limit{(bytes.size() < kMaxSample) ? bytes.size() : kMaxSample};
+    std::uint32_t highCount{0U};
+    std::int32_t s1253{0};
+    std::int32_t s1251{0};
+    std::int32_t s1256{0};
+    std::int32_t s1250{0};
+    std::int32_t s1252{0};
+
+    for (std::size_t i{0U}; i < limit; ++i) {
+        const std::uint8_t b{u8Byte(bytes[i])};
+        if (b < 0x80U) {
+            continue;
+        }
+        ++highCount;
+        // Penalize undefined slots in each legacy codepage.
+        if (kCp1253[b - 0x80U] == 0U) {
+            s1253 -= 6;
+        }
+        if (kCp1251[b - 0x80U] == 0U) {
+            s1251 -= 6;
+        }
+        if (kCp1250[b - 0x80U] == 0U) {
+            s1250 -= 6;
+        }
+        if (b < 0xA0U && kCp1252Extra[b - 0x80U] == 0U) {
+            s1252 -= 6;
+        }
+
+        // Greek lowercase alpha..omega (0xE1..0xF9) and accented (0xDC..0xFE).
+        if ((b >= 0xDCU && b <= 0xF9U) || b == 0xFEU) {
+            s1253 += 2;
+        }
+        if (b == 0xE1U || b == 0xE5U || b == 0xEFU || b == 0xF4U || b == 0xF3U || b == 0xF1U) {
+            s1253 += 1;
+        }
+        // Cyrillic lowercase a..ya (0xE0..0xFF) + high-frequency letters.
+        if (b >= 0xE0U) {
+            s1251 += 2;
+        }
+        if (b == 0xE0U || b == 0xE5U || b == 0xE8U || b == 0xEEU || b == 0xF2U || b == 0xF0U) {
+            s1251 += 1;
+        }
+        // Arabic letters in CP1256 (0xC1..0xDA, 0xDF..0xED) and Arabic punctuation.
+        if ((b >= 0xC1U && b <= 0xDAU) || b == 0xDFU || b == 0xE1U || b == 0xE3U || b == 0xE4U ||
+            b == 0xE5U || b == 0xE6U || b == 0xECU || b == 0xEDU) {
+            s1256 += 2;
+        }
+        if (b == 0xC7U || b == 0xE1U || b == 0xEDU || b == 0xE3U || b == 0xE6U || b == 0xC8U ||
+            b == 0xD1U || b == 0xA1U || b == 0xBAU || b == 0xBFU) {
+            s1256 += 2;
+        }
+        // Central European diacritics in CP1250.
+        if (b == 0xA3U || b == 0xA5U || b == 0xAFU || b == 0xB3U || b == 0xB9U || b == 0xBFU ||
+            b == 0x8CU || b == 0x8FU || b == 0x9CU || b == 0x9FU || b == 0xE6U || b == 0xEAU ||
+            b == 0xF1U || b == 0xF3U || b == 0xE8U || b == 0xECU || b == 0xF8U || b == 0xF9U) {
+            s1250 += 3;
+        }
+        // Western European common accented letters in CP1252.
+        if (b == 0xE0U || b == 0xE7U || b == 0xE8U || b == 0xE9U || b == 0xEAU || b == 0xEBU ||
+            b == 0xEDU || b == 0xF1U || b == 0xF3U || b == 0xF4U || b == 0xF6U || b == 0xFCU ||
+            b == 0xDFU) {
+            s1252 += 2;
+        }
+    }
+
+    if (highCount < 16U) {
+        return safeFb;
+    }
+
+    struct Cand final {
+        SubtitleEncoding enc;
+        std::int32_t score;
+    };
+    const std::array<Cand, 5U> cands{{
+        {SubtitleEncoding::Windows1253, s1253},
+        {SubtitleEncoding::Windows1251, s1251},
+        {SubtitleEncoding::Windows1256, s1256},
+        {SubtitleEncoding::Windows1250, s1250},
+        {SubtitleEncoding::Windows1252, s1252},
+    }};
+    Cand best{cands[0]};
+    std::int32_t second{-1000000};
+    for (std::size_t i{1U}; i < cands.size(); ++i) {
+        if (cands[i].score > best.score) {
+            second = best.score;
+            best = cands[i];
+        } else if (cands[i].score > second) {
+            second = cands[i].score;
+        }
+    }
+    const std::int32_t margin{best.score - second};
+    const float conf{(best.score > 0 && margin > 0)
+                         ? static_cast<float>(margin) / static_cast<float>(best.score)
+                         : 0.0F};
+    if (outConfidence != nullptr) {
+        *outConfidence = (conf > 1.0F) ? 1.0F : conf;
+    }
+    if ((best.score <= 0) || (margin < static_cast<std::int32_t>(highCount / 8U))) {
+        return safeFb;
+    }
+    return best.enc;
 }
 
 EncodingConvertResult normalizeSubtitleUtf8(std::string_view rawBytes,

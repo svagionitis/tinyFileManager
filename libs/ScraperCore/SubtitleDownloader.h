@@ -13,6 +13,7 @@
 #include "IScraper.h"
 #include "ScraperTypes.h"
 #include "ScraperValueObjects.h"
+#include "SubtitleArchive.h"
 #include "SubtitleEncoding.h"
 
 namespace tfm::file {
@@ -179,6 +180,17 @@ public:
     /// @return True on valid subtitle extraction; false on unsafe/malformed/compressed-only data.
     [[nodiscard]] static bool extractSubtitlePayload(std::string_view rawBytes,
                                                      std::string& outText);
+
+    /// @brief Validate plain text or pick the best matching entry inside a multi-entry ZIP archive.
+    /// @param[in] rawBytes Raw HTTP response bytes (plain text or archive).
+    /// @param[in] query Season/episode/language/video-name ranking hint.
+    /// @param[out] outText Extracted subtitle bytes (<= 4 MiB, zero NUL bytes).
+    /// @param[out] outEntryName Optional selected archive entry filename.
+    /// @return True on success; false for unsupported RAR/7z without external tool or unsafe data.
+    [[nodiscard]] static bool extractSubtitlePayload(std::string_view rawBytes,
+                                                     const ArchiveSelectQuery& query,
+                                                     std::string& outText,
+                                                     std::string* outEntryName = nullptr);
 
     /// @brief Search across multiple ISubtitleScraper providers, deduplicate, and rank candidates.
     /// @param[in] fs Filesystem seam used to compute OpenSubtitlesHash once.
