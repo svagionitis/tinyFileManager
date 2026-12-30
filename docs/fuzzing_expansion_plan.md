@@ -106,6 +106,8 @@ Register each target in [tests/fuzzing/CMakeLists.txt](../tests/fuzzing/CMakeLis
 
 ## 5. Phase 3 — Runner Script Ergonomics & Coverage Reports
 
+Detailed plan: [docs/fuzzing_phase3_runner_coverage_plan.md](fuzzing_phase3_runner_coverage_plan.md).
+
 Add matching flags to both [scripts/Run-Fuzzer.ps1](../scripts/Run-Fuzzer.ps1) and [scripts/run_fuzzer.sh](../scripts/run_fuzzer.sh):
 
 | PowerShell Flag | Bash Flag | Default | libFuzzer Behavior |

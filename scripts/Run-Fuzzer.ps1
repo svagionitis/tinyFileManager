@@ -4,8 +4,9 @@
 
 .EXAMPLE
     .\scripts\Run-Fuzzer.ps1 -Target fuzz_zip_inflate -Seconds 30
-    .\scripts\Run-Fuzzer.ps1 -Target all -Seconds 15
-    .\scripts\Run-Fuzzer.ps1 -BuildOnly -Reconfigure
+    .\scripts\Run-Fuzzer.ps1 -Target fuzz_zip_inflate -Seconds 15 -Jobs 2 -MaxLen 16384
+    .\scripts\Run-Fuzzer.ps1 -Target fuzz_zip_inflate -Merge
+    .\scripts\Run-Fuzzer.ps1 -Target fuzz_zip_inflate -Seconds 10 -ReportCoverage
 #>
 param(
     [ValidateSet(
@@ -29,13 +30,29 @@ param(
     [int]$Seconds = 30,
     [string]$BuildDir = "build-fuzz",
     [string]$CorpusDir = "tests\fuzzing\corpus",
+    [string]$WorkCorpusDir = "",
     [string]$DictDir = "tests\fuzzing\dict",
+    [string]$ArtifactDir = "",
+    [int]$Jobs = 1,
+    [int]$MaxLen = 0,
+    [switch]$Merge,
+    [switch]$ReportCoverage,
     [switch]$Reconfigure,
     [switch]$Clean,
     [switch]$BuildOnly
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($ReportCoverage -and -not $PSBoundParameters.ContainsKey("BuildDir")) {
+    $BuildDir = "build-fuzz-cov"
+}
+if ($WorkCorpusDir -eq "") {
+    $WorkCorpusDir = Join-Path $BuildDir "corpus"
+}
+if ($ArtifactDir -eq "") {
+    $ArtifactDir = Join-Path $BuildDir "artifacts"
+}
 
 $allTargets = @(
     "fuzz_nfo_parser",
@@ -54,7 +71,11 @@ $allTargets = @(
     "fuzz_http_utils"
 )
 
-foreach ($tool in @("clang", "clang++", "ninja", "cmake")) {
+$requiredTools = @("clang", "clang++", "ninja", "cmake")
+if ($ReportCoverage) {
+    $requiredTools += @("llvm-profdata", "llvm-cov")
+}
+foreach ($tool in $requiredTools) {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         Write-Error "Required tool '$tool' not found on PATH."
         exit 1
@@ -68,6 +89,7 @@ if ($Clean -and (Test-Path $BuildDir)) {
 }
 
 if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
+    $covFlag = if ($ReportCoverage) { "ON" } else { "OFF" }
     $cmakeArgs = @(
         "-B", $BuildDir,
         "-G", "Ninja",
@@ -76,6 +98,7 @@ if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
         "-DCMAKE_C_COMPILER=clang",
         "-DCMAKE_CXX_COMPILER=clang++",
         "-DTFM_ENABLE_FUZZING=ON",
+        "-DENABLE_COVERAGE=$covFlag",
         "-DTFM_BUILD_TESTS=ON",
         "-DTFM_ENABLE_QT=OFF",
         "-DTFM_ENABLE_FFMPEG=OFF",
@@ -84,7 +107,7 @@ if ($Reconfigure -or -not (Test-Path (Join-Path $BuildDir "CMakeCache.txt"))) {
         "-DTFM_BUILD_SCRAPER_IMGUI=OFF",
         "-DTFM_ENABLE_CURL=OFF"
     )
-    Write-Host "Configuring libFuzzer build in '$BuildDir' (Clang + Ninja)..."
+    Write-Host "Configuring libFuzzer build in '$BuildDir' (Clang + Ninja, coverage=$covFlag)..."
     cmake @cmakeArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
@@ -106,6 +129,11 @@ if (Test-Path $asanDllDir) {
 }
 
 $fuzzBinDir = Join-Path $BuildDir "tests\fuzzing"
+$profileDir = Join-Path $BuildDir "profiles"
+if ($ReportCoverage) {
+    New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+}
+
 foreach ($t in $targets) {
     $exe = Join-Path $fuzzBinDir "$t.exe"
     if (-not (Test-Path $exe)) {
@@ -114,20 +142,77 @@ foreach ($t in $targets) {
     }
 
     $shortName = $t -replace "^fuzz_", ""
-    $runArgs = @("-max_total_time=$Seconds", "-print_final_stats=1")
+    $workDir = Join-Path $WorkCorpusDir $shortName
+    New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+
+    $targetArtDir = Join-Path $ArtifactDir $t
+    New-Item -ItemType Directory -Force -Path $targetArtDir | Out-Null
+    $artPrefix = "$targetArtDir\"
+
+    $seedDir = Join-Path $CorpusDir $shortName
     $dictFile = Join-Path $DictDir "$shortName.dict"
+
+    if ($Merge) {
+        $mergedDir = Join-Path $WorkCorpusDir "$shortName-merged"
+        New-Item -ItemType Directory -Force -Path $mergedDir | Out-Null
+        $mergeArgs = @("-merge=1", $mergedDir, $workDir)
+        if (Test-Path $seedDir) {
+            $mergeArgs += $seedDir
+        }
+        Write-Host "=== Merging corpus for $t -> $mergedDir ==="
+        & $exe @mergeArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Corpus merge for '$t' exited with code $LASTEXITCODE."
+            exit $LASTEXITCODE
+        }
+        continue
+    }
+
+    $runArgs = @(
+        "-max_total_time=$Seconds",
+        "-print_final_stats=1",
+        "-artifact_prefix=$artPrefix"
+    )
+    if ($Jobs -gt 1) {
+        $runArgs += @("-jobs=$Jobs", "-workers=$Jobs")
+    }
+    if ($MaxLen -gt 0) {
+        $runArgs += "-max_len=$MaxLen"
+    }
     if (Test-Path $dictFile) {
         $runArgs += "-dict=$dictFile"
     }
-    $seedDir = Join-Path $CorpusDir $shortName
+    # Pass writable work dir first so discovered SHA-1 files stay out of tests\fuzzing\corpus.
+    $runArgs += $workDir
     if (Test-Path $seedDir) {
         $runArgs += $seedDir
     }
 
-    Write-Host "=== Running $t ($Seconds s) ==="
+    if ($ReportCoverage) {
+        Get-ChildItem $profileDir -Filter "$t-*.profraw" -ErrorAction SilentlyContinue | Remove-Item -Force
+        $env:LLVM_PROFILE_FILE = Join-Path $profileDir "$t-%p.profraw"
+    }
+
+    Write-Host "=== Running $t ($Seconds s, jobs=$Jobs) ==="
     & $exe @runArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Fuzzer '$t' exited with code $LASTEXITCODE."
         exit $LASTEXITCODE
+    }
+
+    if ($ReportCoverage) {
+        $profraws = @(Get-ChildItem $profileDir -Filter "$t-*.profraw" -ErrorAction SilentlyContinue |
+            Select-Object -ExpandProperty FullName)
+        if ($profraws.Count -gt 0) {
+            $profdata = Join-Path $profileDir "$t.profdata"
+            $profArgs = @("merge", "-sparse") + $profraws + @("-o", $profdata)
+            & llvm-profdata @profArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Host "=== Coverage report for $t ==="
+            & llvm-cov report $exe "-instr-profile=$profdata" "-ignore-filename-regex=third_party|_deps|tests"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } else {
+            Write-Warning "No .profraw files generated for '$t'."
+        }
     }
 }
