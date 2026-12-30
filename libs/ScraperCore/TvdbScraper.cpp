@@ -204,7 +204,6 @@ ScraperError TvdbScraper::search(const ScraperQuery& query,
 ScraperError TvdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
                                      const ScrapeOptions& opts,
                                      tfm::media::Movie& outMovie) {
-    const LanguageCode lang{opts.language};
     tfm::media::TvShow tmp{};
     const ScraperError err{fetchTvShow(extId, opts, tmp)};
     if (err != ScraperError::Ok) {

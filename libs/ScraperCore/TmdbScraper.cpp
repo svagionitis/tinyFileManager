@@ -457,7 +457,6 @@ ScraperError TmdbScraper::fetchArtworkCandidates(const tfm::media::ExternalId& e
 ScraperError TmdbScraper::fetchTrailers(const tfm::media::ExternalId& extId,
                                         const ScrapeOptions& opts,
                                         std::vector<TrailerResult>& outTrailers) {
-    const LanguageCode lang{opts.language};
     return fetchTrailersForKind(extId, ScraperMediaKind::Movie, opts, outTrailers);
 }
 

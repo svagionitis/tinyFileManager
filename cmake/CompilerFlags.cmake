@@ -85,6 +85,16 @@ function(apply_compiler_flags target_name)
             endif()
         endif()
 
+        if(TFM_ENABLE_FUZZING AND NOT target_name MATCHES "^fuzz_")
+            target_compile_options(${target_name} PRIVATE -fsanitize=fuzzer-no-link)
+            if(WIN32)
+                target_compile_definitions(${target_name} PRIVATE
+                    _DISABLE_STRING_ANNOTATION=1
+                    _DISABLE_VECTOR_ANNOTATION=1
+                )
+            endif()
+        endif()
+
         if(ENABLE_COVERAGE)
             if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
                 target_compile_options(${target_name} PRIVATE -fprofile-instr-generate -fcoverage-mapping)

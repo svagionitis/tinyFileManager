@@ -201,7 +201,6 @@ ScraperError TheAudioDbScraper::fetchArtwork(const tfm::media::ExternalId& extId
                                              ScraperMediaKind kind,
                                              const ScrapeOptions& opts,
                                              std::vector<tfm::media::ArtworkRef>& outArtwork) {
-    const LanguageCode lang{opts.language};
     outArtwork.clear();
     if (kind == ScraperMediaKind::Album) {
         tfm::media::Album al{};
@@ -224,7 +223,6 @@ ScraperError TheAudioDbScraper::fetchArtworkCandidates(
     ScraperMediaKind kind,
     const ScrapeOptions& opts,
     std::vector<ArtworkCandidate>& outCandidates) {
-    const LanguageCode lang{opts.language};
     outCandidates.clear();
     std::vector<tfm::media::ArtworkRef> refs{};
     const ScraperError err{fetchArtwork(extId, kind, opts, refs)};

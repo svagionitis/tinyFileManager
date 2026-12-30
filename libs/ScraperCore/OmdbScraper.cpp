@@ -186,7 +186,6 @@ ScraperError OmdbScraper::fetchMovie(const tfm::media::ExternalId& extId,
 ScraperError OmdbScraper::fetchTvShow(const tfm::media::ExternalId& extId,
                                       const ScrapeOptions& opts,
                                       tfm::media::TvShow& outShow) {
-    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
     const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {

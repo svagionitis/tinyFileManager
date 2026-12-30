@@ -232,7 +232,6 @@ ScraperError MpdbScraper::fetchArtwork(const tfm::media::ExternalId& extId,
                                        ScraperMediaKind kind,
                                        const ScrapeOptions& opts,
                                        std::vector<tfm::media::ArtworkRef>& outArtwork) {
-    const LanguageCode lang{opts.language};
     outArtwork.clear();
     if (kind != ScraperMediaKind::Movie) {
         return ScraperError::NotFound;

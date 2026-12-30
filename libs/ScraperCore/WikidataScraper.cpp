@@ -574,7 +574,6 @@ ScraperError WikidataScraper::searchMusic(const ScraperQuery& query,
 ScraperError WikidataScraper::fetchArtist(const tfm::media::ExternalId& extId,
                                           const ScrapeOptions& opts,
                                           tfm::media::Artist& outArtist) {
-    const LanguageCode lang{opts.language};
     tfm::media::TvShow tmp{};
     const ScraperError err{fetchTvShow(extId, opts, tmp)};
     if (err != ScraperError::Ok) {

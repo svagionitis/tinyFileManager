@@ -183,7 +183,6 @@ ScraperError WikipediaScraper::fetchMovie(const tfm::media::ExternalId& extId,
 ScraperError WikipediaScraper::fetchTvShow(const tfm::media::ExternalId& extId,
                                            const ScrapeOptions& opts,
                                            tfm::media::TvShow& outShow) {
-    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
     const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
@@ -206,7 +205,6 @@ ScraperError WikipediaScraper::searchMusic(const ScraperQuery& query,
 ScraperError WikipediaScraper::fetchArtist(const tfm::media::ExternalId& extId,
                                            const ScrapeOptions& opts,
                                            tfm::media::Artist& outArtist) {
-    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
     const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
@@ -223,7 +221,6 @@ ScraperError WikipediaScraper::fetchArtist(const tfm::media::ExternalId& extId,
 ScraperError WikipediaScraper::fetchAlbum(const tfm::media::ExternalId& extId,
                                           const ScrapeOptions& opts,
                                           tfm::media::Album& outAlbum) {
-    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
     const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {
@@ -241,7 +238,6 @@ ScraperError WikipediaScraper::fetchAlbum(const tfm::media::ExternalId& extId,
 ScraperError WikipediaScraper::fetchSong(const tfm::media::ExternalId& extId,
                                          const ScrapeOptions& opts,
                                          tfm::media::Song& outSong) {
-    const LanguageCode lang{opts.language};
     tfm::media::Movie tmp{};
     const ScraperError err{fetchMovie(extId, opts, tmp)};
     if (err != ScraperError::Ok) {

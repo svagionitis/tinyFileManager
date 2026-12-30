@@ -27,8 +27,18 @@ if(TFM_ENABLE_FUZZING)
     function(tfm_add_fuzzer target_name src_file)
         add_executable(${target_name} ${src_file})
         target_link_libraries(${target_name} PRIVATE ${ARGN})
-        target_compile_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
-        target_link_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined)
+        if(WIN32)
+            # Match LLVM's prebuilt Windows libFuzzer runtime (built without MSVC STL ASan annotations).
+            target_compile_definitions(${target_name} PRIVATE
+                _DISABLE_STRING_ANNOTATION=1
+                _DISABLE_VECTOR_ANNOTATION=1
+            )
+            target_compile_options(${target_name} PRIVATE -fsanitize=fuzzer,address -fno-omit-frame-pointer)
+            target_link_options(${target_name} PRIVATE -fsanitize=fuzzer,address)
+        else()
+            target_compile_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+            target_link_options(${target_name} PRIVATE -fsanitize=fuzzer,address,undefined)
+        endif()
         apply_compiler_flags(${target_name})
         enforce_zero_qt(${target_name})
     endfunction()
