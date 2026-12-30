@@ -173,6 +173,15 @@ cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($RunTests) {
+    $vcpkgBinDir = Join-Path $BuildDir "vcpkg_installed\$Triplet\bin"
+    if (Test-Path $vcpkgBinDir) {
+        $resolvedBin = (Resolve-Path $vcpkgBinDir).Path
+        $env:PATH = "$resolvedBin;$env:PATH"
+    }
+    $gstPluginDir = Join-Path $BuildDir "vcpkg_installed\$Triplet\plugins\gstreamer"
+    if (-not $env:GST_PLUGIN_PATH -and (Test-Path $gstPluginDir)) {
+        $env:GST_PLUGIN_PATH = (Resolve-Path $gstPluginDir).Path
+    }
     ctest --test-dir $BuildDir -C $Config --output-on-failure --parallel
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

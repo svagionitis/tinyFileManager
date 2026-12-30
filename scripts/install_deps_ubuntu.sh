@@ -69,7 +69,7 @@ if [[ "${DO_FFMPEG}" -eq 1 ]]; then
     APT_PKGS+=(ffmpeg libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev pkg-config)
 fi
 if [[ "${DO_GSTREAMER}" -eq 1 ]]; then
-    APT_PKGS+=(gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev pkg-config)
+    APT_PKGS+=(gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev pkg-config)
 fi
 if [[ "${DO_QT}" -eq 1 ]]; then
     APT_PKGS+=(qt6-base-dev)

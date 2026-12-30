@@ -21,7 +21,16 @@
     "gstreamer": {
         "description": "Programmatic in-process GStreamer (appsink) media decoder",
         "dependencies": [
-            "gstreamer"
+            {
+                "name": "gstreamer",
+                "features": [
+                    "plugins-base",
+                    "plugins-good",
+                    "plugins-bad",
+                    "plugins-ugly",
+                    "libav"
+                ]
+            }
         ]
     },
     "whisper": {
