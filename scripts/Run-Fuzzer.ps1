@@ -17,7 +17,13 @@ param(
         "fuzz_sevenz_decode",
         "fuzz_zip_inflate",
         "fuzz_renamer_template",
-        "fuzz_peer_frame"
+        "fuzz_peer_frame",
+        "fuzz_media_probe",
+        "fuzz_subtitle_archive",
+        "fuzz_subtitle_codec",
+        "fuzz_sync_state_db",
+        "fuzz_rename_journal",
+        "fuzz_http_utils"
     )]
     [string]$Target = "all",
     [int]$Seconds = 30,
@@ -39,7 +45,13 @@ $allTargets = @(
     "fuzz_sevenz_decode",
     "fuzz_zip_inflate",
     "fuzz_renamer_template",
-    "fuzz_peer_frame"
+    "fuzz_peer_frame",
+    "fuzz_media_probe",
+    "fuzz_subtitle_archive",
+    "fuzz_subtitle_codec",
+    "fuzz_sync_state_db",
+    "fuzz_rename_journal",
+    "fuzz_http_utils"
 )
 
 foreach ($tool in @("clang", "clang++", "ninja", "cmake")) {

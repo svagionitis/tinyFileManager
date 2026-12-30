@@ -83,6 +83,8 @@ Current runner scripts look for `tests/fuzzing/corpus/fuzz_<name>` and do not pa
 
 ## 4. Phase 2 — Add 6 New Fuzz Harnesses
 
+Detailed plan: [docs/fuzzing_phase2_harnesses_plan.md](fuzzing_phase2_harnesses_plan.md).
+
 Register each target in [tests/fuzzing/CMakeLists.txt](../tests/fuzzing/CMakeLists.txt) via `tfm_add_fuzzer()`, add matching entries in both runner scripts, and add a deterministic PRNG regression test for each in [tests/fuzzing/TestFuzzRegression.cpp](../tests/fuzzing/TestFuzzRegression.cpp).
 
 | Target | Library | Entry Points Exercised | Input Cap |

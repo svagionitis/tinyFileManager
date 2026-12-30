@@ -10,13 +10,19 @@
 
 #include "BuiltinMediaProbe.h"
 #include "FileValueObjects.h"
+#include "HttpClientUtils.h"
 #include "JsonLite.h"
 #include "MediaEntities.h"
 #include "MqttCodec.h"
 #include "NfoCodec.h"
 #include "PeerFrameCodec.h"
+#include "RenameJournal.h"
 #include "RenamerEngine.h"
 #include "SevenZDecode.h"
+#include "SrtCodec.h"
+#include "SubtitleArchive.h"
+#include "SubtitleEncoding.h"
+#include "SyncStateDb.h"
 #include "XmlLite.h"
 #include "ZipInflate.h"
 
@@ -163,6 +169,56 @@ TEST(TestFuzzRegression, HandlesAdversarialJsonAndXmlPayloadsSafely) {
             (void)tfm::media::XmlLite::serialize(xRoot);
         }
         (void)tfm::media::XmlLite::unescapeXml(buf);
+    }
+}
+
+TEST(TestFuzzRegression, HandlesAdversarialPhase2ParsersSafely) {
+    std::uint32_t state{0xFA22EED2U};
+    std::vector<std::uint8_t> bytes(256U, 0U);
+    std::string str(256U, '\0');
+    for (std::size_t round{0U}; round < 64U; ++round) {
+        for (std::size_t i{0U}; i < bytes.size(); ++i) {
+            state = (state * 1664525U) + 1013904223U;
+            const auto b{static_cast<std::uint8_t>((state >> 24U) & 0xFFU)};
+            bytes[i] = b;
+            str[i] = static_cast<char>(b);
+        }
+
+        TechInfo tech{};
+        (void)BuiltinMediaProbe::probeBytes(bytes.data(), bytes.size(), tech);
+
+        (void)tfm::scraper::sniffArchiveKind(str);
+        std::vector<tfm::scraper::ArchiveEntry> arcEntries{};
+        if (tfm::scraper::listZipEntries(str, arcEntries)) {
+            for (const tfm::scraper::ArchiveEntry& e : arcEntries) {
+                EXPECT_TRUE(tfm::scraper::isSafeArchiveEntry(e.name));
+            }
+        }
+        std::string subOut{};
+        (void)tfm::scraper::extractBestZipSub(
+            str, tfm::scraper::ArchiveSelectQuery{}, 64U * 1024U, subOut);
+
+        std::uint64_t tsMs{0U};
+        (void)tfm::media::SrtCodec::parseTimestamp(str, tsMs);
+        std::vector<tfm::media::SubtitleCue> cues{};
+        (void)tfm::media::SrtCodec::parseSrt(str, cues);
+        (void)tfm::scraper::normalizeSubtitleUtf8(
+            str, tfm::scraper::SubtitleEncoding::Auto,
+            tfm::scraper::SubtitleEncoding::Windows1252);
+
+        std::vector<tfm::sync::SyncEntry> syncEntries{};
+        (void)tfm::sync::SyncStateDb::parse(bytes, syncEntries);
+
+        tfm::file::RenameJournal journal{};
+        (void)tfm::file::RenameJournalStore::parse(str, journal);
+
+        (void)tfm::scraper::hasCrlfOrNul(str);
+        (void)tfm::scraper::isSensitiveHeader(str);
+        (void)tfm::scraper::isBlockedIpLiteral(str);
+        std::uint32_t retrySec{0U};
+        (void)tfm::scraper::parseRetryAfterLine(str, retrySec);
+        tfm::scraper::ParsedHttpUrl parsedUrl{};
+        (void)tfm::scraper::parseHttpUrl(str, parsedUrl);
     }
 }
 
