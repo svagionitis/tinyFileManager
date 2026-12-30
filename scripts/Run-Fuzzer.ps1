@@ -23,6 +23,7 @@ param(
     [int]$Seconds = 30,
     [string]$BuildDir = "build-fuzz",
     [string]$CorpusDir = "tests\fuzzing\corpus",
+    [string]$DictDir = "tests\fuzzing\dict",
     [switch]$Reconfigure,
     [switch]$Clean,
     [switch]$BuildOnly
@@ -100,8 +101,13 @@ foreach ($t in $targets) {
         exit 1
     }
 
+    $shortName = $t -replace "^fuzz_", ""
     $runArgs = @("-max_total_time=$Seconds", "-print_final_stats=1")
-    $seedDir = Join-Path $CorpusDir $t
+    $dictFile = Join-Path $DictDir "$shortName.dict"
+    if (Test-Path $dictFile) {
+        $runArgs += "-dict=$dictFile"
+    }
+    $seedDir = Join-Path $CorpusDir $shortName
     if (Test-Path $seedDir) {
         $runArgs += $seedDir
     }

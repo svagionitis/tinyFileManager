@@ -11,6 +11,7 @@ TARGET="all"
 SECONDS_LIMIT=30
 BUILD_DIR="build-fuzz"
 CORPUS_DIR="tests/fuzzing/corpus"
+DICT_DIR="tests/fuzzing/dict"
 RECONFIGURE=0
 CLEAN=0
 BUILD_ONLY=0
@@ -33,6 +34,7 @@ Usage: $0 [options]
   --seconds <n>         Max total time per target in seconds (default: 30)
   --build-dir <dir>     CMake build directory (default: build-fuzz)
   --corpus-dir <dir>    Seed corpus root directory (default: tests/fuzzing/corpus)
+  --dict-dir <dir>      Dictionary root directory (default: tests/fuzzing/dict)
   --reconfigure         Force CMake reconfigure
   --clean               Remove build directory before configuring
   --build-only          Build targets without running them
@@ -56,6 +58,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --corpus-dir)
             CORPUS_DIR="${2:-}"
+            shift 2
+            ;;
+        --dict-dir)
+            DICT_DIR="${2:-}"
             shift 2
             ;;
         --reconfigure)
@@ -142,8 +148,13 @@ for t in "${TARGETS[@]}"; do
         exit 1
     fi
 
+    short_name="${t#fuzz_}"
     run_args=("-max_total_time=${SECONDS_LIMIT}" "-print_final_stats=1")
-    seed_dir="${CORPUS_DIR}/${t}"
+    dict_file="${DICT_DIR}/${short_name}.dict"
+    if [[ -f "${dict_file}" ]]; then
+        run_args+=("-dict=${dict_file}")
+    fi
+    seed_dir="${CORPUS_DIR}/${short_name}"
     if [[ -d "${seed_dir}" ]]; then
         run_args+=("${seed_dir}")
     fi
