@@ -288,4 +288,360 @@ TEST(SevenZDecodeTests, IntegratesWithSubtitleDownloaderAndPreservesRarFalse) {
         bytesToStr(rarMagic, sizeof(rarMagic)), ArchiveSelectQuery{}, text, &name));
 }
 
+struct Test7zItem final {
+    std::vector<std::uint16_t> nameUtf16{};
+    std::string data{};
+    bool isDir{false};
+};
+
+std::uint32_t testCrc32(const std::vector<std::uint8_t>& buf) noexcept {
+    std::uint32_t crc{0xFFFFFFFFU};
+    for (const std::uint8_t b : buf) {
+        crc ^= static_cast<std::uint32_t>(b);
+        for (int k{0}; k < 8; ++k) {
+            const std::uint32_t mask{((crc & 1U) != 0U) ? 0xEDB88320U : 0U};
+            crc = (crc >> 1U) ^ mask;
+        }
+    }
+    return ~crc;
+}
+
+void pushVarU64(std::vector<std::uint8_t>& out, std::uint64_t val) {
+    if (val < 0x80U) {
+        out.push_back(static_cast<std::uint8_t>(val));
+        return;
+    }
+    for (std::uint32_t n{1U}; n < 8U; ++n) {
+        const std::uint64_t limit{std::uint64_t{1U} << (7U * (n + 1U))};
+        if (val < limit) {
+            const std::uint32_t shift{8U * n};
+            const std::uint8_t prefix{static_cast<std::uint8_t>((0xFFU << (8U - n)) & 0xFFU)};
+            out.push_back(static_cast<std::uint8_t>(prefix | static_cast<std::uint8_t>(val >> shift)));
+            for (std::uint32_t i{0U}; i < n; ++i) {
+                out.push_back(static_cast<std::uint8_t>((val >> (8U * i)) & 0xFFU));
+            }
+            return;
+        }
+    }
+    out.push_back(0xFFU);
+    for (std::uint32_t i{0U}; i < 8U; ++i) {
+        out.push_back(static_cast<std::uint8_t>((val >> (8U * i)) & 0xFFU));
+    }
+}
+
+void pushLe32(std::vector<std::uint8_t>& out, std::uint32_t v) {
+    for (std::uint32_t i{0U}; i < 4U; ++i) {
+        out.push_back(static_cast<std::uint8_t>((v >> (8U * i)) & 0xFFU));
+    }
+}
+
+void pushLe64(std::vector<std::uint8_t>& out, std::uint64_t v) {
+    for (std::uint32_t i{0U}; i < 8U; ++i) {
+        out.push_back(static_cast<std::uint8_t>((v >> (8U * i)) & 0xFFU));
+    }
+}
+
+std::vector<std::uint16_t> asciiUtf16(std::string_view s) {
+    std::vector<std::uint16_t> out{};
+    out.reserve(s.size());
+    for (const char c : s) {
+        out.push_back(static_cast<std::uint16_t>(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+std::string buildCopy7z(const std::vector<Test7zItem>& items,
+                        std::uint64_t solidExtraBytes = 0U) {
+    std::vector<std::uint8_t> packed{};
+    std::vector<std::size_t> nonEmptySizes{};
+    std::size_t emptyCount{0U};
+    std::size_t emptyFileCount{0U};
+    for (const Test7zItem& it : items) {
+        if (it.isDir || it.data.empty()) {
+            ++emptyCount;
+            if (!it.isDir) {
+                ++emptyFileCount;
+            }
+        } else {
+            nonEmptySizes.push_back(it.data.size());
+            for (const char c : it.data) {
+                packed.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(c)));
+            }
+        }
+    }
+
+    const std::uint64_t folderUnpack{static_cast<std::uint64_t>(packed.size()) + solidExtraBytes};
+    std::vector<std::uint8_t> hdr{};
+    hdr.push_back(0x01U); // kHeader
+    if (!nonEmptySizes.empty()) {
+        hdr.push_back(0x04U); // kMainStreamsInfo
+        hdr.push_back(0x06U); // kPackInfo
+        pushVarU64(hdr, 0U);
+        pushVarU64(hdr, 1U);
+        hdr.push_back(0x09U); // kSize
+        pushVarU64(hdr, static_cast<std::uint64_t>(packed.size()));
+        hdr.push_back(0x00U);
+
+        hdr.push_back(0x07U); // kUnpackInfo
+        hdr.push_back(0x0BU); // kFolder
+        pushVarU64(hdr, 1U);
+        hdr.push_back(0x00U);
+        pushVarU64(hdr, 1U);
+        hdr.push_back(0x01U); // Copy coder len=1
+        hdr.push_back(0x00U); // Copy coder id=0
+        hdr.push_back(0x0CU); // kCodersUnpackSize
+        pushVarU64(hdr, folderUnpack);
+        hdr.push_back(0x00U);
+
+        if ((nonEmptySizes.size() > 1U) || (solidExtraBytes > 0U)) {
+            const std::uint64_t totalStreams{
+                static_cast<std::uint64_t>(nonEmptySizes.size()) +
+                ((solidExtraBytes > 0U) ? 1U : 0U)};
+            hdr.push_back(0x08U); // kSubStreamsInfo
+            hdr.push_back(0x0DU); // kNumUnpackStream
+            pushVarU64(hdr, totalStreams);
+            hdr.push_back(0x09U); // kSize
+            const std::size_t explicitCount{(solidExtraBytes > 0U)
+                                                ? nonEmptySizes.size()
+                                                : (nonEmptySizes.size() - 1U)};
+            for (std::size_t i{0U}; i < explicitCount; ++i) {
+                pushVarU64(hdr, static_cast<std::uint64_t>(nonEmptySizes[i]));
+            }
+            hdr.push_back(0x00U);
+        }
+        hdr.push_back(0x00U); // kEnd MainStreamsInfo
+    }
+
+    hdr.push_back(0x05U); // kFilesInfo
+    pushVarU64(hdr, static_cast<std::uint64_t>(items.size()));
+
+    if (emptyCount > 0U) {
+        const std::size_t maskBytes{(items.size() + 7U) / 8U};
+        std::vector<std::uint8_t> emptyMask(maskBytes, 0U);
+        for (std::size_t i{0U}; i < items.size(); ++i) {
+            if (items[i].isDir || items[i].data.empty()) {
+                emptyMask[i / 8U] = static_cast<std::uint8_t>(
+                    emptyMask[i / 8U] | static_cast<std::uint8_t>(0x80U >> (i % 8U)));
+            }
+        }
+        hdr.push_back(0x0EU); // kEmptyStream
+        pushVarU64(hdr, static_cast<std::uint64_t>(emptyMask.size()));
+        hdr.insert(hdr.end(), emptyMask.begin(), emptyMask.end());
+
+        if (emptyFileCount > 0U) {
+            const std::size_t efBytes{(emptyCount + 7U) / 8U};
+            std::vector<std::uint8_t> efMask(efBytes, 0U);
+            std::size_t eIdx{0U};
+            for (const Test7zItem& it : items) {
+                if (it.isDir || it.data.empty()) {
+                    if (!it.isDir) {
+                        efMask[eIdx / 8U] = static_cast<std::uint8_t>(
+                            efMask[eIdx / 8U] | static_cast<std::uint8_t>(0x80U >> (eIdx % 8U)));
+                    }
+                    ++eIdx;
+                }
+            }
+            hdr.push_back(0x0FU); // kEmptyFile
+            pushVarU64(hdr, static_cast<std::uint64_t>(efMask.size()));
+            hdr.insert(hdr.end(), efMask.begin(), efMask.end());
+        }
+    }
+
+    std::vector<std::uint8_t> namesRaw{0x00U}; // external = 0
+    for (const Test7zItem& it : items) {
+        for (const std::uint16_t u : it.nameUtf16) {
+            namesRaw.push_back(static_cast<std::uint8_t>(u & 0xFFU));
+            namesRaw.push_back(static_cast<std::uint8_t>((u >> 8U) & 0xFFU));
+        }
+        namesRaw.push_back(0x00U);
+        namesRaw.push_back(0x00U);
+    }
+    hdr.push_back(0x11U); // kName
+    pushVarU64(hdr, static_cast<std::uint64_t>(namesRaw.size()));
+    hdr.insert(hdr.end(), namesRaw.begin(), namesRaw.end());
+    hdr.push_back(0x00U); // kEnd FilesInfo
+    hdr.push_back(0x00U); // kEnd Header
+
+    std::vector<std::uint8_t> startHdr{};
+    pushLe64(startHdr, static_cast<std::uint64_t>(packed.size()));
+    pushLe64(startHdr, static_cast<std::uint64_t>(hdr.size()));
+    pushLe32(startHdr, testCrc32(hdr));
+
+    std::vector<std::uint8_t> full{0x37U, 0x7AU, 0xBCU, 0xAFU, 0x27U, 0x1CU, 0x00U, 0x04U};
+    pushLe32(full, testCrc32(startHdr));
+    full.insert(full.end(), startHdr.begin(), startHdr.end());
+    full.insert(full.end(), packed.begin(), packed.end());
+    full.insert(full.end(), hdr.begin(), hdr.end());
+    return bytesToStr(full.data(), full.size());
+}
+
+TEST(SevenZDecodeTests, DecodesThreeAndFourByteUtf16AndRejectsInvalidNames) {
+    // 3-byte UTF-8: U+20AC Euro sign -> E2 82 AC
+    Test7zItem euro{{0x20ACU, '.', 's', 'r', 't'}, "e", false};
+    // 4-byte UTF-8 surrogate pair: U+1F3AC (D83C DFAC) -> F0 9F 8E AC
+    Test7zItem emoji{{0xD83CU, 0xDFACU, '.', 's', 'r', 't'}, "m", false};
+    // Invalid names that must be skipped by list7zEntries and rejected by extract7zEntry.
+    Test7zItem loneHigh{{'a', 0xD83DU}, "x", false};
+    Test7zItem badLow{{0xD83DU, 'A', '.', 's', 'r', 't'}, "x", false};
+    Test7zItem strayLow{{0xDC00U, '.', 's', 'r', 't'}, "x", false};
+    std::vector<std::uint16_t> longName(1030U, 'a');
+    longName[1026U] = '.';
+    longName[1027U] = 's';
+    longName[1028U] = 'r';
+    longName[1029U] = 't';
+    Test7zItem overlong{std::move(longName), "x", false};
+
+    // Embedded NUL inside kName breaks NUL-terminated table framing in SzArEx_Open.
+    Test7zItem embNul{{'a', 0x0000U, 'b', '.', 's', 'r', 't'}, "x", false};
+    const std::string embNulArc{buildCopy7z({embNul})};
+    std::vector<ArchiveEntry> entries{};
+    EXPECT_EQ(list7zEntries(embNulArc, entries), SevenZError::InvalidArchive);
+
+    const std::string arc{buildCopy7z(
+        {euro, emoji, loneHigh, badLow, strayLow, overlong})};
+    ASSERT_EQ(list7zEntries(arc, entries), SevenZError::Ok);
+    ASSERT_EQ(entries.size(), 2U);
+    EXPECT_EQ(entries[0].name, "\xE2\x82\xAC.srt");
+    EXPECT_EQ(entries[1].name, "\xF0\x9F\x8E\xAC.srt");
+
+    std::vector<std::uint8_t> out{};
+    EXPECT_EQ(extract7zEntry(arc, 0U, 1024U, out), SevenZError::Ok);
+    EXPECT_EQ(extract7zEntry(arc, 1U, 1024U, out), SevenZError::Ok);
+    EXPECT_EQ(extract7zEntry(arc, 2U, 1024U, out), SevenZError::EntryNotFound);
+    EXPECT_EQ(extract7zEntry(arc, 3U, 1024U, out), SevenZError::EntryNotFound);
+    EXPECT_EQ(extract7zEntry(arc, 4U, 1024U, out), SevenZError::EntryNotFound);
+    EXPECT_EQ(extract7zEntry(arc, 5U, 1024U, out), SevenZError::EntryNotFound);
+}
+
+TEST(SevenZDecodeTests, SkipsDirectoriesAndExtractsEmptyFiles) {
+    const std::string arc{buildCopy7z({
+        {asciiUtf16("sub"), "", true},
+        {asciiUtf16("empty.srt"), "", false},
+        {asciiUtf16("ok.srt"), "hi\n", false},
+    })};
+
+    std::vector<ArchiveEntry> entries{};
+    ASSERT_EQ(list7zEntries(arc, entries), SevenZError::Ok);
+    ASSERT_EQ(entries.size(), 2U);
+    EXPECT_EQ(entries[0].name, "empty.srt");
+    EXPECT_EQ(entries[0].uncompSize, 0U);
+    EXPECT_EQ(entries[1].name, "ok.srt");
+
+    std::vector<std::uint8_t> out{};
+    EXPECT_EQ(extract7zEntry(arc, 0U, 1024U, out), SevenZError::EntryNotFound);
+    ASSERT_EQ(extract7zEntry(arc, 1U, 1024U, out), SevenZError::Ok);
+    EXPECT_TRUE(out.empty());
+    ASSERT_EQ(extract7zEntry(arc, 2U, 1024U, out), SevenZError::Ok);
+    EXPECT_EQ(out.size(), 3U);
+}
+
+TEST(SevenZDecodeTests, CapsListingAt256Entries) {
+    std::vector<Test7zItem> items{};
+    items.reserve(260U);
+    for (std::size_t i{0U}; i < 260U; ++i) {
+        items.push_back(Test7zItem{asciiUtf16("e" + std::to_string(i) + ".srt"), "x", false});
+    }
+    const std::string arc{buildCopy7z(items)};
+    std::vector<ArchiveEntry> entries{};
+    ASSERT_EQ(list7zEntries(arc, entries), SevenZError::Ok);
+    EXPECT_EQ(entries.size(), 256U);
+}
+
+std::string buildLzma2SolidBomb(std::uint64_t padBytes) {
+    const std::vector<std::uint8_t> packed{0x00U}; // Minimal LZMA2 end marker
+    std::vector<std::uint8_t> hdr{};
+    hdr.push_back(0x01U); // kHeader
+    hdr.push_back(0x04U); // kMainStreamsInfo
+    hdr.push_back(0x06U); // kPackInfo
+    pushVarU64(hdr, 0U);
+    pushVarU64(hdr, 1U);
+    hdr.push_back(0x09U); // kSize
+    pushVarU64(hdr, static_cast<std::uint64_t>(packed.size()));
+    hdr.push_back(0x00U);
+
+    hdr.push_back(0x07U); // kUnpackInfo
+    hdr.push_back(0x0BU); // kFolder
+    pushVarU64(hdr, 1U);
+    hdr.push_back(0x00U);
+    pushVarU64(hdr, 1U);
+    hdr.push_back(0x21U); // LZMA2 coder id len=1 with properties
+    hdr.push_back(0x21U); // LZMA2 coder id=0x21
+    pushVarU64(hdr, 1U);  // props len
+    hdr.push_back(0x08U); // 64 KiB dict
+    hdr.push_back(0x0CU); // kCodersUnpackSize
+    pushVarU64(hdr, 1U + padBytes);
+    hdr.push_back(0x00U);
+
+    hdr.push_back(0x08U); // kSubStreamsInfo
+    hdr.push_back(0x0DU); // kNumUnpackStream
+    pushVarU64(hdr, 2U);
+    hdr.push_back(0x09U); // kSize
+    pushVarU64(hdr, 1U);  // file 0 is 1 byte; file 1 gets padBytes
+    hdr.push_back(0x00U);
+    hdr.push_back(0x00U); // kEnd MainStreamsInfo
+
+    hdr.push_back(0x05U); // kFilesInfo
+    pushVarU64(hdr, 2U);
+    std::vector<std::uint8_t> namesRaw{0x00U};
+    for (const std::string_view n : {std::string_view{"a.srt"}, std::string_view{"b.bin"}}) {
+        for (const char c : n) {
+            namesRaw.push_back(static_cast<std::uint8_t>(c));
+            namesRaw.push_back(0x00U);
+        }
+        namesRaw.push_back(0x00U);
+        namesRaw.push_back(0x00U);
+    }
+    hdr.push_back(0x11U);
+    pushVarU64(hdr, static_cast<std::uint64_t>(namesRaw.size()));
+    hdr.insert(hdr.end(), namesRaw.begin(), namesRaw.end());
+    hdr.push_back(0x00U);
+    hdr.push_back(0x00U);
+
+    std::vector<std::uint8_t> startHdr{};
+    pushLe64(startHdr, static_cast<std::uint64_t>(packed.size()));
+    pushLe64(startHdr, static_cast<std::uint64_t>(hdr.size()));
+    pushLe32(startHdr, testCrc32(hdr));
+
+    std::vector<std::uint8_t> full{0x37U, 0x7AU, 0xBCU, 0xAFU, 0x27U, 0x1CU, 0x00U, 0x04U};
+    pushLe32(full, testCrc32(startHdr));
+    full.insert(full.end(), startHdr.begin(), startHdr.end());
+    full.insert(full.end(), packed.begin(), packed.end());
+    full.insert(full.end(), hdr.begin(), hdr.end());
+    return bytesToStr(full.data(), full.size());
+}
+
+TEST(SevenZDecodeTests, DeterministicAllocLimitAndCorruptStream) {
+    // Solid LZMA2 folder with 36 MiB unpack size exceeds 32 MiB bounded allocator limit.
+    const std::string overAlloc{buildLzma2SolidBomb(36U * 1024U * 1024U)};
+    std::vector<std::uint8_t> out{};
+    EXPECT_EQ(extract7zEntry(overAlloc, 0U, 1024U, out), SevenZError::AllocLimit);
+
+    // Flip a byte inside LZMA2 payload while keeping valid header CRCs.
+    std::string badStream{bytesToStr(kLzma27z, sizeof(kLzma27z))};
+    badStream[36U] = static_cast<char>(badStream[36U] ^ 0xFF);
+    EXPECT_EQ(extract7zEntry(badStream, 0U, 1024U, out), SevenZError::InvalidArchive);
+}
+
+TEST(SevenZDecodeTests, ExtractBest7zSubNegativePathsAndMaxClamp) {
+    std::string text{};
+    std::string name{"stale"};
+    // list7zEntries failure path clears outText and outEntryName.
+    EXPECT_FALSE(extractBest7zSub("bad", ArchiveSelectQuery{}, 1024U, text, &name));
+    EXPECT_TRUE(text.empty());
+    EXPECT_TRUE(name.empty());
+
+    // Archive with only non-subtitle entry hits best < 0.
+    const std::string noSub{buildCopy7z({{asciiUtf16("readme.txt"), "info", false}})};
+    EXPECT_FALSE(extractBest7zSub(noSub, ArchiveSelectQuery{}, 1024U, text));
+
+    // Valid subtitle entry exceeding caller maxOutBytes fails cleanly.
+    const std::string valid{bytesToStr(kCopy7z, sizeof(kCopy7z))};
+    EXPECT_FALSE(extractBest7zSub(valid, ArchiveSelectQuery{}, 4U, text));
+
+    // Caller maxOutBytes > 4 MiB clamps to kMax7zOutBytes and succeeds.
+    std::vector<std::uint8_t> out{};
+    EXPECT_EQ(extract7zEntry(valid, 0U, 64U * 1024U * 1024U, out), SevenZError::Ok);
+    EXPECT_EQ(out.size(), 42U);
+}
+
 } // namespace

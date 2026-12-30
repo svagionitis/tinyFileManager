@@ -17,6 +17,8 @@
 #include "PeerFrameCodec.h"
 #include "RenamerEngine.h"
 #include "SevenZDecode.h"
+#include "XmlLite.h"
+#include "ZipInflate.h"
 
 namespace {
 
@@ -121,6 +123,46 @@ TEST(TestFuzzRegression, HandlesAdversarialSevenZPayloadsSafely) {
         (void)tfm::scraper::list7zEntries(buf, entries);
         std::vector<std::uint8_t> out{};
         (void)tfm::scraper::extract7zEntry(buf, 0U, 64U * 1024U, out);
+    }
+}
+
+TEST(TestFuzzRegression, HandlesAdversarialDeflatePayloadsSafely) {
+    // Deterministic PRNG mutations must never crash or exceed maxOutBytes.
+    constexpr std::size_t kMaxOut{64U * 1024U};
+    std::uint32_t state{0x1951F00DU};
+    std::vector<std::uint8_t> buf(256U, 0U);
+    std::vector<std::uint8_t> out{};
+    for (std::size_t round{0U}; round < 64U; ++round) {
+        for (std::size_t i{0U}; i < buf.size(); ++i) {
+            state = (state * 1664525U) + 1013904223U;
+            buf[i] = static_cast<std::uint8_t>((state >> 24U) & 0xFFU);
+        }
+        const tfm::scraper::InflateError err{
+            tfm::scraper::inflateDeflate(buf.data(), buf.size(), kMaxOut, out)};
+        if (err != tfm::scraper::InflateError::Ok) {
+            EXPECT_TRUE(out.empty());
+        } else {
+            EXPECT_LE(out.size(), kMaxOut);
+        }
+    }
+}
+
+TEST(TestFuzzRegression, HandlesAdversarialJsonAndXmlPayloadsSafely) {
+    std::uint32_t state{0x82590011U};
+    std::string buf(256U, '\0');
+    for (std::size_t round{0U}; round < 64U; ++round) {
+        for (std::size_t i{0U}; i < buf.size(); ++i) {
+            state = (state * 1664525U) + 1013904223U;
+            buf[i] = static_cast<char>((state >> 24U) & 0xFFU);
+        }
+        JsonValue jRoot{};
+        (void)JsonLite::parse(buf, jRoot);
+
+        tfm::media::XmlNode xRoot{};
+        if (tfm::media::XmlLite::parse(buf, xRoot) == XmlError::Ok) {
+            (void)tfm::media::XmlLite::serialize(xRoot);
+        }
+        (void)tfm::media::XmlLite::unescapeXml(buf);
     }
 }
 
