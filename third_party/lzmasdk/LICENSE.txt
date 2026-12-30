@@ -1,0 +1,8 @@
+LZMA SDK (7-Zip C Decoder Subset)
+Author: Igor Pavlov
+License: Public Domain
+
+The C source files in this directory were extracted from the official 7-Zip
+release tag 24.09 (https://github.com/ip7z/7zip/releases/tag/24.09) under C/.
+Igor Pavlov placed the LZMA SDK in the public domain.
+See VERSION.txt for source URL and archive SHA-256.

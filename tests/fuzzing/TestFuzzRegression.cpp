@@ -16,6 +16,7 @@
 #include "NfoCodec.h"
 #include "PeerFrameCodec.h"
 #include "RenamerEngine.h"
+#include "SevenZDecode.h"
 
 namespace {
 
@@ -101,6 +102,26 @@ TEST(TestFuzzRegression, RejectsTraversalTemplatesAndOversizedInputs) {
     EXPECT_FALSE(RelativePath::create("../etc/passwd").has_value());
     EXPECT_FALSE(RelativePath::create("C:/Windows/System32").has_value());
     EXPECT_FALSE(RelativePath::create("/etc/shadow").has_value());
+}
+
+TEST(TestFuzzRegression, HandlesAdversarialSevenZPayloadsSafely) {
+    // 7z magic followed by deterministic mutated bytes must never crash or overrun bounds.
+    std::uint32_t state{0x7A5EED11U};
+    std::string buf(256U, '\0');
+    const std::uint8_t magic[6U]{0x37U, 0x7AU, 0xBCU, 0xAFU, 0x27U, 0x1CU};
+    for (std::size_t round{0U}; round < 64U; ++round) {
+        for (std::size_t i{0U}; i < 6U; ++i) {
+            buf[i] = static_cast<char>(magic[i]);
+        }
+        for (std::size_t i{6U}; i < buf.size(); ++i) {
+            state = (state * 1664525U) + 1013904223U;
+            buf[i] = static_cast<char>((state >> 24U) & 0xFFU);
+        }
+        std::vector<tfm::scraper::ArchiveEntry> entries{};
+        (void)tfm::scraper::list7zEntries(buf, entries);
+        std::vector<std::uint8_t> out{};
+        (void)tfm::scraper::extract7zEntry(buf, 0U, 64U * 1024U, out);
+    }
 }
 
 } // namespace

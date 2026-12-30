@@ -7,6 +7,9 @@ find_package(Threads REQUIRED)
 # 1. Vendored SQLite3 Amalgamation (or system / vcpkg SQLite3 fallback)
 add_subdirectory(third_party/sqlite3)
 
+# 1b. Vendored LZMA SDK .7z Decoder (Public Domain, Zero External Dependencies)
+add_subdirectory(third_party/lzmasdk)
+
 # 2. GoogleTest (only when tests are enabled)
 if(TFM_BUILD_TESTS)
     find_package(GTest QUIET)

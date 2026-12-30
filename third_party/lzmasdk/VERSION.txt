@@ -1,0 +1,4 @@
+version: 24.09
+url: https://github.com/ip7z/7zip/archive/refs/tags/24.09.tar.gz
+sha256: E4757B307925227724A2044651193664BA3D04E9AC13B8E631F1667896014BBF
+subset: C/ minimal read-only .7z decoder (no AES, no encoder, no stdio)

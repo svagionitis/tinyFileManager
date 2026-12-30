@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AsciiUtils.h"
+#include "SevenZDecode.h"
 #include "SubtitleArchive.h"
 #include "FileTypes.h"
 #include "IFileSystem.h"
@@ -649,7 +650,10 @@ bool SubtitleDownloader::extractSubtitlePayload(std::string_view rawBytes,
     if (kind == ArchiveKind::Zip) {
         return extractBestZipSub(rawBytes, query, kMaxPayloadBytes, outText, outEntryName);
     }
-    // RAR and 7z require an external argv-only extractor (extractWithExtTool).
+    if (kind == ArchiveKind::SevenZ) {
+        return extractBest7zSub(rawBytes, query, kMaxPayloadBytes, outText, outEntryName);
+    }
+    // RAR requires an external argv-only extractor (extractWithExtTool).
     return false;
 }
 

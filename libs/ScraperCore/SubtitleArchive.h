@@ -18,7 +18,7 @@ enum class ArchiveKind : std::uint8_t {
     PlainText = 0U, ///< Not a recognized archive (plain .srt/.vtt/.ass).
     Zip,            ///< PKZIP archive (in-process multi-entry via ZipInflate).
     Rar,            ///< RAR v4/v5 archive (external argv-only extractor).
-    SevenZ          ///< 7-Zip archive (external argv-only extractor).
+    SevenZ          ///< 7-Zip archive (in-process via SevenZDecode; external 7z fallback).
 };
 
 /// @struct ArchiveEntry

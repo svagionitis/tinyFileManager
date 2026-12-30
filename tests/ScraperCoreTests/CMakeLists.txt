@@ -20,6 +20,7 @@ add_executable(TestScraperCore
     TestNetNewCapabilities.cpp
     TestBatchRetryRunner.cpp
     TestZipInflate.cpp
+    TestSevenZDecode.cpp
     TestAdditionalScrapers.cpp
     TestScrapeMatch.cpp
     TestTraktSync.cpp

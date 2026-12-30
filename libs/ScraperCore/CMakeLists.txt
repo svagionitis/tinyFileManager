@@ -95,6 +95,8 @@ add_library(ScraperCore STATIC
     ScraperUtils.cpp
     ScraperValueObjects.h
     ScraperValueObjects.cpp
+    SevenZDecode.h
+    SevenZDecode.cpp
     SubdlScraper.h
     SubdlScraper.cpp
     SubSourceScraper.h
@@ -142,6 +144,11 @@ target_link_libraries(ScraperCore PUBLIC
 target_link_libraries(ScraperCore PRIVATE
     tfm_sqlite3
 )
+
+if(TFM_HAS_LZMASDK)
+    target_link_libraries(ScraperCore PRIVATE tfm_lzmasdk)
+    target_compile_definitions(ScraperCore PRIVATE TFM_HAS_LZMASDK=1)
+endif()
 
 if(TFM_HAS_CURL)
     target_sources(ScraperCore PRIVATE
