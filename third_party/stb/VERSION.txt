@@ -1,0 +1,5 @@
+package: stb (stb_image.h)
+version: 2024-07-29#1 (vcpkg snapshot)
+url: https://github.com/nothings/stb
+sha256: 594C2FE35D49488B4382DBFAEC8F98366DEFCA819D916AC95BECF3E75F4200B3
+subset: single-header stb_image.h for apps/scraper-imgui TextureCache previews

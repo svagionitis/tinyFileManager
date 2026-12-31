@@ -1,0 +1,6 @@
+stb_image.h (v2.30 / vcpkg stb@2024-07-29#1)
+Dual License: MIT License or Public Domain (Unlicense)
+
+See the trailing license block in stb_image.h for the full text of both
+Alternative A (MIT License) and Alternative B (Public Domain / www.unlicense.org).
+Source URL and SHA-256 checksum are recorded in VERSION.txt.

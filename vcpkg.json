@@ -40,10 +40,9 @@
         ]
     },
     "sdl2": {
-        "description": "SDL2 backend and stb_image previews for the optional Dear ImGui scraper frontend (tfm-scraper-gui)",
+        "description": "SDL2 backend for the optional Dear ImGui scraper frontend (tfm-scraper-gui)",
         "dependencies": [
-            "sdl2",
-            "stb"
+            "sdl2"
         ]
     },
     "curl": {
