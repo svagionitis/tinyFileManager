@@ -70,7 +70,7 @@ flowchart TD
 | Dependency | Current Source | Effort | Recommendation |
 | :--- | :--- | :--- | :--- |
 | **`stb_image.h`** | `stb` in `vcpkg.json` / `libstb-dev` on Ubuntu | **Very low** | Single Public Domain / MIT header used only by `apps/scraper-imgui/` (`TextureCache` live previews). Drop into `third_party/stb/` with `LICENSE.txt` and `VERSION.txt`, then remove `stb` from `vcpkg.json` and `libstb-dev` from [scripts/install_deps_ubuntu.sh](../scripts/install_deps_ubuntu.sh). Plan: [stb_image_vendoring_plan.md](stb_image_vendoring_plan.md). |
-| **`uchardet`** | Optional (`TFM_HAS_UCHARDET`) | **Low** | Optional legacy charset detector. [SubtitleEncoding.h](../libs/ScraperCore/SubtitleEncoding.h) already implements pure C++17 detection (`detectEncodingSample`) and normalization; only replace/remove if accuracy gaps do not require `uchardet`. |
+| **`uchardet`** | Optional (`TFM_HAS_UCHARDET`) | **Low** | Optional legacy charset detector. [SubtitleEncoding.h](../libs/ScraperCore/SubtitleEncoding.h) already implements pure C++17 detection (`detectEncodingSample`) covering the exact same 6 single-byte codepages (without CJK). Recommended: remove optional hook rather than vendor. Plan: [uchardet_replacement_plan.md](uchardet_replacement_plan.md). |
 
 ### 3.3 Possible, With Caveats
 

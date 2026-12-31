@@ -217,27 +217,7 @@ else()
     message(FATAL_ERROR "Invalid TFM_ENABLE_CURL='${TFM_ENABLE_CURL}'. Expected AUTO, ON, or OFF.")
 endif()
 
-# 6. Optional uchardet statistical subtitle encoding detection
-set(TFM_HAS_UCHARDET OFF)
-if(TFM_ENABLE_UCHARDET)
-    find_package(PkgConfig QUIET)
-    if(PKG_CONFIG_FOUND)
-        pkg_check_modules(TFM_UCHARDET QUIET IMPORTED_TARGET uchardet)
-    endif()
-    if(TARGET PkgConfig::TFM_UCHARDET)
-        add_library(TFM::Uchardet ALIAS PkgConfig::TFM_UCHARDET)
-        set(TFM_HAS_UCHARDET ON)
-        message(STATUS "SubtitleEncoding: uchardet enabled")
-    else()
-        message(FATAL_ERROR
-            "TFM_ENABLE_UCHARDET=ON but libuchardet development files were not found.\n"
-            "  Ubuntu:  sudo apt-get install libuchardet-dev\n"
-            "  Windows: vcpkg install uchardet"
-        )
-    endif()
-endif()
-
-# 7. Optional Dear ImGui resolution for apps/scraper-imgui (TFM_FETCH_IMGUI: AUTO, ON, OFF)
+# 6. Optional Dear ImGui resolution for apps/scraper-imgui (TFM_FETCH_IMGUI: AUTO, ON, OFF)
 set(TFM_HAS_IMGUI OFF)
 set(TFM_IMGUI_SOURCE_DIR "")
 set(TFM_IMGUI_LIB "")

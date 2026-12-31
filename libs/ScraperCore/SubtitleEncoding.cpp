@@ -12,10 +12,6 @@
 #include "AsciiUtils.h"
 #include "SubtitleDownloader.h"
 
-#if defined(TFM_HAS_UCHARDET)
-#include <uchardet.h>
-#endif
-
 namespace tfm::scraper {
 
 namespace {
@@ -442,41 +438,6 @@ SubtitleEncoding detectEncodingSample(std::string_view bytes,
         }
         return SubtitleEncoding::Utf8;
     }
-
-#if defined(TFM_HAS_UCHARDET)
-    if (uchardet_t ud{::uchardet_new()}) {
-        const std::size_t maxLen{(bytes.size() < 65536U) ? bytes.size() : 65536U};
-        if (::uchardet_handle_data(ud, bytes.data(), maxLen) == 0) {
-            ::uchardet_data_end(ud);
-            const char* cs{::uchardet_get_charset(ud)};
-            if (cs != nullptr) {
-                const std::string_view name{cs};
-                SubtitleEncoding mapped{SubtitleEncoding::Auto};
-                if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1253")) {
-                    mapped = SubtitleEncoding::Windows1253;
-                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1251")) {
-                    mapped = SubtitleEncoding::Windows1251;
-                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1250")) {
-                    mapped = SubtitleEncoding::Windows1250;
-                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1256")) {
-                    mapped = SubtitleEncoding::Windows1256;
-                } else if (tfm::file::equalsIgnoreCase(name, "WINDOWS-1252")) {
-                    mapped = SubtitleEncoding::Windows1252;
-                } else if (tfm::file::equalsIgnoreCase(name, "ISO-8859-1")) {
-                    mapped = SubtitleEncoding::Iso88591;
-                }
-                if (mapped != SubtitleEncoding::Auto) {
-                    ::uchardet_delete(ud);
-                    if (outConfidence != nullptr) {
-                        *outConfidence = 0.85F;
-                    }
-                    return mapped;
-                }
-            }
-        }
-        ::uchardet_delete(ud);
-    }
-#endif
 
     constexpr std::size_t kMaxSample{64U * 1024U};
     const std::size_t limit{(bytes.size() < kMaxSample) ? bytes.size() : kMaxSample};

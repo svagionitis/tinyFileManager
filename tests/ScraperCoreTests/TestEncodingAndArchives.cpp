@@ -98,6 +98,46 @@ TEST(SubtitleEncodingExtTest, HeuristicDetectsCodepagesAndFallsBackWhenAmbiguous
     EXPECT_EQ(guard.allocCount(), 0U);
 }
 
+TEST(SubtitleEncodingExtTest, DetectsUtf16BomsAndRespects64KiBSampleCapZeroHeap) {
+    float conf{0.0F};
+    // UTF-16LE and UTF-16BE BOMs.
+    const std::string utf16Le{"\xFF\xFEH\0i\0", 6U};
+    const std::string utf16Be{"\xFE\xFF\0H\0i", 6U};
+    // Empty input returns Utf8 (or fallback safely without allocating).
+    const std::string_view empty{};
+    // > 64 KiB sample: ASCII prefix followed by high bytes past 64 KiB is ignored.
+    std::string capped(70U * 1024U, 'A');
+    for (std::size_t i{66U * 1024U}; i < capped.size(); ++i) {
+        capped[i] = static_cast<char>(0xE1U);
+    }
+    // Cyrillic CP1251 sample (0xC0..0xFF Russian letters with 0xE0..0xEF density).
+    const std::string cyrillic{
+        "\xCF\xF0\xE8\xE2\xE5\xF2 \xEC\xE8\xF0 "
+        "\xCF\xF0\xE8\xE2\xE5\xF2 \xEC\xE8\xF0 "
+        "\xCF\xF0\xE8\xE2\xE5\xF2 \xEC\xE8\xF0"};
+
+    {
+        tfm::test::ZeroHeapGuard guard{};
+        EXPECT_EQ(detectEncodingSample(utf16Le, SubtitleEncoding::Windows1252, &conf),
+                  SubtitleEncoding::Utf16Le);
+        EXPECT_FLOAT_EQ(conf, 1.0F);
+        EXPECT_EQ(detectEncodingSample(utf16Be, SubtitleEncoding::Windows1252, &conf),
+                  SubtitleEncoding::Utf16Be);
+        EXPECT_FLOAT_EQ(conf, 1.0F);
+        EXPECT_EQ(detectEncodingSample(empty, SubtitleEncoding::Windows1252, &conf),
+                  SubtitleEncoding::Utf8);
+        // isValidUtf8 checks the whole buffer (false due to tail bytes), while the
+        // heuristic scans only the first 64 KiB (0 high bytes) and returns fallback.
+        EXPECT_EQ(detectEncodingSample(capped, SubtitleEncoding::Windows1252, &conf),
+                  SubtitleEncoding::Windows1252);
+        const SubtitleEncoding cyrDet{
+            detectEncodingSample(cyrillic, SubtitleEncoding::Windows1252, &conf)};
+        EXPECT_NE(cyrDet, SubtitleEncoding::Auto);
+        EXPECT_NE(cyrDet, SubtitleEncoding::Utf8);
+        EXPECT_EQ(guard.allocCount(), 0U);
+    }
+}
+
 TEST(SubtitleArchiveTest, SniffsArchiveMagicZeroHeap) {
     tfm::test::ZeroHeapGuard guard{};
     EXPECT_EQ(sniffArchiveKind(std::string_view{"PK\x03\x04rest", 8U}), ArchiveKind::Zip);

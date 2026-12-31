@@ -159,11 +159,6 @@ if(TFM_HAS_CURL)
     target_link_libraries(ScraperCore PRIVATE TFM::CURL)
 endif()
 
-if(TFM_HAS_UCHARDET)
-    target_compile_definitions(ScraperCore PRIVATE TFM_HAS_UCHARDET=1)
-    target_link_libraries(ScraperCore PRIVATE TFM::Uchardet)
-endif()
-
 if(WIN32)
     target_link_libraries(ScraperCore PRIVATE advapi32 ws2_32)
     if(TFM_ENABLE_WINHTTP)

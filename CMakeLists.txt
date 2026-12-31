@@ -32,7 +32,6 @@ option(TFM_ENABLE_FFMPEG "Enable programmatic in-process FFmpeg (libav*) decoder
 option(TFM_ENABLE_GSTREAMER "Enable programmatic in-process GStreamer (appsink) decoder" OFF)
 option(TFM_ENABLE_WHISPER "Enable programmatic in-process whisper.cpp ASR backend" OFF)
 option(TFM_FETCH_WHISPER "Fetch and build whisper.cpp from pinned source when TFM_ENABLE_WHISPER=ON" OFF)
-option(TFM_ENABLE_UCHARDET "Enable optional uchardet CJK/Arabic subtitle encoding detection" OFF)
 set(TFM_ENABLE_CURL "AUTO" CACHE STRING "Enable libcurl HTTP/TLS backend for ScraperCore (AUTO, ON, OFF)")
 set_property(CACHE TFM_ENABLE_CURL PROPERTY STRINGS AUTO ON OFF)
 if(WIN32)
