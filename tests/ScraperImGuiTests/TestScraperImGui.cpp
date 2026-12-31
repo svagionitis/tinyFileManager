@@ -618,6 +618,54 @@ TEST(ThemeImagePolicyTest, ComputesDpiScaleAndValidatesImagesZeroHeap) {
     EXPECT_FALSE(validateImagePayload(oversized, 16U, 16U));
 }
 
+TEST(ThemeImagePolicyTest, FitsPreviewBoundsWithAspectAndZeroHeap) {
+    tfm::test::ZeroHeapGuard guard{};
+    std::uint32_t dw{99U};
+    std::uint32_t dh{99U};
+
+    // Invalid inputs zero outputs and return false.
+    EXPECT_FALSE(fitPreviewBounds(0U, 100U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 0U);
+    EXPECT_EQ(dh, 0U);
+    EXPECT_FALSE(fitPreviewBounds(100U, 0U, kMaxPreviewDim, dw, dh));
+    EXPECT_FALSE(fitPreviewBounds(100U, 100U, 0U, dw, dh));
+    EXPECT_FALSE(fitPreviewBounds(kMaxImageDim + 1U, 100U, kMaxPreviewDim, dw, dh));
+    EXPECT_FALSE(fitPreviewBounds(100U, kMaxImageDim + 1U, kMaxPreviewDim, dw, dh));
+
+    // Exact boundary and smaller inputs are never upscaled.
+    ASSERT_TRUE(fitPreviewBounds(512U, 512U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 512U);
+    EXPECT_EQ(dh, 512U);
+    ASSERT_TRUE(fitPreviewBounds(300U, 450U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 300U);
+    EXPECT_EQ(dh, 450U);
+
+    // Just over boundary triggers downscale.
+    ASSERT_TRUE(fitPreviewBounds(513U, 513U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 512U);
+    EXPECT_EQ(dh, 512U);
+
+    // Landscape 4K fanart (3840x2160 -> 512x288).
+    ASSERT_TRUE(fitPreviewBounds(3840U, 2160U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 512U);
+    EXPECT_EQ(dh, 288U);
+
+    // Portrait poster (2000x3000 -> 341x512).
+    ASSERT_TRUE(fitPreviewBounds(2000U, 3000U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 341U);
+    EXPECT_EQ(dh, 512U);
+
+    // Extreme aspect ratio clamps minor axis to at least 1.
+    ASSERT_TRUE(fitPreviewBounds(4000U, 1U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 512U);
+    EXPECT_EQ(dh, 1U);
+    ASSERT_TRUE(fitPreviewBounds(1U, 4000U, kMaxPreviewDim, dw, dh));
+    EXPECT_EQ(dw, 1U);
+    EXPECT_EQ(dh, 512U);
+
+    EXPECT_EQ(guard.allocCount(), 0U);
+}
+
 TEST(CapTabsModelTest, FormatsEntitiesAndMapsPoliciesAndRetryErrors) {
     EXPECT_EQ(formatEpisodeGroups({}), "No episode groups found.");
     tfm::media::EpisodeGroup g{};

@@ -74,6 +74,14 @@
 #else
 #include <stb_image.h>
 #endif
+#ifdef TFM_HAS_STB_IMAGE_RESIZE
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#if defined(__has_include) && __has_include(<stb/stb_image_resize2.h>)
+#include <stb/stb_image_resize2.h>
+#else
+#include <stb_image_resize2.h>
+#endif
+#endif
 #endif
 
 namespace {
@@ -983,9 +991,44 @@ int main(int argc, char* argv[]) {
                         p.kind = tfm::scraperui::CapResultKind::ArtworkPreview;
                         p.providerId = provId;
                         p.previewKey = previewUrl;
+#ifdef TFM_HAS_STB_IMAGE_RESIZE
+                        std::uint32_t dstW{uw};
+                        std::uint32_t dstH{uh};
+                        const bool fitOk{tfm::scraperui::fitPreviewBounds(
+                            uw, uh, tfm::scraperui::kMaxPreviewDim, dstW, dstH)};
+                        if (fitOk && ((dstW != uw) || (dstH != uh))) {
+                            const std::size_t dstBytes{
+                                static_cast<std::size_t>(dstW) *
+                                static_cast<std::size_t>(dstH) * 4U};
+                            p.previewRgba.resize(dstBytes);
+                            unsigned char* const resized{::stbir_resize_uint8_srgb(
+                                pixels,
+                                static_cast<int>(uw),
+                                static_cast<int>(uh),
+                                static_cast<int>(uw * 4U),
+                                p.previewRgba.data(),
+                                static_cast<int>(dstW),
+                                static_cast<int>(dstH),
+                                static_cast<int>(dstW * 4U),
+                                STBIR_RGBA)};
+                            if (resized != nullptr) {
+                                p.previewWidth = dstW;
+                                p.previewHeight = dstH;
+                            } else {
+                                p.previewWidth = uw;
+                                p.previewHeight = uh;
+                                p.previewRgba.assign(pixels, pixels + nBytes);
+                            }
+                        } else {
+                            p.previewWidth = uw;
+                            p.previewHeight = uh;
+                            p.previewRgba.assign(pixels, pixels + nBytes);
+                        }
+#else
                         p.previewWidth = uw;
                         p.previewHeight = uh;
                         p.previewRgba.assign(pixels, pixels + nBytes);
+#endif
                         ::stbi_image_free(pixels);
                         tfm::scraperui::WorkerTaskResult r{};
                         r.ok = true;

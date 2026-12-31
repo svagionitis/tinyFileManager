@@ -95,6 +95,7 @@ flowchart TD
 
 ## 4. Recommended Next Steps
 
-1. **Best zero-risk win:** Vendor `stb_image.h` under `third_party/stb/` (removes `stb` from [vcpkg.json](../vcpkg.json) and `libstb-dev` from [scripts/install_deps_ubuntu.sh](../scripts/install_deps_ubuntu.sh)).
-2. **Optional offline build hardening:** Vendor Dear ImGui under `third_party/imgui/` (matching the `third_party/lzmasdk/` pattern).
-3. **Leave heavy/security-critical dependencies external:** Continue managing `FFmpeg`, `GStreamer`, `whisper.cpp`, `Qt6`, `SDL2`, and Linux `libcurl` via `vcpkg` / system packages.
+1. **Completed:** Vendor `stb_image.h` under `third_party/stb/` (removes `stb` from [vcpkg.json](../vcpkg.json) and `libstb-dev` from [scripts/install_deps_ubuntu.sh](../scripts/install_deps_ubuntu.sh)).
+2. **Optional preview downscaling:** Vendor `stb_image_resize2.h` under `third_party/stb/` to downscale large posters/fanart in `tfm-scraper-gui` (`TextureCache`). Plan: [stb_image_resize_plan.md](stb_image_resize_plan.md).
+3. **Optional offline build hardening:** Vendor Dear ImGui under `third_party/imgui/` (matching the `third_party/lzmasdk/` pattern).
+4. **Leave heavy/security-critical dependencies external:** Continue managing `FFmpeg`, `GStreamer`, `whisper.cpp`, `Qt6`, `SDL2`, and Linux `libcurl` via `vcpkg` / system packages.

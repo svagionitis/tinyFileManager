@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include <array>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,10 @@
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
 #include <stb_image.h>
+#ifdef TFM_HAS_STB_IMAGE_RESIZE
+#define STB_IMAGE_RESIZE_IMPLEMENTATION
+#include <stb_image_resize2.h>
+#endif
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
@@ -85,5 +90,42 @@ TEST(StbImageTests, HandlesAllTruncationsAndSingleByteFlipsSafely) {
         }
     }
 }
+
+#ifdef TFM_HAS_STB_IMAGE_RESIZE
+TEST(StbImageTests, ResizesRgbaPreviewDownWithSrgbFidelity) {
+    constexpr std::uint32_t kSrcW{1024U};
+    constexpr std::uint32_t kSrcH{512U};
+    constexpr std::uint32_t kDstW{512U};
+    constexpr std::uint32_t kDstH{256U};
+
+    std::vector<std::uint8_t> src(static_cast<std::size_t>(kSrcW) * kSrcH * 4U, 0U);
+    for (std::size_t i{0U}; i < src.size(); i += 4U) {
+        src[i + 0U] = 0x20U;
+        src[i + 1U] = 0x80U;
+        src[i + 2U] = 0xE0U;
+        src[i + 3U] = 0xFFU;
+    }
+
+    std::vector<std::uint8_t> dst(static_cast<std::size_t>(kDstW) * kDstH * 4U, 0U);
+    unsigned char* const out{::stbir_resize_uint8_srgb(
+        src.data(),
+        static_cast<int>(kSrcW),
+        static_cast<int>(kSrcH),
+        static_cast<int>(kSrcW * 4U),
+        dst.data(),
+        static_cast<int>(kDstW),
+        static_cast<int>(kDstH),
+        static_cast<int>(kDstW * 4U),
+        STBIR_RGBA)};
+    ASSERT_NE(out, nullptr);
+
+    // Solid color input should stay within +/-1 LSB across the downscaled output.
+    const std::size_t mid{((static_cast<std::size_t>(kDstH) / 2U) * kDstW + (kDstW / 2U)) * 4U};
+    EXPECT_NEAR(static_cast<double>(dst[mid + 0U]), static_cast<double>(0x20U), 1.0);
+    EXPECT_NEAR(static_cast<double>(dst[mid + 1U]), static_cast<double>(0x80U), 1.0);
+    EXPECT_NEAR(static_cast<double>(dst[mid + 2U]), static_cast<double>(0xE0U), 1.0);
+    EXPECT_EQ(dst[mid + 3U], 0xFFU);
+}
+#endif
 
 } // namespace

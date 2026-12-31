@@ -1,5 +1,6 @@
-package: stb (stb_image.h)
+package: stb (stb_image.h, stb_image_resize2.h)
 version: 2024-07-29#1 (vcpkg snapshot)
 url: https://github.com/nothings/stb
-sha256: 594C2FE35D49488B4382DBFAEC8F98366DEFCA819D916AC95BECF3E75F4200B3
-subset: single-header stb_image.h for apps/scraper-imgui TextureCache previews
+sha256 (stb_image.h): 594C2FE35D49488B4382DBFAEC8F98366DEFCA819D916AC95BECF3E75F4200B3
+sha256 (stb_image_resize2.h): 9A1725E3B303393BE2324CF38456D03A8F7DD93317E15007DF365492650354B2
+subset: single-header stb_image.h and stb_image_resize2.h for apps/scraper-imgui TextureCache previews

@@ -86,4 +86,38 @@ bool validateRgbaBuffer(std::uint32_t width,
     return rgbaByteCount == (w * h * 4U);
 }
 
+bool fitPreviewBounds(std::uint32_t srcW,
+                      std::uint32_t srcH,
+                      std::uint32_t maxDim,
+                      std::uint32_t& dstW,
+                      std::uint32_t& dstH) noexcept {
+    dstW = 0U;
+    dstH = 0U;
+    if ((srcW == 0U) || (srcH == 0U) || (maxDim == 0U) ||
+        (srcW > kMaxImageDim) || (srcH > kMaxImageDim)) {
+        return false;
+    }
+    if ((srcW <= maxDim) && (srcH <= maxDim)) {
+        dstW = srcW;
+        dstH = srcH;
+        return true;
+    }
+    if (srcW >= srcH) {
+        const std::uint64_t num{
+            static_cast<std::uint64_t>(srcH) * static_cast<std::uint64_t>(maxDim)};
+        const std::uint64_t rounded{
+            (num + (static_cast<std::uint64_t>(srcW) / 2U)) / static_cast<std::uint64_t>(srcW)};
+        dstW = maxDim;
+        dstH = (rounded > 0U) ? static_cast<std::uint32_t>(rounded) : 1U;
+    } else {
+        const std::uint64_t num{
+            static_cast<std::uint64_t>(srcW) * static_cast<std::uint64_t>(maxDim)};
+        const std::uint64_t rounded{
+            (num + (static_cast<std::uint64_t>(srcH) / 2U)) / static_cast<std::uint64_t>(srcH)};
+        dstH = maxDim;
+        dstW = (rounded > 0U) ? static_cast<std::uint32_t>(rounded) : 1U;
+    }
+    return true;
+}
+
 } // namespace tfm::scraperui
